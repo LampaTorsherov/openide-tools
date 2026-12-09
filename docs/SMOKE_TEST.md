@@ -1,0 +1,23 @@
+# Smoke tests
+
+All checks pending unless STATUS says otherwise. Test only against delivered artifacts; no user-side build required. Report PASS/FAIL and the visible message or screenshot; maintainer diagnoses failures. Never include credentials or production source/logs.
+
+## P1 — installation
+
+- [ ] Clean OpenIDE 2026.3 open-source profile: install each ZIP separately from disk, restart and find its native test action.
+- [ ] Both installed together, no Pro dependency, no startup failures, works offline; remove either plugin and check independence.
+
+## P2 — Go vertical slice
+
+- [ ] Fixture module opens; configured local gopls and go-codelens launch offline. Completion, diagnostics, definition, usages and interface navigation work, without duplicate indicators.
+- [ ] Change a file without saving; verify actual supported lens and semantic refresh; click count/navigation results; multi-module fixture isolation.
+
+## P3 — Remote feasibility
+
+- [ ] SSH Windows -> Linux without WSL, correct host-key handling, offline bootstrap. Open real remote root, no full local checkout; native Project View and editor.
+- [ ] Edit/save and confirm remote content; detect externally modified file; run target Linux command with safe argv and correct cwd; record reconnect/latency limitations.
+- [ ] Stop if remote root/native integration is absent; terminal-only is not PASS. WSL equivalent follows SSH feasibility.
+
+## Subsequent acceptance
+
+Go: toolchain settings and offline behavior, build/run (failure and whitespace/Unicode argv), native tests/subtests/rerun, real debug breakpoints/variables/steps, persistence, stop/restart and no leaked processes. Remote: FS CRUD/conflicts/permissions/symlinks, terminal resize/cwd, Git status/diff/commit, multi-host/local isolation and reconnect without data loss. Combined: all Go analysis/build/test/debug tools execute on target; correct source path mapping. Track UI responsiveness and no EDT blocking. Exact fixtures and step-by-step instructions will be added with each real probe.

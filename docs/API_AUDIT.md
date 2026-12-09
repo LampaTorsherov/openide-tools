@@ -1,0 +1,60 @@
+# OpenIDE Go / Remote SSH — P0 research
+
+2026-12-09. Preliminary public-source audit; target build identified; binary distribution not yet inspected. No plugin implementation, compilation or IDE smoke test performed.
+
+## Platform
+
+The newest visible tag on the public [OpenIDE tag listing](https://gitflic.ru/project/openide/openide/tag) is `openide/262.9437.185.4`, [commit 77b50643b6a9c5933d95edf6fc4ebdf413282714](https://gitflic.ru/project/openide/openide/commit/77b50643b6a9c5933d95edf6fc4ebdf413282714), based on IntelliJ IDEA 2026.2.1. This is not a claim about the user's installed version or the latest distributed build. The [repository README](https://gitflic.ru/project/openide/openide) currently specifies JBR 25 for building its default source branch. Plugin bytecode/toolchain must be chosen against actual distribution. Local SDK dependency is supported by [IntelliJ Platform Gradle Plugin](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html) via `local(path)` and `localPlugin(path)`; custom OpenIDE product compatibility still needs a build test.
+
+## API matrix
+
+All target availability cells are UNKNOWN until inspection of the exact distribution. Upstream links to `main`/`master` are discovery references, not pinned build dependencies.
+
+| Capability | Candidate API / source | Target availability | Limit / probe |
+|---|---|---|---|
+| Native LSP | [LspIntegrationProvider](https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/src/api/LspIntegrationProvider.kt), [LspServerManager](https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/src/api/LspServerManager.kt), [open-source announcement](https://blog.jetbrains.com/platform/2026/06/open-sourcing-the-lsp-client-api-in-intellij-idea-2026-2/) | Unknown | Inspect module and EP; start gopls; compare feature coverage with LSP4IJ. SDK docs still contain commercial-only wording. |
+| LSP4IJ | [Developer guide](https://github.com/redhat-developer/lsp4ij/blob/main/docs/DeveloperGuide.md); `com.redhat.devtools.lsp4ij.server`, `languageMapping`, `LanguageServerFactory`, `LanguageClientImpl` | Marketplace candidate 0.21.0.3; exact ZIP unverified | Two servers for .go; inspect language mapping and capabilities; disable duplicate providers. |
+| CodeLens commands | Same guide, `LSPCommandAction`, `editor.action.showReferences` | Unknown | Inspect actual server command IDs and args; verify native popup / direct navigation and dirty buffer handling. |
+| DAP | [DAP developer guide](https://github.com/redhat-developer/lsp4ij/blob/main/docs/dap/DeveloperGuide.md); `debugAdapterServer`, `DebugAdapterDescriptorFactory`, `DebugAdapterDescriptor`, `DAPRunConfigurationBase` | Unknown | Experimental upstream API; verify actual version, Delve launch/attach, breakpoint and native configuration. |
+| Native execution | `ConfigurationType`, `RunConfiguration`, `GeneralCommandLine`, `ProcessHandler`, XDebugger and test runner (candidate IntelliJ contracts) | Unknown | Compile minimal action/RunConfiguration; actual Go execution model not chosen. |
+| Environment | [EelApi guide](https://blog.jetbrains.com/platform/2026/06/the-dev-containers-story-introducing-eelapi-for-plugin-authors/); `Project.getEelDescriptor()`, `toEelApi()`, `EelPath`, `EelApi.exec` | Unknown | Experimental; inspect provider registration, filesystem routing, process lifecycle. Local API existence is not SSH support. |
+| Remote split | [Split mode](https://plugins.jetbrains.com/docs/intellij/split-mode-and-remote-development.html) | Unknown | Verify actual backend/frontend bootstrap, transport, open licensing and distribution. |
+| Remote native project | [EEL/SSH discussion](https://platform.jetbrains.com/t/native-mode-for-wsl-is-now-the-recommended-approach-what-does-it-mean-for-plugin-developers/5024) | Unknown | SSH experiments confirmed upstream, not public support guarantee. Inspect NIO/VFS integration, registration and project opening; prove file save, external change, process and indexing. |
+| Go language model | [OpenIDE Go docs](https://docs.openide.ru/languages/go/) | Unknown | Determine bundled FileType, Language, PSI, conflicts with Go plugin; do not rely on Pro. |
+
+## Dependencies
+
+- [LSP4IJ Marketplace](https://marketplace.openide.ru/plugin/lsp4ij/336/): newer page lists 0.21.0.3 (2026-11-10), EPL-2.0, ID `com.redhat.devtools.lsp4ij`. An older cached page listed 0.19.4.6. Verify ZIP metadata and upstream revision before pinning.
+- [go-codelens-for-zed](https://github.com/Johnny0x38E/go-codelens-for-zed): MIT, auxiliary Go language server. README confirms separate role from gopls. Server directory retrieval failed during this audit; exact command contract and commit remain unverified. No Zed adapter reuse planned.
+- [gopls](https://go.dev/gopls/) and [Delve](https://github.com/go-delve/delve): required tool candidates; versions and actual license notices to be inspected before distribution.
+- OpenIDE, bundled and third-party licenses require final review against actual artifact. No closed product component is approved as a dependency.
+
+## Next probes
+
+1. P1: two independent installable ZIPs, each with a native action; build against exact local OpenIDE SDK, clean profile installation and CI compilation.
+2. P2: one fixture Go project, gopls completion/diagnostics/definition, supplementary CodeLens and navigation; check collisions and unsaved edits. Compare native LSP versus LSP4IJ before committing.
+3. P3: inventory split backend and EEL provider availability. For the feasible path, open an actual remote directory, edit/save a file, detect external change, run an argv-safe Linux process. Verify project integration and latency. If blocked, record why; do not silently substitute a mirror.
+
+## Remaining blocking input
+
+Installation directory or exact distribution download, binary inventory, bundled Go and LSP4IJ status. Help → About received. Target Go tool versions can follow at P2/P5. Source audit is incomplete; public references do not establish binary compatibility. Current local sandbox has JDK 21 and git, no Gradle executable or target SDK identified. No version, plugin IDs, repo structure or implementation language approved.
+
+## Target baseline (2026-12-09)
+
+User-supplied About: OpenIDE 2026.3 open-source, IC-263.7307.200.5, source revision a827d8b3eb8f5, built 2026-12-03, Axiom OpenJDK 25.0.4.1+1-b635.79 amd64, Windows, Kotlin component 263.7307.200.5-IJ. LSP4IJ is not among the listed non-bundled plugins. This does not establish bundled module availability.
+
+- [Public tags](https://gitflic.ru/project/openide/openide/tag) still show 262.9437.185.4 as newest visible release tag. Direct commit URL for the supplied short revision could not be retrieved; exact source correspondence remains unresolved.
+- [SDK build ranges](https://plugins.jetbrains.com/docs/intellij/build-number-ranges.html): branch 263, Java 25. [Gradle plugin docs](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin.html) require Gradle >=9.0 for current 2.x; [configuration docs](https://plugins.jetbrains.com/docs/intellij/configuring-gradle.html?from=IJPluginTemplate) list 2.20.1. Candidate only, not validated with OpenIDE.
+- [Marketplace](https://marketplace.openide.ru/plugin/lsp4ij/336/) explicitly lists 0.21.0.3 for OpenIDE 2026.3, ID com.redhat.devtools.lsp4ij, EPL-2.0. Exact build runtime smoke pending.
+- P0 binary inventory script openide-inventory.ps1: read-only JAR/class/descriptor inventory; no network or project/config reads. Static inspection only; no PowerShell runtime in current sandbox, script not executed here. Presence of class/EP does not establish accessibility or runtime functionality.
+- Proposed first plugin builds: exact local SDK, Java 25, Gradle Kotlin DSL, Kotlin as candidate implementation language, since-build 263.7307.200.5 / until-build 263.* (only exact target planned for verification). No product IDs or repository structure assigned.
+
+## Follow-up decisions and observations (2026-12-09)
+
+Kotlin, Java 25, monorepo and independent plugin artifacts selected as implementation direction by maintainer. SSH is priority, WSL second. The official [Remote Targets documentation](https://docs.openide.ru/tools/remote-targets/) describes Eel-backed WSL projects, Pro-only and SSH/Docker planned. This is evidence for architectural direction, not for availability of an independent provider in the open build. Upstream [Eel agent guide](https://github.com/JetBrains/intellij-community/blob/master/platform/eel/docs/agents/README.md) recommends NIO paths, environment-specific execution/OS detection and project descriptors; it locates IJent instructions in the Ultimate checkout. Check actual distribution and license before reuse. Upstream guide calls Eel a name, not an acronym.
+
+[Official download](https://openide.ru/download/) lists exact open build 263.7307.200.5 (release 2026-12-07); [archive page](https://openide.ru/download/other/) observed 263.7307.200.4. Do not substitute archive .4 for exact .5 or download Pro. Exact archive URL/checksum and SDK not acquired.
+
+[lathe-tools](https://github.com/LampaTorsherov/lathe-tools): inspected main README, AGENTS, REQUIREMENTS, ARCHITECTURE, API, API_AUDIT, STATUS, SMOKE_TEST and CHANGELOG pages. Branch and workflow directory listings unavailable. Follow document roles and verification workflow, not platform-specific implementations or historical overrides.
+
+This follow-up supersedes earlier unselected implementation language and repo structure. Gradle/compiler versions and plugin IDs remain unpinned. No builds or tests executed.

@@ -1,0 +1,21 @@
+# Agent instructions — OpenIDE Tools
+
+Read `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/API_AUDIT.md`, `docs/STATUS.md` and `docs/SMOKE_TEST.md` before editing. `docs/STATUS.md` distinguishes observed results from plans. Requirements override historical design proposals. Keep documentation and CHANGELOG current with code; do not create redundant process documents.
+
+## Constraints
+
+- Target the exact open-source OpenIDE build IC-263.7307.200.5 / a827d8b3eb8f5, Java 25. Kotlin, Gradle Kotlin DSL, pinned toolchain, two independent plugin ZIPs in one repository. Do not claim another build works until verified. No closed GoLand/Pro dependency or license bypass. Verify dependency licenses before distribution.
+- SSH on Windows amd64 to Linux amd64 first; WSL is a separate subsequent environment, never an SSH prerequisite. Offline operation, no telemetry, mandatory internet downloads, root, insecure host-key bypass or credential logging. Never publish actual infrastructure details or secrets.
+- Use native IntelliJ editor, project, navigation, Run/Test/Debug, terminal and VCS contracts; no input simulation or duplicate task manager. Prefer Eel and NIO where supported; isolate unstable platform dependencies. No EDT I/O or unsafe implicit execution on project opening. Respect project trust and lifecycle/cancellation.
+- gopls is the semantic authority; go-codelens supplements it. Inspect actual protocol and versions. Delve DAP for debug. No invented API or substitute that is presented as full IDE functionality. A local mirror is not an accepted remote implementation.
+- The user is not responsible for code, build or bug fixes. Provide packaged artifacts and short runtime acceptance instructions. No manual compilation requested for routine testing. Preserve failed CI logs and distinguish source audit, compile, unit tests, packaging and real IDE acceptance.
+
+## Workflow
+
+1. Read current repository revision and evidence; reproduce failures with exact build and minimal fixture. Investigate upstream source before adding an API dependency.
+2. Implement a focused change on an experimental branch, with regression tests. Run formatter, compilation, tests, packaging and checks where available; use CI for real target SDK builds.
+3. Update STATUS, API/AUDIT as relevant, SMOKE_TEST and CHANGELOG. Do not fabricate verification. Report blockers plainly.
+4. Deliver binary ZIPs for runtime acceptance and complete sources or a binary-safe git patch. Check `git apply --check` against the actual baseline and replay before delivery. No patch against invented source. Use a plain `Скачать PATCH` download label; Termux apply commands in one `&&` chain, downloads at `~/home/Download`.
+5. User decides product UX and release/merge. Never publish or merge main without explicit approval. Pre-release schemas may reset with notice; first public storage schema is 1. No gratuitous migrations or unrelated refactors.
+
+Reference process: https://github.com/LampaTorsherov/lathe-tools/blob/main/AGENTS.md . Adapt the workflow, not the Lathe implementation.

@@ -1,0 +1,8 @@
+.gradle/
+**/build/
+.idea/
+*.iml
+local.properties
+/sdk/
+*.log
+openide-inventory.json
