@@ -1,0 +1,13 @@
+<idea-plugin>
+    <id>io.github.lampatorsherov.openide.tools.go</id>
+    <name>OpenIDE Go Tools</name>
+    <vendor>OpenIDE Tools contributors</vendor>
+    <description>Development probe for OpenIDE 2026.3. Not a functional language or remote development plugin yet.</description>
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.lsp</depends>
+    <actions>
+        <action id="OpenIDETools.GoPlatformProbe" class="io.github.lampatorsherov.openide.tools.go.GoPlatformProbe" text="Go Tools: Platform Probe" description="Check platform classes visible to this plugin">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>

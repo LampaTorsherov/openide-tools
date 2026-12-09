@@ -1,10 +1,10 @@
 # Architecture
 
-Status: selected direction, no implementation yet. Kotlin on Java 25; Gradle Kotlin DSL monorepo; independently versioned Go Tools and Remote Tools plugins. Proposed source modules `plugins/go` and `plugins/remote`. Actual plugin IDs and dependency versions are deferred until the first validated SDK build. Separate runtime installations, no required mutual dependency.
+Status: selected direction, no implementation yet. Kotlin on Java 25; Gradle Kotlin DSL monorepo; independently versioned Go Tools and Remote Tools plugins. Proposed source modules `plugins/go` and `plugins/remote`. Development plugin IDs are `io.github.lampatorsherov.openide.tools.go` and `.remote`; versions 0.1.0-dev.1. Toolchain pins are provisional until CI succeeds. Separate runtime installations, no required mutual dependency.
 
 ## Go Tools
 
-Use native platform language/editor, project/SDK, run configuration, test and debug surfaces. gopls supplies semantics, go-codelens-ls augments interface/reference information, Delve supplies DAP. Prefer an existing LSP/DAP implementation rather than rewriting protocols. LSP4IJ is the leading candidate; platform-native LSP remains a candidate pending exact artifact/API probes. Avoid multiple conflicting clients. Do not finalize dependency strategy until multiple servers, native navigation and DAP are verified.
+Use native platform language/editor, project/SDK, run configuration, test and debug surfaces. gopls supplies semantics, go-codelens-ls augments interface/reference information, Delve supplies DAP. Prefer an existing LSP/DAP implementation rather than rewriting protocols. Native LSP is the leading choice after binary inventory. LSP4IJ is a fallback and a separate DAP candidate. Avoid multiple conflicting clients. Do not finalize dependency strategy until multiple servers, native navigation and DAP are verified.
 
 Resolve toolchain, paths, OS and process context from the project. Prefer NIO/Eel over local File/ProcessBuilder; isolate any experimental platform API. Do not introduce a generic shared runtime before a working vertical slice establishes the contract. Go local must work when Remote Tools is absent.
 
@@ -16,4 +16,4 @@ Probe: remote project root, editor/save, externally changed file, real Linux pro
 
 ## Delivery
 
-Use CI against the exact distribution with pinned checksum, verified product-info/build, Java 25 and locked dependencies when resolvable. Build both plugin ZIPs independently; include required offline dependency bundle and license notices. Platform presence alone is not proof of public or working API. Unit, compile, package and IDE runtime verification remain separate.
+Use CI against the exact distribution with vendor checksum verification (pin digest after first acquisition), verified product-info/build, Java 25 and locked dependencies when resolvable. Build both plugin ZIPs independently; include required offline dependency bundle and license notices. Platform presence alone is not proof of public or working API. Unit, compile, package and IDE runtime verification remain separate.

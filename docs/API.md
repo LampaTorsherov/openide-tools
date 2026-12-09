@@ -1,15 +1,16 @@
 # API contract and references
 
-No target-build API contract has been confirmed yet. The following are research candidates, not existing integrations. See API_AUDIT.md for links and evidence.
+Exact binary inventory confirms class and descriptor presence, not signatures or runtime behavior.
 
-| Area | Candidate | Required check |
+| Area | Target API | Status |
 |---|---|---|
-| SDK | IntelliJ Platform Gradle Plugin `local(...)` | compile/package both plugins against exact OpenIDE SDK |
-| Language | FileType, Language, PSI / bundled Go | detect existing ownership and avoid collisions |
-| LSP | LSP4IJ LanguageServerFactory / LSPCommandAction, or native LSP | two servers, capabilities, edits, native navigation |
-| DAP | LSP4IJ DAP integration, XDebugger | Delve breakpoints and real debug session |
-| Run/Test | ConfigurationType, RunConfiguration, process handler, test framework | native execution, argv and lifecycle |
-| Environment | Eel descriptors, EelApi.exec, NIO/EelFiles | target project and path routing, not local fallbacks |
-| Remote | Eel provider, IJent, NIO/VFS or split frontend/backend | open and save a remote project, external changes, actual remote execution |
+| LSP | `com.intellij.platform.lsp.integrationProvider`, `LspIntegrationProvider`, `ProjectWideLspClientDescriptor` | present; native first |
+| CodeLens | `LspCodeLensCustomizer`, `LspCommandsCustomizer`, `LspCustomization` | present; click and capability isolation unverified |
+| DAP | XDebugger, LSP4IJ DAP candidate | separate decision |
+| Environment | `EelApi`, `EelMachineResolver`, `EelEnvironmentInitializer` | classes and EPs present; resolver experimental |
+| Remote | `IjentDeployer`, `IjentConnectionStrategy`, `IjentSessionProvider`, `IjentNioFileSystemProvider` | present; public access, agent and provider unproven |
+| WSL | `com.intellij.platform.ide.impl.wsl` | bundled alias; real runtime unverified |
 
-Before coding, inspect signatures, plugin/module IDs, EP declarations, annotations and implementation in the pinned source or actual distribution. Document the specific source reference and test result here. Experimental/internal APIs must be isolated and version-gated if used. Do not depend on inaccessible commercial modules.
+P1 directly references only `LspIntegrationProvider` and `EelApi`. Optional class visibility probe uses the plugin classloader without initialization; visibility does not prove that the API is supported or functional. No internal module dependency is declared. Native project, run, test, debug and language APIs remain to be verified.
+
+Upstream SDK: https://plugins.jetbrains.com/docs/intellij/language-server-protocol.html

@@ -58,3 +58,19 @@ Kotlin, Java 25, monorepo and independent plugin artifacts selected as implement
 [lathe-tools](https://github.com/LampaTorsherov/lathe-tools): inspected main README, AGENTS, REQUIREMENTS, ARCHITECTURE, API, API_AUDIT, STATUS, SMOKE_TEST and CHANGELOG pages. Branch and workflow directory listings unavailable. Follow document roles and verification workflow, not platform-specific implementations or historical overrides.
 
 This follow-up supersedes earlier unselected implementation language and repo structure. Gradle/compiler versions and plugin IDs remain unpinned. No builds or tests executed.
+
+## Target binary inventory — 2026-12-09
+
+Source: user's `openide-inventory.json` (not redistributed), build IC-263.7307.200.5, 1517 JARs scanned, zero scan errors.
+
+- `lib/intellij.platform.lsp.jar`: LspIntegrationProvider, LspClientDescriptor, ProjectWideLspClientDescriptor, LspClientManager, LspCodeLensCustomizer, LspCommandsCustomizer.
+- `META-INF/IdeaPlugin.xml` in `lib/intellij.idea.community.customization.jar`: `intellij.platform.lsp` embedded public module; `com.intellij.platform.lsp.integrationProvider` and legacy `serverSupportProvider` declarations.
+- `lib/util-8.jar`: EelApi, EelMachineResolver. `META-INF/Core.analyzer.xml` in core JAR declares `com.intellij.eelEnvironmentInitializer` and `com.intellij.eelAlternativeRootProvider`. Embedded `intellij.platform.eel.impl` (internal) declares `com.intellij.eelMachineResolver`.
+- `lib/intellij.platform.ijent.jar`: IjentApi, IjentDeployer, IjentConnectionStrategy, IjentSessionProvider, IjentChildPtyProcessAdapter, IjentTunnelsApi.
+- `lib/intellij.platform.ijent.community.impl.jar`: IjentNioFileSystemProvider, IjentNioWatchService. Module internal.
+- `lib/intellij.platform.eel.tcp.jar`: TcpEelMachine, TcpEelEnvironmentInitializer, TcpEelMrfsBackend, SshEelConsts. Module internal; not proof of SSH provider.
+- `lib/intellij.libraries.sshj.jar` present; no claim it is publicly exposed. Split-related JARs are not evidence of full usable remote host. TextMate Go syntax is present, dedicated bundled Go plugin not found in bundled plugin list.
+
+Decision: native LSP first; LSP4IJ remains fallback and DAP candidate. EEL/IJent first for remote feasibility. Exact API annotations/signatures and backend still unverified.
+
+Official exact SDK listing: https://openide.ru/download/other/ — build 263.7307.200.5. Linux archive: https://download.openide.ru/263.7307.200.5/openIDE-263.7307.200.5.tar.gz ; checksum same URL + `.sha256`. Direct archive and checksum fetch inaccessible from this environment; CI obtains vendor sidecar and verifies bytes, digest not yet independently pinned. Gradle 9.7.0, Kotlin 2.4.20 and IntelliJ Platform Gradle Plugin 2.20.1 selected pending actual compile. See https://plugins.jetbrains.com/docs/intellij/configuring-gradle.html and https://plugins.jetbrains.com/docs/intellij/using-kotlin.html.

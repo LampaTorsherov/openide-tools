@@ -1,0 +1,35 @@
+name: Build OpenIDE plugins
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.7.0'
+      - name: Acquire exact OpenIDE SDK
+        shell: bash
+        run: bash tools/fetch-sdk.sh
+      - name: Build and check both plugins
+        run: gradle --no-daemon :go-tools:check :remote-tools:check :go-tools:buildPlugin :remote-tools:buildPlugin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-tools
+          path: plugins/go/build/distributions/*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remote-tools
+          path: plugins/remote/build/distributions/*.zip
+          if-no-files-found: error

@@ -21,3 +21,7 @@ All checks pending unless STATUS says otherwise. Test only against delivered art
 ## Subsequent acceptance
 
 Go: toolchain settings and offline behavior, build/run (failure and whitespace/Unicode argv), native tests/subtests/rerun, real debug breakpoints/variables/steps, persistence, stop/restart and no leaked processes. Remote: FS CRUD/conflicts/permissions/symlinks, terminal resize/cwd, Git status/diff/commit, multi-host/local isolation and reconnect without data loss. Combined: all Go analysis/build/test/debug tools execute on target; correct source path mapping. Track UI responsiveness and no EDT blocking. Exact fixtures and step-by-step instructions will be added with each real probe.
+
+## P1 probe actions (after green CI only)
+
+Install each inner plugin ZIP from Settings → Plugins → Install Plugin from Disk; restart. Tools → Go Tools: Platform Probe and Tools → Remote Tools: Platform Probe. Expected: target build and readable class-visibility report. Go public API should link; IJent optional visibility is evidence, not an acceptance requirement. Return screenshots of both reports. Uninstall either and repeat the other. No gopls or SSH operation is expected in P1.
