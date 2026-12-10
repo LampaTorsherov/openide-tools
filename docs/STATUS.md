@@ -52,3 +52,7 @@ Baseline: retained dev.6 source + user-applied `openide-tools-dev6-audit.patch`;
 | Remaining scope | Profiling/coverage, full GoLand-style pages, menu/action and editor parity, full refactoring UI, migration, multiple SDKs, GOPATH and workspace UI remain open. Requirements are not deleted. |
 
 Local validation: standalone Kotlin indentation checks passed; dependency-free Go fixture build and tests checked separately. Full adapter test task and Kotlin/IDE integration require CI target SDK. Do not equate source/patch checks with compile, plugin installation or runtime acceptance.
+
+## Go 0.2.0-dev.2 — compilation correction
+
+CI log `logs_131150445726.zip`: dev.1 failed in Go compileKotlin, nine error messages; Remote compileKotlin completed. Missing Test Runner classpath (four errors), nullable HighlightSeverity, nullable SDK, Kotlin property override, explicit ModuleManager getter and missing ProjectUtilKt extension import. dev.2 declares the existing Test Runner plugin in Gradle and plugin.xml and corrects signatures without removing functionality. Patch baseline is retained dev.1 source ZIP; no exact SDK compile or runtime acceptance performed locally.

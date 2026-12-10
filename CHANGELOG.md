@@ -1,3 +1,10 @@
+## 0.2.0-dev.2 — Go candidate compile fix (sources)
+
+- dev.1 failed at `:go-tools:compileKotlin` in the supplied CI log; Remote Kotlin compilation completed.
+- Add the existing bundled Test Runner plugin to Gradle and plugin.xml dependencies (SDK 263 separates it from the core). Preserve native SM test tree.
+- Align nullable LSP diagnostic severity and module SDK, Kotlin project opener property, module model getter and OpenProjectOptions conversion import with target API.
+- Extend exact SDK signature audit for project model and diagnostics; no new user-side probes. Exact compile/runtime remain pending. Remote Tools unchanged.
+
 # Go 0.2.0-dev.1 — feature source candidate (2026-12-10)
 
 - Dedicated Go SDK/module and fresh-root project opener, no global Java toggles; legacy `.idea` left untouched.

@@ -5,6 +5,7 @@
     <description>Go-only local project model, native gopls editor integration and Go execution. Offline-friendly; no automatic installations.</description>
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lsp</depends>
+    <depends>com.intellij.platform.testRunner</depends>
     <extensions defaultExtensionNs="com.intellij.platform.lsp">
         <integrationProvider implementation="io.github.lampatorsherov.openide.tools.go.GoLspIntegrationProvider"/>
     </extensions>

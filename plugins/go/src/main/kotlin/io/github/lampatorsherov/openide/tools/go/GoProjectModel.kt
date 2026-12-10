@@ -1,6 +1,7 @@
 package io.github.lampatorsherov.openide.tools.go
 
 import com.intellij.ide.impl.OpenProjectTask
+import com.intellij.ide.impl.toOpenProjectTask
 import com.intellij.ide.util.projectWizard.ModuleBuilder
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.WriteAction
@@ -48,7 +49,7 @@ class GoModuleType : ModuleType<GoModuleBuilder>(GO_MODULE) {
     override fun getName() = "Go"
     override fun getDescription() = "Go project (Go modules and CGO)"
     override fun getNodeIcon(isOpened: Boolean): Icon = AllIcons.Nodes.Module
-    override fun isValidSdk(module: com.intellij.openapi.module.Module, sdk: Sdk) = sdk.sdkType is GoSdkType
+    override fun isValidSdk(module: com.intellij.openapi.module.Module, sdk: Sdk?) = sdk?.sdkType is GoSdkType
 }
 
 class GoModuleBuilder : ModuleBuilder() {
@@ -87,7 +88,7 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
             (dir.findChild("go.mod") != null || dir.findChild("go.work") != null)
     } == true
     private fun root(file: VirtualFile): VirtualFile? = if (file.isDirectory) file else if (file.name in setOf("go.mod", "go.work")) file.parent else null
-    override fun isStrongProjectInfoHolder() = true
+    override val isStrongProjectInfoHolder: Boolean get() = true
     override fun lookForProjectsInDirectory() = false
     override fun isProjectFile(file: VirtualFile) = !file.isDirectory && file.name in setOf("go.mod", "go.work") && canOpenProject(file)
     override suspend fun openProjectAsync(virtualFile: VirtualFile, projectToClose: Project?, forceOpenInNewFrame: Boolean): Project? {
@@ -105,7 +106,7 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
                     WriteAction.run<RuntimeException> {
                         val sdk = selectGoSdk()
                         ProjectRootManager.getInstance(project).projectSdk = sdk
-                        val modules = ModuleManager.getInstance(project).modifiableModel
+                        val modules = ModuleManager.getInstance(project).getModifiableModel()
                         var modulesCommitted = false
                         try {
                             val module = modules.newModule(path.resolve(".idea/go-tools.iml").toString(), GO_MODULE)

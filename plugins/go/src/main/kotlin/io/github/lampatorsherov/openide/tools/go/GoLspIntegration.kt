@@ -101,7 +101,7 @@ internal class GoLspDescriptor(project: Project, private val executable: String)
             override fun isClassLikeSymbol(kind: SymbolKind) = kind in setOf(SymbolKind.Interface, SymbolKind.Struct, SymbolKind.Class)
         }
         override val diagnosticsCustomizer = object : LspDiagnosticsSupport() {
-            override fun getHighlightSeverity(diagnostic: Diagnostic): HighlightSeverity =
+            override fun getHighlightSeverity(diagnostic: Diagnostic): HighlightSeverity? =
                 if (diagnostic.severity == DiagnosticSeverity.Error) HighlightSeverity.ERROR else super.getHighlightSeverity(diagnostic)
             override fun getSpecialHighlightType(diagnostic: Diagnostic): ProblemHighlightType? =
                 if (diagnostic.severity == DiagnosticSeverity.Error) ProblemHighlightType.ERROR else super.getSpecialHighlightType(diagnostic)

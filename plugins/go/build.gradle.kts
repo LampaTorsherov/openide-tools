@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "io.github.lampatorsherov.openide.tools"
-version = "0.2.0-dev.1"
+version = "0.2.0-dev.2"
 
 val sdkHome = providers.gradleProperty("openideHome")
     .orElse(providers.environmentVariable("OPENIDE_HOME"))
@@ -23,7 +23,10 @@ repositories {
 }
 
 dependencies {
-    intellijPlatform { local(sdk.absolutePath) }
+    intellijPlatform {
+        local(sdk.absolutePath)
+        bundledPlugin("com.intellij.platform.testRunner")
+    }
 }
 
 kotlin { jvmToolchain(25) }
