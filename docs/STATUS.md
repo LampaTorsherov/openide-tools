@@ -56,3 +56,7 @@ Local validation: standalone Kotlin indentation checks passed; dependency-free G
 ## Go 0.2.0-dev.2 — compilation correction
 
 CI log `logs_131150445726.zip`: dev.1 failed in Go compileKotlin, nine error messages; Remote compileKotlin completed. Missing Test Runner classpath (four errors), nullable HighlightSeverity, nullable SDK, Kotlin property override, explicit ModuleManager getter and missing ProjectUtilKt extension import. dev.2 declares the existing Test Runner plugin in Gradle and plugin.xml and corrects signatures without removing functionality. Patch baseline is retained dev.1 source ZIP; no exact SDK compile or runtime acceptance performed locally.
+
+## Go 0.2.0-dev.3 — standalone check runtime correction
+
+CI log `logs_131154626877.zip`: both plugins compiled, Go test classes compiled and searchable options generation completed. Remote `buildPlugin` completed. Go `goProductChecks` failed before assertions with `NoClassDefFoundError: kotlin/jvm/internal/Intrinsics`. The project deliberately disables automatic Kotlin stdlib dependencies; standalone JavaExec lacks the IDE launcher runtime. Add testRuntimeOnly Kotlin stdlib and the target SDK Gson JAR (used by GoTestEvents), without adding production dependencies or disabling tests. No product implementation changes. Full CI and IDE acceptance still pending; baseline reconstructed from retained dev.1 ZIP plus dev.2 patch.

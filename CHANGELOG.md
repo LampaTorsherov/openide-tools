@@ -1,3 +1,9 @@
+## 0.2.0-dev.3 — Standalone check runtime fix (sources)
+
+- dev.2 compiled both plugins and Go test classes; searchable options generation completed. CI failed in `:go-tools:goProductChecks` before assertions with `NoClassDefFoundError: kotlin/jvm/internal/Intrinsics`.
+- Supply Kotlin stdlib and the SDK Gson library on the test-only runtime classpath. Keep the product adapter checks enabled and leave production dependencies and Remote Tools unchanged.
+- Full check/build and product runtime acceptance remain pending.
+
 ## 0.2.0-dev.2 — Go candidate compile fix (sources)
 
 - dev.1 failed at `:go-tools:compileKotlin` in the supplied CI log; Remote Kotlin compilation completed.

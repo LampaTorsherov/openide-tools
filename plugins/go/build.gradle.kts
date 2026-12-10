@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "io.github.lampatorsherov.openide.tools"
-version = "0.2.0-dev.2"
+version = "0.2.0-dev.3"
 
 val sdkHome = providers.gradleProperty("openideHome")
     .orElse(providers.environmentVariable("OPENIDE_HOME"))
@@ -23,6 +23,10 @@ repositories {
 }
 
 dependencies {
+    // Standalone JavaExec checks do not inherit the IDE launcher runtime.
+    // These are test-only; the installed plugin uses the platform's libraries.
+    testRuntimeOnly(kotlin("stdlib"))
+    testRuntimeOnly(files(sdk.resolve("lib/intellij.libraries.gson.jar")))
     intellijPlatform {
         local(sdk.absolutePath)
         bundledPlugin("com.intellij.platform.testRunner")
