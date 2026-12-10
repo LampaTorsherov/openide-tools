@@ -1,3 +1,12 @@
+## 0.2.0-dev.12 — Comment indentation and decoration stability (sources)
+
+- dev.11 acceptance (submitted using the dev.9 form): 29 PASS / 2 FAIL; Ctrl+F9 and build-only pass, toolbar hammer and Run-menu action absent. Preserve the accepted editor colors, execution, project model, test hierarchy and independent feature settings.
+- Register a Go-only native multi-language commenter with indented line comments. Do not alter global TextMate settings or replace the comment shortcut.
+- Retain bounded, range-anchored Code Vision snapshots while the document is being edited; reject stale navigation, reconcile existing gutter highlighters instead of clearing them on each change. Keep the existing debounce, shared gopls session and concurrency limit. Native LSP parameter/type hints have their own lifecycle; their flicker is not yet isolated.
+- Try the Run menu anchor `editRunConfigurations` and `MainToolbarCenter`; add a Tools menu fallback. No change to build execution or global toolbar customization.
+- Backlog: theme-aware `go.mod`/`go.sum` highlighting and expandable nesting of `go.sum` below `go.mod` in Project View; not implemented here.
+- Source-only candidate; exact SDK compilation and runtime acceptance pending. Remote and CI unchanged.
+
 ## 0.2.0-dev.11 — Nullable highlighter compile fix (sources)
 
 - dev.10 CI failed in `GoEditorColors.kt`: the target SDK returns a nullable syntax highlighter. Guard optional lexical probing and retain normalization of default language keys even if no highlighter exists.

@@ -6,6 +6,8 @@ object GoIndentChecks {
         check(GoIndent.afterEnter("\tif true {", "") == "\t\t")
         check(GoIndent.afterEnter("\tprintln(x)", "") == "\t")
         check(GoIndent.afterEnter("\t// {", "") == "\t")
+        check(GoIndent.afterEnter("\t\t// b := 1", "") == "\t\t")
+        check(GoIndent.afterEnter("\t// a := 0", "") == "\t")
         check(GoIndent.afterEnter("func f() {", "}") == "")
         check(GoIndent.splitBlock("func f() {", "}") == ("\t" to ""))
         check(GoIndent.splitBlock("\tif true {", "  } else {") == ("\t\t" to "\t"))

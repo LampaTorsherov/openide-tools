@@ -78,11 +78,11 @@ internal object GoVisionQueries {
         else popup.show(RelativePoint(editor.contentComponent, editor.offsetToXY(offset.coerceIn(0, editor.document.textLength))))
     }
 
-    fun entries(editor: Editor, kind: GoLensKind, result: Result): List<Pair<TextRange, CodeVisionEntry>> {
+    fun entries(editor: Editor, kind: GoLensKind, result: Result, positions: List<Pair<Hit, Int>>): List<Pair<TextRange, CodeVisionEntry>> {
         val project = editor.project ?: return emptyList()
         val client = result.client ?: return emptyList()
-        if (editor.isDisposed || project.isDisposed || editor.document.modificationStamp != result.view.stamp) return emptyList()
-        return result.hits.map { hit ->
+        if (editor.isDisposed || project.isDisposed) return emptyList()
+        return positions.map { (hit, offset) ->
             val count = hit.targets.size
             val title = when {
                 kind == GoLensKind.USAGES -> "$count usage${if (count == 1) "" else "s"}"
@@ -91,10 +91,10 @@ internal object GoVisionQueries {
             }
             val entry = ClickableTextCodeVisionEntry(title, kind.providerId, { mouse, ed ->
                 if (!ed.isDisposed && ed.document.modificationStamp == result.view.stamp) {
-                    showTargets(project, ed, client, hit.targets, title, mouse, hit.offset)
+                    showTargets(project, ed, client, hit.targets, title, mouse, offset)
                 }
-            }, null, title, title, emptyList())
-            TextRange(hit.offset, hit.offset) to entry
+            }, null, title, if (editor.document.modificationStamp == result.view.stamp) title else "$title (updating)", emptyList())
+            TextRange(offset, offset) to entry
         }
     }
 
@@ -110,7 +110,7 @@ internal object GoVisionQueries {
             .singleOrNull { it.state.toString().equals("Running", true) } ?: return empty()
         val document = editor.document
         val identifier = client.getDocumentIdentifier(file)
-        val symbols = client.sendRequestSync(500) { it.textDocumentService.documentSymbol(DocumentSymbolParams(identifier)) } ?: return empty(client)
+        val symbols = client.sendRequestSync(500) { it.textDocumentService.documentSymbol(DocumentSymbolParams(identifier)) } ?: return empty()
         val positions = ArrayList<Declaration>()
         val typeKinds = setOf(SymbolKind.Interface, SymbolKind.Struct, SymbolKind.Class, SymbolKind.Enum,
             SymbolKind.Number, SymbolKind.String, SymbolKind.Boolean, SymbolKind.Array, SymbolKind.Object)

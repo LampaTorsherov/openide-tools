@@ -100,3 +100,12 @@ Dev.9 CI passed, but product acceptance stopped after typing latency, disappeari
 ## Go 0.2.0-dev.11 — compile correction
 
 CI log `logs_131267189430.zip`: `:go-tools:compileKotlin` failed at `GoEditorColors.kt:24:32` and `:29:40` because `SyntaxHighlighterFactory.getSyntaxHighlighter(...)` returns `SyntaxHighlighter?`. Use a null-safe optional lexical probe, retaining default-key normalization without a highlighter. No changes to execution, Code Vision, tests, CI or Remote Tools. Exact SDK compilation and dev.10 regression acceptance remain pending.
+
+
+## Go 0.2.0-dev.11 acceptance / dev.12 corrections
+
+The user submitted the prior dev.9 form after installing the dev.11 compile correction: 29 PASS, 2 FAIL, no skips. All six configuration/appearance checks, four editor checks, eleven Code Vision/gutter checks, five execution checks and three stability checks passed. Build toolbar and Run menu failed; Ctrl+F9 and build without running passed. User reports good responsiveness, convenient paired-brace Enter, correct literal colors. New issues: Ctrl+/ comments start at column zero and subsequent indentation is lost; inlays/gutter blink during typing. Screenshot confirms the column-zero layout, not the precise source of all inlay flicker.
+
+Dev.12 candidate: use the installed SDK descriptor's `com.intellij.multiLangCommenter` EP (the existing TextMate provider also uses it), with a Go-only native `IndentedCommenter` implementation. The exact IndentedCommenter signature still needs SDK compilation. Preserve Code Vision display snapshots via bounded document range markers while refreshing, drop invalid/renamed anchors, block stale navigation and reuse matching gutter highlighters. Actual native parameter/type inlay flicker is not proven fixed; no change to LSP inlay customization. Change Build action placement using `editRunConfigurations` anchor seen in the SDK audit and the upstream MainToolbarCenter group, and add Tools fallback; toolbar/menu visibility is unverified. No changes to working Go color handling, Run/Test execution, project model, CI or Remote. Full Debug, coverage, profiling, Ctrl-hover, Build Tool Window, Rebuild and the remaining approved scope remain open.
+
+Backlog addition approved by user: proper `go.mod` / `go.sum` highlighting and expandable `go.sum` child under `go.mod` in Project View. Deferred from this corrective patch; see REQUIREMENTS.

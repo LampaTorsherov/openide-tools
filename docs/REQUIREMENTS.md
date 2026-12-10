@@ -55,3 +55,10 @@ Product acceptance UX refinements: discovered executable paths are visibly popul
 ## Acceptance follow-up (dev.10)
 
 Usages and implementation counts must be separately configurable in native Inlay Hints / Code Vision; gutter remains independent and uses the same gopls results. No typing-path corrective highlighter loop or synchronous RPC. Enter between paired braces must create an indented body and move the closing brace to its own line. No loss of run configuration functionality. Built-in styles are driven by semantic tokens, not spelling alone.
+
+
+## Go module metadata UX backlog (dev.12)
+
+- Add native theme-aware lexical highlighting and configurable Go color attributes for `go.mod` and `go.sum`. Distinguish directives, module paths, versions, checksum fields, comments and punctuation where applicable. Keep gopls authoritative for diagnostics and semantics; no duplicate dependency analysis.
+- In Project View, nest sibling `go.sum` under `go.mod` as an expandable child, matching GoLand. Both files remain directly editable/searchable; no actual filesystem move. Handle missing siblings and multiple modules independently. Apply analogous `go.work.sum` under `go.work` if the platform permits, as a consistency refinement.
+- Not implemented in dev.12; schedule with the Go editor and project-view UX work.

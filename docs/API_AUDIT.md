@@ -152,3 +152,8 @@ Dev.6 candidate: retained SDK audit confirms ClickableTextCodeVisionEntry callba
 ## dev.10 API follow-up
 
 Candidate APIs CodeVisionHost.invalidateProvider/LensInvalidateSignal and EditorEx.createBoundColorSchemeDelegate/setColorsScheme are documented in upstream IntelliJ sources/YouTrack; exact SDK compatibility is not established by this source-only review. Do not mark runtime success before CI and acceptance. Restore default LSP capability negotiation rather than forcing hierarchical symbols.
+
+
+### dev.12 editor stability and comment adapter
+
+`openide-inventory.json` identifies the `com.intellij.multiLangCommenter` EP and the bundled TextMate implementation. Historical open IntelliJ `MultipleLangCommentProvider` and `IndentedCommenter` contracts document the file-specific provider and forcing indentation; the exact SDK method signatures are not included in the old audit, so compile verification is required. The Run-menu `editRunConfigurations` anchor is observed in target XDebugger registrations; MainToolbarCenter is an upstream action group and not confirmed visible in this product. `Document.createRangeMarker`, `MarkupModel.addRangeHighlighter` and exact-range anchors are used to keep display state distinct from fresh LSP query state. Existing native LSP hints are not replaced.

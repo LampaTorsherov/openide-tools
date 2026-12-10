@@ -10,6 +10,7 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.editor.RangeMarker
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
 import com.intellij.openapi.editor.event.EditorFactoryEvent
@@ -17,6 +18,7 @@ import com.intellij.openapi.editor.event.EditorFactoryListener
 import com.intellij.openapi.editor.event.VisibleAreaListener
 import com.intellij.openapi.editor.markup.GutterIconRenderer
 import com.intellij.openapi.editor.markup.HighlighterLayer
+import com.intellij.openapi.editor.markup.HighlighterTargetArea
 import com.intellij.openapi.editor.markup.RangeHighlighter
 import com.intellij.openapi.editor.markup.TextAttributes
 import com.intellij.openapi.fileEditor.FileDocumentManager
@@ -70,9 +72,12 @@ class GoEditorDecorations : EditorFactoryListener {
         internal fun entries(editor: Editor, view: GoCodeVision.View, kind: GoLensKind): List<Pair<TextRange, CodeVisionEntry>> {
             if (!supported(editor)) return emptyList()
             val state = editor.getUserData(stateKey)
-            state?.cached(view, kind)?.let { return GoVisionQueries.entries(editor, kind, it) }
-            ApplicationManager.getApplication().invokeLater { if (!editor.isDisposed) install(editor)?.request(view, kind) }
-            return emptyList()
+            if (state?.cached(view, kind) == null) {
+                ApplicationManager.getApplication().invokeLater { if (!editor.isDisposed) install(editor)?.request(view, kind) }
+            }
+            // Never replace a valid visible snapshot with an empty list just because
+            // the document changed. Anchors follow edits; stale targets cannot navigate.
+            return state?.displayEntries(kind).orEmpty()
         }
         private fun invalidate(project: Project, kinds: Collection<GoLensKind>) {
             if (!project.isDisposed && kinds.isNotEmpty()) {
@@ -93,8 +98,12 @@ class GoEditorDecorations : EditorFactoryListener {
         private var ready = false
         private var invalidatePending = false
         private val pending = linkedSetOf<GoLensKind>()
-        private var published: GoVisionQueries.Result? = null
-        private val markers = ArrayList<RangeHighlighter>()
+        private data class AnchoredHit(val hit: GoVisionQueries.Hit, val range: RangeMarker, val text: String, val prefix: String)
+        private data class Display(val result: GoVisionQueries.Result, val hits: List<AnchoredHit>)
+        private class Marker(val highlighter: RangeHighlighter, val text: String, val prefix: String, var hit: GoVisionQueries.Hit,
+                             var result: GoVisionQueries.Result)
+        @Volatile private var displays: Map<GoLensKind, Display> = emptyMap()
+        private val markers = ArrayList<Marker>()
         private val scroll = VisibleAreaListener { event ->
             if (event.oldRectangle?.y != event.newRectangle.y || event.oldRectangle?.height != event.newRectangle.height) changed(false)
         }
@@ -104,7 +113,7 @@ class GoEditorDecorations : EditorFactoryListener {
                 else {
                     generation++
                     alarm.cancelAllRequests(); pending.clear(); ready = false
-                    view = null; cache = emptyMap(); clearMarkers()
+                    view = null; cache = emptyMap(); clearDisplays(); clearMarkers()
                 }
             }
         }
@@ -120,13 +129,47 @@ class GoEditorDecorations : EditorFactoryListener {
         }
         private fun active() = !closed && !editor.isDisposed && editor.project?.isDisposed == false && editor.contentComponent.isShowing
         fun cached(view: GoCodeVision.View, kind: GoLensKind): GoVisionQueries.Result? = cache[kind]?.takeIf { it.view.covers(view) }
+        // Bounded lexical identity check only; declarations themselves come from gopls.
+        private fun anchorOffset(range: RangeMarker, text: String, prefix: String): Int? {
+            if (!range.isValid) return null
+            val start = range.startOffset
+            val end = range.endOffset
+            return start.takeIf { start >= 0 && end <= editor.document.textLength && end - start == text.length &&
+                GoDecorationAnchor.matches(editor.document.charsSequence, start, text) &&
+                GoDecorationAnchor.prefixAt(editor.document.charsSequence, start) == prefix }
+        }
+        fun displayEntries(kind: GoLensKind): List<Pair<TextRange, CodeVisionEntry>> {
+            val snapshot = displays[kind] ?: return emptyList()
+            return com.intellij.openapi.application.ReadAction.compute<List<Pair<TextRange, CodeVisionEntry>>, RuntimeException> {
+                if (closed || editor.isDisposed) emptyList() else GoVisionQueries.entries(editor, kind, snapshot.result,
+                    snapshot.hits.mapNotNull { anchor ->
+                        anchorOffset(anchor.range, anchor.text, anchor.prefix)?.let { anchor.hit to it }
+                    })
+            }
+        }
+        private fun clearDisplays() {
+            val old = displays; displays = emptyMap()
+            old.values.forEach { display -> display.hits.forEach { it.range.dispose() } }
+        }
+        private fun publishDisplay(kind: GoLensKind, result: GoVisionQueries.Result) {
+            val document = editor.document
+            val anchors = result.hits.mapNotNull { hit ->
+                val text = GoDecorationAnchor.textAt(document.charsSequence, hit.offset) ?: return@mapNotNull null
+                val prefix = GoDecorationAnchor.prefixAt(document.charsSequence, hit.offset) ?: return@mapNotNull null
+                AnchoredHit(hit, document.createRangeMarker(hit.offset, hit.offset + text.length), text, prefix)
+            }
+            val previous = displays[kind]
+            displays = displays + (kind to Display(result, anchors))
+            previous?.hits?.forEach { it.range.dispose() }
+        }
         fun changed(force: Boolean) {
             if (!active()) return
             val current = GoCodeVision.capture(editor)
             if (!force && view?.covers(current) == true) return
-            val old = view
             view = current.copy(first = (current.first - 16).coerceAtLeast(0), last = current.last + 16); generation++; cache = emptyMap(); pending.clear()
-            if (force || old?.stamp != current.stamp || !ProbeSettings.enabled("markers")) clearMarkers()
+            if (force) clearDisplays()
+            if (force || !ProbeSettings.enabled("markers")) clearMarkers()
+            else pruneMarkers()
             if (ProbeSettings.enabled("markers")) pending.add(GoLensKind.IMPLEMENTATIONS)
             invalidatePending = true
             schedule()
@@ -177,11 +220,12 @@ class GoEditorDecorations : EditorFactoryListener {
                     ApplicationManager.getApplication().invokeLater {
                         running = false; runningKinds = emptySet()
                         if (active() && generation == ticket && view == requested && editor.document.modificationStamp == requested.stamp) {
-                            // Even a failed attempt is an empty snapshot for this view, never
-                            // a zero usage count. Avoid retry/invalidate loops on a timeout.
+                            // A failed attempt is cached to avoid retry/invalidate loops,
+                            // but is not an authoritative empty display snapshot.
                             val attempts = kinds.associateWith { result[it] ?: GoVisionQueries.Result(requested, null, emptyList()) }
+                            attempts.forEach { (kind, snapshot) -> if (snapshot.client != null) publishDisplay(kind, snapshot) }
                             cache = cache + attempts
-                            attempts[GoLensKind.IMPLEMENTATIONS]?.let(::publishMarkers)
+                            attempts[GoLensKind.IMPLEMENTATIONS]?.takeIf { it.client != null }?.let(::publishMarkers)
                             editor.project?.let { invalidate(it, kinds) }
                         }
                         drain()
@@ -189,37 +233,61 @@ class GoEditorDecorations : EditorFactoryListener {
                 }
             }
         }
+        private fun removeMarker(marker: Marker) {
+            if (!editor.isDisposed && marker.highlighter.isValid) editor.markupModel.removeHighlighter(marker.highlighter)
+        }
         private fun clearMarkers() {
-            if (!editor.isDisposed) markers.filter { it.isValid }.forEach { editor.markupModel.removeHighlighter(it) }
-            markers.clear(); published = null
+            markers.forEach(::removeMarker); markers.clear()
+        }
+        private fun pruneMarkers() {
+            val iterator = markers.iterator()
+            while (iterator.hasNext()) {
+                val marker = iterator.next()
+                if (anchorOffset(marker.highlighter, marker.text, marker.prefix) == null) { removeMarker(marker); iterator.remove() }
+            }
         }
         private fun publishMarkers(result: GoVisionQueries.Result) {
             if (!ProbeSettings.enabled("markers") || editor.isDisposed || result.client == null) { clearMarkers(); return }
-            if (published == result) return
-            clearMarkers()
             val project = editor.project ?: return
-            val client = result.client
-            for (hit in result.hits.filter { it.line in 0 until editor.document.lineCount }) {
-                val highlighter = editor.markupModel.addLineHighlighter(hit.line, HighlighterLayer.ADDITIONAL_SYNTAX, null as TextAttributes?)
+            pruneMarkers()
+            val remaining = markers.toMutableList()
+            val next = ArrayList<Marker>()
+            for (hit in result.hits) {
+                val text = GoDecorationAnchor.textAt(editor.document.charsSequence, hit.offset) ?: continue
+                val prefix = GoDecorationAnchor.prefixAt(editor.document.charsSequence, hit.offset) ?: continue
+                val existing = remaining.firstOrNull { it.highlighter.startOffset == hit.offset &&
+                    it.text == text && it.prefix == prefix && it.hit.forward == hit.forward }
+                if (existing != null) {
+                    // Keep the installed highlighter/renderer. Only replace its semantic snapshot.
+                    remaining.remove(existing); existing.hit = hit; existing.result = result; next.add(existing)
+                    continue
+                }
+                val highlighter = editor.markupModel.addRangeHighlighter(hit.offset, hit.offset + text.length,
+                    HighlighterLayer.ADDITIONAL_SYNTAX, null as TextAttributes?, HighlighterTargetArea.EXACT_RANGE)
+                val marker = Marker(highlighter, text, prefix, hit, result)
                 highlighter.gutterIconRenderer = object : GutterIconRenderer() {
-                    override fun getIcon() = if (hit.forward) AllIcons.Gutter.ImplementedMethod else AllIcons.Gutter.ImplementingMethod
-                    override fun getTooltipText() = if (hit.forward) "Go implementations (${hit.targets.size})" else "Implemented Go interfaces (${hit.targets.size})"
+                    override fun getIcon() = if (marker.hit.forward) AllIcons.Gutter.ImplementedMethod else AllIcons.Gutter.ImplementingMethod
+                    override fun getTooltipText() = if (marker.hit.forward) "Go implementations (${marker.hit.targets.size})" else "Implemented Go interfaces (${marker.hit.targets.size})"
                     override fun isNavigateAction() = true
                     override fun getClickAction() = object : DumbAwareAction() {
                         override fun actionPerformed(e: AnActionEvent) {
-                            if (editor.isDisposed || editor.document.modificationStamp != result.view.stamp) return
-                            GoVisionQueries.showTargets(project, editor, client, hit.targets, if (hit.forward) "Go implementations" else "Implemented Go interfaces", e.inputEvent as? MouseEvent, hit.offset)
+                            val snapshot = marker.result
+                            val client = snapshot.client ?: return
+                            if (editor.isDisposed || editor.document.modificationStamp != snapshot.view.stamp || !marker.highlighter.isValid) return
+                            val current = marker.hit
+                            GoVisionQueries.showTargets(project, editor, client, current.targets, if (current.forward) "Go implementations" else "Implemented Go interfaces", e.inputEvent as? MouseEvent, marker.highlighter.startOffset)
                         }
                     }
                     override fun equals(other: Any?) = this === other
                     override fun hashCode() = System.identityHashCode(this)
                 }
-                markers.add(highlighter)
+                next.add(marker)
             }
-            published = result
+            remaining.forEach(::removeMarker)
+            markers.clear(); markers.addAll(next)
         }
         override fun dispose() {
-            closed = true; generation++; cache = emptyMap(); pending.clear()
+            closed = true; generation++; cache = emptyMap(); pending.clear(); clearDisplays()
             if (!editor.isDisposed) {
                 editor.contentComponent.removeHierarchyListener(visibility)
                 editor.scrollingModel.removeVisibleAreaListener(scroll)

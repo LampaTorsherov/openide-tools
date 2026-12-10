@@ -110,3 +110,8 @@ Use the existing test project and green CI plugin ZIP; do not repeat the dev.7 a
 2. In Editor > Inlay Hints > Code Vision independently enable Go usages and Go implementations; toggle gutter in Go settings. Verify each combination, including interface methods and reverse relations. Edit a declaration and scroll; no sustained request loops or typing lag.
 3. Type numeric/boolean literals; check no temporary italic, and inspect built-in types. Verify error underline. Enter between paired braces in an empty function and a nested block; caret is on indented body line, closing brace on its own line.
 4. Check ordinary Run and Test, nested subtests, no JVM indexing. Theme switching and exact toolbar placement remain unconfirmed until runtime.
+
+
+### dev.12 targeted acceptance
+
+Install green CI Go plugin only; keep current fixture and configuration. Ctrl+/ a nested line at one and two tabs, undo/uncomment and confirm original indentation, press Enter after the commented line, check the following statement remains in the same block. Also select multiple nested lines, comment and uncomment, verify round-trip. Keep usages, implementations, gutter and native parameter/type inlays visible, type within an unrelated function and pause: unchanged declarations should not blink, shifted anchors should follow lines, counts should refresh, no stale navigation, no typing delay. Rename/delete one declaration and verify outdated labels/markers are removed. Check separate toggles as in dev.11 if needed; note separately whether ordinary gopls parameter/type hints still blink. Check Build Go Project in Run, main toolbar and Tools fallback; Ctrl+F9/build-only must still work. Do not repeat the full checklist or engineering diagnostics.
