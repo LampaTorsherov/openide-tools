@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "io.github.lampatorsherov.openide.tools"
-version = "0.2.0-dev.3"
+version = "0.2.0-dev.4"
 
 val sdkHome = providers.gradleProperty("openideHome")
     .orElse(providers.environmentVariable("OPENIDE_HOME"))
@@ -23,10 +23,6 @@ repositories {
 }
 
 dependencies {
-    // Standalone JavaExec checks do not inherit the IDE launcher runtime.
-    // These are test-only; the installed plugin uses the platform's libraries.
-    testRuntimeOnly(kotlin("stdlib"))
-    testRuntimeOnly(files(sdk.resolve("lib/intellij.libraries.gson.jar")))
     intellijPlatform {
         local(sdk.absolutePath)
         bundledPlugin("com.intellij.platform.testRunner")
@@ -44,9 +40,23 @@ intellijPlatform {
     }
 }
 
-val goProductChecks by tasks.registering(JavaExec::class) {
-    dependsOn(tasks.testClasses)
-    classpath = sourceSets.test.get().runtimeClasspath
+// These executable checks are not JUnit tests. Keep them out of src/test so
+// Gradle's Test task retains its normal fail-on-no-discovered-tests behavior.
+val productChecks = kotlin.target.compilations.create("productChecks") {
+    associateWith(kotlin.target.compilations.getByName("main"))
+}
+
+dependencies {
+    // The standalone launcher does not inherit the IDE runtime libraries.
+    add(productChecks.defaultSourceSet.runtimeOnlyConfigurationName, kotlin("stdlib"))
+    add(productChecks.defaultSourceSet.runtimeOnlyConfigurationName,
+        files(sdk.resolve("lib/intellij.libraries.gson.jar")))
+}
+
+val goProductChecks = tasks.register<JavaExec>("goProductChecks") {
+    dependsOn(productChecks.compileTaskProvider)
+    classpath = files(productChecks.output.allOutputs,
+        sourceSets.main.get().output, productChecks.runtimeDependencyFiles)
     mainClass.set("io.github.lampatorsherov.openide.tools.go.GoProductChecks")
 }
 tasks.check { dependsOn(goProductChecks) }

@@ -1,3 +1,9 @@
+## 0.2.0-dev.4 — Standalone check source-set fix (sources)
+
+- dev.3 compiled both plugins and passed `goProductChecks` (indentation and test-event adapter). CI then failed in the ordinary `test` task: the standalone main classes are not JUnit tests.
+- Move those unchanged checks to a dedicated associated Kotlin compilation; keep their test-only runtime dependencies and mandatory `check` dependency. The normal Gradle test discovery guard stays enabled. No plugin implementation or Remote Tools changes.
+- Full CI and IDE acceptance still pending.
+
 ## 0.2.0-dev.3 — Standalone check runtime fix (sources)
 
 - dev.2 compiled both plugins and Go test classes; searchable options generation completed. CI failed in `:go-tools:goProductChecks` before assertions with `NoClassDefFoundError: kotlin/jvm/internal/Intrinsics`.
