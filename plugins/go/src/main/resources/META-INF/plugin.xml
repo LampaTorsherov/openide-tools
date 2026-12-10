@@ -13,6 +13,11 @@
         <applicationConfigurable groupId="root" id="openide.tools.go" displayName="Go" instance="io.github.lampatorsherov.openide.tools.go.GoProbeConfigurable"/>
         <projectConfigurable id="openide.tools.go.project" parentId="openide.tools.go" displayName="Project gopls" instance="io.github.lampatorsherov.openide.tools.go.GoProjectConfigurable"/>
         <colorSettingsPage implementation="io.github.lampatorsherov.openide.tools.go.GoColorSettingsPage"/>
+        <colorSettingsPage implementation="io.github.lampatorsherov.openide.tools.go.GoManifestColorSettingsPage"/>
+        <fileType name="OpenIDE Go Manifest" language="OpenIDEGoManifest" implementationClass="io.github.lampatorsherov.openide.tools.go.GoManifestFileType" fieldName="INSTANCE" fileNames="go.mod;go.sum;go.work;go.work.sum"/>
+        <lang.parserDefinition language="OpenIDEGoManifest" implementationClass="io.github.lampatorsherov.openide.tools.go.GoManifestParserDefinition"/>
+        <lang.syntaxHighlighterFactory language="OpenIDEGoManifest" implementationClass="io.github.lampatorsherov.openide.tools.go.GoManifestHighlighterFactory"/>
+        <projectViewNestingRulesProvider implementation="io.github.lampatorsherov.openide.tools.go.GoManifestNesting"/>
         <fileIconProvider implementation="io.github.lampatorsherov.openide.tools.go.GoFileIconProvider" order="first"/>
         <notificationGroup id="OpenIDE Go Tools" displayType="BALLOON"/>
         <postStartupActivity implementation="io.github.lampatorsherov.openide.tools.go.GoSdkStartupActivity"/>
@@ -31,6 +36,9 @@
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoCommandType"/>
     </extensions>
     <actions>
+        <action id="OpenIDETools.GoRefreshLibraries" class="io.github.lampatorsherov.openide.tools.go.GoRefreshLibrariesAction" text="Refresh Go External Libraries" description="Resolve downloaded dependency sources using the configured Go environment">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
         <action id="OpenIDETools.GoBuild" class="io.github.lampatorsherov.openide.tools.go.GoBuildAction" text="Build Go Project" description="Build the selected Go target without running it" icon="AllIcons.Actions.Compile">
             <add-to-group group-id="BuildMenu" anchor="last"/>
             <add-to-group group-id="RunMenu" anchor="first"/>

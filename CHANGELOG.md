@@ -1,3 +1,12 @@
+## 0.2.0-dev.15 — Libraries and manifest editor (source candidate)
+
+- dev.14 accepted as the stable base by the user: the main toolbar hammer works; no additional build button in Run/Debug Configurations is requested. No change to execution actions or debugger.
+- Register `GOROOT/src` as SDK class/source roots; repair earlier SDKs on open and tool selection. Resolve VFS roots off EDT.
+- Native External Libraries refresh (`Tools > Refresh Go External Libraries`) uses the configured Go environment and `go list -m -json all`; attach only downloaded versioned module directories, including versioned replacements, not local replacements or the entire module cache. Explicit refresh may access the configured proxy. Retain old roots on query failure; vendor mode may require a separate implementation.
+- Separate IDE LSP routing roots from initialization workspace folders: retain one gopls session, include registered library sources in the IDE routing scope, and restart on actual root-set changes. Add a Windows drive-path fallback to native navigation. Library semantic highlighting, Reader Mode and Ctrl-hover remain runtime acceptance gates; no new hover implementation is claimed.
+- Add manifest lexer, flat PSI, configurable theme-aware colors for `go.mod`, `go.sum`, `go.work`, `go.work.sum`, native file nesting rules, and expanded semantic token color categories. Full GoLand semantic parity (including rainbow identifiers) remains open.
+- New pure checks plus existing SDK-home, decoration-anchor and indentation checks passed locally. Full Gson-dependent product runner and exact SDK compilation/packaging blocked by unavailable SDK, Gradle and Java 25; CI/runtime not run. Remote plugin and CI unchanged.
+
 ## 0.2.0-dev.14 — Active navigation toolbar placement (sources)
 
 - dev.13 runtime report shows registered Build action, no toolbar update, visible main-menu update, and an actual `NavBarToolbar` with RunConfiguration/Run/Debug/Coverage/Stop. `MainToolbarRight` contains Build in ActionManager but is not among the visible toolbars in the report. Missing project context is not the observed toolbar failure.

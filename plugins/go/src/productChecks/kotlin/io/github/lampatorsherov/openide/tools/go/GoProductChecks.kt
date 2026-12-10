@@ -6,6 +6,7 @@ object GoProductChecks {
         GoIndentChecks.main(emptyArray())
         GoDecorationChecks.main(emptyArray())
         GoSdkHomeChecks.main(emptyArray())
+        GoLibraryManifestChecks.main(emptyArray())
         val messages = mutableListOf<String>()
         val events = GoTestEvents(messages::add)
         val stream = """{"Action":"start","Package":"p"}

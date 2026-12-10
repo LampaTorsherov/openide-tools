@@ -125,3 +125,14 @@ Install green CI Go plugin, keep existing Go project/configuration. Check Build 
 ### dev.14 targeted acceptance
 
 Install green CI artifact. Check for the Build hammer immediately before the Run configuration selector in the visible navigation toolbar. Click it and verify build-only. Check Run menu (first item), Tools fallback, Ctrl+F9 and ordinary Run. If missing, rerun only Build UI Diagnostics; compare ToolbarRunGroup, NavBarToolBar, NavBarToolbar actual actions and last toolbar update. Do not reset global customization or repeat editor tests for this placement-only patch.
+
+### dev.15 targeted acceptance
+
+Install only the green CI Go plugin ZIP. Use a disposable dedicated Go project with a previously downloaded versioned dependency and a local `replace`; no extra engineering probe needed.
+
+1. Reopen an existing dev.14 project. Expand External Libraries and verify the configured Go SDK exposes `src`. Navigate to `fmt.Println` and follow a symbol within the stdlib. Verify lexical and semantic colors, native Reader Mode (when enabled), and write protection; no filesystem permission changes.
+2. Tools > Refresh Go External Libraries. Confirm only downloaded versioned dependencies are listed, including versioned replacements when applicable; local replacement stays editable. Repeat refresh/reopen: no duplicate roots. Change dependencies and refresh; obsolete plugin roots disappear. Offline query failure/cancel retains prior roots. No hidden Go dependency subprocess on open.
+3. Open `go.mod`, `go.sum`, `go.work`, `go.work.sum`; verify directives, paths, versions, checksum, comments and punctuation have distinct configurable colors, including light/dark scheme. Project View > File Nesting enabled: sum files expand beneath their matching manifest in the same directory; an orphan sum is still visible. Check diagnostics and go.mod formatting still use gopls.
+4. Check Go color page and editor categories: numeric/built-in literals, types, type parameters, constants, fields, functions, methods, locals, parameters. Toggle semantic tokens off/on; lexical syntax should remain. Check no regression in existing inlays/markers/usages.
+5. Ctrl-hover, Ctrl+Click and Ctrl+B on a project symbol, stdlib symbol and external dependency symbol; check definition target, tooltip/underline, no lag, one running gopls client after refresh. Report Ctrl-hover separately from successful Ctrl+Click. Full GoLand parity is not claimed.
+6. Quick regression: accepted dev.14 hammer, Build-only, Run, Test. No additional hammer inside configuration dialog. Delve and debugger UI outside this update.

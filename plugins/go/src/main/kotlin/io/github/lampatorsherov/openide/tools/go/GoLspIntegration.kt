@@ -17,7 +17,15 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspIntegrationProvider
-import com.intellij.platform.lsp.api.ProjectWideLspClientDescriptor
+import com.intellij.platform.lsp.api.LspClientDescriptor
+import com.intellij.platform.lsp.api.LspClientManager
+import com.intellij.openapi.project.BaseProjectDirectories.Companion.getBaseDirectories
+import com.intellij.openapi.roots.LibraryOrderEntry
+import com.intellij.openapi.roots.ModuleRootManager
+import com.intellij.openapi.roots.OrderRootType
+import com.intellij.openapi.roots.ProjectRootManager
+import org.eclipse.lsp4j.InitializeParams
+import org.eclipse.lsp4j.WorkspaceFolder
 import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspFormattingCustomizer
 import com.intellij.platform.lsp.api.customization.LspFormattingSupport
@@ -84,11 +92,55 @@ class GoLspIntegrationProvider : LspIntegrationProvider {
     }
 }
 
-internal class GoLspDescriptor(project: Project, private val executable: String) :
-    ProjectWideLspClientDescriptor(project, "gopls") {
+/** IDE routing roots and actual Go workspace roots are distinct. Never add stdlib/deps to workspaceFolders. */
+private data class GoLspRoots(val workspace: List<VirtualFile>, val routing: List<VirtualFile>)
+private fun goLspRoots(project: Project): GoLspRoots = ReadAction.compute<GoLspRoots, RuntimeException> {
+    val workspace = project.getBaseDirectories().toList()
+    val libraries = if (isDedicatedGoProject(project)) buildList {
+        ProjectRootManager.getInstance(project).projectSdk?.takeIf { it.sdkType is GoSdkType }
+            ?.rootProvider?.getFiles(OrderRootType.SOURCES)?.let { addAll(it) }
+        for (module in ModuleManager.getInstance(project).modules) {
+            for (entry in ModuleRootManager.getInstance(module).orderEntries.filterIsInstance<LibraryOrderEntry>()) {
+                val library = entry.library ?: continue
+                if (library.name?.startsWith(GO_LIBRARY_PREFIX) == true) addAll(library.getFiles(OrderRootType.SOURCES))
+            }
+        }
+    } else emptyList()
+    GoLspRoots(workspace, (workspace + libraries).filter { it.isValid }.distinctBy { it.url }.sortedBy { it.url })
+}
+
+/** Root changes are explicit model events, not a second language server or periodic restart. */
+internal fun reconcileGoLspRoots(project: Project) {
+    if (project.isDisposed || project.isDefault) return
+    val manager = LspClientManager.getInstance(project)
+    val clients = manager.getClients(GoLspIntegrationProvider::class.java)
+    if (clients.isEmpty()) return
+    val roots = goLspRoots(project).routing.map { it.url }.toSet()
+    if (clients.size != 1 || clients.any { it.descriptor.roots.map { root -> root.url }.toSet() != roots }) {
+        manager.stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
+    }
+}
+
+internal class GoLspDescriptor private constructor(project: Project, private val executable: String, private val goRoots: GoLspRoots) :
+    LspClientDescriptor(project, "gopls", *goRoots.routing.toTypedArray()) {
+    constructor(project: Project, executable: String) : this(project, executable, goLspRoots(project))
+
+    @Suppress("DEPRECATION")
+    override fun createInitializeParams(): InitializeParams = super.createInitializeParams().apply {
+        workspaceFolders = goRoots.workspace.map { WorkspaceFolder(getFileUri(it), it.name) }
+        rootUri = goRoots.workspace.singleOrNull()?.let { getFileUri(it) }
+        rootPath = goRoots.workspace.singleOrNull()?.path
+    }
     override fun isSupportedFile(file: VirtualFile): Boolean = isGoFile(file)
 
     override fun getLanguageId(file: VirtualFile): String = if (file.extension == "go") "go" else file.name
+
+    // Keep platform URI decoding and navigation; normalize only an unresolved local Windows drive path.
+    override fun findLocalFileByPath(path: String): VirtualFile? =
+        super.findLocalFileByPath(path) ?: if (com.intellij.openapi.util.SystemInfo.isWindows &&
+            path.length >= 4 && path[0] == '/' && path[1].isLetter() && path[2] == ':' && path[3] == '/') {
+            super.findLocalFileByPath(path.substring(1))
+        } else null
 
     internal val probeConfiguration = ProbeSettings.configuration(project)
     internal val configurationRequests = AtomicInteger()
@@ -122,15 +174,10 @@ internal class GoLspDescriptor(project: Project, private val executable: String)
         override val semanticTokensCustomizer: LspSemanticTokensSupport = object : LspSemanticTokensSupport() {
             @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
             override fun getTextAttributesKey(tokenType: String, tokenModifiers: List<String>): TextAttributesKey? =
-                when {
-                    tokenType == "number" -> GoColors.NUMBER
-                    tokenType == "type" && "defaultLibrary" in tokenModifiers -> GoColors.BUILTIN_TYPE
-                    tokenType == "function" && "defaultLibrary" in tokenModifiers -> GoColors.BUILTIN_FUNCTION
-                    tokenType in setOf("variable", "keyword", "macro", "property") && "defaultLibrary" in tokenModifiers && ("readonly" in tokenModifiers || "bool" in tokenModifiers) -> GoColors.PREDECLARED_CONSTANT
-                    else -> super.getTextAttributesKey(tokenType, tokenModifiers)
-                }
+                goSemanticKind(tokenType, tokenModifiers)?.let(GoColors.semantic::get)
+                    ?: super.getTextAttributesKey(tokenType, tokenModifiers)
             override fun shouldAskServerForSemanticTokens(file: PsiFile): Boolean =
-                probeConfiguration["semanticTokens"] == true && file.virtualFile?.let(::isGoFile) == true
+                probeConfiguration["semanticTokens"] == true && file.virtualFile?.let { isGoFile(it) && it.extension == "go" } == true
         }
         override val formattingCustomizer: LspFormattingCustomizer = object : LspFormattingSupport() {
             // Go has a canonical formatter. Prefer gopls even when the file's

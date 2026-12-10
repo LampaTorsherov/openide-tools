@@ -159,13 +159,16 @@ class GoProbeConfigurable : Configurable {
         // Resolve once off EDT, then apply only if the selected path has not changed.
         val selected = ProbeSettings.get("go")
         if (oldPaths[0] != selected) ApplicationManager.getApplication().executeOnPooledThread {
-            val home = GoToolchain.goRoot() ?: return@executeOnPooledThread
+            val home = discoverGoSdkHome() ?: return@executeOnPooledThread
             ApplicationManager.getApplication().invokeLater {
                 if (ProbeSettings.get("go") == selected) {
                     WriteAction.run<RuntimeException> {
                         ProjectManager.getInstance().openProjects.forEach { project ->
                             if (!project.isDisposed) attachGoSdk(project, home)
                         }
+                    }
+                    ProjectManager.getInstance().openProjects.forEach { project ->
+                        if (!project.isDisposed && isDedicatedGoProject(project)) reconcileGoLspRoots(project)
                     }
                 }
             }

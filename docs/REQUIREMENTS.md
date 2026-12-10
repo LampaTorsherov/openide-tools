@@ -67,7 +67,7 @@ Usages and implementation counts must be separately configurable in native Inlay
 ### Library-source UX (backlog, dev.12 observation)
 
 - Register SDK source roots and represent only relevant external dependencies, not all GOMODCACHE. Library sources have normal Go syntax/semantic highlighting and navigation where gopls supports it, native Reader Mode by default and platform write protection. Do not change filesystem permissions or make local replace sources read-only. Distinguish source classification from SDK attachment; neither proves gopls highlighting without runtime verification.
-- Build hammer and Run menu are outstanding placement defects; existing Tools action, Ctrl+F9 and build-only must remain available. No global user toolbar reset.
+- Build hammer defect closed by user on dev.14; preserve accepted placement, Tools action, Ctrl+F9 and build-only. No extra hammer in Run/Debug Configurations. No global user toolbar reset.
 
 
 Pre-release compatibility decision: user explicitly permits breaking persisted configuration, settings, IDs and internal API compatibility before production adoption. No migration obligation for experimental dev builds; document any required reset. Accepted functional behavior must not regress. This does not relax the exact SDK target or offline/security constraints.

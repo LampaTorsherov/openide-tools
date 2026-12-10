@@ -14,6 +14,9 @@ import com.intellij.openapi.project.ex.ProjectManagerEx
 import com.intellij.openapi.projectRoots.*
 import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.openapi.roots.ModifiableRootModel
+import com.intellij.openapi.roots.OrderRootType
+import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.openapi.roots.ProjectRootManager
 import com.intellij.openapi.vfs.VirtualFile
@@ -31,7 +34,7 @@ internal const val GO_SDK = "OpenIDE Go SDK"
 
 class GoSdkType : SdkType(GO_SDK) {
     override fun getPresentableName() = "Go SDK"
-    override fun isRelevantForFile(project: Project, file: VirtualFile) = file.extension == "go" || file.name in setOf("go.mod", "go.work")
+    override fun isRelevantForFile(project: Project, file: VirtualFile) = file.extension == "go" || file.name in setOf("go.mod", "go.work", "go.sum", "go.work.sum")
     override fun isValidSdkHome(path: String): Boolean = runCatching {
         val p = Path.of(path)
         Files.isDirectory(p.resolve("src")) && (Files.isRegularFile(p.resolve("bin/go")) || Files.isRegularFile(p.resolve("bin/go.exe")))
@@ -72,18 +75,48 @@ private fun selectGoSdk(project: Project, root: Path): Sdk {
     val home = root.toString()
     val type = SdkType.findInstance(GoSdkType::class.java)
     val table = ProjectJdkTable.getInstance(project)
-    table.allJdks.firstOrNull { it.sdkType == type && it.homePath?.let { existing ->
+    val existingSdk = table.allJdks.firstOrNull { it.sdkType == type && it.homePath?.let { existing ->
         runCatching { Path.of(existing).normalize() == root.normalize() }.getOrDefault(false)
-    } == true }?.let { return it }
+    } == true }
+    if (existingSdk != null) {
+        reconcileGoSdkSources(existingSdk, root)
+        return existingSdk
+    }
     val name = type.suggestSdkName(null, home)
     val unique = generateSequence(1) { it + 1 }.map { if (it == 1) name else "$name ($it)" }.first { table.findJdk(it) == null }
     val sdk = table.createSdk(unique, type)
     val mod = sdk.sdkModificator
     mod.homePath = home
     mod.versionString = type.getVersionString(home)
+    addGoSdkSources(mod, root)
     mod.commitChanges()
     table.addJdk(sdk)
     return sdk
+}
+
+/** Refresh the SDK directory before committing the model; SdkModificator resolves existing VFS files. */
+internal fun discoverGoSdkHome(): Path? = GoToolchain.goRoot()?.also { home ->
+    LocalFileSystem.getInstance().refreshAndFindFileByNioFile(home.resolve("src"))
+}
+
+/** URL-based roots avoid synchronous VFS refresh while holding the write lock. */
+internal fun goRootUrl(path: Path): String = VirtualFileManager.constructUrl("file", path.toString().replace('\\', '/'))
+private fun addGoSdkSources(mod: SdkModificator, home: Path) {
+    val url = goRootUrl(home.resolve("src"))
+    // Go distributions are source based. CLASSES exposes the SDK in the native tree;
+    // SOURCES supplies library-source classification. No Java bytecode root is added.
+    for (kind in listOf(OrderRootType.CLASSES, OrderRootType.SOURCES)) {
+        mod.addRoot(url, kind)
+    }
+}
+private fun reconcileGoSdkSources(sdk: Sdk, home: Path) {
+    val url = goRootUrl(home.resolve("src"))
+    if (listOf(OrderRootType.CLASSES, OrderRootType.SOURCES).all { url in sdk.rootProvider.getUrls(it) }) return
+    val mod = sdk.sdkModificator
+    for (kind in listOf(OrderRootType.CLASSES, OrderRootType.SOURCES)) {
+        if (url !in sdk.rootProvider.getUrls(kind)) mod.addRoot(url, kind)
+    }
+    mod.commitChanges()
 }
 
 /** Only our dedicated modules are eligible. No conversion of existing JVM or mixed projects. */
@@ -116,11 +149,12 @@ class GoSdkStartupActivity : ProjectActivity {
     override suspend fun execute(project: Project) {
         if (!isDedicatedGoProject(project)) return
         val selection = ProbeSettings.get("go")
-        val home = withContext(Dispatchers.IO) { GoToolchain.goRoot() } ?: return
+        val home = withContext(Dispatchers.IO) { discoverGoSdkHome() } ?: return
         withContext(Dispatchers.EDT) {
             WriteAction.run<RuntimeException> {
                 if (!project.isDisposed && ProbeSettings.get("go") == selection) attachGoSdk(project, home)
             }
+            if (!project.isDisposed && ProbeSettings.get("go") == selection) reconcileGoLspRoots(project)
         }
     }
 }
@@ -145,7 +179,7 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
         val dir = root(virtualFile) ?: return null
         if (!canOpenProject(dir)) return null
         val path = dir.toNioPath()
-        val goHome = withContext(Dispatchers.IO) { GoToolchain.goRoot() }
+        val goHome = withContext(Dispatchers.IO) { discoverGoSdkHome() }
         val options = original.copy(isNewProject = true, useDefaultProjectAsTemplate = false, projectRootDir = path,
             runConfigurators = false, createModule = false,
             beforeOpenTasks = original.beforeOpenTasks + listOf<suspend (Project) -> Boolean>({ project: Project ->

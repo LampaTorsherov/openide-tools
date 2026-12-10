@@ -121,3 +121,17 @@ New observation: stdlib files open without expected highlighting or Reader Mode;
 ### Go 0.2.0-dev.13 diagnostic / dev.14 candidate
 
 The user supplied `openide-go-build-ui-58320957776964539.txt` from IC-263.7307.200.5. Dedicated Go project and Build registration are true. Last toolbar update: not updated. Last main-menu update: event project; visible. The registered MainToolbarRight and RunMenu contain the action, but the only reported visible run-control toolbar is NavBarToolbar (RunConfiguration, Run, Debug, Coverage, Stop, separator, SearchEverywhere, SettingsEntryPoint). The registered ToolbarRunGroup contains RunConfiguration, RunnerActions, Stop. This supports a placement failure, not a proven missing-context failure. Register before RunConfiguration in ToolbarRunGroup; keep alternative header registration. RunMenu entry is moved to the beginning; actual menu visibility is not established by the last-update field. The manual report now includes NavBarToolBar and NavBarToolBarOthers. No duplicate direct registration in the parent NavBarToolBar. Source candidate only; CI and runtime acceptance pending. User waived pre-release backward compatibility; no intentional functional regressions. Preserve dev.12 accepted behavior. GOROOT library roots, external dependencies and Reader Mode remain open.
+
+### Go 0.2.0-dev.14 acceptance / dev.15 library and editor candidate
+
+User confirmed the visible toolbar hammer and closed the defect. User compared GoLand 2026.3 documentation and explicitly requested no extra hammer in Run/Debug Configurations. dev.14 is the stable baseline; no Build UI changes in dev.15. Delve/XDebugger and Remote excluded.
+
+| Feature | dev.15 state |
+|---|---|
+| SDK / Reader Mode | `GOROOT/src` registered as native class/source roots; earlier SDKs reconciled. Native Reader Mode is expected through library classification, without global settings or permission changes; runtime pending. |
+| Dependencies | Explicit refresh of downloaded build-list modules, native per-module libraries; versioned replace supported, local replace excluded. No automatic refresh or vendor-mode support; query errors retain previous roots. |
+| Library highlighting and navigation | Native LSP routing includes registered roots without adding them to gopls initialization workspace folders. One-session lifecycle and actual library highlighting are not runtime verified. Windows unresolved `/C:/` path fallback added; Ctrl-hover on ordinary project files has no dedicated fix yet. |
+| Manifests | Four exact file-name associations, restartable lexical highlighting and flat PSI, native suffix nesting rules; native UI pending. |
+| Semantic colors | More configurable gopls categories, original color keys retained. Not full GoLand semantic parity, no rainbow symbol identity engine. |
+
+Local validation: standalone Kotlin checks for manifest lexer, semantic mapping and dependency root selection passed; prior SDK-home, decoration-anchor and indentation checks also passed. Full product runner could not be compiled locally because the installed Kotlin compiler jar lacks Gson JsonParser; the exact SDK supplies Gson in CI. Exact OpenIDE 263.7307.200.5 SDK download host failed DNS resolution; Java 21 and Kotlin 1.9 available, no Gradle/Java 25/exact SDK. Target compilation, CI ZIP and runtime acceptance not completed. No release/merge or binary claim.
