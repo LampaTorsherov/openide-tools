@@ -19,16 +19,20 @@ internal object GoEditorColors {
         if (file.extension != "go") return
         val base = EditorColorsManager.getInstance().globalScheme
         val keys = linkedSetOf(DefaultLanguageHighlighterColors.NUMBER, DefaultLanguageHighlighterColors.CONSTANT)
-        val sample = "package p\nvar n = 123\nvar a = true\nvar b = false\n"
-        val highlighter = SyntaxHighlighterFactory.getSyntaxHighlighter(file.fileType, editor.project, file)
-        val lexer = highlighter.highlightingLexer
-        lexer.start(sample)
-        while (true) {
-            val token = lexer.tokenType ?: break
-            if (sample.substring(lexer.tokenStart, lexer.tokenEnd) in setOf("123", "true", "false")) {
-                keys.addAll(highlighter.getTokenHighlights(token).filter { it.externalName != "TEXT" && it.externalName != "DEFAULT_IDENTIFIER" })
+        // A file type can have no registered syntax highlighter. Still normalize
+        // the default language keys in that case; lexical probing is optional.
+        SyntaxHighlighterFactory.getSyntaxHighlighter(file.fileType, editor.project, file)?.let { highlighter ->
+            val sample = "package p\nvar n = 123\nvar a = true\nvar b = false\n"
+            val literals = setOf("123", "true", "false")
+            val lexer = highlighter.highlightingLexer
+            lexer.start(sample)
+            while (true) {
+                val token = lexer.tokenType ?: break
+                if (sample.substring(lexer.tokenStart, lexer.tokenEnd) in literals) {
+                    keys.addAll(highlighter.getTokenHighlights(token).filter { it.externalName != "TEXT" && it.externalName != "DEFAULT_IDENTIFIER" })
+                }
+                lexer.advance()
             }
-            lexer.advance()
         }
         val copy = base.clone() as? EditorColorsScheme ?: return
         if (copy === base) return

@@ -1,3 +1,8 @@
+## 0.2.0-dev.11 — Nullable highlighter compile fix (sources)
+
+- dev.10 CI failed in `GoEditorColors.kt`: the target SDK returns a nullable syntax highlighter. Guard optional lexical probing and retain normalization of default language keys even if no highlighter exists.
+- No feature removal, workflow, test or Remote Tools changes. Full SDK compilation and IDE regression acceptance pending.
+
 ## 0.2.0-dev.10 — Regression recovery (sources)
 
 - dev.9 compiled; user reported missing usage hints, nonfunctional run configurations and typing lag/flicker. Match locatable configuration options to the locatable base, preserve persisted IDs and restore native LSP capability negotiation.

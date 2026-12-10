@@ -96,3 +96,7 @@ Dev.8 CI log `logs_131242439916.zip`: nine cascading Kotlin errors in `GoLspInte
 ## Go 0.2.0-dev.10 — regression recovery
 
 Dev.9 CI passed, but product acceptance stopped after typing latency, disappearing usages and broken execution UI. dev.10 is a candidate correction, not accepted. Restore execution first; independently verify both native Go Code Vision groups and gutter, typing latency and paired-brace Enter. Exact SDK and runtime pending. No new Remote work.
+
+## Go 0.2.0-dev.11 — compile correction
+
+CI log `logs_131267189430.zip`: `:go-tools:compileKotlin` failed at `GoEditorColors.kt:24:32` and `:29:40` because `SyntaxHighlighterFactory.getSyntaxHighlighter(...)` returns `SyntaxHighlighter?`. Use a null-safe optional lexical probe, retaining default-key normalization without a highlighter. No changes to execution, Code Vision, tests, CI or Remote Tools. Exact SDK compilation and dev.10 regression acceptance remain pending.
