@@ -9,7 +9,7 @@ Exact target OpenIDE 263.7307.200.5, Kotlin/JVM 25, Gradle monorepo. Plugin IDs 
 - Toolchain and config: discover installed tools in target environment with manual override, no auto-install, explicit commands only. Project environment inherited/overridden explicitly, no imposed network restrictions; disable internet-dependent background features or expose opt-in, no silent network activity by our plugin. Go settings, Editor settings and native actions share config state.
 - Execution: native Run Manager, Test Runner, XDebugger, console and coverage. Path/URI/process context is environment aware, not tied to local Windows. No monolithic abstraction until remote gate establishes API. Existing dev.4 LSP remains local-only, starts in trusted projects using explicit local executable.
 
-Engineering probe: application-scoped temporary Settings page passes a limited gopls configuration at initialization/through workspace configuration, still needs restart; manual gopls path remains. Existing formatter override retained; forced GOTOOLCHAIN override removed. On-demand LSP query against existing client; manual native popup proves relation UI path. LocalToolProbe executes only its own generated fixtures and a small diagnostic DAP sequence on loopback; not the final execution or debug frontend. Native Run Probe runs only `go version`. No new routine indexing/background tasks. Actual Code Vision provider, test tree and XDebugger integration still pending; CI produces exact API audit.
+Engineering probe: application-scoped temporary Settings page passes a limited gopls configuration at initialization/through workspace configuration, still needs restart; manual gopls path remains. Existing formatter override retained; forced GOTOOLCHAIN override removed. On-demand LSP query against existing client; manual native popup proves relation UI path. LocalToolProbe executes only its own generated fixtures and a small diagnostic DAP sequence on loopback; not the final execution or debug frontend. Native Run Probe runs only `go version`. No new routine indexing/background tasks. Actual Code Vision provider, test tree and XDebugger integration still pending; The engineering CI produced an exact API audit; routine CI no longer runs it.
 
 ## Remote Tools
 
@@ -17,7 +17,7 @@ Investigate EEL descriptor/provider and NIO/VFS native project integration first
 
 ## Delivery
 
-CI uses exact vendor SDK and sidecar checksum; pin independently observed digest when possible. Compile/package both plugins, audit SDK before build and upload signatures and registrations even if later compile fails. Native runtime smoke, protocol proof, static signatures and source checks separate. No claim beyond evidence. No merge or release publication without user approval.
+CI uses exact vendor SDK and sidecar checksum; pin independently observed digest when possible. Compile/package both plugins. The retained `tools/audit-sdk.py` is available for targeted, manual SDK investigations only; routine CI does not run it or upload its output. Native runtime smoke, protocol proof, static signatures and source checks separate. No claim beyond evidence. No merge or release publication without user approval.
 
 ## Final engineering gate (dev.6)
 

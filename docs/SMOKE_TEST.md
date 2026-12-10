@@ -58,9 +58,9 @@ func formatProbe() int {
 
 Check actual indentation and spacing, then undo (if imports also changed, multiple undo steps may be needed). Reformat again and check completion/diagnostics/declaration navigation still work. Import optimization must remain available. No extra formatter installation. Report screenshot and whether the text changed; if not, maintainer will provide focused diagnostics.
 
-## Engineering Probe (dev.5 Go / dev.2 Remote) — current test
+## Engineering Probe (dev.5 Go / dev.2 Remote) — historical test
 
-No second language server. Install both updated inner ZIPs from green CI. Obtain `sdk-api-audit` artifact even if compilation fails and send it to maintainer; no local builds. `engineering-go-fixture.zip` contains two disposable projects, auto and generic. No external dependencies.
+No second language server. Install both updated inner ZIPs from green CI. The historical engineering CI produced `sdk-api-audit`; routine CI no longer generates it. No local builds. `engineering-go-fixture.zip` contains two disposable projects, auto and generic. No external dependencies.
 
 1. Settings → Go Tools Probe: enable gofumpt and Parameter and variable type hints, optionally Semantic tokens. Leave Go/Delve path fields blank if installed normally. Apply, restart. Existing gopls path from dev.4 remains; use existing Configure gopls action only if not configured. Open fresh `auto` directory as trusted project. Note if startup searches/indexes JDKs, without needing screenshots.
 2. Open `probe.go`, wait until gopls running, then Tools → Go Tools: Engineering Probe. This produces `openide-go-engineering-*.txt` in temp; attach it. No production files or arbitrary project commands executed. Tool probe may take time for first Go build/cache; progress cancellable. Delve missing is SKIP, no install required. If the action is cancelled, rerun for a complete report.
@@ -68,7 +68,7 @@ No second language server. Install both updated inner ZIPs from green CI. Obtain
 4. Open fresh `generic` as a separate project, compare visible JDK search/indexing with auto; same Go Engineering Probe report if feasible (one report per root distinguishes model). The provided generic model template is experimental; unknown module or Java activity still occurring is valid evidence, not something user should repair.
 5. Tools → Remote Tools: Engineering Probe in local project; confirm read-only version command; send `openide-remote-engineering-*.txt`. Optional repeat on already available WSL project only; no WSL install or SSH target needed. Local EEL success does not prove remote SSH. EEL timeout is cooperative; no guarantee that blocking platform NIO can be interrupted.
 
-Return the reports, `sdk-api-audit` and brief observations: JDK auto/generic, gofumpt, hints, relation navigation, native Run. No need to test every approved product feature manually at this stage. All new code requires exact compilation and real IDE acceptance. Reports may contain platform class names, capability metadata and tool versions; inspect before sending. No full idea.log or source checkout needed.
+Historical engineering acceptance collected the reports, the then-generated `sdk-api-audit` and brief observations: JDK auto/generic, gofumpt, hints, relation navigation, native Run. No need to test every approved product feature manually at this stage. All new code requires exact compilation and real IDE acceptance. Reports may contain platform class names, capability metadata and tool versions; inspect before sending. No full idea.log or source checkout needed.
 
 ## dev.6 targeted editor follow-up
 

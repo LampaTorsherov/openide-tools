@@ -21,13 +21,6 @@ jobs:
       - name: Acquire exact OpenIDE SDK
         shell: bash
         run: bash tools/fetch-sdk.sh
-      - name: Audit exact SDK signatures and registrations
-        run: python3 tools/audit-sdk.py "$OPENIDE_HOME" "$RUNNER_TEMP/openide-sdk-audit"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sdk-api-audit
-          path: ${{ runner.temp }}/openide-sdk-audit/
-          if-no-files-found: error
       - name: Build and check both plugins
         run: gradle --no-daemon :go-tools:check :remote-tools:check :go-tools:buildPlugin :remote-tools:buildPlugin
       - uses: actions/upload-artifact@v4
