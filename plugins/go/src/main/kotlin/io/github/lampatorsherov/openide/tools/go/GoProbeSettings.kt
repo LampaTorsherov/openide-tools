@@ -72,7 +72,6 @@ class GoProbeConfigurable : Configurable {
     private val strict = JBCheckBox("Use stricter gofumpt formatting")
     private val tokens = JBCheckBox("Semantic highlighting")
     private val markers = JBCheckBox("Interface implementation gutter markers")
-    private val vision = JBCheckBox("Show usages above declarations")
     private val hintDescriptions = linkedMapOf(
         "assignVariableTypes" to ("Inferred variable types" to "Show inferred types of variables declared with :=."),
         "compositeLiteralFields" to ("Composite literal fields" to "Show field names in unkeyed composite literals."),
@@ -105,7 +104,7 @@ class GoProbeConfigurable : Configurable {
         full(JSeparator()); full(JLabel("Gutter navigation"))
         full(withGoHelp(markers, "Show Go interface and method relationships, independently of usage counts and inlay hints."))
         full(JSeparator()); full(JLabel("Code Vision"))
-        full(withGoHelp(vision, "Query references for visible declarations using the existing gopls session."))
+        full(JLabel("Configure Go usages and implementations in Editor > Inlay Hints > Code Vision."))
         full(JSeparator()); full(JLabel("Inlay hints"))
         hints.forEach { (key, box) -> full(withGoHelp(box, hintDescriptions.getValue(key).second)) }
         full(JSeparator()); full(JLabel("Advanced gopls settings (JSON)"))
@@ -132,28 +131,34 @@ class GoProbeConfigurable : Configurable {
     override fun isModified() = go.text.trim() != ProbeSettings.get("go") || gopls.text.trim() != configuredGopls().orEmpty() ||
         dlv.text.trim() != ProbeSettings.get("dlv") || local.text.trim() != ProbeSettings.get("local") ||
         strict.isSelected != ProbeSettings.enabled("gofumpt") || tokens.isSelected != ProbeSettings.enabled("semanticTokens") ||
-        markers.isSelected != ProbeSettings.enabled("markers") || vision.isSelected != ProbeSettings.enabled("vision") ||
+        markers.isSelected != ProbeSettings.enabled("markers") ||
         hints.any { (key, box) -> box.isSelected != ProbeSettings.hintEnabled(key) } || advanced.text.trim() != ProbeSettings.get("advanced")
     override fun reset() {
         go.text = ProbeSettings.get("go"); gopls.text = configuredGopls().orEmpty(); dlv.text = ProbeSettings.get("dlv")
         local.text = ProbeSettings.get("local"); strict.isSelected = ProbeSettings.enabled("gofumpt")
         tokens.isSelected = ProbeSettings.enabled("semanticTokens"); markers.isSelected = ProbeSettings.enabled("markers")
-        vision.isSelected = ProbeSettings.enabled("vision"); hints.forEach { (key, box) -> box.isSelected = ProbeSettings.hintEnabled(key) }
+        hints.forEach { (key, box) -> box.isSelected = ProbeSettings.hintEnabled(key) }
         advanced.text = ProbeSettings.get("advanced"); detect(false)
     }
     override fun apply() {
         try { ProbeSettings.parseObject(advanced.text) } catch (e: Exception) { throw ConfigurationException("Invalid gopls JSON: ${e.message}") }
         for (field in listOf(go, gopls, dlv)) if (field.text.isNotBlank() && !validLocalToolPath(field.text.trim()))
             throw ConfigurationException("Tool paths must be absolute local paths")
+        val oldPaths = listOf(ProbeSettings.get("go"), configuredGopls().orEmpty(), ProbeSettings.get("dlv"))
+        val oldConfig = ProbeSettings.configuration()
+        val oldMarkers = ProbeSettings.enabled("markers")
         ProbeSettings.put("go", go.text.trim()); setConfiguredGopls(gopls.text.trim()); ProbeSettings.put("dlv", dlv.text.trim())
         ProbeSettings.put("local", local.text.trim()); ProbeSettings.put("gofumpt", strict.isSelected.toString())
         ProbeSettings.put("semanticTokens", tokens.isSelected.toString()); ProbeSettings.put("markers", markers.isSelected.toString())
-        ProbeSettings.put("vision", vision.isSelected.toString()); hints.forEach { (key, box) -> ProbeSettings.put("hint.$key", box.isSelected.toString()) }
-        ProbeSettings.put("advanced", advanced.text.trim()); GoToolchain.clear()
+        hints.forEach { (key, box) -> ProbeSettings.put("hint.$key", box.isSelected.toString()) }
+        ProbeSettings.put("advanced", advanced.text.trim())
+        val pathsChanged = oldPaths != listOf(ProbeSettings.get("go"), configuredGopls().orEmpty(), ProbeSettings.get("dlv"))
+        val serverChanged = oldConfig != ProbeSettings.configuration() || oldPaths.take(2) != listOf(ProbeSettings.get("go"), configuredGopls().orEmpty())
+        if (pathsChanged) GoToolchain.clear()
         // The global tool selection is also the SDK selection for dedicated Go projects.
         // Resolve once off EDT, then apply only if the selected path has not changed.
         val selected = ProbeSettings.get("go")
-        ApplicationManager.getApplication().executeOnPooledThread {
+        if (oldPaths[0] != selected) ApplicationManager.getApplication().executeOnPooledThread {
             val home = GoToolchain.goRoot() ?: return@executeOnPooledThread
             ApplicationManager.getApplication().invokeLater {
                 if (ProbeSettings.get("go") == selected) {
@@ -166,8 +171,8 @@ class GoProbeConfigurable : Configurable {
             }
         }
         ProjectManager.getInstance().openProjects.forEach { if (!it.isDisposed) {
-            GoEditorDecorations.refresh(it)
-            LspClientManager.getInstance(it).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
+            if (oldMarkers != markers.isSelected || serverChanged) GoEditorDecorations.refresh(it)
+            if (serverChanged) LspClientManager.getInstance(it).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
         } }
     }
     override fun disposeUIResources() { generation++ }

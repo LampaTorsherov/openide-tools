@@ -47,13 +47,14 @@ class GoTestType : ConfigurationTypeBase("OpenIDEGoTest", "Go Test", "Execute Go
 private class GoExecutionFactory(type: ConfigurationType, private val test: Boolean, private val tool: Boolean = false) : ConfigurationFactory(type) {
     override fun getId() = if (tool) "OpenIDEGoCommand" else if (test) "OpenIDEGoTest" else "OpenIDEGoBuild"
     override fun createTemplateConfiguration(project: Project): RunConfiguration = GoExecutionConfiguration(project, this, if (tool) "Go Tool" else if (test) "Go Test" else "Go Build", test, tool)
-    override fun getOptionsClass(): Class<out com.intellij.openapi.components.BaseState> = RunConfigurationOptions::class.java
+    override fun getOptionsClass(): Class<out com.intellij.openapi.components.BaseState> = LocatableRunConfigurationOptions::class.java
 }
 private class GoExecutionConfiguration(project: Project, factory: ConfigurationFactory, name: String, private val test: Boolean, private val tool: Boolean) :
-    LocatableConfigurationBase<RunConfigurationOptions>(project, factory, name) {
+    LocatableConfigurationBase<LocatableRunConfigurationOptions>(project, factory, name) {
     override fun suggestedName(): String {
         val kind = if (tool) "Go Tool" else if (test) "Go Test" else "Go Build"
-        return if (target.isBlank() || target == "." || target == "./...") kind else "$kind: $target"
+        val selected = target.orEmpty()
+        return if (selected.isBlank() || selected == "." || selected == "./...") kind else "$kind: $selected"
     }
     fun isBuildConfiguration() = !test && !tool
     var target = if (tool) "mod tidy" else if (test) "./..." else "."

@@ -103,3 +103,10 @@ After successful CI, reopen the existing dedicated Go test project without delet
 ### Go 0.2.0-dev.8 focused acceptance
 
 Use the existing test project and green CI plugin ZIP; do not repeat the dev.7 accepted checks except for regressions. Confirm module/workspace icons and new Go Build/Test/Tool configuration icons and suggested names (existing custom names must stay). Hover each question mark in Go settings. Disable only usages: relation markers must remain, including interface methods and concrete receivers; toggle markers independently and repeat with inlay hints disabled. On a visible file verify numeric and boolean literals in default theme without italics, including after scrolling/editing; comments/strings/error underlines and custom Go color choices should remain intact. Check Build Go Project from Run menu first, then toolbar and Ctrl+F9; command must be go build, not go run, and selection/configuration remain intact. An intentionally uncompilable test package should produce one synthetic failure node, not duplicates; restore and confirm nested tests still pass. No standalone probe, Remote, Ctrl-hover or Debug acceptance required for this patch.
+
+## dev.10 regression acceptance
+
+1. Add a new Go Build configuration and open its editor; Run, then Build only (menu/shortcut/toolbar). Existing configuration IDs must remain unchanged; if a profile was lost in dev.9, recreate it once, without deleting .idea.
+2. In Editor > Inlay Hints > Code Vision independently enable Go usages and Go implementations; toggle gutter in Go settings. Verify each combination, including interface methods and reverse relations. Edit a declaration and scroll; no sustained request loops or typing lag.
+3. Type numeric/boolean literals; check no temporary italic, and inspect built-in types. Verify error underline. Enter between paired braces in an empty function and a nested block; caret is on indented body line, closing brace on its own line.
+4. Check ordinary Run and Test, nested subtests, no JVM indexing. Theme switching and exact toolbar placement remain unconfirmed until runtime.

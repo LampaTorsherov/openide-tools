@@ -1,9 +1,13 @@
 package io.github.lampatorsherov.openide.tools.go
 
+import com.intellij.codeInsight.codeVision.CodeVisionEntry
+import com.intellij.codeInsight.codeVision.CodeVisionHost
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
-import com.intellij.openapi.editor.DefaultLanguageHighlighterColors
+import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.event.DocumentEvent
@@ -11,21 +15,26 @@ import com.intellij.openapi.editor.event.DocumentListener
 import com.intellij.openapi.editor.event.EditorFactoryEvent
 import com.intellij.openapi.editor.event.EditorFactoryListener
 import com.intellij.openapi.editor.event.VisibleAreaListener
-import com.intellij.openapi.editor.ex.EditorEx
+import com.intellij.openapi.editor.markup.GutterIconRenderer
 import com.intellij.openapi.editor.markup.HighlighterLayer
-import com.intellij.openapi.editor.markup.HighlighterTargetArea
 import com.intellij.openapi.editor.markup.RangeHighlighter
 import com.intellij.openapi.editor.markup.TextAttributes
 import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.progress.ProcessCanceledException
+import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.Key
+import com.intellij.openapi.util.TextRange
 import com.intellij.util.Alarm
-import java.awt.Font
 import java.awt.event.HierarchyEvent
 import java.awt.event.HierarchyListener
+import java.awt.event.MouseEvent
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
-/** Separate gutter lifecycle. No polling, second server or PSI analysis. */
+/** Shared, event-driven relation/usage computation. Native providers only consume
+ * snapshots. One worker per visible editor, two globally, no polling or EDT RPC. */
 class GoEditorDecorations : EditorFactoryListener {
     override fun editorCreated(event: EditorFactoryEvent) {
         ApplicationManager.getApplication().invokeLater {
@@ -38,41 +47,64 @@ class GoEditorDecorations : EditorFactoryListener {
     }
     companion object {
         private val stateKey = Key.create<State>("openide.go.editor.decorations")
-        private val engine = GoCodeVision()
-        private fun install(editor: Editor) {
-            if (editor.isDisposed || editor.project?.isDisposed != false) return
-            if (FileDocumentManager.getInstance().getFile(editor.document)?.extension != "go") return
-            val state = editor.getUserData(stateKey) ?: State(editor).also {
-                val owner = ApplicationManager.getApplication().getService(GoDecorationLifetime::class.java)
-                Disposer.register(owner, it)
-                editor.putUserData(stateKey, it)
+        private val permits = Semaphore(2, true)
+        private val log = Logger.getInstance(GoEditorDecorations::class.java)
+        private fun supported(editor: Editor): Boolean = !editor.isDisposed && editor.project?.isDisposed == false &&
+            FileDocumentManager.getInstance().getFile(editor.document)?.extension == "go"
+        private fun install(editor: Editor): State? {
+            if (!supported(editor)) return null
+            return editor.getUserData(stateKey) ?: State(editor).also { state ->
+                Disposer.register(ApplicationManager.getApplication().getService(GoDecorationLifetime::class.java), state)
+                editor.putUserData(stateKey, state)
+                try { GoEditorColors.install(editor) } catch (e: ProcessCanceledException) { throw e } catch (e: Exception) { log.warn("Cannot apply Go editor color defaults", e) }
+                state.changed(true)
             }
-            state.schedule(true)
         }
         internal fun refresh(project: Project) {
             ApplicationManager.getApplication().invokeLater {
-                if (!project.isDisposed) EditorFactory.getInstance().allEditors.filter { it.project === project }.forEach(::install)
+                if (!project.isDisposed) EditorFactory.getInstance().allEditors.filter { it.project === project }.forEach { editor ->
+                    install(editor)?.changed(true)
+                }
+            }
+        }
+        internal fun entries(editor: Editor, view: GoCodeVision.View, kind: GoLensKind): List<Pair<TextRange, CodeVisionEntry>> {
+            if (!supported(editor)) return emptyList()
+            val state = editor.getUserData(stateKey)
+            state?.cached(view, kind)?.let { return GoVisionQueries.entries(editor, kind, it) }
+            ApplicationManager.getApplication().invokeLater { if (!editor.isDisposed) install(editor)?.request(view, kind) }
+            return emptyList()
+        }
+        private fun invalidate(project: Project, kinds: Collection<GoLensKind>) {
+            if (!project.isDisposed && kinds.isNotEmpty()) {
+                project.getService(CodeVisionHost::class.java)?.invalidateProvider(
+                    CodeVisionHost.LensInvalidateSignal(null, kinds.map { it.providerId }))
             }
         }
     }
     private class State(private val editor: Editor) : Disposable {
         private val alarm = Alarm(Alarm.ThreadToUse.SWING_THREAD, this)
-        private var closed = false
+        @Volatile private var closed = false
+        @Volatile private var generation = 0L
+        @Volatile private var cache: Map<GoLensKind, GoVisionQueries.Result> = emptyMap()
+        private var view: GoCodeVision.View? = null
         private var running = false
-        private var pending = false
-        private var lastView: GoCodeVision.View? = null
-        private val literalMarkers = ArrayList<RangeHighlighter>()
+        private var runningGeneration = -1L
+        private var runningKinds = emptySet<GoLensKind>()
+        private var ready = false
+        private var invalidatePending = false
+        private val pending = linkedSetOf<GoLensKind>()
+        private var published: GoVisionQueries.Result? = null
+        private val markers = ArrayList<RangeHighlighter>()
         private val scroll = VisibleAreaListener { event ->
-            // Horizontal scrolling and layout-only changes need not query gopls.
-            if (event.oldRectangle?.y != event.newRectangle.y || event.oldRectangle?.height != event.newRectangle.height) schedule(false)
+            if (event.oldRectangle?.y != event.newRectangle.y || event.oldRectangle?.height != event.newRectangle.height) changed(false)
         }
         private val visibility = HierarchyListener { event ->
             if ((event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong()) != 0L) {
-                if (editor.contentComponent.isShowing) schedule(true)
+                if (editor.contentComponent.isShowing) changed(true)
                 else {
-                    alarm.cancelAllRequests()
-                    engine.clearRelations(editor)
-                    lastView = null
+                    generation++
+                    alarm.cancelAllRequests(); pending.clear(); ready = false
+                    view = null; cache = emptyMap(); clearMarkers()
                 }
             }
         }
@@ -81,44 +113,118 @@ class GoEditorDecorations : EditorFactoryListener {
             editor.scrollingModel.addVisibleAreaListener(scroll)
             editor.document.addDocumentListener(object : DocumentListener {
                 override fun documentChanged(event: DocumentEvent) {
-                    ApplicationManager.getApplication().invokeLater { if (!closed) schedule(false) }
+                    val app = ApplicationManager.getApplication()
+                    app.invokeLater { if (!closed) changed(false) }
                 }
             }, this)
         }
-        fun schedule(force: Boolean) {
-            if (closed || editor.isDisposed || editor.project?.isDisposed != false || !editor.contentComponent.isShowing) return
-            val view = engine.captureRelations(editor)
-            if (!force && view == lastView) return
-            lastView = view
-            if (!ProbeSettings.enabled("markers")) engine.clearRelations(editor)
+        private fun active() = !closed && !editor.isDisposed && editor.project?.isDisposed == false && editor.contentComponent.isShowing
+        fun cached(view: GoCodeVision.View, kind: GoLensKind): GoVisionQueries.Result? = cache[kind]?.takeIf { it.view.covers(view) }
+        fun changed(force: Boolean) {
+            if (!active()) return
+            val current = GoCodeVision.capture(editor)
+            if (!force && view?.covers(current) == true) return
+            val old = view
+            view = current.copy(first = (current.first - 16).coerceAtLeast(0), last = current.last + 16); generation++; cache = emptyMap(); pending.clear()
+            if (force || old?.stamp != current.stamp || !ProbeSettings.enabled("markers")) clearMarkers()
+            if (ProbeSettings.enabled("markers")) pending.add(GoLensKind.IMPLEMENTATIONS)
+            invalidatePending = true
+            schedule()
+        }
+        fun request(requested: GoCodeVision.View, kind: GoLensKind) {
+            if (!active()) return
+            val current = GoCodeVision.capture(editor)
+            if (view?.covers(current) != true) changed(false)
+            if (view?.covers(requested) != true || cached(current, kind) != null) return
+            if (running && runningGeneration == generation && kind in runningKinds) return
+            if (pending.add(kind)) schedule()
+        }
+        private fun schedule() {
+            ready = false
             alarm.cancelAllRequests()
             alarm.addRequest({
-                if (closed || editor.isDisposed || editor.project?.isDisposed != false || !editor.contentComponent.isShowing) return@addRequest
-                refreshLiteralStyles(editor, view, literalMarkers)
-                if (ProbeSettings.enabled("markers")) {
-                    if (running) { pending = true; return@addRequest }
-                    running = true
-                    ApplicationManager.getApplication().executeOnPooledThread {
-                        try { if (!editor.isDisposed && editor.project?.isDisposed == false) engine.refreshRelations(editor, view) }
-                        finally {
-                            ApplicationManager.getApplication().invokeLater {
-                                running = false
-                                if (pending && !closed) { pending = false; schedule(true) }
-                            }
+                if (!active()) return@addRequest
+                ready = true
+                if (invalidatePending) {
+                    invalidatePending = false
+                    editor.project?.let { invalidate(it, GoLensKind.entries) }
+                }
+                drain()
+            }, 350)
+        }
+        private fun drain() {
+            if (!active() || running || !ready || pending.isEmpty()) return
+            val requested = view ?: return
+            val kinds = pending.toSet(); pending.clear()
+            val ticket = generation
+            running = true; runningGeneration = ticket; runningKinds = kinds
+            ApplicationManager.getApplication().executeOnPooledThread {
+                var acquired = false
+                var result: Map<GoLensKind, GoVisionQueries.Result> = emptyMap()
+                fun current() = !closed && !editor.isDisposed && generation == ticket && editor.document.modificationStamp == requested.stamp
+                try {
+                    // Wait only on a pooled worker, not a platform read action or EDT.
+                    while (current() && !acquired) acquired = permits.tryAcquire(150, TimeUnit.MILLISECONDS)
+                    if (acquired && current()) result = GoVisionQueries.query(editor, requested, kinds, ::current)
+                } catch (_: ProcessCanceledException) {
+                    // A later actual editor/server event may retry a cancelled request.
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                } catch (e: Exception) {
+                    log.warn("Go Code Vision request failed", e)
+                } finally {
+                    if (acquired) permits.release()
+                    ApplicationManager.getApplication().invokeLater {
+                        running = false; runningKinds = emptySet()
+                        if (active() && generation == ticket && view == requested && editor.document.modificationStamp == requested.stamp) {
+                            // Even a failed attempt is an empty snapshot for this view, never
+                            // a zero usage count. Avoid retry/invalidate loops on a timeout.
+                            val attempts = kinds.associateWith { result[it] ?: GoVisionQueries.Result(requested, null, emptyList()) }
+                            cache = cache + attempts
+                            attempts[GoLensKind.IMPLEMENTATIONS]?.let(::publishMarkers)
+                            editor.project?.let { invalidate(it, kinds) }
                         }
+                        drain()
                     }
                 }
-            }, 250)
+            }
+        }
+        private fun clearMarkers() {
+            if (!editor.isDisposed) markers.filter { it.isValid }.forEach { editor.markupModel.removeHighlighter(it) }
+            markers.clear(); published = null
+        }
+        private fun publishMarkers(result: GoVisionQueries.Result) {
+            if (!ProbeSettings.enabled("markers") || editor.isDisposed || result.client == null) { clearMarkers(); return }
+            if (published == result) return
+            clearMarkers()
+            val project = editor.project ?: return
+            val client = result.client
+            for (hit in result.hits.filter { it.line in 0 until editor.document.lineCount }) {
+                val highlighter = editor.markupModel.addLineHighlighter(hit.line, HighlighterLayer.ADDITIONAL_SYNTAX, null as TextAttributes?)
+                highlighter.gutterIconRenderer = object : GutterIconRenderer() {
+                    override fun getIcon() = if (hit.forward) AllIcons.Gutter.ImplementedMethod else AllIcons.Gutter.ImplementingMethod
+                    override fun getTooltipText() = if (hit.forward) "Go implementations (${hit.targets.size})" else "Implemented Go interfaces (${hit.targets.size})"
+                    override fun isNavigateAction() = true
+                    override fun getClickAction() = object : DumbAwareAction() {
+                        override fun actionPerformed(e: AnActionEvent) {
+                            if (editor.isDisposed || editor.document.modificationStamp != result.view.stamp) return
+                            GoVisionQueries.showTargets(project, editor, client, hit.targets, if (hit.forward) "Go implementations" else "Implemented Go interfaces", e.inputEvent as? MouseEvent, hit.offset)
+                        }
+                    }
+                    override fun equals(other: Any?) = this === other
+                    override fun hashCode() = System.identityHashCode(this)
+                }
+                markers.add(highlighter)
+            }
+            published = result
         }
         override fun dispose() {
-            closed = true
+            closed = true; generation++; cache = emptyMap(); pending.clear()
             if (!editor.isDisposed) {
                 editor.contentComponent.removeHierarchyListener(visibility)
                 editor.scrollingModel.removeVisibleAreaListener(scroll)
-                engine.clearRelations(editor)
-                literalMarkers.filter { it.isValid }.forEach { editor.markupModel.removeHighlighter(it) }
+                clearMarkers()
             }
-            literalMarkers.clear()
             editor.putUserData(stateKey, null)
         }
     }
@@ -127,40 +233,4 @@ class GoEditorDecorations : EditorFactoryListener {
 @Service(Service.Level.APP)
 class GoDecorationLifetime : Disposable {
     override fun dispose() = Unit
-}
-
-/** Reuse the editor's existing lexical tokens. ERASE_MARKER removes the lower
- * syntax style before applying the Go color key; Font.PLAIN alone is additive.
- * No new lexer, semantic request, full-file scan or global color-scheme change. */
-private fun refreshLiteralStyles(editor: Editor, view: GoCodeVision.View, old: MutableList<RangeHighlighter>) {
-    val ex = editor as? EditorEx ?: return
-    val doc = editor.document
-    if (doc.modificationStamp != view.stamp || doc.textLength == 0) return
-    val markup = editor.markupModel
-    old.filter { it.isValid }.forEach { markup.removeHighlighter(it) }; old.clear()
-    val first = doc.getLineStartOffset(view.first.coerceIn(0, doc.lineCount - 1))
-    val last = doc.getLineEndOffset(view.last.coerceIn(0, doc.lineCount - 1))
-    val iterator = ex.highlighter.createIterator(first)
-    val text = doc.immutableCharSequence
-    var budget = 2000
-    while (!iterator.atEnd() && iterator.start < last && budget-- > 0) {
-        val start = iterator.start; val end = iterator.end
-        if (start >= 0 && end > start && end <= text.length && (iterator.textAttributes.fontType and Font.ITALIC) != 0) {
-            val scope = iterator.tokenType.toString()
-            val keys = iterator.textAttributesKeys
-            val number = keys.any { it == DefaultLanguageHighlighterColors.NUMBER } || "constant.numeric" in scope
-            val boolean = (end - start == 4 || end - start == 5) &&
-                (text.subSequence(start, end).toString() in setOf("true", "false")) &&
-                ("constant.language" in scope || "constant.other" in scope || keys.any { it == DefaultLanguageHighlighterColors.CONSTANT || it == DefaultLanguageHighlighterColors.KEYWORD })
-            val key = when { number -> GoColors.NUMBER; boolean -> GoColors.PREDECLARED_CONSTANT; else -> null }
-            if (key != null) {
-                val attributes = editor.colorsScheme.getAttributes(key)
-                if (attributes != null && (attributes.fontType and Font.ITALIC) == 0) {
-                    old.add(markup.addRangeHighlighter(start, end, HighlighterLayer.ADDITIONAL_SYNTAX - 1, TextAttributes.ERASE_MARKER, HighlighterTargetArea.EXACT_RANGE))
-                    old.add(markup.addRangeHighlighter(start, end, HighlighterLayer.ADDITIONAL_SYNTAX + 1, attributes, HighlighterTargetArea.EXACT_RANGE))
-                }
-            }
-        }
-        iterator.advance()
-    }
 }

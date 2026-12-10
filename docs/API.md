@@ -43,3 +43,7 @@ Native initialization/configuration, format, inlay and token UX accepted; manual
 Dev.6 candidate: `GoForm` shared compact layout and system executable picker; `GoColors` plugin-local style keys; `GoBuildAction` creates transient Go Build configuration using RunManager/ProgramRunnerUtil. `GoCodeVision` shares its request deadline and permit with supplemental relation queries, renders editor-local gutter markers and anchors result popups to click position. `GoTestEvents` tracks active nodes per package/full test name and supplies nearest actual parent ID and relative display name. No standalone background task or duplicate LSP process.
 
 Go 0.2.0-dev.7: `ProjectJdkTable.getInstance(Project)` and `ProjectRootManager.projectSdk` for selected Go SDK; `ModifiableRootModel.inheritSdk()` for dedicated Go modules. `ProjectActivity` (`com.intellij.postStartupActivity`) reconciles the already loaded dedicated Go model once; settings apply uses the same write-action attachment. The target audit confirms ProjectJdkTable and ProjectActivity signatures; inheritance access is based on upstream root model API, target compilation pending.
+
+## dev.10 regression integration
+
+The new native Code Vision provider IDs are `openide.go.usages` (retained) and `openide.go.implementations`; both use standard Code Vision group settings. Shared lifecycle uses the platform CodeVisionHost invalidation mechanism. The locatable run factory now supplies LocatableRunConfigurationOptions. These additions need exact SDK compilation and product acceptance.

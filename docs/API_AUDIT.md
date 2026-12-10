@@ -148,3 +148,7 @@ Exact dev.6 SDK audit validates the existence and JVM signatures of SDK/module/o
 - Expanded CI signature collection for these APIs. Build and runtime remain pending; no claim that lifecycle or native SM runner passed.
 
 Dev.6 candidate: retained SDK audit confirms ClickableTextCodeVisionEntry callback supplies MouseEvent and Editor, and LSP semantic token and inheritance customizers. Root configurable placement, RelativePoint popup, editor markup gutter, ColorSettingsPage and ProgramRunnerUtil execution are documented platform API paths; the exact SDK compilation and runtime appearance of new uses are not verified locally. SDK audit remains disabled in routine CI. gopls predeclared constants use variable with readonly/defaultLibrary (upstream semtok.go); no text-name semantic inference.
+
+## dev.10 API follow-up
+
+Candidate APIs CodeVisionHost.invalidateProvider/LensInvalidateSignal and EditorEx.createBoundColorSchemeDelegate/setColorsScheme are documented in upstream IntelliJ sources/YouTrack; exact SDK compatibility is not established by this source-only review. Do not mark runtime success before CI and acceptance. Restore default LSP capability negotiation rather than forcing hierarchical symbols.

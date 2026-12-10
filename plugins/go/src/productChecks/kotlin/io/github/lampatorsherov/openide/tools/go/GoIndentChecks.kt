@@ -7,6 +7,10 @@ object GoIndentChecks {
         check(GoIndent.afterEnter("\tprintln(x)", "") == "\t")
         check(GoIndent.afterEnter("\t// {", "") == "\t")
         check(GoIndent.afterEnter("func f() {", "}") == "")
+        check(GoIndent.splitBlock("func f() {", "}") == ("\t" to ""))
+        check(GoIndent.splitBlock("\tif true {", "  } else {") == ("\t\t" to "\t"))
+        check(GoIndent.splitBlock("func f() {", "") == null)
+        check(GoIndent.splitBlock("// {", "}") == null)
         val raw = "package p\nvar x = `abc\n{"
         check(GoIndent.inRawOrComment(raw, raw.length))
         val comment = "package p\n/* open\n{"

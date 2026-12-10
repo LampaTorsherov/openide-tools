@@ -104,7 +104,7 @@ internal class GoLspDescriptor(project: Project, private val executable: String)
 
     override val lspCustomization: LspCustomization = object : LspCustomization() {
         override val inheritanceMarkersCustomizer = object : LspInheritanceMarkersSupport() {
-            override fun shouldAskServerForMarkers(file: VirtualFile) = file.extension == "go" && ProbeSettings.enabled("markers")
+            override fun shouldAskServerForMarkers(file: VirtualFile) = false
             override fun isMethodLikeSymbol(kind: SymbolKind) = false
             override fun isClassLikeSymbol(kind: SymbolKind) = kind == SymbolKind.Interface
         }
@@ -124,6 +124,8 @@ internal class GoLspDescriptor(project: Project, private val executable: String)
             override fun getTextAttributesKey(tokenType: String, tokenModifiers: List<String>): TextAttributesKey? =
                 when {
                     tokenType == "number" -> GoColors.NUMBER
+                    tokenType == "type" && "defaultLibrary" in tokenModifiers -> GoColors.BUILTIN_TYPE
+                    tokenType == "function" && "defaultLibrary" in tokenModifiers -> GoColors.BUILTIN_FUNCTION
                     tokenType in setOf("variable", "keyword", "macro", "property") && "defaultLibrary" in tokenModifiers && ("readonly" in tokenModifiers || "bool" in tokenModifiers) -> GoColors.PREDECLARED_CONSTANT
                     else -> super.getTextAttributesKey(tokenType, tokenModifiers)
                 }
@@ -140,15 +142,6 @@ internal class GoLspDescriptor(project: Project, private val executable: String)
             ): Boolean = isGoFile(file)
         }
     }
-
-    override fun createInitializeParams(): org.eclipse.lsp4j.InitializeParams =
-        super.createInitializeParams().apply {
-            // Preserve all platform capabilities and only opt into hierarchical symbols.
-            val client = capabilities ?: org.eclipse.lsp4j.ClientCapabilities().also { capabilities = it }
-            val document = client.textDocument ?: org.eclipse.lsp4j.TextDocumentClientCapabilities().also { client.textDocument = it }
-            val symbols = document.documentSymbol ?: org.eclipse.lsp4j.DocumentSymbolCapabilities().also { document.documentSymbol = it }
-            symbols.hierarchicalDocumentSymbolSupport = true
-        }
 
     override fun createInitializationOptions(): Any = probeConfiguration
 

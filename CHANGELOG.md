@@ -1,3 +1,10 @@
+## 0.2.0-dev.10 — Regression recovery (sources)
+
+- dev.9 compiled; user reported missing usage hints, nonfunctional run configurations and typing lag/flicker. Match locatable configuration options to the locatable base, preserve persisted IDs and restore native LSP capability negotiation.
+- Native Code Vision usage and implementation providers have independent settings; pooled, bounded visible-editor computation publishes cached snapshots. Gutter shares relation results, without a second native relation pass. Remove the per-edit literal erase-markup pass; candidate editor-local lexical normalization and semantic built-in styles.
+- Split paired braces on Enter, keeping caret at inner indentation; add pure regression checks. Toolbar placement remains a runtime candidate. No Remote Tools or CI changes.
+- Exact SDK compilation and IDE acceptance pending. Theme changes may require reopening the editor; full GoLand color parity and debugger remain out of scope for this fix.
+
 ## 0.2.0-dev.9 — LSP initialization compile fix (sources)
 
 - dev.8 CI failed in `:go-tools:compileKotlin`: `getClientCapabilities()` is not a Kotlin-overridable function on the descriptor. Customize hierarchical document symbols via `createInitializeParams()` (present, non-final in the retained target SDK audit), preserving the platform-generated capabilities.

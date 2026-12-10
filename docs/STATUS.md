@@ -92,3 +92,7 @@ Dev.8 source candidate: independent editor-lifecycle gutter updates on visible r
 ## Go 0.2.0-dev.9 — compile correction
 
 Dev.8 CI log `logs_131242439916.zip`: nine cascading Kotlin errors in `GoLspIntegration.kt` at the attempted `getClientCapabilities()` override, not separate product failures. Use the non-final `createInitializeParams()` method recorded in the target SDK signature audit and modify only the document-symbol hierarchy flag on the inherited initialization parameters. Dev.8 feature changes remain intact. CI and Remote Tools unchanged; exact Kotlin compilation and runtime are pending.
+
+## Go 0.2.0-dev.10 — regression recovery
+
+Dev.9 CI passed, but product acceptance stopped after typing latency, disappearing usages and broken execution UI. dev.10 is a candidate correction, not accepted. Restore execution first; independently verify both native Go Code Vision groups and gutter, typing latency and paired-brace Enter. Exact SDK and runtime pending. No new Remote work.

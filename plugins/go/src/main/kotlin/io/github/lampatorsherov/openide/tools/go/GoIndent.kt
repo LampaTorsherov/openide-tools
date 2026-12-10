@@ -26,6 +26,15 @@ internal object GoIndent {
         }
         return state in 1..4
     }
+    // After an Enter between auto-paired braces, the closer may still occupy
+    // the caret line. Split it once; leave a real tab on the new body line.
+    fun splitBlock(previous: String, suffix: String): Pair<String, String>? {
+        val code = previous.trimEnd()
+        if (!code.endsWith("{") || !suffix.trimStart().startsWith("}")) return null
+        if (code.contains('`') || code.contains('"') || code.contains('\'') || code.contains("//") || code.contains("/*")) return null
+        val base = previous.takeWhile { it == ' ' || it == '\t' }
+        return (base + '\t') to base
+    }
     fun afterEnter(previous: String, suffix: String): String {
         val base = previous.takeWhile { it == ' ' || it == '\t' }
         val code = previous.trimEnd()
