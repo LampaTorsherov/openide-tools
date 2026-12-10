@@ -25,3 +25,13 @@ Go: toolchain settings and offline behavior, build/run (failure and whitespace/U
 ## P1 probe actions (after green CI only)
 
 Install each inner plugin ZIP from Settings → Plugins → Install Plugin from Disk; restart. Tools → Go Tools: Platform Probe and Tools → Remote Tools: Platform Probe. Expected: target build and readable class-visibility report. Go public API should link; IJent optional visibility is evidence, not an acceptance requirement. Return screenshots of both reports. Uninstall either and repeat the other. No gopls or SSH operation is expected in P1.
+
+## P2a — local gopls
+
+1. After green CI install the inner Go Tools dev.2 ZIP, replacing dev.1; Remote Tools unchanged. Restart.
+2. Open `examples/p2-go` as a trusted local project. Ensure a working Go SDK and gopls already exist locally (no plugin build required). In Tools → Go Tools: Configure gopls enter the absolute executable path, then restart OpenIDE. Empty disables on restart. P2a inherits the toolchain environment except `GOTOOLCHAIN=local`, preventing toolchain auto-switching. Fixture has no external dependencies. No plugin-managed download.
+3. Open `main.go`. Check the Language Services widget (gopls status) and the fixture README checks. Report completion, diagnostics and declaration navigation first; usages/implementation/hover/formatting separately.
+4. Check an unsaved edit and undo. Reopen IDE, verify persistence. If startup fails, send the widget/error message or relevant redacted LSP log; do not fix or compile locally.
+5. For isolation, repeat in a safe-mode project; the plugin should not launch gopls. Empty the setting and restart to disable.
+
+No CodeLens supplement, SDK selection UI, remote support, Run/Test/Debug or full Go PSI claimed in P2a.

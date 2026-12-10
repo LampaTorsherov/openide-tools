@@ -11,6 +11,8 @@ Exact binary inventory confirms class and descriptor presence, not signatures or
 | Remote | `IjentDeployer`, `IjentConnectionStrategy`, `IjentSessionProvider`, `IjentNioFileSystemProvider` | present; public access, agent and provider unproven |
 | WSL | `com.intellij.platform.ide.impl.wsl` | bundled alias; real runtime unverified |
 
-P1 directly references only `LspIntegrationProvider` and `EelApi`. Optional class visibility probe uses the plugin classloader without initialization; visibility does not prove that the API is supported or functional. No internal module dependency is declared. Native project, run, test, debug and language APIs remain to be verified.
+P1 directly referenced only `LspIntegrationProvider` and `EelApi`. Optional class visibility probe uses the plugin classloader without initialization; visibility does not prove that the API is supported or functional. No internal module dependency is declared. Both probes returned visible on 2026-12-10. Native project, run, test, debug and language APIs remain to be verified.
 
 Upstream SDK: https://plugins.jetbrains.com/docs/intellij/language-server-protocol.html
+
+P2a uses `LspIntegrationProvider.fileOpened`, `LspClientStarter.ensureClientStarted`, `ProjectWideLspClientDescriptor.isSupportedFile`, `getLanguageId` and `createCommandLine`, plus the documented `TrustedProjects.isTrusted` guard. Exact target signatures are compile-gated. No custom transport or second LSP client yet. See https://plugins.jetbrains.com/docs/intellij/trusted-projects.html .

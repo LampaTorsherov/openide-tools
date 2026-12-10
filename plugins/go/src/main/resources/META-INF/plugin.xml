@@ -2,10 +2,16 @@
     <id>io.github.lampatorsherov.openide.tools.go</id>
     <name>OpenIDE Go Tools</name>
     <vendor>OpenIDE Tools contributors</vendor>
-    <description>Development probe for OpenIDE 2026.3. Not a functional language or remote development plugin yet.</description>
+    <description>Experimental native gopls integration for OpenIDE 2026.3. P2a: local semantic editor probe; no CodeLens supplement, Run/Test or Debug yet.</description>
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lsp</depends>
+    <extensions defaultExtensionNs="com.intellij.platform.lsp">
+        <integrationProvider implementation="io.github.lampatorsherov.openide.tools.go.GoLspIntegrationProvider"/>
+    </extensions>
     <actions>
+        <action id="OpenIDETools.ConfigureGopls" class="io.github.lampatorsherov.openide.tools.go.ConfigureGoplsAction" text="Go Tools: Configure gopls" description="Configure the local gopls executable">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
         <action id="OpenIDETools.GoPlatformProbe" class="io.github.lampatorsherov.openide.tools.go.GoPlatformProbe" text="Go Tools: Platform Probe" description="Check platform classes visible to this plugin">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>

@@ -74,3 +74,7 @@ Source: user's `openide-inventory.json` (not redistributed), build IC-263.7307.2
 Decision: native LSP first; LSP4IJ remains fallback and DAP candidate. EEL/IJent first for remote feasibility. Exact API annotations/signatures and backend still unverified.
 
 Official exact SDK listing: https://openide.ru/download/other/ — build 263.7307.200.5. Linux archive: https://download.openide.ru/263.7307.200.5/openIDE-263.7307.200.5.tar.gz ; checksum same URL + `.sha256`. Direct archive and checksum fetch inaccessible from this environment; CI obtains vendor sidecar and verifies bytes, digest not yet independently pinned. Gradle 9.7.0, Kotlin 2.4.20 and IntelliJ Platform Gradle Plugin 2.20.1 selected pending actual compile. See https://plugins.jetbrains.com/docs/intellij/configuring-gradle.html and https://plugins.jetbrains.com/docs/intellij/using-kotlin.html.
+
+## 2026-12-10 — P1 runtime evidence and P2a
+
+Both P1 actions loaded on IC-263.7307.200.5; all displayed class visibility checks passed. This does not initialize LSP or IJent. User screenshots and reported CI run 48326475169 are the evidence. Native LSP setup follows the documented client-named API: https://plugins.jetbrains.com/docs/intellij/language-server-protocol.html . Upstream API dump lists getLanguageId: https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/api-dump.txt . Exact target compile and runtime are still required; no go-codelens protocol or SSH functionality inferred.
