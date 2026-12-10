@@ -1,3 +1,10 @@
+## 0.2.0-dev.13 — Build action placement (sources)
+
+- dev.12 acceptance: 21 PASS / 2 FAIL. All comment, decoration stability and regression checks passed; Tools menu, Ctrl+F9, build-only and Run passed. Main toolbar and Run menu still absent.
+- Register the existing Build action relative to SearchEverywhere in MainToolbarRight (documented upstream placement), and append it to RunMenu without a relative anchor. Keep the existing Tools/BuildMenu entries and shortcut. Handle missing header/menu project context only when there is exactly one open project; never select between projects. Existing Go-only execution guard stays intact.
+- Add on-demand Build UI Diagnostics to inspect actual registered groups, visible toolbar action lists where available, and last presentation context. No startup scanning, background task, global customization reset or CI API audit.
+- Source candidate only: placement in the exact OpenIDE product, the missing-context hypothesis and compilation are not yet verified. No changes to accepted editor, SDK model, test adapter or Remote Tools. Library highlighting, GOROOT roots and Reader Mode remain backlog.
+
 ## 0.2.0-dev.12 — Comment indentation and decoration stability (sources)
 
 - dev.11 acceptance (submitted using the dev.9 form): 29 PASS / 2 FAIL; Ctrl+F9 and build-only pass, toolbar hammer and Run-menu action absent. Preserve the accepted editor colors, execution, project model, test hierarchy and independent feature settings.

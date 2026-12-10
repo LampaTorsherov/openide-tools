@@ -62,3 +62,9 @@ Usages and implementation counts must be separately configurable in native Inlay
 - Add native theme-aware lexical highlighting and configurable Go color attributes for `go.mod` and `go.sum`. Distinguish directives, module paths, versions, checksum fields, comments and punctuation where applicable. Keep gopls authoritative for diagnostics and semantics; no duplicate dependency analysis.
 - In Project View, nest sibling `go.sum` under `go.mod` as an expandable child, matching GoLand. Both files remain directly editable/searchable; no actual filesystem move. Handle missing siblings and multiple modules independently. Apply analogous `go.work.sum` under `go.work` if the platform permits, as a consistency refinement.
 - Not implemented in dev.12; schedule with the Go editor and project-view UX work.
+
+
+### Library-source UX (backlog, dev.12 observation)
+
+- Register SDK source roots and represent only relevant external dependencies, not all GOMODCACHE. Library sources have normal Go syntax/semantic highlighting and navigation where gopls supports it, native Reader Mode by default and platform write protection. Do not change filesystem permissions or make local replace sources read-only. Distinguish source classification from SDK attachment; neither proves gopls highlighting without runtime verification.
+- Build hammer and Run menu are outstanding placement defects; existing Tools action, Ctrl+F9 and build-only must remain available. No global user toolbar reset.

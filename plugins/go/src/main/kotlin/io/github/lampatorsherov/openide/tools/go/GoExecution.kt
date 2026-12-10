@@ -22,6 +22,7 @@ import com.intellij.icons.AllIcons
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.options.SettingsEditor
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.util.NotNullLazyValue
 import com.intellij.util.execution.ParametersListUtil
 import javax.swing.*
@@ -152,14 +153,38 @@ private class GoExecutionConfiguration(project: Project, factory: ConfigurationF
 
 /** Executes a transient build-only configuration, never mutating the selected Run configuration. */
 class GoBuildAction : DumbAwareAction() {
+    // Last observed states only, for the explicit Build UI diagnostic. No listener or polling.
+    @Volatile internal var toolbarContext: String = "not updated"
+        private set
+    @Volatile internal var menuContext: String = "not updated"
+        private set
+
+    private fun contextProject(e: AnActionEvent): Project? {
+        e.project?.let { return it }
+        // Header/menu updates may have no focused editor. Never choose between open projects.
+        if (!e.isFromActionToolbar && !e.isFromMainMenu) return null
+        return ProjectManager.getInstance().openProjects.singleOrNull()
+    }
+
     override fun getActionUpdateThread() = ActionUpdateThread.BGT
     override fun update(e: AnActionEvent) {
-        val project = e.project
-        e.presentation.isEnabledAndVisible = project != null && isDedicatedGoProject(project)
+        val project = contextProject(e)
+        val enabled = project != null && isDedicatedGoProject(project)
+        e.presentation.isEnabledAndVisible = enabled
         e.presentation.icon = AllIcons.Actions.Compile
+        if (e.isFromActionToolbar || e.isFromMainMenu) {
+            val state = when {
+                project == null -> "no unambiguous project"
+                !enabled -> "not a dedicated Go project"
+                e.project == null -> "single-project fallback; visible"
+                else -> "event project; visible"
+            }
+            if (e.isFromActionToolbar) toolbarContext = state
+            if (e.isFromMainMenu) menuContext = state
+        }
     }
     override fun actionPerformed(e: AnActionEvent) {
-        val project = e.project ?: return
+        val project = contextProject(e) ?: return
         if (!isDedicatedGoProject(project)) return
         val manager = RunManager.getInstance(project)
         val factory = ConfigurationTypeUtil.findConfigurationType(GoBuildType::class.java).configurationFactories.first()
