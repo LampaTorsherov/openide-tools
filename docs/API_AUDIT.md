@@ -90,3 +90,13 @@ The SDK documentation describes the older trust API, but current upstream implem
 - https://android.googlesource.com/platform/tools/adt/idea/+/153c1c6d2c8b64364a5ff97e28e817d7228338bf — IC-263 trust check evidence.
 
 Correct import and call, keep the fail-closed eligibility check, and bump Go to dev.3. No reflection, fallback to trusting all projects, or changes to Remote Tools, toolchain or LSP transport. Exact OpenIDE compilation and runtime are still required; upstream evidence is not proof of target ABI compatibility. The original binary inventory did not enumerate this trust class.
+
+## P2a formatting failure and candidate fix (2026-12-10)
+
+User screenshots demonstrate that Reformat Code optimizes imports but leaves `func formatProbe( )int{` and the irregular body intact. This is not merely a tab width issue. No protocol trace was supplied, so whether a formatting request was emitted or returned edits is unknown.
+
+- [IDE documentation](https://www.jetbrains.com/help/idea/language-servers.html): LSP formatting normally yields to other formatters.
+- [JetBrains support response](https://intellij-support.jetbrains.com/hc/en-us/community/posts/16860738678162-Creating-a-pluging-to-integrate-my-LSP-with-CLion-Formatting-issues): recommends overriding the exclusive-formatting policy for a similar symptom.
+- [Upstream API dump](https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/api-dump.txt): `LspFormattingSupport` implements `LspFormattingCustomizer` and exposes `shouldFormatThisFileExclusivelyByServer(VirtualFile,Z,Z):Z`. `LspCustomization` exposes `getFormattingCustomizer`. Parameter names and exact target signature were not retrieved.
+
+Decision: explicitly claim formatting of supported local Go files through the native gopls descriptor, leaving all other customizations at defaults. No shell formatter, extra keybinding, or changes to import optimization. Range formatting is not asserted. If the retest fails, inspect the formatting request/capability and response using local, redacted diagnostic evidence before adding another provider. Exact target compile and smoke pending.

@@ -35,3 +35,25 @@ Install each inner plugin ZIP from Settings → Plugins → Install Plugin from 
 5. For isolation, repeat in a safe-mode project; the plugin should not launch gopls. Empty the setting and restart to disable.
 
 No CodeLens supplement, SDK selection UI, remote support, Run/Test/Debug or full Go PSI claimed in P2a.
+
+## P2a-fix2 — formatting (dev.4)
+
+Install the new Go ZIP after green CI; existing gopls configuration should persist. Open a trusted local project with active gopls. Insert this valid but malformed function in an existing Go file (leave it unsaved):
+
+```go
+func formatProbe( )int{
+       x:=1+2
+  return x
+}
+```
+
+With no selection, invoke Code → Reformat Code (Ctrl+Alt+L; whole file, not changed lines). Expect:
+
+```go
+func formatProbe() int {
+	x := 1 + 2
+	return x
+}
+```
+
+Check actual indentation and spacing, then undo (if imports also changed, multiple undo steps may be needed). Reformat again and check completion/diagnostics/declaration navigation still work. Import optimization must remain available. No extra formatter installation. Report screenshot and whether the text changed; if not, maintainer will provide focused diagnostics.

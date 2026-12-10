@@ -11,6 +11,9 @@ import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspIntegrationProvider
 import com.intellij.platform.lsp.api.ProjectWideLspClientDescriptor
+import com.intellij.platform.lsp.api.customization.LspCustomization
+import com.intellij.platform.lsp.api.customization.LspFormattingCustomizer
+import com.intellij.platform.lsp.api.customization.LspFormattingSupport
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 
@@ -42,6 +45,18 @@ private class GoLspDescriptor(project: Project, private val executable: String) 
     override fun isSupportedFile(file: VirtualFile): Boolean = isGoFile(file)
 
     override fun getLanguageId(file: VirtualFile): String = "go"
+
+    override val lspCustomization: LspCustomization = object : LspCustomization() {
+        override val formattingCustomizer: LspFormattingCustomizer = object : LspFormattingSupport() {
+            // Go has a canonical formatter. Prefer gopls even when the file's
+            // generic language support exposes another formatting provider.
+            // Upstream API dump exposes the two boolean parameters but not their names.
+            @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
+            override fun shouldFormatThisFileExclusivelyByServer(
+                file: VirtualFile, flag1: Boolean, flag2: Boolean
+            ): Boolean = isGoFile(file)
+        }
+    }
 
     override fun createCommandLine(): GeneralCommandLine =
         GeneralCommandLine(executable, "serve")

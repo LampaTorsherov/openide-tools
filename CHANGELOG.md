@@ -25,3 +25,9 @@
 - Replace the legacy trust API with `com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(Project)`, retaining the safe-mode guard.
 - Record CI failure and upstream API evidence. Corrected target compilation and runtime pending.
 - Remote Tools remains dev.1.
+
+## 0.1.0-dev.4 — Go P2a formatting fix (sources)
+
+- Record dev.3 runtime acceptance: nine of ten checks passed as reported in the P2a conversation; formatting failed. Before/after screenshots show optimized imports but unchanged valid Go function body.
+- Explicitly prefer gopls for supported local Go files via native LSP formatting customization. No extra formatter process or action. Target compilation and runtime retest pending.
+- Remote Tools remains dev.1.
