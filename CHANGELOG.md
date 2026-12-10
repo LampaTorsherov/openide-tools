@@ -31,3 +31,11 @@
 - Record dev.3 runtime acceptance: nine of ten checks passed as reported in the P2a conversation; formatting failed. Before/after screenshots show optimized imports but unchanged valid Go function body.
 - Explicitly prefer gopls for supported local Go files via native LSP formatting customization. No extra formatter process or action. Target compilation and runtime retest pending.
 - Remote Tools remains dev.1.
+
+## Engineering Probe — Go 0.1.0-dev.5 / Remote 0.1.0-dev.2 (candidate)
+
+- Record P2a formatting acceptance and reported JVM discovery/indexing; approved scope v2, single gopls semantics, offline-friendly without forced network policy, tool autodiscovery/manual override and no automatic installs.
+- Native temporary Settings page with gofumpt, hints and semantic token switches; initialization/workspace configuration probe; remove forced GOTOOLCHAIN setting. Preserve dev.4 formatter and explicit gopls executable setting.
+- On-demand report for existing LSP session, reference/implementation counts, code actions, settings, project/SDK snapshot and tool/fixture/DAP evidence. Manual relation popup and native Go Probe RunConfiguration. No new automatic Code Vision provider or native test/debug frontend.
+- Remote on-demand existing local/WSL EEL descriptor/path/process proof; no actual new SSH provider. Exact SDK signatures/registrations/lifecycle bytecode CI artifact. Disposable fixture variants auto/generic for JVM startup comparison.
+- Source candidate only: compile, native runtime and remote feasibility not established.

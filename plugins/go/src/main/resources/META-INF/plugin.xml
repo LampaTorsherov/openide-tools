@@ -2,17 +2,27 @@
     <id>io.github.lampatorsherov.openide.tools.go</id>
     <name>OpenIDE Go Tools</name>
     <vendor>OpenIDE Tools contributors</vendor>
-    <description>Experimental native gopls integration for OpenIDE 2026.3. P2a: local semantic editor probe; no CodeLens supplement, Run/Test or Debug yet.</description>
+    <description>Native gopls plus on-demand engineering probes; not a full Go IDE.</description>
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lsp</depends>
     <extensions defaultExtensionNs="com.intellij.platform.lsp">
         <integrationProvider implementation="io.github.lampatorsherov.openide.tools.go.GoLspIntegrationProvider"/>
+    </extensions>
+    <extensions defaultExtensionNs="com.intellij">
+        <applicationConfigurable id="openide.tools.go.probe" displayName="Go Tools Probe" instance="io.github.lampatorsherov.openide.tools.go.GoProbeConfigurable"/>
+        <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoRunProbeType"/>
     </extensions>
     <actions>
         <action id="OpenIDETools.ConfigureGopls" class="io.github.lampatorsherov.openide.tools.go.ConfigureGoplsAction" text="Go Tools: Configure gopls" description="Configure the local gopls executable">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
         <action id="OpenIDETools.GoPlatformProbe" class="io.github.lampatorsherov.openide.tools.go.GoPlatformProbe" text="Go Tools: Platform Probe" description="Check platform classes visible to this plugin">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoEngineeringProbe" class="io.github.lampatorsherov.openide.tools.go.GoEngineeringProbe" text="Go Tools: Engineering Probe" description="Run an on-demand diagnostic and save the report">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoRelationsProbe" class="io.github.lampatorsherov.openide.tools.go.GoRelationsProbe" text="Go Tools: Relations Probe" description="Show same-session references and implementations for the caret">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
     </actions>

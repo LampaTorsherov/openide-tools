@@ -14,13 +14,15 @@ import com.intellij.platform.lsp.api.ProjectWideLspClientDescriptor
 import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspFormattingCustomizer
 import com.intellij.platform.lsp.api.customization.LspFormattingSupport
+import org.eclipse.lsp4j.ConfigurationItem
+import java.util.concurrent.atomic.AtomicInteger
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 
 private const val GOPLS_PATH_KEY = "openide.tools.go.gopls.path"
 
 // Machine-specific executable path; never take an executable path from a checkout.
-private fun configuredGopls(): String? =
+internal fun configuredGopls(): String? =
     PropertiesComponent.getInstance().getValue(GOPLS_PATH_KEY)?.takeIf { it.isNotBlank() }
 
 // P2a deliberately supports local roots only. Remote/WSL need an environment-aware implementation.
@@ -40,7 +42,7 @@ class GoLspIntegrationProvider : LspIntegrationProvider {
     }
 }
 
-private class GoLspDescriptor(project: Project, private val executable: String) :
+internal class GoLspDescriptor(project: Project, private val executable: String) :
     ProjectWideLspClientDescriptor(project, "gopls") {
     override fun isSupportedFile(file: VirtualFile): Boolean = isGoFile(file)
 
@@ -58,10 +60,24 @@ private class GoLspDescriptor(project: Project, private val executable: String) 
         }
     }
 
+    internal val probeConfiguration = ProbeSettings.configuration()
+    internal val configurationRequests = AtomicInteger()
+
+    override fun createInitializationOptions(): Any = probeConfiguration
+
+    override fun getWorkspaceConfiguration(item: ConfigurationItem): Any {
+        configurationRequests.incrementAndGet()
+        val section = item.section.orEmpty()
+        return when {
+            section.isEmpty() || section == "gopls" -> probeConfiguration
+            section.startsWith("gopls.") -> probeConfiguration[section.removePrefix("gopls.")] ?: emptyMap<String, Any>()
+            else -> emptyMap<String, Any>()
+        }
+    }
+
     override fun createCommandLine(): GeneralCommandLine =
         GeneralCommandLine(executable, "serve")
             .withWorkDirectory(requireNotNull(project.basePath))
-            .withEnvironment("GOTOOLCHAIN", "local")
 }
 
 /** Temporary native configuration action for the focused P2a acceptance test. */

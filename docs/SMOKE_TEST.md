@@ -9,7 +9,7 @@ All checks pending unless STATUS says otherwise. Test only against delivered art
 
 ## P2 — Go vertical slice
 
-- [ ] Fixture module opens; configured local gopls and go-codelens launch offline. Completion, diagnostics, definition, usages and interface navigation work, without duplicate indicators.
+- [ ] Fixture module opens; configured local gopls launches without a second language server. Completion, diagnostics, definition, usages and interface navigation work, without duplicate indicators.
 - [ ] Change a file without saving; verify actual supported lens and semantic refresh; click count/navigation results; multi-module fixture isolation.
 
 ## P3 — Remote feasibility
@@ -29,7 +29,7 @@ Install each inner plugin ZIP from Settings → Plugins → Install Plugin from 
 ## P2a — local gopls
 
 1. After green CI install the inner Go Tools dev.3 ZIP, replacing dev.1 (or dev.2 if installed); Remote Tools unchanged. Restart.
-2. Open `examples/p2-go` as a trusted local project. Ensure a working Go SDK and gopls already exist locally (no plugin build required). In Tools → Go Tools: Configure gopls enter the absolute executable path, then restart OpenIDE. Empty disables on restart. P2a inherits the toolchain environment except `GOTOOLCHAIN=local`, preventing toolchain auto-switching. Fixture has no external dependencies. No plugin-managed download.
+2. Open `examples/p2-go` as a trusted local project. Ensure a working Go SDK and gopls already exist locally (no plugin build required). In Tools → Go Tools: Configure gopls enter the absolute executable path, then restart OpenIDE. Empty disables on restart. Historical P2a builds forced `GOTOOLCHAIN=local`; dev.5 removes this override in accordance with the approved policy. Fixture has no external dependencies. No plugin-managed download.
 3. Open `main.go`. Check the Language Services widget (gopls status) and the fixture README checks. Report completion, diagnostics and declaration navigation first; usages/implementation/hover/formatting separately.
 4. Check an unsaved edit and undo. Reopen IDE, verify persistence. If startup fails, send the widget/error message or relevant redacted LSP log; do not fix or compile locally.
 5. For isolation, repeat in a safe-mode project; the plugin should not launch gopls. Empty the setting and restart to disable.
@@ -57,3 +57,15 @@ func formatProbe() int {
 ```
 
 Check actual indentation and spacing, then undo (if imports also changed, multiple undo steps may be needed). Reformat again and check completion/diagnostics/declaration navigation still work. Import optimization must remain available. No extra formatter installation. Report screenshot and whether the text changed; if not, maintainer will provide focused diagnostics.
+
+## Engineering Probe (dev.5 Go / dev.2 Remote) — current test
+
+No second language server. Install both updated inner ZIPs from green CI. Obtain `sdk-api-audit` artifact even if compilation fails and send it to maintainer; no local builds. `engineering-go-fixture.zip` contains two disposable projects, auto and generic. No external dependencies.
+
+1. Settings → Go Tools Probe: enable gofumpt and Parameter and variable type hints, optionally Semantic tokens. Leave Go/Delve path fields blank if installed normally. Apply, restart. Existing gopls path from dev.4 remains; use existing Configure gopls action only if not configured. Open fresh `auto` directory as trusted project. Note if startup searches/indexes JDKs, without needing screenshots.
+2. Open `probe.go`, wait until gopls running, then Tools → Go Tools: Engineering Probe. This produces `openide-go-engineering-*.txt` in temp; attach it. No production files or arbitrary project commands executed. Tool probe may take time for first Go build/cache; progress cancellable. Delve missing is SKIP, no install required. If the action is cancelled, rerun for a complete report.
+3. Native UI checks: Ctrl+Alt+L in `probe.go`, `ProbeSpacing` should lose leading/trailing empty lines with gofumpt; Ctrl+Z as appropriate. Are parameter/type hints visible? On `ProbeGreeter`, Tools → Go Tools: Relations Probe; select one implementation, verify correct jump. Native gutter if any, note what appears. Run → Edit Configurations → Add → Go Probe → Run; expect go version in standard Run console. This is native run smoke, not native test/debug acceptance.
+4. Open fresh `generic` as a separate project, compare visible JDK search/indexing with auto; same Go Engineering Probe report if feasible (one report per root distinguishes model). The provided generic model template is experimental; unknown module or Java activity still occurring is valid evidence, not something user should repair.
+5. Tools → Remote Tools: Engineering Probe in local project; confirm read-only version command; send `openide-remote-engineering-*.txt`. Optional repeat on already available WSL project only; no WSL install or SSH target needed. Local EEL success does not prove remote SSH. EEL timeout is cooperative; no guarantee that blocking platform NIO can be interrupted.
+
+Return the reports, `sdk-api-audit` and brief observations: JDK auto/generic, gofumpt, hints, relation navigation, native Run. No need to test every approved product feature manually at this stage. All new code requires exact compilation and real IDE acceptance. Reports may contain platform class names, capability metadata and tool versions; inspect before sending. No full idea.log or source checkout needed.
