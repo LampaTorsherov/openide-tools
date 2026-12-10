@@ -46,3 +46,9 @@
 - Enable editor probe defaults only if unset; keep explicit false preferences, initialize form from saved values and distinguish current settings from descriptor snapshot. Explicitly gate native inlay and semantic requests by session settings.
 - Correct diagnostic ProjectOpenProcessor class name and document JVM lifecycle limitations from exact SDK audit. No global registry/system-property changes. No Remote Tools source changes; remote acceptance deferred.
 - CI compilation and editor retest not yet verified.
+
+## Unreleased — final engineering acceptance
+
+- Record dev.6 result 8/11 manual PASS and repeat protocol checks, remaining editor and JVM lifecycle defects.
+- Go-only project model approved; CGO supported at toolchain boundary, no mixed JVM model; Remote deferred.
+- Close standalone engineering user audit. No source or binary changes in this audit consolidation.

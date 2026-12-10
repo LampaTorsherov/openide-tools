@@ -10,6 +10,8 @@ Read `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/API_AU
 - gopls is the sole semantic authority; do not use go-codelens-ls or independent semantic analysis. Use its existing session for Code Vision/gutter. Delve DAP for debug. Respect user environment; no imposed network sandbox or forced Go environment values. Bounded automatic tool discovery with manual override; missing tools may only be installed on explicit user action. No hidden network-dependent background features, polling, clipboard monitoring or duplicate indexing. No invented API or substitute that is presented as full IDE functionality. A local mirror is not an accepted remote implementation.
 - The user is not responsible for code, build or bug fixes. Provide packaged artifacts and short runtime acceptance instructions. No manual compilation requested for routine testing. Preserve failed CI logs and distinguish source audit, compile, unit tests, packaging and real IDE acceptance.
 
+- Go-only project model; CGO/C/C++ at the Go toolchain boundary, no mixed Go/JVM model. Remote work deferred until Go feature release. Do not require more standalone user engineering probes; feature acceptance and CI remain mandatory.
+
 ## Workflow
 
 1. Read current repository revision and evidence; reproduce failures with exact build and minimal fixture. Investigate upstream source before adding an API dependency.

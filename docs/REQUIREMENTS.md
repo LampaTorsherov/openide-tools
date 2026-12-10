@@ -6,8 +6,8 @@ Target: open-source OpenIDE 2026.3 IC-263.7307.200.5, source a827d8b3eb8f5, Java
 
 | Area | Target |
 |---|---|
-| Project model | Open/create Go project and Go module, go.mod/go.work/go.sum/go.work.sum, multi-module/root/main, GOPATH legacy, vendor, build constraints, cgo, SDK/dependency roots, mixed projects and Project Trust. Native New Project/File and Project Structure. |
-| JVM isolation | Pure Go should not discover/configure/index JDKs, start JVM-specific analysis/servers/import/framework activities unnecessarily. Determine context early; preserve Java/Kotlin and mixed project behavior and common platform services. Exact prevention is a feasibility gate; never globally unload Java or hide work as a substitute for stopping it. |
+| Project model | Open/create Go project and Go module, go.mod/go.work/go.sum/go.work.sum, multi-module/root/main, GOPATH legacy, vendor, build constraints, cgo, SDK/dependency roots and Project Trust. Dedicated Go-only model; Go with CGO/C/C++ is supported at the Go toolchain boundary; no mixed Go/JVM project model. Native New Project/File and Project Structure. |
+| JVM isolation | Pure Go should not discover/configure/index JDKs, start JVM-specific analysis/servers/import/framework activities unnecessarily. Determine context early; do not interfere with ordinary non-Go projects or common platform services. No special mixed Go/JVM behavior. Exact prevention is a feasibility gate; never globally unload Java or hide work as a substitute for stopping it. |
 | Editor | Go files and module manifests; lexical highlighting, semantic tokens, matching, comments, indentation, folding, structure, selection, breadcrumbs/sticky lines, live/file/postfix templates, Go scratch files, completion/auto-import, parameter info, documentation, standard editing actions. Templates and lightweight lexical UI allowed; no independent semantic engine. |
 | Navigation | Definition/type definition, usages, implementations in both directions, symbols, Search Everywhere, hierarchy, file structure, source and dependency navigation; test navigation and extra hierarchy where supported. |
 | Code Vision | Native clickable usage counts and interface/method relations, gutter, actual navigation. Only gopls requests via existing session; do not use go-codelens-ls. Counters computed lazily, scoped to visible declarations, cancellable/bounded and revision-aware; unknown is not zero. |
@@ -33,11 +33,18 @@ Target: open-source OpenIDE 2026.3 IC-263.7307.200.5, source a827d8b3eb8f5, Java
 
 ## Exclusions and feasibility decisions
 
-No go-codelens-ls, custom Go type checker/semantic PSI engine/index, custom DFA/nil/resource/duplication/complexity/framework analysis, independent Go formatter or debugger. No unsupported Safe Delete, Extract Interface, complete Change Signature or arbitrary semantic Move/Copy, constructor/getter/setter/mock generation or JSON-to-Go by independent analysis; only if an approved server/tool supplies it. No structural search semantics, smart-step/reverse debug, Go runtime trace renderer or custom field-layout optimizer unless supported by existing tools; no proprietary components. Reuse platform Git/Diff/Merge/Local History/Terminal/Docker/SQL/HTTP where installed, other languages and infrastructure plugins; do not duplicate them. Experimental APIs and unsupported server features must be probed; mark omissions explicitly rather than faking parity.
+No mixed Go/JVM project model or independent C/C++ semantic engine. No go-codelens-ls, custom Go type checker/semantic PSI engine/index, custom DFA/nil/resource/duplication/complexity/framework analysis, independent Go formatter or debugger. No unsupported Safe Delete, Extract Interface, complete Change Signature or arbitrary semantic Move/Copy, constructor/getter/setter/mock generation or JSON-to-Go by independent analysis; only if an approved server/tool supplies it. No structural search semantics, smart-step/reverse debug, Go runtime trace renderer or custom field-layout optimizer unless supported by existing tools; no proprietary components. Reuse platform Git/Diff/Merge/Local History/Terminal/Docker/SQL/HTTP where installed, other languages and infrastructure plugins; do not duplicate them. Experimental APIs and unsupported server features must be probed; mark omissions explicitly rather than faking parity.
 
 ## Remote Tools
 
 SSH first, WSL second; native open/recent project and connection settings, remote source authoritative, no required full checkout. System OpenSSH/config and key/agent/password where supported, explicit host-key trust/verification, no plaintext credentials, no secret logging. User-consented unprivileged agent delivery if necessary, pinned/checksummed offline, no root or external listener by default. FS CRUD, move/rename, external changes, permissions, symlinks, Unicode/case, safe dirty-buffer conflicts, native project/indexing/editor, remote execution/PTy/Git/port forwarding, cancellation/reconnect/isolation; no silent replay. Prefer EEL/NIO/agent or native open split mode; if unavailable, stop and disclose options; a local mirror is not an accepted substitute. Remote independent of Go.
+
+## Editor acceptance additions (dev.6)
+
+- Numeric literals use a normal, theme-aware Go color attribute by default; do not mutate global editor color settings.
+- Enter inserts the appropriate local Go indentation (including nested blocks and existing indentation), using a lightweight lexical editor mechanism, not a second semantic engine. Preserve raw-string content and existing gopls whole-file formatting.
+- Editor diagnostics retain server severity: a compiler error tagged unnecessary must still be visibly an error in the editor and Problems; do not promote actual hints or warnings.
+- Fresh dedicated Go project opening and reopening must not attach Java SDK/module roots. Record actual JDK discovery and indexing separately from model state. Full project-scoped suppression of global JVM activities is not yet demonstrated; do not silently change registry flags or disable Java globally.
 
 ## Acceptance
 
