@@ -69,8 +69,8 @@ internal object GoToolchain {
     }
     fun goRoot(): Path? {
         val env = path(System.getenv("GOROOT"))
-        val binaryRoot = path(go())?.let { runCatching { it.toRealPath() }.getOrDefault(it) }?.parent?.parent
-        return listOfNotNull(binaryRoot, env).firstOrNull { Files.isDirectory(it.resolve("src")) && usable(it.resolve("bin/go$suffix")) }
+        val binary = path(go()) ?: return null
+        return resolveGoSdkHome(binary, env, suffix)
     }
     fun resolve(name: String, override: String): String? {
         val key = "$name\u0000$override"

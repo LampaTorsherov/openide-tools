@@ -92,3 +92,10 @@
 - Plugin-specific numeric/predeclared-constant color settings, generic error highlight, click-anchored usages popup, supplemental reverse/method gutter candidate using existing gopls.
 - Compact run settings, transient build-only action and nested test event IDs (including slash names and interleaving regression checks).
 - Retain Go-only project model, offline-friendly behavior, Remote Tools and CI without API audit. Exact SDK compile/runtime pending; full build window, debugger, coverage and profiling not completed.
+
+## Go 0.2.0-dev.7 (candidate)
+
+- Record product diagnostic: dedicated Go module exists but project/module SDK are both absent; Delve protocol checks repeated PASS.
+- Register the selected local Go installation in the project SDK table, attach after module commit, and make Go modules inherit the project SDK. Reconcile once on opening an existing dedicated Go project and after applying tool settings; no migration of JVM/mixed projects or new background polling.
+- Validate that the selected executable belongs to the detected SDK home; do not silently substitute an unrelated GOROOT. Add standalone SDK home checks. No GOROOT source roots or XDebugger frontend added in this fix.
+- Exact SDK compile and runtime acceptance pending; Remote Tools and CI unchanged.

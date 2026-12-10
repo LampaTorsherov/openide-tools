@@ -14,6 +14,7 @@
         <projectConfigurable id="openide.tools.go.project" parentId="openide.tools.go" displayName="Project gopls" instance="io.github.lampatorsherov.openide.tools.go.GoProjectConfigurable"/>
         <colorSettingsPage implementation="io.github.lampatorsherov.openide.tools.go.GoColorSettingsPage"/>
         <notificationGroup id="OpenIDE Go Tools" displayType="BALLOON"/>
+        <postStartupActivity implementation="io.github.lampatorsherov.openide.tools.go.GoSdkStartupActivity"/>
         <sdkType implementation="io.github.lampatorsherov.openide.tools.go.GoSdkType"/>
         <moduleType id="OPENIDE_GO_MODULE" implementationClass="io.github.lampatorsherov.openide.tools.go.GoModuleType"/>
         <projectOpenProcessor implementation="io.github.lampatorsherov.openide.tools.go.GoProjectOpenProcessor" order="first"/>

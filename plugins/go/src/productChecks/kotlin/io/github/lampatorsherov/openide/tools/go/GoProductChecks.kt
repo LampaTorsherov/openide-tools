@@ -4,6 +4,7 @@ package io.github.lampatorsherov.openide.tools.go
 object GoProductChecks {
     @JvmStatic fun main(args: Array<String>) {
         GoIndentChecks.main(emptyArray())
+        GoSdkHomeChecks.main(emptyArray())
         val messages = mutableListOf<String>()
         val events = GoTestEvents(messages::add)
         val stream = """{"Action":"start","Package":"p"}

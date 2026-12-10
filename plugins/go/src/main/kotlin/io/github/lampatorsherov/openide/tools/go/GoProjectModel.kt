@@ -4,6 +4,7 @@ import com.intellij.ide.impl.OpenProjectTask
 import com.intellij.ide.impl.toOpenProjectTask
 import com.intellij.ide.util.projectWizard.ModuleBuilder
 import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.module.ModuleType
@@ -11,6 +12,7 @@ import com.intellij.openapi.module.ModuleTypeManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ex.ProjectManagerEx
 import com.intellij.openapi.projectRoots.*
+import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.openapi.roots.ModifiableRootModel
 import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.openapi.roots.ProjectRootManager
@@ -56,18 +58,23 @@ class GoModuleBuilder : ModuleBuilder() {
     override fun getModuleType(): ModuleType<*> = ModuleTypeManager.getInstance().findByID(GO_MODULE)
     override fun setupRootModel(model: ModifiableRootModel) {
         doAddContentEntry(model)
-        val sdk = selectGoSdk()
-        model.sdk = sdk
-        if (sdk != null) ProjectRootManager.getInstance(model.module.project).projectSdk = sdk
+        val project = model.module.project
+        val sdk = GoToolchain.goRoot()?.let { selectGoSdk(project, it) }
+        if (sdk != null) {
+            ProjectRootManager.getInstance(project).projectSdk = sdk
+            model.inheritSdk()
+        } else model.sdk = null
     }
 }
 
 /** No Java class roots, no download, no process execution during SDK registration. Call under write access. */
-private fun selectGoSdk(): Sdk? {
-    val home = GoToolchain.goRoot()?.toString() ?: return null
+private fun selectGoSdk(project: Project, root: Path): Sdk {
+    val home = root.toString()
     val type = SdkType.findInstance(GoSdkType::class.java)
-    val table = ProjectJdkTable.getInstance()
-    table.allJdks.firstOrNull { it.sdkType == type && it.homePath == home }?.let { return it }
+    val table = ProjectJdkTable.getInstance(project)
+    table.allJdks.firstOrNull { it.sdkType == type && it.homePath?.let { existing ->
+        runCatching { Path.of(existing).normalize() == root.normalize() }.getOrDefault(false)
+    } == true }?.let { return it }
     val name = type.suggestSdkName(null, home)
     val unique = generateSequence(1) { it + 1 }.map { if (it == 1) name else "$name ($it)" }.first { table.findJdk(it) == null }
     val sdk = table.createSdk(unique, type)
@@ -77,6 +84,45 @@ private fun selectGoSdk(): Sdk? {
     mod.commitChanges()
     table.addJdk(sdk)
     return sdk
+}
+
+/** Only our dedicated modules are eligible. No conversion of existing JVM or mixed projects. */
+internal fun isDedicatedGoProject(project: Project): Boolean = ReadAction.compute<Boolean, RuntimeException> {
+    if (project.isDisposed || project.isDefault) return@compute false
+    val modules = ModuleManager.getInstance(project).modules
+    modules.isNotEmpty() && modules.all { ModuleType.get(it).id == GO_MODULE }
+}
+
+/** Called with write access on EDT, after the module model is committed. */
+internal fun attachGoSdk(project: Project, home: Path) {
+    if (!isDedicatedGoProject(project)) return
+    val sdk = selectGoSdk(project, home)
+    val projectRoots = ProjectRootManager.getInstance(project)
+    if (projectRoots.projectSdk != sdk) projectRoots.projectSdk = sdk
+    for (module in ModuleManager.getInstance(project).modules) {
+        val roots = ModuleRootManager.getInstance(module)
+        if (roots.isSdkInherited) continue
+        val model = roots.modifiableModel
+        var committed = false
+        try {
+            model.inheritSdk()
+            model.commit(); committed = true
+        } finally { if (!committed) model.dispose() }
+    }
+}
+
+/** One local reconciliation on open (including projects created by earlier Go Tools). */
+class GoSdkStartupActivity : ProjectActivity {
+    override suspend fun execute(project: Project) {
+        if (!isDedicatedGoProject(project)) return
+        val selection = ProbeSettings.get("go")
+        val home = withContext(Dispatchers.IO) { GoToolchain.goRoot() } ?: return
+        withContext(Dispatchers.EDT) {
+            WriteAction.run<RuntimeException> {
+                if (!project.isDisposed && ProbeSettings.get("go") == selection) attachGoSdk(project, home)
+            }
+        }
+    }
 }
 
 /** Only imports fresh roots. Existing .idea projects are never silently rewritten. */
@@ -99,13 +145,12 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
         val dir = root(virtualFile) ?: return null
         if (!canOpenProject(dir)) return null
         val path = dir.toNioPath()
+        val goHome = withContext(Dispatchers.IO) { GoToolchain.goRoot() }
         val options = original.copy(isNewProject = true, useDefaultProjectAsTemplate = false, projectRootDir = path,
             runConfigurators = false, createModule = false,
             beforeOpenTasks = original.beforeOpenTasks + listOf<suspend (Project) -> Boolean>({ project: Project ->
                 withContext(Dispatchers.EDT) {
                     WriteAction.run<RuntimeException> {
-                        val sdk = selectGoSdk()
-                        ProjectRootManager.getInstance(project).projectSdk = sdk
                         val modules = ModuleManager.getInstance(project).getModifiableModel()
                         var modulesCommitted = false
                         try {
@@ -115,10 +160,12 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
                             var rootCommitted = false
                             try {
                                 model.addContentEntry(dir)
-                                model.sdk = sdk
+                                model.inheritSdk()
                                 model.commit(); rootCommitted = true
                             } finally { if (!rootCommitted) model.dispose() }
                         } finally { if (!modulesCommitted) modules.dispose() }
+                        // Assign after module/root commits; startup reconciles the loaded model again.
+                        if (goHome != null) attachGoSdk(project, goHome)
                     }
                 }
                 true

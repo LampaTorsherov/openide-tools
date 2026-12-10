@@ -4,6 +4,7 @@ import com.google.gson.JsonParser
 import com.google.gson.JsonElement
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.project.Project
@@ -147,6 +148,21 @@ class GoProbeConfigurable : Configurable {
         ProbeSettings.put("semanticTokens", tokens.isSelected.toString()); ProbeSettings.put("markers", markers.isSelected.toString())
         ProbeSettings.put("vision", vision.isSelected.toString()); hints.forEach { (key, box) -> ProbeSettings.put("hint.$key", box.isSelected.toString()) }
         ProbeSettings.put("advanced", advanced.text.trim()); GoToolchain.clear()
+        // The global tool selection is also the SDK selection for dedicated Go projects.
+        // Resolve once off EDT, then apply only if the selected path has not changed.
+        val selected = ProbeSettings.get("go")
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val home = GoToolchain.goRoot() ?: return@executeOnPooledThread
+            ApplicationManager.getApplication().invokeLater {
+                if (ProbeSettings.get("go") == selected) {
+                    WriteAction.run<RuntimeException> {
+                        ProjectManager.getInstance().openProjects.forEach { project ->
+                            if (!project.isDisposed) attachGoSdk(project, home)
+                        }
+                    }
+                }
+            }
+        }
         ProjectManager.getInstance().openProjects.forEach { if (!it.isDisposed) LspClientManager.getInstance(it).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java) }
     }
     override fun disposeUIResources() { generation++ }
