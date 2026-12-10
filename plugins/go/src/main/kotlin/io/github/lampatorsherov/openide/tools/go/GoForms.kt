@@ -15,14 +15,14 @@ internal class GoForm : JPanel(GridBagLayout()) {
     init { border = JBUI.Borders.empty(8) }
     fun field(label: String, control: JComponent, help: String? = null) {
         val caption = JBLabel(label).apply { labelFor = control; toolTipText = help }
-        add(caption, GridBagConstraints().apply {
+        add(if (help == null) caption else withGoHelp(caption, help), GridBagConstraints().apply {
             gridx = 0; gridy = row; anchor = GridBagConstraints.NORTHWEST; insets = JBUI.insets(5, 0, 5, 12)
         })
         add(control, GridBagConstraints().apply {
             gridx = 1; gridy = row++; weightx = 1.0; fill = GridBagConstraints.HORIZONTAL
             anchor = GridBagConstraints.NORTHWEST; insets = JBUI.insets(3, 0, 3, 0)
         })
-        if (help != null) { control.toolTipText = help; full(JBLabel(help).apply { foreground = UIManager.getColor("Label.disabledForeground") }) }
+        if (help != null) control.toolTipText = help
     }
     fun full(control: JComponent) {
         add(control, GridBagConstraints().apply {
@@ -31,6 +31,18 @@ internal class GoForm : JPanel(GridBagLayout()) {
         })
     }
     fun finish() { add(JPanel().apply { isOpaque = false }, GridBagConstraints().apply { gridx = 0; gridy = row; gridwidth = 2; weighty = 1.0; fill = GridBagConstraints.VERTICAL }) }
+}
+
+/** Keep each help affordance attached to its own control. */
+internal fun withGoHelp(control: JComponent, help: String): JComponent = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(4), 0)).apply {
+    isOpaque = false
+    control.toolTipText = help
+    add(control)
+    add(JBLabel("?").apply {
+        toolTipText = help
+        foreground = UIManager.getColor("Label.foreground")
+        accessibleContext.accessibleName = "Help: $help"
+    })
 }
 
 /** AWT FileDialog uses the OS file picker (including Windows Explorer). */

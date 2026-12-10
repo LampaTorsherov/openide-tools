@@ -35,13 +35,13 @@ import java.nio.file.Files
 import java.nio.file.Path
 import org.jdom.Element
 
-class GoCommandType : ConfigurationTypeBase("OpenIDEGoCommand", "Go Tool", "Explicit Go module, workspace and tool commands", NotNullLazyValue.createValue { AllIcons.Nodes.Console }) {
+class GoCommandType : ConfigurationTypeBase("OpenIDEGoCommand", "Go Tool", "Explicit Go module, workspace and tool commands", NotNullLazyValue.createValue { GoIcons.TOOL }) {
     init { addFactory(GoExecutionFactory(this, false, true)) }
 }
-class GoBuildType : ConfigurationTypeBase("OpenIDEGoBuild", "Go Build", "Build or run a Go package", NotNullLazyValue.createValue { AllIcons.Nodes.Console }) {
+class GoBuildType : ConfigurationTypeBase("OpenIDEGoBuild", "Go Build", "Build or run a Go package", NotNullLazyValue.createValue { GoIcons.BUILD }) {
     init { addFactory(GoExecutionFactory(this, false)) }
 }
-class GoTestType : ConfigurationTypeBase("OpenIDEGoTest", "Go Test", "Execute Go tests or benchmarks", NotNullLazyValue.createValue { AllIcons.Nodes.Console }) {
+class GoTestType : ConfigurationTypeBase("OpenIDEGoTest", "Go Test", "Execute Go tests or benchmarks", NotNullLazyValue.createValue { GoIcons.TEST }) {
     init { addFactory(GoExecutionFactory(this, true)) }
 }
 private class GoExecutionFactory(type: ConfigurationType, private val test: Boolean, private val tool: Boolean = false) : ConfigurationFactory(type) {
@@ -50,7 +50,11 @@ private class GoExecutionFactory(type: ConfigurationType, private val test: Bool
     override fun getOptionsClass(): Class<out com.intellij.openapi.components.BaseState> = RunConfigurationOptions::class.java
 }
 private class GoExecutionConfiguration(project: Project, factory: ConfigurationFactory, name: String, private val test: Boolean, private val tool: Boolean) :
-    RunConfigurationBase<RunConfigurationOptions>(project, factory, name) {
+    LocatableConfigurationBase<RunConfigurationOptions>(project, factory, name) {
+    override fun suggestedName(): String {
+        val kind = if (tool) "Go Tool" else if (test) "Go Test" else "Go Build"
+        return if (target.isBlank() || target == "." || target == "./...") kind else "$kind: $target"
+    }
     fun isBuildConfiguration() = !test && !tool
     var target = if (tool) "mod tidy" else if (test) "./..." else "."
     var directory = ""
@@ -150,12 +154,12 @@ class GoBuildAction : DumbAwareAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.BGT
     override fun update(e: AnActionEvent) {
         val project = e.project
-        e.presentation.isEnabledAndVisible = project != null && isGoProject(project)
+        e.presentation.isEnabledAndVisible = project != null && isDedicatedGoProject(project)
         e.presentation.icon = AllIcons.Actions.Compile
     }
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        if (!isGoProject(project)) return
+        if (!isDedicatedGoProject(project)) return
         val manager = RunManager.getInstance(project)
         val factory = ConfigurationTypeUtil.findConfigurationType(GoBuildType::class.java).configurationFactories.first()
         val selected = (manager.selectedConfiguration?.configuration as? GoExecutionConfiguration)?.takeIf { it.isBuildConfiguration() }

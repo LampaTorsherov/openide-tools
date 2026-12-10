@@ -99,13 +99,15 @@ class GoProbeConfigurable : Configurable {
         })
         full(status)
         full(JSeparator()); full(JLabel("Editor and formatting"))
-        full(strict.apply { toolTipText = "Use gopls's gofumpt formatter instead of standard gofmt." })
+        full(withGoHelp(strict, "Use gopls's gofumpt formatter instead of standard gofmt."))
         field("Local import prefixes", local, "Comma-separated import prefixes grouped separately by organize imports.")
-        full(tokens.apply { toolTipText = "Use semantic token classifications returned by gopls." })
-        full(markers.apply { toolTipText = "Show Go interface relationships using gopls implementation results." })
-        full(vision.apply { toolTipText = "Query references for visible declarations using the existing gopls session." })
+        full(withGoHelp(tokens, "Use semantic token classifications returned by gopls."))
+        full(JSeparator()); full(JLabel("Gutter navigation"))
+        full(withGoHelp(markers, "Show Go interface and method relationships, independently of usage counts and inlay hints."))
+        full(JSeparator()); full(JLabel("Code Vision"))
+        full(withGoHelp(vision, "Query references for visible declarations using the existing gopls session."))
         full(JSeparator()); full(JLabel("Inlay hints"))
-        hints.forEach { (key, box) -> full(box); full(JLabel(hintDescriptions.getValue(key).second)) }
+        hints.forEach { (key, box) -> full(withGoHelp(box, hintDescriptions.getValue(key).second)) }
         full(JSeparator()); full(JLabel("Advanced gopls settings (JSON)"))
         full(JBScrollPane(advanced)); full(JLabel("Explicit JSON overrides the controls above. Apply restarts gopls, not the IDE."))
         finish(); reset()
@@ -163,7 +165,10 @@ class GoProbeConfigurable : Configurable {
                 }
             }
         }
-        ProjectManager.getInstance().openProjects.forEach { if (!it.isDisposed) LspClientManager.getInstance(it).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java) }
+        ProjectManager.getInstance().openProjects.forEach { if (!it.isDisposed) {
+            GoEditorDecorations.refresh(it)
+            LspClientManager.getInstance(it).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
+        } }
     }
     override fun disposeUIResources() { generation++ }
 }

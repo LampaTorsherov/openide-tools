@@ -93,6 +93,15 @@ internal class GoLspDescriptor(project: Project, private val executable: String)
     internal val probeConfiguration = ProbeSettings.configuration(project)
     internal val configurationRequests = AtomicInteger()
 
+    override val lspServerListener = object : com.intellij.platform.lsp.api.LspServerListener {
+        override fun serverInitialized(params: org.eclipse.lsp4j.InitializeResult) {
+            GoEditorDecorations.refresh(project)
+        }
+        override fun serverStopped(shutdownNormally: Boolean) {
+            GoEditorDecorations.refresh(project)
+        }
+    }
+
     override val lspCustomization: LspCustomization = object : LspCustomization() {
         override val inheritanceMarkersCustomizer = object : LspInheritanceMarkersSupport() {
             override fun shouldAskServerForMarkers(file: VirtualFile) = file.extension == "go" && ProbeSettings.enabled("markers")
@@ -115,7 +124,7 @@ internal class GoLspDescriptor(project: Project, private val executable: String)
             override fun getTextAttributesKey(tokenType: String, tokenModifiers: List<String>): TextAttributesKey? =
                 when {
                     tokenType == "number" -> GoColors.NUMBER
-                    tokenType == "variable" && "defaultLibrary" in tokenModifiers && "readonly" in tokenModifiers -> GoColors.PREDECLARED_CONSTANT
+                    tokenType in setOf("variable", "keyword", "macro", "property") && "defaultLibrary" in tokenModifiers && ("readonly" in tokenModifiers || "bool" in tokenModifiers) -> GoColors.PREDECLARED_CONSTANT
                     else -> super.getTextAttributesKey(tokenType, tokenModifiers)
                 }
             override fun shouldAskServerForSemanticTokens(file: PsiFile): Boolean =
@@ -130,6 +139,12 @@ internal class GoLspDescriptor(project: Project, private val executable: String)
                 file: VirtualFile, flag1: Boolean, flag2: Boolean
             ): Boolean = isGoFile(file)
         }
+    }
+
+    override fun getClientCapabilities(): org.eclipse.lsp4j.ClientCapabilities = super.getClientCapabilities().apply {
+        if (textDocument == null) textDocument = org.eclipse.lsp4j.TextDocumentClientCapabilities()
+        if (textDocument.documentSymbol == null) textDocument.documentSymbol = org.eclipse.lsp4j.DocumentSymbolCapabilities()
+        textDocument.documentSymbol.hierarchicalDocumentSymbolSupport = true
     }
 
     override fun createInitializationOptions(): Any = probeConfiguration

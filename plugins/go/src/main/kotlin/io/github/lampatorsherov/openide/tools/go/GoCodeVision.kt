@@ -41,7 +41,11 @@ class GoCodeVision : CodeVisionProvider<GoCodeVision.View>, DumbAware {
     private data class Declaration(val position: Position, val relation: Boolean, val forward: Boolean)
     private val markersKey = Key.create<List<RangeHighlighter>>("openide.go.relation.gutter")
     private val latestViewKey = Key.create<View>("openide.go.relation.view")
-    private val permits = Semaphore(2)
+    companion object {
+        private val permits = Semaphore(2)
+        private data class Symbols(val stamp: Long, val client: LspClient, val until: Long, val values: List<org.eclipse.lsp4j.jsonrpc.messages.Either<SymbolInformation, DocumentSymbol>>)
+        private val symbolsKey = Key.create<Symbols>("openide.go.document.symbols")
+    }
     private fun showTargets(project: Project, editor: Editor, client: LspClient, targets: List<Target>, title: String, mouse: MouseEvent?, offset: Int) {
         if (targets.isEmpty() || editor.isDisposed || project.isDisposed) return
         val popup = JBPopupFactory.getInstance().createPopupChooserBuilder(targets).setTitle(title)
@@ -86,18 +90,29 @@ class GoCodeVision : CodeVisionProvider<GoCodeVision.View>, DumbAware {
     override fun precomputeOnUiThread(editor: Editor): View {
         val area = editor.scrollingModel.visibleArea
         return View(editor.xyToLogicalPosition(Point(area.x, area.y)).line,
-            editor.xyToLogicalPosition(Point(area.x, area.y + area.height)).line, editor.document.modificationStamp).also { editor.putUserData(latestViewKey, it) }
+            editor.xyToLogicalPosition(Point(area.x, area.y + area.height)).line, editor.document.modificationStamp)
     }
-    override fun computeForEditor(editor: Editor, uiData: View): List<Pair<TextRange, CodeVisionEntry>> {
+    internal fun captureRelations(editor: Editor): View = precomputeOnUiThread(editor).also { editor.putUserData(latestViewKey, it) }
+    internal fun clearRelations(editor: Editor) {
+        if (editor.isDisposed) return
+        editor.putUserData(cacheKey, null)
+        editor.putUserData(latestViewKey, null)
+        editor.getUserData(markersKey).orEmpty().filter { it.isValid }.forEach { editor.markupModel.removeHighlighter(it) }
+        editor.putUserData(markersKey, null)
+    }
+    internal fun refreshRelations(editor: Editor, view: View) {
+        compute(editor, view, false, ProbeSettings.enabled("markers"))
+    }
+    override fun computeForEditor(editor: Editor, uiData: View): List<Pair<TextRange, CodeVisionEntry>> =
+        compute(editor, uiData, ProbeSettings.enabled("vision"), false)
+    private fun compute(editor: Editor, uiData: View, showUsages: Boolean, showRelations: Boolean): List<Pair<TextRange, CodeVisionEntry>> {
         val project = editor.project ?: return emptyList()
         if (editor.isDisposed || project.isDisposed) return emptyList()
-        val showUsages = ProbeSettings.enabled("vision")
-        val showRelations = ProbeSettings.enabled("markers")
-        if (!showUsages && !showRelations) { editor.putUserData(cacheKey, null); publishMarkers(editor, uiData, null, emptyList()); return emptyList() }
+        if (!showUsages && !showRelations) return emptyList()
         val file = FileDocumentManager.getInstance().getFile(editor.document) ?: return emptyList()
         if (file.extension != "go") return emptyList()
         val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
-            .singleOrNull { it.state.toString().equals("Running", true) } ?: run { publishMarkers(editor, uiData, null, emptyList()); return emptyList() }
+            .singleOrNull { it.state.toString().equals("Running", true) } ?: run { if (showRelations) publishMarkers(editor, uiData, null, emptyList()); return emptyList() }
         val now = System.nanoTime()
         editor.getUserData(cacheKey)?.takeIf { it.client === client && it.view == uiData && it.usages == showUsages && it.markers == showRelations && now < it.until }?.let { return it.entries }
         if (!permits.tryAcquire()) return emptyList()
@@ -105,7 +120,10 @@ class GoCodeVision : CodeVisionProvider<GoCodeVision.View>, DumbAware {
         val document = editor.document
         if (document.modificationStamp != uiData.stamp) return emptyList()
         val id = client.getDocumentIdentifier(file)
-        val symbols = client.sendRequestSync(500) { it.textDocumentService.documentSymbol(DocumentSymbolParams(id)) } ?: run { publishMarkers(editor, uiData, null, emptyList()); return emptyList() }
+        val symbols = editor.getUserData(symbolsKey)?.takeIf { it.client === client && it.stamp == uiData.stamp && now < it.until }?.values
+            ?: client.sendRequestSync(500) { it.textDocumentService.documentSymbol(DocumentSymbolParams(id)) }?.also {
+                if (document.modificationStamp == uiData.stamp) editor.putUserData(symbolsKey, Symbols(uiData.stamp, client, System.nanoTime() + 1_000_000_000L, it))
+            } ?: run { if (showRelations) publishMarkers(editor, uiData, null, emptyList()); return emptyList() }
         val positions = ArrayList<Declaration>()
         val eligible = setOf(SymbolKind.Function, SymbolKind.Method, SymbolKind.Interface, SymbolKind.Struct,
             SymbolKind.Class, SymbolKind.Variable, SymbolKind.Constant, SymbolKind.Field, SymbolKind.Property)
@@ -119,11 +137,16 @@ class GoCodeVision : CodeVisionProvider<GoCodeVision.View>, DumbAware {
             add(symbol.kind, symbol.selectionRange.start, parentInterface && symbol.kind in setOf(SymbolKind.Method, SymbolKind.Function, SymbolKind.Field, SymbolKind.Property))
             symbol.children.orEmpty().forEach { visit(it, symbol.kind == SymbolKind.Interface) }
         }
-        for (symbol in symbols) if (symbol.isRight) visit(symbol.right) else add(symbol.left.kind, symbol.left.location.range.start, false)
+        val interfaces = symbols.filter { it.isLeft && it.left.kind == SymbolKind.Interface }.map { it.left.name }.toSet()
+        for (symbol in symbols) if (symbol.isRight) visit(symbol.right) else {
+            val info = symbol.left
+            val member = info.kind in setOf(SymbolKind.Method, SymbolKind.Function, SymbolKind.Field, SymbolKind.Property) && info.containerName in interfaces
+            add(info.kind, info.location.range.start, member)
+        }
         val deadline = now + 1_500_000_000L
         val result = ArrayList<Pair<TextRange, CodeVisionEntry>>()
         val relations = ArrayList<Relation>()
-        for (declaration in positions.distinctBy { it.position.line to it.position.character }.sortedBy { it.position.line }.take(24)) {
+        for (declaration in positions.asSequence().filter { showUsages || it.relation }.distinctBy { it.position.line to it.position.character }.sortedWith(compareBy<Declaration> { !showRelations || !it.forward }.thenBy { it.position.line }).take(24)) {
             val pos = declaration.position
             ProgressManager.checkCanceled()
             if (document.modificationStamp != uiData.stamp || editor.isDisposed) return emptyList()
@@ -149,7 +172,7 @@ class GoCodeVision : CodeVisionProvider<GoCodeVision.View>, DumbAware {
             result.add(TextRange(offset, offset) to entry)
         }
         if (document.modificationStamp != uiData.stamp) return emptyList()
-        publishMarkers(editor, uiData, client, relations)
+        if (showRelations) publishMarkers(editor, uiData, client, relations)
         editor.putUserData(cacheKey, Cache(uiData, client, showUsages, showRelations, System.nanoTime() + 3_000_000_000L, result))
         return result
         } finally { permits.release() }

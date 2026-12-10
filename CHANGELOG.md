@@ -1,3 +1,12 @@
+## 0.2.0-dev.8 — Focused acceptance corrections (sources)
+
+- dev.7 user acceptance: 18 PASS, 5 FAIL, Ctrl+F9 not checked. SDK attachment, no observed JVM startup activity, settings, error underline, popup, reverse type navigation and nested tests accepted.
+- Separate gutter updates from usage Code Vision and inlay switches, reuse the same gopls session and bounded visible-editor requests; prefer hierarchical document symbols for interface members.
+- Candidate literal font correction removes the lower lexical italic style before applying Go color attributes on visible numeric/boolean tokens; no global theme edits.
+- Contextual help icons, distinct module/workspace and run configuration icons, suggested configuration names; build action in Run menu and candidate new-toolbar group.
+- Handle Go build events separately from package test events to avoid duplicate synthetic failures. One synthetic package failure remains for test-runner reporting.
+- Ctrl-hover styling and real XDebugger frontend are not part of this candidate. Full exact SDK compilation and IDE regression acceptance pending. Remote and CI unchanged.
+
 ## 0.2.0-dev.5 — Standalone check compile classpath fix (sources)
 
 - dev.4 compiled both plugins; ordinary Gradle test has no sources. The dedicated `compileProductChecksKotlin` failed because Kotlin stdlib was declared runtime-only. Declare stdlib and SDK Gson as implementation dependencies of the check compilation so both compilation and execution have them. No production code, test assertions or CI workflow changes. Full CI pending.

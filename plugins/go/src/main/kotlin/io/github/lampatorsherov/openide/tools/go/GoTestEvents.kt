@@ -45,13 +45,23 @@ internal class GoTestEvents(private val emit: (String) -> Unit) {
         val action = field("Action")
         val output = field("Output")
         val duration = ((field("Elapsed").toDoubleOrNull() ?: 0.0) * 1000).toLong().toString()
+        // BuildEvent.ImportPath is a build ID, not TestEvent.Package. The latter
+        // reports its terminal failure separately (FailedBuild links the two).
+        if (action == "build-output") {
+            if (output.isNotEmpty()) message("message", "text" to output, "status" to "NORMAL")
+            return
+        }
+        if (action == "build-fail") {
+            message("message", "text" to "Build failed: ${field("ImportPath")}", "status" to "ERROR")
+            return
+        }
         if (name.isBlank()) {
             when (action) {
                 "start" -> suite(pkg)
-                "output", "build-output" -> if (output.isNotEmpty()) message("message", "text" to output, "status" to "NORMAL")
-                "pass", "skip", "fail", "build-fail" -> {
+                "output" -> if (output.isNotEmpty()) message("message", "text" to output, "status" to "NORMAL")
+                "pass", "skip", "fail" -> {
                     val id = suite(pkg)
-                    if (action in setOf("fail", "build-fail") && pkg !in failedPackages) {
+                    if (action == "fail" && pkg !in failedPackages) {
                         val node = test(pkg, "Package/build failure")
                         message("testFailed", "name" to "Package/build failure", "nodeId" to node.id, "message" to "Go command reported failure; see output")
                         message("testFinished", "name" to "Package/build failure", "nodeId" to node.id)
