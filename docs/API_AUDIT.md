@@ -78,3 +78,15 @@ Official exact SDK listing: https://openide.ru/download/other/ — build 263.730
 ## 2026-12-10 — P1 runtime evidence and P2a
 
 Both P1 actions loaded on IC-263.7307.200.5; all displayed class visibility checks passed. This does not initialize LSP or IJent. User screenshots and reported CI run 48326475169 are the evidence. Native LSP setup follows the documented client-named API: https://plugins.jetbrains.com/docs/intellij/language-server-protocol.html . Upstream API dump lists getLanguageId: https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/api-dump.txt . Exact target compile and runtime are still required; no go-codelens protocol or SSH functionality inferred.
+
+## 2026-12-10 — P2a compile failure and trust API correction
+
+CI run https://github.com/LampaTorsherov/openide-tools/actions/runs/48490943302, checkout `74b6813cf64ab5958780b149a7983f4faa5139c7` (`dev`), failed `:go-tools:compileKotlin` on exactly two unresolved references to `TrustedProjects` in `GoLspIntegration.kt` (lines 4 and 34). Exact SDK acquisition and Gradle configuration reached compilation. The retained P2a archive is the patch baseline; live repository contents were not fetched.
+
+The SDK documentation describes the older trust API, but current upstream implementations use `com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project)`:
+
+- https://github.com/JetBrains/intellij-community/blob/master/plugins/terminal/src/org/jetbrains/plugins/terminal/TerminalProjectOptionsProvider.kt
+- https://github.com/JetBrains/intellij-community/blob/master/platform/external-system-impl/src/com/intellij/openapi/externalSystem/util/ExternalSystemUtil.java
+- https://android.googlesource.com/platform/tools/adt/idea/+/153c1c6d2c8b64364a5ff97e28e817d7228338bf — IC-263 trust check evidence.
+
+Correct import and call, keep the fail-closed eligibility check, and bump Go to dev.3. No reflection, fallback to trusting all projects, or changes to Remote Tools, toolchain or LSP transport. Exact OpenIDE compilation and runtime are still required; upstream evidence is not proof of target ABI compatibility. The original binary inventory did not enumerate this trust class.

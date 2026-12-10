@@ -18,4 +18,10 @@
 - P1 installed and both native probe dialogs passed on IC-263.7307.200.5 (2026-12-10, user screenshots).
 - Added opt-in local gopls integration using native LSP, a machine-local executable setting, project trust check and a dependency-free fixture.
 - Remote Tools remains dev.1. CodeLens supplement and remote execution remain pending.
-- P2a compilation and runtime not yet verified.
+- P2a CI run 48490943302 failed to compile because the legacy TrustedProjects import/call is unavailable. Runtime not tested.
+
+## 0.1.0-dev.3 — Go P2a compile fix (sources)
+
+- Replace the legacy trust API with `com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(Project)`, retaining the safe-mode guard.
+- Record CI failure and upstream API evidence. Corrected target compilation and runtime pending.
+- Remote Tools remains dev.1.

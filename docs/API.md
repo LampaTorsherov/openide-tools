@@ -15,4 +15,6 @@ P1 directly referenced only `LspIntegrationProvider` and `EelApi`. Optional clas
 
 Upstream SDK: https://plugins.jetbrains.com/docs/intellij/language-server-protocol.html
 
-P2a uses `LspIntegrationProvider.fileOpened`, `LspClientStarter.ensureClientStarted`, `ProjectWideLspClientDescriptor.isSupportedFile`, `getLanguageId` and `createCommandLine`, plus the documented `TrustedProjects.isTrusted` guard. Exact target signatures are compile-gated. No custom transport or second LSP client yet. See https://plugins.jetbrains.com/docs/intellij/trusted-projects.html .
+P2a uses `LspIntegrationProvider.fileOpened`, `LspClientStarter.ensureClientStarted`, `ProjectWideLspClientDescriptor.isSupportedFile`, `getLanguageId` and `createCommandLine`, plus the `com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(Project)` guard. Exact target signatures are compile-gated. No custom transport or second LSP client yet. See https://plugins.jetbrains.com/docs/intellij/trusted-projects.html .
+
+P2a fix: the legacy `com.intellij.ide.impl.TrustedProjects` import fails to compile on the exact OpenIDE SDK. Current upstream Terminal and External System sources use `com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(Project)`. Target compile/runtime still pending; the trust check remains mandatory.

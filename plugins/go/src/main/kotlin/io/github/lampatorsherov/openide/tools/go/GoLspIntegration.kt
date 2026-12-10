@@ -1,7 +1,7 @@
 package io.github.lampatorsherov.openide.tools.go
 
 import com.intellij.execution.configurations.GeneralCommandLine
-import com.intellij.ide.impl.TrustedProjects
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
@@ -31,7 +31,7 @@ private fun isGoFile(file: VirtualFile): Boolean =
 
 class GoLspIntegrationProvider : LspIntegrationProvider {
     override fun fileOpened(project: Project, file: VirtualFile, clientStarter: LspIntegrationProvider.LspClientStarter) {
-        if (!isGoFile(file) || !isLocalProject(project) || !TrustedProjects.isTrusted(project)) return
+        if (!isGoFile(file) || !isLocalProject(project) || !TrustedProjects.isProjectTrusted(project)) return
         val executable = configuredGopls() ?: return
         clientStarter.ensureClientStarted(GoLspDescriptor(project, executable))
     }

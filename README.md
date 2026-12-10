@@ -2,7 +2,7 @@
 
 Two independently installable plugins for open-source OpenIDE: Go Tools and Remote Tools. Go Tools targets a GoLand-like native editor, project and execution experience using gopls, go-codelens and Delve. Remote Tools targets real Linux projects through SSH and, subsequently, WSL.
 
-**Status: P1 installation/class-visibility probes passed; P2a native gopls integration in source, pending CI/runtime checks.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline runtime is mandatory.
+**Status: P1 installation/class-visibility probes passed; P2a native gopls integration: initial CI failed on legacy trust API; corrected dev.3 pending CI/runtime checks.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline runtime is mandatory.
 
 Read [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [API audit](docs/API_AUDIT.md), [status](docs/STATUS.md) and [acceptance](docs/SMOKE_TEST.md). Development instructions: [AGENTS.md](AGENTS.md).
 

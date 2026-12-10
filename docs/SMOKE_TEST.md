@@ -28,7 +28,7 @@ Install each inner plugin ZIP from Settings → Plugins → Install Plugin from 
 
 ## P2a — local gopls
 
-1. After green CI install the inner Go Tools dev.2 ZIP, replacing dev.1; Remote Tools unchanged. Restart.
+1. After green CI install the inner Go Tools dev.3 ZIP, replacing dev.1 (or dev.2 if installed); Remote Tools unchanged. Restart.
 2. Open `examples/p2-go` as a trusted local project. Ensure a working Go SDK and gopls already exist locally (no plugin build required). In Tools → Go Tools: Configure gopls enter the absolute executable path, then restart OpenIDE. Empty disables on restart. P2a inherits the toolchain environment except `GOTOOLCHAIN=local`, preventing toolchain auto-switching. Fixture has no external dependencies. No plugin-managed download.
 3. Open `main.go`. Check the Language Services widget (gopls status) and the fixture README checks. Report completion, diagnostics and declaration navigation first; usages/implementation/hover/formatting separately.
 4. Check an unsaved edit and undo. Reopen IDE, verify persistence. If startup fails, send the widget/error message or relevant redacted LSP log; do not fix or compile locally.

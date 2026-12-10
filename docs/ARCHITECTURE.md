@@ -1,6 +1,6 @@
 # Architecture
 
-Status: P1 probes passed; P2a native gopls integration authored, awaiting build/runtime. Kotlin on Java 25; Gradle Kotlin DSL monorepo; independently versioned Go Tools and Remote Tools plugins. Proposed source modules `plugins/go` and `plugins/remote`. Development plugin IDs are `io.github.lampatorsherov.openide.tools.go` and `.remote`; Go version 0.1.0-dev.2; Remote 0.1.0-dev.1. P1 CI success reported; toolchain unchanged. Separate runtime installations, no required mutual dependency.
+Status: P1 probes passed; P2a native gopls integration authored; first compile failed on legacy trust API, fix awaiting CI/runtime. Kotlin on Java 25; Gradle Kotlin DSL monorepo; independently versioned Go Tools and Remote Tools plugins. Proposed source modules `plugins/go` and `plugins/remote`. Development plugin IDs are `io.github.lampatorsherov.openide.tools.go` and `.remote`; Go version 0.1.0-dev.3; Remote 0.1.0-dev.1. P1 CI success reported; toolchain unchanged. Separate runtime installations, no required mutual dependency.
 
 ## Go Tools
 
