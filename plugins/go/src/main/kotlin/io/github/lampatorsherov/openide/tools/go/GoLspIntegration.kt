@@ -141,11 +141,14 @@ internal class GoLspDescriptor(project: Project, private val executable: String)
         }
     }
 
-    override fun getClientCapabilities(): org.eclipse.lsp4j.ClientCapabilities = super.getClientCapabilities().apply {
-        if (textDocument == null) textDocument = org.eclipse.lsp4j.TextDocumentClientCapabilities()
-        if (textDocument.documentSymbol == null) textDocument.documentSymbol = org.eclipse.lsp4j.DocumentSymbolCapabilities()
-        textDocument.documentSymbol.hierarchicalDocumentSymbolSupport = true
-    }
+    override fun createInitializeParams(): org.eclipse.lsp4j.InitializeParams =
+        super.createInitializeParams().apply {
+            // Preserve all platform capabilities and only opt into hierarchical symbols.
+            val client = capabilities ?: org.eclipse.lsp4j.ClientCapabilities().also { capabilities = it }
+            val document = client.textDocument ?: org.eclipse.lsp4j.TextDocumentClientCapabilities().also { client.textDocument = it }
+            val symbols = document.documentSymbol ?: org.eclipse.lsp4j.DocumentSymbolCapabilities().also { document.documentSymbol = it }
+            symbols.hierarchicalDocumentSymbolSupport = true
+        }
 
     override fun createInitializationOptions(): Any = probeConfiguration
 

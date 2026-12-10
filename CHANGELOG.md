@@ -1,3 +1,8 @@
+## 0.2.0-dev.9 — LSP initialization compile fix (sources)
+
+- dev.8 CI failed in `:go-tools:compileKotlin`: `getClientCapabilities()` is not a Kotlin-overridable function on the descriptor. Customize hierarchical document symbols via `createInitializeParams()` (present, non-final in the retained target SDK audit), preserving the platform-generated capabilities.
+- No feature removal, Remote Tools or CI changes. Exact SDK compilation and runtime acceptance pending.
+
 ## 0.2.0-dev.8 — Focused acceptance corrections (sources)
 
 - dev.7 user acceptance: 18 PASS, 5 FAIL, Ctrl+F9 not checked. SDK attachment, no observed JVM startup activity, settings, error underline, popup, reverse type navigation and nested tests accepted.
