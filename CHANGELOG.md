@@ -1,3 +1,7 @@
+## 0.2.0-dev.5 — Standalone check compile classpath fix (sources)
+
+- dev.4 compiled both plugins; ordinary Gradle test has no sources. The dedicated `compileProductChecksKotlin` failed because Kotlin stdlib was declared runtime-only. Declare stdlib and SDK Gson as implementation dependencies of the check compilation so both compilation and execution have them. No production code, test assertions or CI workflow changes. Full CI pending.
+
 ## 0.2.0-dev.4 — Standalone check source-set fix (sources)
 
 - dev.3 compiled both plugins and passed `goProductChecks` (indentation and test-event adapter). CI then failed in the ordinary `test` task: the standalone main classes are not JUnit tests.

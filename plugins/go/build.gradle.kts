@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "io.github.lampatorsherov.openide.tools"
-version = "0.2.0-dev.4"
+version = "0.2.0-dev.5"
 
 val sdkHome = providers.gradleProperty("openideHome")
     .orElse(providers.environmentVariable("OPENIDE_HOME"))
@@ -47,9 +47,10 @@ val productChecks = kotlin.target.compilations.create("productChecks") {
 }
 
 dependencies {
-    // The standalone launcher does not inherit the IDE runtime libraries.
-    add(productChecks.defaultSourceSet.runtimeOnlyConfigurationName, kotlin("stdlib"))
-    add(productChecks.defaultSourceSet.runtimeOnlyConfigurationName,
+    // The dedicated compilation and its launcher both need these libraries.
+    // Keep them scoped to productChecks, not the plugin distribution.
+    add(productChecks.defaultSourceSet.implementationConfigurationName, kotlin("stdlib"))
+    add(productChecks.defaultSourceSet.implementationConfigurationName,
         files(sdk.resolve("lib/intellij.libraries.gson.jar")))
 }
 

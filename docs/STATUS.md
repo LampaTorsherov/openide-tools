@@ -64,3 +64,7 @@ CI log `logs_131154626877.zip`: both plugins compiled, Go test classes compiled 
 ## Go 0.2.0-dev.4 — standalone check source-set correction
 
 CI log `logs_131157098620.zip`: both plugins compiled against the exact SDK; Go searchable options generated; `goProductChecks` reported both indentation and product adapter checks PASS. The ordinary `:go-tools:test` then failed because the two main-entry check classes under `src/test` were not framework-discoverable tests. Move the unchanged checks into an associated `productChecks` compilation with its own runtime-only Kotlin stdlib and SDK Gson; keep `check` dependent on their JavaExec task and preserve normal test discovery. No product implementation or Remote changes. Full Gradle execution and runtime acceptance pending.
+
+## Go 0.2.0-dev.5 — standalone check compile classpath correction
+
+CI log `logs_131160018468.zip`: both production Kotlin compilations succeeded; ordinary Go test is NO-SOURCE. `compileProductChecksKotlin` failed with missing Kotlin built-ins (`kotlin.Any`, `JvmStatic`, `check`). Automatic stdlib dependencies are disabled in gradle.properties. Change the dedicated compilation dependencies from runtimeOnly to implementation, preserving their isolation from the main plugin and the mandatory check task. No production or workflow changes. Full Gradle execution remains pending.
