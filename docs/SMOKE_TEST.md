@@ -120,3 +120,8 @@ Install green CI Go plugin only; keep current fixture and configuration. Ctrl+/ 
 ### dev.13 targeted acceptance
 
 Install green CI Go plugin, keep existing Go project/configuration. Check Build hammer near the main toolbar search/run controls, Build Go Project in Run menu, Tools fallback and Ctrl+F9. Confirm each invokes build-only and leaves selected configuration unchanged, ordinary Run still works. If either placement is absent, open Tools > Go Tools Diagnostics > Go Tools: Build UI Diagnostics and send the generated text report; no full engineering probe or CI SDK audit is necessary. No need to retest the accepted editor or test tree. If two projects are open, verify no fallback chooses the wrong project; a missing/ambiguous context should disable the action. Do not reset custom toolbars automatically.
+
+
+### dev.14 targeted acceptance
+
+Install green CI artifact. Check for the Build hammer immediately before the Run configuration selector in the visible navigation toolbar. Click it and verify build-only. Check Run menu (first item), Tools fallback, Ctrl+F9 and ordinary Run. If missing, rerun only Build UI Diagnostics; compare ToolbarRunGroup, NavBarToolBar, NavBarToolbar actual actions and last toolbar update. Do not reset global customization or repeat editor tests for this placement-only patch.

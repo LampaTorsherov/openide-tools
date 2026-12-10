@@ -1,3 +1,9 @@
+## 0.2.0-dev.14 — Active navigation toolbar placement (sources)
+
+- dev.13 runtime report shows registered Build action, no toolbar update, visible main-menu update, and an actual `NavBarToolbar` with RunConfiguration/Run/Debug/Coverage/Stop. `MainToolbarRight` contains Build in ActionManager but is not among the visible toolbars in the report. Missing project context is not the observed toolbar failure.
+- Register the existing Build action before RunConfiguration in the confirmed `ToolbarRunGroup`, which upstream includes in `NavBarToolBar`. Keep MainToolbarRight support for alternative layouts, Tools/BuildMenu and Ctrl+F9. Move the Run-menu entry to its beginning for discoverability. Add navigation-toolbar groups to the existing manual diagnostic; no runtime UI mutation.
+- Exact SDK CI and runtime placement still pending. No editor, execution, SDK, CI or Remote changes. Pre-release backward compatibility is not required (user decision); functional regressions remain unacceptable.
+
 ## 0.2.0-dev.13 — Build action placement (sources)
 
 - dev.12 acceptance: 21 PASS / 2 FAIL. All comment, decoration stability and regression checks passed; Tools menu, Ctrl+F9, build-only and Run passed. Main toolbar and Run menu still absent.

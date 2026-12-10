@@ -31,7 +31,8 @@ class GoBuildUiProbe : DumbAwareAction() {
             appendLine("Last main-menu update: ${build?.menuContext}")
             appendLine("Registered groups (not proof of visible placement):")
             for (name in listOf("MainMenu", "BuildMenu", "RunMenu", "ToolsMenu", "MainToolbarRight",
-                "MainToolbarLeft", "MainToolbarCenter", "RunToolbarMainActionGroup", "RunToolbarMainActionsGroup", "ToolbarRunGroup")) {
+                "MainToolbarLeft", "MainToolbarCenter", "NavBarToolBar", "NavBarToolBarOthers",
+                "RunToolbarMainActionGroup", "RunToolbarMainActionsGroup", "ToolbarRunGroup")) {
                 section(this, name) {
                     val group = manager.getAction(name)
                     when (group) {

@@ -33,9 +33,10 @@
     <actions>
         <action id="OpenIDETools.GoBuild" class="io.github.lampatorsherov.openide.tools.go.GoBuildAction" text="Build Go Project" description="Build the selected Go target without running it" icon="AllIcons.Actions.Compile">
             <add-to-group group-id="BuildMenu" anchor="last"/>
-            <add-to-group group-id="RunMenu" anchor="last"/>
+            <add-to-group group-id="RunMenu" anchor="first"/>
             <add-to-group group-id="ToolsMenu" anchor="last"/>
             <add-to-group group-id="MainToolbarRight" anchor="after" relative-to-action="SearchEverywhere"/>
+            <add-to-group group-id="ToolbarRunGroup" anchor="before" relative-to-action="RunConfiguration"/>
             <keyboard-shortcut keymap="$default" first-keystroke="ctrl F9"/>
         </action>
         <group id="OpenIDETools.GoDiagnostics" text="Go Tools Diagnostics" popup="true">
