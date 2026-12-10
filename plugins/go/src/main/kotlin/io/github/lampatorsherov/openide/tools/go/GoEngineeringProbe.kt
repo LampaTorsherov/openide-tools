@@ -33,7 +33,7 @@ class GoEngineeringProbe : DumbAwareAction() {
         object : Task.Backgroundable(project, "Go Tools Engineering Probe", true) {
             private var report: Path? = null
             override fun run(indicator: ProgressIndicator) {
-                val out = StringBuilder("Go Engineering Probe dev.5\nBuild: ${ApplicationInfo.getInstance().build.asString()}\n")
+                val out = StringBuilder("Go Engineering Probe dev.6\nBuild: ${ApplicationInfo.getInstance().build.asString()}\n")
                 out.appendLine("No source text, environment dump, credentials or endpoint addresses included.")
                 section(out, "Project model") { projectSnapshot(project) }
                 indicator.checkCanceled()
@@ -55,7 +55,7 @@ class GoEngineeringProbe : DumbAwareAction() {
                     "com.intellij.xdebugger.XDebugProcess",
                     "com.intellij.xdebugger.breakpoints.XLineBreakpointType",
                     "org.eclipse.lsp4j.debug.services.IDebugProtocolServer",
-                    "com.intellij.ide.impl.ProjectOpenProcessor",
+                    "com.intellij.projectImport.ProjectOpenProcessor",
                     "com.intellij.openapi.projectRoots.impl.ExistingJdkConfigurationActivity",
                     "com.intellij.openapi.projectRoots.impl.jdkDownloader.JdkAuto"
                 )) }
@@ -109,7 +109,13 @@ private fun lspSnapshot(project: Project, file: VirtualFile?, text: String, indi
     val client = clients.singleOrNull { it.state.toString().equals("Running", ignoreCase = true) }
     if (client == null) { appendLine("SKIP: expected exactly one running gopls client"); return@buildString }
     val descriptor = client.descriptor as? GoLspDescriptor
+    val currentSettings = ProbeSettings.configuration()
+    appendLine("Current saved editor settings: $currentSettings")
     appendLine("Settings at initialization: ${descriptor?.probeConfiguration}")
+    if (descriptor != null && descriptor.probeConfiguration != currentSettings) {
+        appendLine("STALE SESSION: restart OpenIDE before evaluating editor settings.")
+    }
+    appendLine("Configuration response count is not proof the server accepted every setting.")
     appendLine("workspace/configuration calls: ${descriptor?.configurationRequests?.get()}")
     val result = client.initializeResult
     appendLine("Server version: ${result?.serverInfo?.version ?: "not advertised"}")

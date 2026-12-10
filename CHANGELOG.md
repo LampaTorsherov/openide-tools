@@ -39,3 +39,10 @@
 - On-demand report for existing LSP session, reference/implementation counts, code actions, settings, project/SDK snapshot and tool/fixture/DAP evidence. Manual relation popup and native Go Probe RunConfiguration. No new automatic Code Vision provider or native test/debug frontend.
 - Remote on-demand existing local/WSL EEL descriptor/path/process proof; no actual new SSH provider. Exact SDK signatures/registrations/lifecycle bytecode CI artifact. Disposable fixture variants auto/generic for JVM startup comparison.
 - Source candidate only: compile, native runtime and remote feasibility not established.
+
+## 0.1.0-dev.6 — Go engineering follow-up (sources)
+
+- Record dev.5 runtime evidence: direct LSP relations, native Run configuration, tool discovery, fixture build/test and Delve DAP passed; editor settings false at initialization, strict formatting and hints failed, semantic tokens inconclusive.
+- Enable editor probe defaults only if unset; keep explicit false preferences, initialize form from saved values and distinguish current settings from descriptor snapshot. Explicitly gate native inlay and semantic requests by session settings.
+- Correct diagnostic ProjectOpenProcessor class name and document JVM lifecycle limitations from exact SDK audit. No global registry/system-property changes. No Remote Tools source changes; remote acceptance deferred.
+- CI compilation and editor retest not yet verified.

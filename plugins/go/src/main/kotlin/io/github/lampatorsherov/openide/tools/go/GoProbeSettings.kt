@@ -9,7 +9,10 @@ import java.awt.GridLayout
 internal object ProbeSettings {
     private const val PREFIX = "openide.tools.go.probe."
     fun get(key: String) = PropertiesComponent.getInstance().getValue(PREFIX + key).orEmpty()
-    fun enabled(key: String) = get(key) == "true"
+    // This is an engineering build: exercise the opt-in editor features on
+    // a fresh profile without depending on the tester visiting Settings.
+    // Preserve explicit false values; product defaults are decided separately.
+    fun enabled(key: String) = get(key).ifBlank { "true" } == "true"
     fun put(key: String, value: String) = PropertiesComponent.getInstance().setValue(PREFIX + key, value)
     fun configuration(): Map<String, Any> = mapOf(
         "gofumpt" to enabled("gofumpt"),
@@ -34,7 +37,9 @@ class GoProbeConfigurable : Configurable {
         add(JLabel("Delve executable (blank: autodetect for tool probe)")); add(dlv)
         add(strict); add(hints); add(tokens)
         add(JLabel("Apply, then restart OpenIDE to test gopls settings."))
+        add(JLabel("Engineering defaults: all three editor options enabled unless explicitly disabled."))
         add(JLabel("gopls path: Tools > Go Tools: Configure gopls (unchanged)."))
+        reset()
     }
     override fun isModified() = go.text.trim() != ProbeSettings.get("go") ||
         dlv.text.trim() != ProbeSettings.get("dlv") || strict.isSelected != ProbeSettings.enabled("gofumpt") ||

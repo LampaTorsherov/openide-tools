@@ -14,6 +14,9 @@ import com.intellij.platform.lsp.api.ProjectWideLspClientDescriptor
 import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspFormattingCustomizer
 import com.intellij.platform.lsp.api.customization.LspFormattingSupport
+import com.intellij.platform.lsp.api.customization.LspInlayHintSupport
+import com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport
+import com.intellij.psi.PsiFile
 import org.eclipse.lsp4j.ConfigurationItem
 import java.util.concurrent.atomic.AtomicInteger
 import java.nio.file.InvalidPathException
@@ -48,7 +51,20 @@ internal class GoLspDescriptor(project: Project, private val executable: String)
 
     override fun getLanguageId(file: VirtualFile): String = "go"
 
+    internal val probeConfiguration = ProbeSettings.configuration()
+    internal val configurationRequests = AtomicInteger()
+
     override val lspCustomization: LspCustomization = object : LspCustomization() {
+        override val inlayHintCustomizer: LspInlayHintSupport = object : LspInlayHintSupport() {
+            @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
+            override fun shouldAskServerForInlayHints(file: VirtualFile): Boolean =
+                isGoFile(file) && (probeConfiguration["hints"] as? Map<*, *>)?.values?.any { it == true } == true
+        }
+        override val semanticTokensCustomizer: LspSemanticTokensSupport = object : LspSemanticTokensSupport() {
+            @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
+            override fun shouldAskServerForSemanticTokens(file: PsiFile): Boolean =
+                probeConfiguration["semanticTokens"] == true && file.virtualFile?.let(::isGoFile) == true
+        }
         override val formattingCustomizer: LspFormattingCustomizer = object : LspFormattingSupport() {
             // Go has a canonical formatter. Prefer gopls even when the file's
             // generic language support exposes another formatting provider.
@@ -59,9 +75,6 @@ internal class GoLspDescriptor(project: Project, private val executable: String)
             ): Boolean = isGoFile(file)
         }
     }
-
-    internal val probeConfiguration = ProbeSettings.configuration()
-    internal val configurationRequests = AtomicInteger()
 
     override fun createInitializationOptions(): Any = probeConfiguration
 
