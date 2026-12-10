@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "io.github.lampatorsherov.openide.tools"
-version = "0.1.0-dev.6"
+version = "0.2.0-dev.1"
 
 val sdkHome = providers.gradleProperty("openideHome")
     .orElse(providers.environmentVariable("OPENIDE_HOME"))
@@ -36,3 +36,10 @@ intellijPlatform {
         }
     }
 }
+
+val goProductChecks by tasks.registering(JavaExec::class) {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("io.github.lampatorsherov.openide.tools.go.GoProductChecks")
+}
+tasks.check { dependsOn(goProductChecks) }

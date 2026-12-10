@@ -32,3 +32,10 @@ P2a formatting candidate: `LspClientDescriptor.lspCustomization` → `LspCustomi
 ## Accepted dev.6 engineering baseline
 
 Native initialization/configuration, format, inlay and token UX accepted; manual relations and Go Run probe accepted. Exact target semantic-token mapping and inheritance-marker signatures exist. Diagnostic special-highlight hooks are upstream candidates pending exact compile check. ProjectOpenProcessor is visible; full JVM startup prevention not established. DAP fixture passed but XDebugger frontend and test UI are not accepted. Range/on-type formatting not advertised; use only lightweight editor indentation for Enter. See final API_AUDIT entry.
+
+
+## Go 0.2.0-dev.1 contracts (candidate)
+
+`GoToolchain` caches bounded local executable discovery from explicit paths, PATH, environment/GOENV and known directories; clears on explicit rescan/settings apply. Version subprocesses run only on the explicit Detect action. `ProbeSettings` retains old property keys for upgrades; global typed options plus global/project JSON deep merge. Project JSON overrides global; user environment is respected. A manually selected go executable is placed first on the spawned process PATH unless the user overrides PATH explicitly. No global env writes.
+
+`GoProjectOpenProcessor` uses exact-build opening callbacks and `GoSdkType`/`GoModuleType` for fresh go.mod/go.work roots; no automatic mutation of existing `.idea`. `GoCodeVision` uses only the existing client and document symbols/references, with bounded viewport work; native inheritance markers use Go symbol categories. `GoExecutionConfiguration` invokes executable argument lists, no shell; Go Test maps JSON records through `GoTestEvents`/`GoTestProcess` to the SM runner. Debug executor not registered. All of these newly integrated platform contracts remain compile/runtime candidates until CI and acceptance.

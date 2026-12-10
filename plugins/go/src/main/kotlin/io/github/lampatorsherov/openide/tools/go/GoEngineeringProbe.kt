@@ -33,7 +33,7 @@ class GoEngineeringProbe : DumbAwareAction() {
         object : Task.Backgroundable(project, "Go Tools Engineering Probe", true) {
             private var report: Path? = null
             override fun run(indicator: ProgressIndicator) {
-                val out = StringBuilder("Go Engineering Probe dev.6\nBuild: ${ApplicationInfo.getInstance().build.asString()}\n")
+                val out = StringBuilder("Go Engineering diagnostics 0.2.0\nBuild: ${ApplicationInfo.getInstance().build.asString()}\n")
                 out.appendLine("No source text, environment dump, credentials or endpoint addresses included.")
                 section(out, "Project model") { projectSnapshot(project) }
                 indicator.checkCanceled()
@@ -109,9 +109,10 @@ private fun lspSnapshot(project: Project, file: VirtualFile?, text: String, indi
     val client = clients.singleOrNull { it.state.toString().equals("Running", ignoreCase = true) }
     if (client == null) { appendLine("SKIP: expected exactly one running gopls client"); return@buildString }
     val descriptor = client.descriptor as? GoLspDescriptor
-    val currentSettings = ProbeSettings.configuration()
-    appendLine("Current saved editor settings: $currentSettings")
-    appendLine("Settings at initialization: ${descriptor?.probeConfiguration}")
+    val currentSettings = ProbeSettings.configuration(project)
+    fun summary(settings: Map<String, Any>?) = settings?.filterKeys { it in setOf("gofumpt", "semanticTokens", "hints", "vulncheck", "linksInHover", "importShortcut", "codelenses") }
+    appendLine("Current saved editor settings (selected fields): ${summary(currentSettings)}")
+    appendLine("Settings at initialization (selected fields): ${summary(descriptor?.probeConfiguration)}")
     if (descriptor != null && descriptor.probeConfiguration != currentSettings) {
         appendLine("STALE SESSION: restart OpenIDE before evaluating editor settings.")
     }

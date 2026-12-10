@@ -1,0 +1,31 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import com.intellij.codeInsight.editorActions.enter.EnterHandlerDelegate
+import com.intellij.codeInsight.editorActions.enter.EnterHandlerDelegateAdapter
+import com.intellij.openapi.actionSystem.DataContext
+import com.intellij.openapi.editor.Editor
+import com.intellij.psi.PsiFile
+
+/** Only leading indentation, no grammar/type inference or formatting of existing code. */
+class GoEnterHandler : EnterHandlerDelegateAdapter() {
+    override fun postProcessEnter(file: PsiFile, editor: Editor, dataContext: DataContext): EnterHandlerDelegate.Result {
+        if (file.virtualFile?.extension != "go" || editor.caretModel.caretCount != 1) return EnterHandlerDelegate.Result.Continue
+        val doc = editor.document
+        val caret = editor.caretModel.offset
+        val line = doc.getLineNumber(caret)
+        if (line == 0) return EnterHandlerDelegate.Result.Continue
+        val start = doc.getLineStartOffset(line)
+        val current = doc.charsSequence.subSequence(start, caret).toString()
+        if (current.any { it != ' ' && it != '\t' }) return EnterHandlerDelegate.Result.Continue
+        val prev = doc.charsSequence.subSequence(doc.getLineStartOffset(line - 1), doc.getLineEndOffset(line - 1)).toString()
+        val suffix = doc.charsSequence.subSequence(caret, doc.getLineEndOffset(line)).toString()
+        // Do not insert indentation inside a multiline raw string or comment.
+        if (GoIndent.inRawOrComment(doc.charsSequence, doc.getLineEndOffset(line - 1))) return EnterHandlerDelegate.Result.Continue
+        val indent = GoIndent.afterEnter(prev, suffix)
+        if (current != indent) {
+            doc.replaceString(start, caret, indent)
+            editor.caretModel.moveToOffset(start + indent.length)
+        }
+        return EnterHandlerDelegate.Result.Continue
+    }
+}

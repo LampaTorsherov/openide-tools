@@ -1,0 +1,20 @@
+package io.github.lampatorsherov.openide.tools.go
+
+object GoIndentChecks {
+    @JvmStatic fun main(args: Array<String>) {
+        check(GoIndent.afterEnter("func f() {", "") == "\t")
+        check(GoIndent.afterEnter("\tif true {", "") == "\t\t")
+        check(GoIndent.afterEnter("\tprintln(x)", "") == "\t")
+        check(GoIndent.afterEnter("\t// {", "") == "\t")
+        check(GoIndent.afterEnter("func f() {", "}") == "")
+        val raw = "package p\nvar x = `abc\n{"
+        check(GoIndent.inRawOrComment(raw, raw.length))
+        val comment = "package p\n/* open\n{"
+        check(GoIndent.inRawOrComment(comment, comment.length))
+        val code = "package p\nvar x = \"abc\"\nfunc f() {"
+        check(!GoIndent.inRawOrComment(code, code.length))
+        val lineComment = "package p\n// comment"
+        check(!GoIndent.inRawOrComment(lineComment, lineComment.length))
+        println("Go indentation checks PASS")
+    }
+}

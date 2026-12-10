@@ -34,3 +34,21 @@ Report `openide-go-engineering-11565655326832307482.txt`: exact build, one runni
 Project snapshot: JavaSDK / JAVA_MODULE. The final project model is Go-only, including CGO toolchain, no mixed Go/JVM support. Dedicated Go opener/module/SDK before startup, confirmed migration for existing projects; no global flags or registry modifications. Complete suppression of global JDK discovery/indexing remains unproved.
 
 Engineering user audit closed. Feature release gate: address editor defects and project model, implement approved UI/toolchain/execution scope on the retained single gopls session. Remote postponed. No additional standalone probe request. This is a documentation consolidation, not compiled source changes or a completed large feature release.
+
+
+## Go 0.2.0-dev.1 feature source candidate
+
+Baseline: retained dev.6 source + user-applied `openide-tools-dev6-audit.patch`; GitHub live dev branch not retrievable (DNS). Source changes are functional candidates, not another probe. Remote plugin bytes unchanged. No binary built in maintainer environment (exact SDK unavailable). CI runs `goProductChecks` along with existing check/build tasks.
+
+| Feature | State |
+|---|---|
+| Go project model | Fresh go.mod/go.work opener + Go SDK and module; exact lifecycle and SDK attachment acceptance pending. Existing .idea is not migrated. No proof of stopping global JDK discovery/indexing. |
+| Settings/tool discovery | Implemented source: Go settings, manual/detected executable paths, explicit version checks, eight hint flags, JSON defaults and project override, restart. Missing gopls notification once per project; no automatic installation. |
+| Editor | Native existing gopls session preserved; module manifests added; candidate number/error mapping and conservative Enter indentation. Full color scheme and lexer/editor parity open. |
+| Code Vision | Native provider backed by existing documentSymbol/references and native inheritance-marker support. Viewport, 24 symbol cap, 1.5 s budget, 2 concurrent providers, short per-editor cache. Runtime and cross-file invalidation/marker direction not proved. |
+| Build/Run/Go Tool | Persistent native configurations; local package/file run/build, explicit Go CLI commands, arguments/env/cwd. No remote or debug executor yet. |
+| Test | Go test -json adapter and native SM console candidate; package grouping and slash-qualified subtest names, not a fully nested test tree. Rerun-specific, gutter, coverage and autotest UI remain open. |
+| Debug | Existing disposable Delve DAP probe remains; no XDebugger frontend in this candidate. |
+| Remaining scope | Profiling/coverage, full GoLand-style pages, menu/action and editor parity, full refactoring UI, migration, multiple SDKs, GOPATH and workspace UI remain open. Requirements are not deleted. |
+
+Local validation: standalone Kotlin indentation checks passed; dependency-free Go fixture build and tests checked separately. Full adapter test task and Kotlin/IDE integration require CI target SDK. Do not equate source/patch checks with compile, plugin installation or runtime acceptance.

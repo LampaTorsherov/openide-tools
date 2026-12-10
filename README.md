@@ -2,7 +2,7 @@
 
 Two independently installable plugins for open-source OpenIDE: Go Tools and Remote Tools. Go Tools targets a GoLand-like native editor, project and execution experience using gopls, the Go toolchain and Delve. Remote Tools targets real Linux projects through SSH and, subsequently, WSL.
 
-**Status: P1 and P2a (including dev.4 formatting) accepted on the user’s real project; engineering probe candidates await CI and runtime acceptance.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
+**Status: Go dev.6 engineering acceptance closed; Go 0.2.0-dev.1 feature source candidate, exact SDK compile and product acceptance pending.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
 
 Read [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [API audit](docs/API_AUDIT.md), [status](docs/STATUS.md) and [acceptance](docs/SMOKE_TEST.md). Development instructions: [AGENTS.md](AGENTS.md).
 
@@ -10,6 +10,8 @@ The maintainer provides CI-built ZIPs and verified patches. The user installs an
 
 For the P2a local gopls probe, see [smoke tests](docs/SMOKE_TEST.md#p2a--local-gopls) and the [fixture](examples/p2-go/README.md).
 
-## Current engineering probe
+## Go 0.2.0-dev.1 — first feature candidate
 
-Go dev.4 native gopls and formatting accepted by user; the dev.5 / Remote dev.2 candidate adds on-demand diagnostics and native UI/protocol probes. See [current smoke test](docs/SMOKE_TEST.md#engineering-probe-dev5-go--dev2-remote--current-test), [approved requirements](docs/REQUIREMENTS.md) and [status](docs/STATUS.md). GoLand-like scope uses gopls alone for language semantics, Go SDK and Delve. No go-codelens-ls, forced network isolation or automatic tool installs. SSH provider not yet implemented.
+The Go plugin now has a dedicated local Go SDK/module/opener, root Go settings (manual or detected tools, hints, gopls JSON), same-session relation markers and viewport-limited usage Code Vision, editor fixes, Go Build/Test/Tool configurations and a go test JSON adapter for the native test runner. Fresh module/workspace roots are the first project-model acceptance target; existing `.idea` projects are not silently migrated. Native debugger, complete project/SDK migration, profiling/coverage UI and remaining GoLand parity are still open. No automatic installation, enforced network isolation or mixed JVM model. Remote Tools is unchanged and not part of this acceptance.
+
+See [product acceptance](docs/SMOKE_TEST.md#go-020-dev1-feature-candidate), [status](docs/STATUS.md) and [approved requirements](docs/REQUIREMENTS.md). CI remains the build authority; do not install the source archive as a plugin.

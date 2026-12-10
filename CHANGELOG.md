@@ -1,3 +1,12 @@
+# Go 0.2.0-dev.1 — feature source candidate (2026-12-10)
+
+- Dedicated Go SDK/module and fresh-root project opener, no global Java toggles; legacy `.idea` left untouched.
+- Go settings: detected or explicit tool paths, user-triggered version checks, eight inlay switches, gofumpt/local imports, global and project JSON, same-session restart on apply. No automatic installs.
+- Native LSP for Go and module/workspace manifests, bounded clickable usages Code Vision and inheritance markers. Numeric token/error severity mapping and conservative Enter indentation fixes.
+- Persistent Go Build, Go Test and Go Tool configurations; explicit local Go commands, shared environment/build context, JSON test adapter for native SM runner.
+- Diagnostics retained on demand under Tools > Go Tools Diagnostics. Remote Tools unchanged.
+- Not a complete GoLand-parity release: exact compilation/runtime not yet verified; XDebugger frontend, profiling, coverage and remaining product scope open. See STATUS and SMOKE_TEST.
+
 # Changelog
 
 ## Unreleased — research bootstrap (2026-12-09)
