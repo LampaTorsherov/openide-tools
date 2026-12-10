@@ -8,10 +8,12 @@ import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ProjectManager
-import com.intellij.openapi.ui.Messages
 import com.intellij.platform.lsp.api.LspClientManager
 import java.awt.BorderLayout
-import java.awt.GridLayout
+import com.intellij.ui.components.JBTextField
+import com.intellij.ui.components.JBCheckBox
+import com.intellij.ui.components.JBTextArea
+import com.intellij.ui.components.JBScrollPane
 import javax.swing.*
 
 internal object ProbeSettings {
@@ -62,39 +64,67 @@ internal object ProbeSettings {
 }
 
 class GoProbeConfigurable : Configurable {
-    private val go = JTextField(45)
-    private val gopls = JTextField(45)
-    private val dlv = JTextField(45)
-    private val local = JTextField(45)
-    private val strict = JCheckBox("gofumpt")
-    private val tokens = JCheckBox("Semantic highlighting")
-    private val markers = JCheckBox("Interface implementation gutter markers")
-    private val vision = JCheckBox("Usages Code Vision (bounded background requests)")
-    private val hints = ProbeSettings.hintKeys.associateWith { JCheckBox(it) }
-    private val advanced = JTextArea(8, 50)
+    private val go = JBTextField(40)
+    private val gopls = JBTextField(40)
+    private val dlv = JBTextField(40)
+    private val local = JBTextField(40)
+    private val strict = JBCheckBox("Use stricter gofumpt formatting")
+    private val tokens = JBCheckBox("Semantic highlighting")
+    private val markers = JBCheckBox("Interface implementation gutter markers")
+    private val vision = JBCheckBox("Show usages above declarations")
+    private val hintDescriptions = linkedMapOf(
+        "assignVariableTypes" to ("Inferred variable types" to "Show inferred types of variables declared with :=."),
+        "compositeLiteralFields" to ("Composite literal fields" to "Show field names in unkeyed composite literals."),
+        "compositeLiteralTypes" to ("Composite literal types" to "Show types omitted from nested composite literals."),
+        "constantValues" to ("Constant values" to "Show evaluated constant values."),
+        "functionTypeParameters" to ("Generic type arguments" to "Show inferred function type arguments."),
+        "ignoredError" to ("Ignored errors" to "Show hints for ignored error results."),
+        "parameterNames" to ("Parameter names" to "Show parameter names at call sites."),
+        "rangeVariableTypes" to ("Range variable types" to "Show inferred types of range variables.")
+    )
+    private val hints = ProbeSettings.hintKeys.associateWith { key -> JBCheckBox(hintDescriptions.getValue(key).first).apply { toolTipText = hintDescriptions.getValue(key).second } }
+    private val advanced = JBTextArea(8, 40)
+    private val status = JLabel(" ")
+    private var generation = 0
     override fun getDisplayName() = "Go"
-    override fun createComponent(): JComponent = JPanel(BorderLayout(0, 8)).apply {
-        val fields = JPanel(GridLayout(0, 1, 0, 4))
-        fun field(label: String, input: JTextField) { fields.add(JLabel(label)); fields.add(input) }
-        field("Go executable (blank: autodetect)", go)
-        field("gopls executable (blank: autodetect)", gopls)
-        field("Delve executable (blank: autodetect)", dlv)
-        fields.add(JButton("Detect installed tools (saved paths)").apply { addActionListener {
-            ApplicationManager.getApplication().executeOnPooledThread {
-                GoToolchain.clear()
-                val text = "${GoToolchain.describe("Go", GoToolchain.go())}\n${GoToolchain.describe("gopls", GoToolchain.gopls())}\n${GoToolchain.describe("Delve", GoToolchain.delve())}\n\nInstall missing tools yourself:\ngo install golang.org/x/tools/gopls@latest\ngo install github.com/go-delve/delve/cmd/dlv@latest"
-                ApplicationManager.getApplication().invokeLater { Messages.showInfoMessage(text, "Go Toolchain") }
+    override fun createComponent(): JComponent = GoForm().apply {
+        full(JLabel("Toolchain"))
+        field("Go executable", executablePicker(go))
+        field("gopls executable", executablePicker(gopls))
+        field("Delve executable", executablePicker(dlv))
+        full(JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0)).apply {
+            add(JButton("Detect missing tools").apply { addActionListener { detect(true) } })
+            add(JButton("Installation help").apply { addActionListener { installationHelp() } })
+        })
+        full(status)
+        full(JSeparator()); full(JLabel("Editor and formatting"))
+        full(strict.apply { toolTipText = "Use gopls's gofumpt formatter instead of standard gofmt." })
+        field("Local import prefixes", local, "Comma-separated import prefixes grouped separately by organize imports.")
+        full(tokens.apply { toolTipText = "Use semantic token classifications returned by gopls." })
+        full(markers.apply { toolTipText = "Show Go interface relationships using gopls implementation results." })
+        full(vision.apply { toolTipText = "Query references for visible declarations using the existing gopls session." })
+        full(JSeparator()); full(JLabel("Inlay hints"))
+        hints.forEach { (key, box) -> full(box); full(JLabel(hintDescriptions.getValue(key).second)) }
+        full(JSeparator()); full(JLabel("Advanced gopls settings (JSON)"))
+        full(JBScrollPane(advanced)); full(JLabel("Explicit JSON overrides the controls above. Apply restarts gopls, not the IDE."))
+        finish(); reset()
+    }
+    private fun detect(explicit: Boolean) {
+        val ticket = ++generation
+        val fields = listOf(go, gopls, dlv)
+        val initial = fields.map { it.text.trim() }
+        if (explicit) status.text = "Detecting…"
+        ApplicationManager.getApplication().executeOnPooledThread {
+            if (explicit) GoToolchain.clear()
+            val names = listOf("go", "gopls", "dlv")
+            val found = names.mapIndexed { i, name -> GoToolchain.resolve(name, initial[i]) }
+            ApplicationManager.getApplication().invokeLater {
+                if (ticket == generation) {
+                    fields.forEachIndexed { i, field -> if (field.text.trim() == initial[i] && initial[i].isBlank()) found[i]?.let { field.text = it } }
+                    status.text = if (found.all { it != null }) "All tools detected" else "Missing or invalid: " + names.filterIndexed { i, _ -> found[i] == null }.joinToString(", ")
+                }
             }
-        } })
-        fields.add(strict); field("Local import prefixes", local); fields.add(tokens); fields.add(markers); fields.add(vision)
-        hints.values.forEach(fields::add)
-        fields.add(JLabel("Changes restart the existing gopls session. No tools are installed automatically."))
-        val bottom = JPanel(BorderLayout()).apply {
-            add(JLabel("Advanced gopls settings (JSON; explicit overrides)"), BorderLayout.NORTH)
-            add(JScrollPane(advanced), BorderLayout.CENTER)
         }
-        add(JScrollPane(JPanel(BorderLayout(0, 8)).apply { add(fields, BorderLayout.NORTH); add(bottom, BorderLayout.CENTER) }), BorderLayout.CENTER)
-        reset()
     }
     override fun isModified() = go.text.trim() != ProbeSettings.get("go") || gopls.text.trim() != configuredGopls().orEmpty() ||
         dlv.text.trim() != ProbeSettings.get("dlv") || local.text.trim() != ProbeSettings.get("local") ||
@@ -106,7 +136,7 @@ class GoProbeConfigurable : Configurable {
         local.text = ProbeSettings.get("local"); strict.isSelected = ProbeSettings.enabled("gofumpt")
         tokens.isSelected = ProbeSettings.enabled("semanticTokens"); markers.isSelected = ProbeSettings.enabled("markers")
         vision.isSelected = ProbeSettings.enabled("vision"); hints.forEach { (key, box) -> box.isSelected = ProbeSettings.hintEnabled(key) }
-        advanced.text = ProbeSettings.get("advanced")
+        advanced.text = ProbeSettings.get("advanced"); detect(false)
     }
     override fun apply() {
         try { ProbeSettings.parseObject(advanced.text) } catch (e: Exception) { throw ConfigurationException("Invalid gopls JSON: ${e.message}") }
@@ -119,7 +149,7 @@ class GoProbeConfigurable : Configurable {
         ProbeSettings.put("advanced", advanced.text.trim()); GoToolchain.clear()
         ProjectManager.getInstance().openProjects.forEach { if (!it.isDisposed) LspClientManager.getInstance(it).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java) }
     }
-    override fun disposeUIResources() = Unit
+    override fun disposeUIResources() { generation++ }
 }
 
 class GoProjectConfigurable(private val project: Project) : Configurable {

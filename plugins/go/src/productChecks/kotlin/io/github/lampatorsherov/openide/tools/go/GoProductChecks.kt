@@ -16,6 +16,8 @@ object GoProductChecks {
 """
         stream.chunked(7).forEach(events::accept)
         check(messages.count { it.startsWith("##teamcity[testStarted ") } == 2)
+        check(messages.any { "name='TestX' nodeId='test:1' parentNodeId='pkg:p'" in it })
+        check(messages.any { "name='child' nodeId='test:2' parentNodeId='test:1'" in it })
         check(messages.count { it.startsWith("##teamcity[testFailed ") } == 2)
         check(messages.any { "duration='125'" in it })
         check(messages.any { "x|[|||]|'|n" in it })
@@ -24,6 +26,22 @@ object GoProductChecks {
         val build = mutableListOf<String>()
         GoTestEvents(build::add).accept("{\"Action\":\"build-fail\",\"ImportPath\":\"p\"}\n")
         check(build.any { it.startsWith("##teamcity[testFailed ") })
+        val nested = mutableListOf<String>()
+        val nestedEvents = GoTestEvents(nested::add)
+        val names = listOf("TestParallel", "TestParallel/a", "TestParallel/b", "TestParallel/a/deep")
+        names.forEach { nestedEvents.accept("{\"Action\":\"run\",\"Package\":\"p\",\"Test\":\"$it\"}\n") }
+        listOf("TestParallel/b", "TestParallel/a/deep", "TestParallel/a", "TestParallel").forEach {
+            nestedEvents.accept("{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"$it\"}\n")
+        }
+        check(nested.any { "name='deep' nodeId='test:4' parentNodeId='test:2'" in it })
+        check(nested.any { "name='b' nodeId='test:3' parentNodeId='test:1'" in it })
+        check(nested.count { it.startsWith("##teamcity[testFinished ") } == 4)
+        val slash = mutableListOf<String>()
+        val slashEvents = GoTestEvents(slash::add)
+        listOf("TestSlash", "TestSlash/a/b").forEach { slashEvents.accept("{\"Action\":\"run\",\"Package\":\"p\",\"Test\":\"$it\"}\n") }
+        listOf("TestSlash/a/b", "TestSlash").forEach { slashEvents.accept("{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"$it\"}\n") }
+        check(slash.any { "name='a/b' nodeId='test:2' parentNodeId='test:1'" in it })
+        check(slash.count { it.startsWith("##teamcity[testStarted ") } == 2)
         println("Go product adapter checks PASS")
     }
 }

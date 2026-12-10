@@ -5,7 +5,8 @@ import com.google.gson.JsonParser
 /** Translates complete go test -json records to TeamCity service messages; no source heuristics. */
 internal class GoTestEvents(private val emit: (String) -> Unit) {
     private val suites = HashSet<String>()
-    private val tests = HashMap<String, String>()
+    private data class Node(val id: String, val label: String)
+    private val tests = HashMap<String, Node>()
     private var sequence = 0L
     private val failedPackages = HashSet<String>()
     private val pending = StringBuilder()
@@ -16,12 +17,21 @@ internal class GoTestEvents(private val emit: (String) -> Unit) {
         if (suites.add(id)) message("testSuiteStarted", "name" to pkg, "nodeId" to id, "parentNodeId" to "0")
         return id
     }
-    private fun test(pkg: String, name: String): String {
+    private fun test(pkg: String, name: String): Node {
         val key = "$pkg\u0000$name"
         return tests.getOrPut(key) {
-            val id = "test:${++sequence}"
-            message("testStarted", "name" to name, "nodeId" to id, "parentNodeId" to suite(pkg))
-            id
+            // Go permits slashes in a single subtest name. Only an observed running
+            // test can be a parent; never invent intermediate nodes that cannot finish.
+            var parentName = name.substringBeforeLast('/', "")
+            var parent: Node? = null
+            while (parentName.isNotEmpty()) {
+                parent = tests["$pkg\u0000$parentName"]
+                if (parent != null) break
+                parentName = parentName.substringBeforeLast('/', "")
+            }
+            val node = Node("test:${++sequence}", if (parent == null) name else name.removePrefix("$parentName/"))
+            message("testStarted", "name" to node.label, "nodeId" to node.id, "parentNodeId" to (parent?.id ?: suite(pkg)))
+            node
         }
     }
     private fun record(line: String) {
@@ -43,8 +53,8 @@ internal class GoTestEvents(private val emit: (String) -> Unit) {
                     val id = suite(pkg)
                     if (action in setOf("fail", "build-fail") && pkg !in failedPackages) {
                         val node = test(pkg, "Package/build failure")
-                        message("testFailed", "name" to "Package/build failure", "nodeId" to node, "message" to "Go command reported failure; see output")
-                        message("testFinished", "name" to "Package/build failure", "nodeId" to node)
+                        message("testFailed", "name" to "Package/build failure", "nodeId" to node.id, "message" to "Go command reported failure; see output")
+                        message("testFinished", "name" to "Package/build failure", "nodeId" to node.id)
                         tests.remove("$pkg\u0000Package/build failure")
                         failedPackages.add(pkg)
                     }
@@ -55,12 +65,15 @@ internal class GoTestEvents(private val emit: (String) -> Unit) {
         }
         when (action) {
             "run" -> test(pkg, name)
-            "output" -> if (output.isNotEmpty()) message("testStdOut", "name" to name, "nodeId" to test(pkg, name), "out" to output)
+            "output" -> if (output.isNotEmpty()) {
+                val node = test(pkg, name)
+                message("testStdOut", "name" to node.label, "nodeId" to node.id, "out" to output)
+            }
             "pass", "fail", "skip" -> {
-                val id = test(pkg, name)
-                if (action == "fail") { failedPackages.add(pkg); message("testFailed", "name" to name, "nodeId" to id, "message" to "Go test failed") }
-                if (action == "skip") message("testIgnored", "name" to name, "nodeId" to id, "message" to "Skipped")
-                message("testFinished", "name" to name, "nodeId" to id, "duration" to duration)
+                val node = test(pkg, name)
+                if (action == "fail") { failedPackages.add(pkg); message("testFailed", "name" to node.label, "nodeId" to node.id, "message" to "Go test failed") }
+                if (action == "skip") message("testIgnored", "name" to node.label, "nodeId" to node.id, "message" to "Skipped")
+                message("testFinished", "name" to node.label, "nodeId" to node.id, "duration" to duration)
                 tests.remove("$pkg\u0000$name")
             }
         }

@@ -24,7 +24,6 @@ import com.intellij.platform.lsp.api.customization.LspFormattingSupport
 import com.intellij.platform.lsp.api.customization.LspInlayHintSupport
 import com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport
 import com.intellij.psi.PsiFile
-import com.intellij.openapi.editor.DefaultLanguageHighlighterColors
 import com.intellij.openapi.editor.colors.TextAttributesKey
 import com.intellij.platform.lsp.api.customization.LspInheritanceMarkersSupport
 import com.intellij.platform.lsp.api.customization.LspDiagnosticsSupport
@@ -97,14 +96,14 @@ internal class GoLspDescriptor(project: Project, private val executable: String)
     override val lspCustomization: LspCustomization = object : LspCustomization() {
         override val inheritanceMarkersCustomizer = object : LspInheritanceMarkersSupport() {
             override fun shouldAskServerForMarkers(file: VirtualFile) = file.extension == "go" && ProbeSettings.enabled("markers")
-            override fun isMethodLikeSymbol(kind: SymbolKind) = kind == SymbolKind.Method
-            override fun isClassLikeSymbol(kind: SymbolKind) = kind in setOf(SymbolKind.Interface, SymbolKind.Struct, SymbolKind.Class)
+            override fun isMethodLikeSymbol(kind: SymbolKind) = false
+            override fun isClassLikeSymbol(kind: SymbolKind) = kind == SymbolKind.Interface
         }
         override val diagnosticsCustomizer = object : LspDiagnosticsSupport() {
             override fun getHighlightSeverity(diagnostic: Diagnostic): HighlightSeverity? =
                 if (diagnostic.severity == DiagnosticSeverity.Error) HighlightSeverity.ERROR else super.getHighlightSeverity(diagnostic)
             override fun getSpecialHighlightType(diagnostic: Diagnostic): ProblemHighlightType? =
-                if (diagnostic.severity == DiagnosticSeverity.Error) ProblemHighlightType.ERROR else super.getSpecialHighlightType(diagnostic)
+                if (diagnostic.severity == DiagnosticSeverity.Error) ProblemHighlightType.GENERIC_ERROR else super.getSpecialHighlightType(diagnostic)
         }
         override val inlayHintCustomizer: LspInlayHintSupport = object : LspInlayHintSupport() {
             @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
@@ -114,7 +113,11 @@ internal class GoLspDescriptor(project: Project, private val executable: String)
         override val semanticTokensCustomizer: LspSemanticTokensSupport = object : LspSemanticTokensSupport() {
             @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
             override fun getTextAttributesKey(tokenType: String, tokenModifiers: List<String>): TextAttributesKey? =
-                if (tokenType == "number") DefaultLanguageHighlighterColors.NUMBER else super.getTextAttributesKey(tokenType, tokenModifiers)
+                when {
+                    tokenType == "number" -> GoColors.NUMBER
+                    tokenType == "variable" && "defaultLibrary" in tokenModifiers && "readonly" in tokenModifiers -> GoColors.PREDECLARED_CONSTANT
+                    else -> super.getTextAttributesKey(tokenType, tokenModifiers)
+                }
             override fun shouldAskServerForSemanticTokens(file: PsiFile): Boolean =
                 probeConfiguration["semanticTokens"] == true && file.virtualFile?.let(::isGoFile) == true
         }

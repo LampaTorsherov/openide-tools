@@ -7,6 +7,12 @@ import com.intellij.execution.runners.ProgramRunner
 import com.intellij.execution.testframework.sm.SMTestRunnerConnectionUtil
 import com.intellij.execution.testframework.sm.runner.SMTRunnerConsoleProperties
 import com.intellij.execution.Executor
+import com.intellij.execution.RunManager
+import com.intellij.execution.ProgramRunnerUtil
+import com.intellij.execution.executors.DefaultRunExecutor
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.execution.configurations.*
 import com.intellij.execution.process.ProcessHandler
 import com.intellij.execution.process.ProcessHandlerFactory
@@ -19,7 +25,12 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.NotNullLazyValue
 import com.intellij.util.execution.ParametersListUtil
 import javax.swing.*
-import java.awt.GridLayout
+import com.intellij.ui.components.JBTextField
+import com.intellij.ui.components.JBTextArea
+import com.intellij.ui.components.JBScrollPane
+import com.intellij.ui.components.JBCheckBox
+import com.intellij.openapi.ui.TextFieldWithBrowseButton
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import org.jdom.Element
@@ -40,6 +51,7 @@ private class GoExecutionFactory(type: ConfigurationType, private val test: Bool
 }
 private class GoExecutionConfiguration(project: Project, factory: ConfigurationFactory, name: String, private val test: Boolean, private val tool: Boolean) :
     RunConfigurationBase<RunConfigurationOptions>(project, factory, name) {
+    fun isBuildConfiguration() = !test && !tool
     var target = if (tool) "mod tidy" else if (test) "./..." else "."
     var directory = ""
     var flags = ""
@@ -62,21 +74,26 @@ private class GoExecutionConfiguration(project: Project, factory: ConfigurationF
         element.setAttribute("goEnvironment", environmentText); element.setAttribute("goBuildOnly", buildOnly.toString())
     }
     override fun getConfigurationEditor(): SettingsEditor<out RunConfiguration> = object : SettingsEditor<GoExecutionConfiguration>() {
-        private val target = JTextField(); private val dir = JTextField(); private val flags = JTextField(); private val args = JTextField()
-        private val env = JTextArea(5, 40); private val build = JCheckBox("Build only (do not execute)")
+        private val target = JBTextField(30); private val dir = TextFieldWithBrowseButton(); private val flags = JBTextField(30); private val args = JBTextField(30)
+        private val env = JBTextArea(4, 30); private val build = JBCheckBox("Build only (do not execute)")
         override fun resetEditorFrom(s: GoExecutionConfiguration) {
             target.text = s.target; dir.text = s.directory; flags.text = s.flags; args.text = s.arguments; env.text = s.environmentText; build.isSelected = s.buildOnly
         }
         override fun applyEditorTo(s: GoExecutionConfiguration) {
             s.target = target.text.trim(); s.directory = dir.text.trim(); s.flags = flags.text; s.arguments = args.text; s.environmentText = env.text; s.buildOnly = build.isSelected
         }
-        override fun createEditor(): JComponent = JPanel(GridLayout(0, 1, 0, 4)).apply {
-            add(JLabel(if (tool) "Command after go (e.g. mod tidy, work sync, generate ./...)" else "Package or file list (quoted arguments supported)")); add(target)
-            add(JLabel("Working directory (blank: project root)")); add(dir)
-            if (!tool) { add(JLabel("Go tool arguments (e.g. -tags=integration)")); add(flags)
-            add(JLabel(if (test) "Test binary arguments (after -args)" else "Program arguments")); add(args) }
-            add(JLabel("Environment overrides (KEY=VALUE, one per line)")); add(JScrollPane(env))
-            if (!test && !tool) add(build)
+        override fun createEditor(): JComponent = GoForm().apply {
+            dir.addBrowseFolderListener(project, FileChooserDescriptorFactory.createSingleFolderDescriptor())
+            field(if (tool) "Command" else "Package / files", target,
+                if (tool) "For example: mod tidy, work sync, generate ./..." else "Package path or quoted list of Go files.")
+            field("Working directory", dir, "Empty means the project root.")
+            if (!tool) {
+                field("Go tool arguments", flags, "For example: -tags=integration")
+                field(if (test) "Test binary arguments" else "Program arguments", args)
+            }
+            field("Environment overrides", JBScrollPane(env), "One KEY=VALUE entry per line.")
+            if (!test && !tool) full(build)
+            finish()
         }
     }
     override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState? {
@@ -125,5 +142,30 @@ private class GoExecutionConfiguration(project: Project, factory: ConfigurationF
                 return (if (test) GoTestProcess(commandLine) else ProcessHandlerFactory.getInstance().createColoredProcessHandler(commandLine)).also { ProcessTerminatedListener.attach(it) }
             }
         }
+    }
+}
+
+/** Executes a transient build-only configuration, never mutating the selected Run configuration. */
+class GoBuildAction : DumbAwareAction() {
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+    override fun update(e: AnActionEvent) {
+        val project = e.project
+        e.presentation.isEnabledAndVisible = project != null && isGoProject(project)
+        e.presentation.icon = AllIcons.Actions.Compile
+    }
+    override fun actionPerformed(e: AnActionEvent) {
+        val project = e.project ?: return
+        if (!isGoProject(project)) return
+        val manager = RunManager.getInstance(project)
+        val factory = ConfigurationTypeUtil.findConfigurationType(GoBuildType::class.java).configurationFactories.first()
+        val selected = (manager.selectedConfiguration?.configuration as? GoExecutionConfiguration)?.takeIf { it.isBuildConfiguration() }
+        val settings = manager.createConfiguration("Go Build", factory)
+        val configuration = settings.configuration as GoExecutionConfiguration
+        configuration.target = selected?.target ?: "./..."
+        configuration.directory = selected?.directory.orEmpty()
+        configuration.flags = selected?.flags.orEmpty()
+        configuration.environmentText = selected?.environmentText.orEmpty()
+        configuration.buildOnly = true
+        ProgramRunnerUtil.executeConfiguration(settings, DefaultRunExecutor.getRunExecutorInstance())
     }
 }

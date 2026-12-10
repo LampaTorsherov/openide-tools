@@ -72,7 +72,7 @@ internal object GoToolchain {
         val binaryRoot = path(go())?.let { runCatching { it.toRealPath() }.getOrDefault(it) }?.parent?.parent
         return listOfNotNull(binaryRoot, env).firstOrNull { Files.isDirectory(it.resolve("src")) && usable(it.resolve("bin/go$suffix")) }
     }
-    private fun resolve(name: String, override: String): String? {
+    fun resolve(name: String, override: String): String? {
         val key = "$name\u0000$override"
         return cache.computeIfAbsent(key) {
             val manual = path(override)

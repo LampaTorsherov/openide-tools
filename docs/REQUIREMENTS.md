@@ -49,3 +49,5 @@ SSH first, WSL second; native open/recent project and connection settings, remot
 ## Acceptance
 
 User installs artifacts and tests real IDE only. Maintainer owns code/CI/tests/fixes and current docs. Approved scope is a target, not a claim of implementation. Gate uncertain platform APIs before release, report what is observed vs compiled vs proposed. See STATUS and SMOKE_TEST.
+
+Product acceptance UX refinements: discovered executable paths are visibly populated and editable, system browse dialog, copyable installation help, top-level Go settings with usable scroll and descriptive labels/help. No automatic installs. Numeric and predeclared boolean constants normal font by default; diagnostics preserve severity and display error underline. Popup anchors to triggering Code Vision entry; type and method relations both directions. Compact run configuration UI, explicit build action, and native nested test tree (including interleaving and slash-containing subtest names). No new semantic engine or additional LSP process.

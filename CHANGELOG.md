@@ -84,3 +84,11 @@
 - Record dev.6 result 8/11 manual PASS and repeat protocol checks, remaining editor and JVM lifecycle defects.
 - Go-only project model approved; CGO supported at toolchain boundary, no mixed JVM model; Remote deferred.
 - Close standalone engineering user audit. No source or binary changes in this audit consolidation.
+
+## Go 0.2.0-dev.6 (candidate)
+
+- Record successful dev.5 CI and user acceptance (36/41).
+- Top-level Go settings, natural-height fields, populated discovery paths, native executable file picker, copyable installation help and human-readable hints.
+- Plugin-specific numeric/predeclared-constant color settings, generic error highlight, click-anchored usages popup, supplemental reverse/method gutter candidate using existing gopls.
+- Compact run settings, transient build-only action and nested test event IDs (including slash names and interleaving regression checks).
+- Retain Go-only project model, offline-friendly behavior, Remote Tools and CI without API audit. Exact SDK compile/runtime pending; full build window, debugger, coverage and profiling not completed.
