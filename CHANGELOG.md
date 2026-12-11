@@ -1,3 +1,8 @@
+## 0.2.0-dev.22 — Native Go file template registration (hotfix candidate)
+
+- dev.21 runtime feedback: creating an Empty Go File raises `Unknown bundled file template: OpenIDE Go Empty: go` from `FileTypeUsageCounterCollector.logCreated`, called by `CreateFileFromTemplateAction` in `GoNewFileAction.kt:97`. All three internal templates lacked explicit platform registration; register them through `com.intellij.internalFileTemplate` without changing the creation action or contents.
+- Product checks verify that all three named internal templates have exactly one registration and a non-empty corresponding bundled resource. Runtime confirmation pending for Empty, Simple application and Test creation, including absence of IDE Internal Errors. Remaining dev.21 acceptance is open. No navigation or other feature changes.
+
 ## 0.2.0-dev.21 — Cross-file target correctness and native New actions (source candidate)
 
 - dev.20 CI passed; user checklist: 39 PASS, 4 FAIL (delete usage file, delete implementation, refresh without reopening, stale counters), 2 SKIP (two cross-file navigation cases). User screenshot showed a retained `1 usage` for `file.go:4:2` and `Go usage source unavailable`; source audit confirms unvalidated target publication and separate unresolved navigation paths. Exact runtime origin of the stale server/VFS snapshot not proven.

@@ -10,6 +10,9 @@
         <integrationProvider implementation="io.github.lampatorsherov.openide.tools.go.GoLspIntegrationProvider"/>
     </extensions>
     <extensions defaultExtensionNs="com.intellij">
+        <internalFileTemplate name="OpenIDE Go Empty"/>
+        <internalFileTemplate name="OpenIDE Go Application"/>
+        <internalFileTemplate name="OpenIDE Go Test"/>
         <applicationConfigurable groupId="root" id="openide.tools.go" displayName="Go" instance="io.github.lampatorsherov.openide.tools.go.GoProbeConfigurable"/>
         <projectConfigurable id="openide.tools.go.project" parentId="openide.tools.go" displayName="Project Go settings" instance="io.github.lampatorsherov.openide.tools.go.GoProjectConfigurable"/>
         <colorSettingsPage implementation="io.github.lampatorsherov.openide.tools.go.GoColorSettingsPage"/>

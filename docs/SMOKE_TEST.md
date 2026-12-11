@@ -211,3 +211,9 @@ Install only the green CI Go plugin. Keep the existing project and use one dispo
 2. Ctrl+B/Ctrl+Click on declaration with 0/1/many references, Code Vision chooser and implementation gutter: valid cross-file/closed-file target opens exact current location; delete or rename a target while popup is open, then choose it. Stale jump rejected with retry message, no wrong line. Test file paths with spaces, # and non-ASCII on Windows. Ordinary definition and bodyless/builtin hover still work, custom keymap still works. Confirm no lag or flicker during normal typing or large viewport; only one gopls.
 3. Project view New / Alt+Insert: Go File and Go Test File available in writable Go source directories (not GOROOT, libraries, excluded/non-Go project). Empty file uses existing package even if neighboring file closed, Simple application has main, Go Test File appends `_test.go` once. Input with/without .go works, no overwriting existing files, invalid names/Cancel create nothing, created file selected/open, Undo works. New directory fallback valid; no toolchain commands/network requests.
 4. G10 accepted in dev.20: only smoke on-the-fly unused import, Undo, Ctrl+Alt+O and on-save import optimization. Build/Run/Test and library synchronization unaffected.
+
+
+### dev.22 targeted hotfix acceptance
+
+1. Install dev.22 after CI. In a writable Go package use New > Go File > Empty file, then Simple application in a suitable empty directory, then New > Go Test File. For each, confirm correct file name/content and opening, and no new IDE Internal Errors (`Unknown bundled file template`). If dev.21 already left a file behind, choose a fresh name.
+2. Check Cancel, duplicate-name rejection, Undo and absence of unexpected duplicate New actions. Resume all outstanding dev.21 checks; no changes to navigation or Code Vision in this hotfix.
