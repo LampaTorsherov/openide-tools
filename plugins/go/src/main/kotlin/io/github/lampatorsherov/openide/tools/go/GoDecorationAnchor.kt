@@ -1,5 +1,8 @@
 package io.github.lampatorsherov.openide.tools.go
 
+internal fun goVisionSnapshotCurrent(stamp: Long, revision: Long, currentStamp: Long, currentRevision: Long): Boolean =
+    stamp == currentStamp && revision == currentRevision
+
 /** Text identity of a server-provided declaration anchor. Not a symbol resolver. */
 internal object GoDecorationAnchor {
     private fun part(cp: Int) = cp == '_'.code || Character.isLetterOrDigit(cp)

@@ -119,7 +119,7 @@ class GoProbeConfigurable : Configurable {
         full(withGoHelp(tokens, "Use semantic token classifications returned by gopls."))
         full(JSeparator()); full(JLabel("Imports"))
         field("Local import prefixes", local, "Comma-separated import prefixes grouped separately by organize imports.")
-        full(withGoHelp(autoUnusedImports, "Opt in to remove compiler-confirmed unused imports after editing code. Uses a versioned gopls quick fix; skips other known errors and Undo/Redo."))
+        full(withGoHelp(autoUnusedImports, "Opt in to remove compiler-confirmed unused imports after editing code. Uses a validated versioned gopls organize-imports edit; skips other known errors and Undo/Redo."))
         full(JSeparator()); full(JLabel("Go Modules"))
         full(withGoHelp(moduleActions, "Show gopls Tidy, Vendor and Check upgrades commands. Commands run on click. Vulnerability actions and automatic scans are disabled by default."))
         full(JSeparator()); full(JLabel("Gutter navigation"))

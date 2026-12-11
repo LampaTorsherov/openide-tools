@@ -52,7 +52,7 @@ class GoEditorDecorations : EditorFactoryListener {
         private val permits = Semaphore(2, true)
         private val log = Logger.getInstance(GoEditorDecorations::class.java)
         private fun supported(editor: Editor): Boolean = !editor.isDisposed && editor.project?.isDisposed == false &&
-            FileDocumentManager.getInstance().getFile(editor.document)?.extension == "go"
+            FileDocumentManager.getInstance().getFile(editor.document)?.let { it.isValid && it.extension == "go" } == true
         private fun install(editor: Editor): State? {
             if (!supported(editor)) return null
             editor.project?.getService(GoVisionRevision::class.java)
@@ -81,7 +81,11 @@ class GoEditorDecorations : EditorFactoryListener {
         }
         internal fun projectChanged(project: Project, discardTargets: Boolean = false) {
             if (!project.isDisposed) EditorFactory.getInstance().allEditors.filter { it.project === project }.forEach { editor ->
-                install(editor)?.changed(false, discardTargets)
+                val state = editor.getUserData(stateKey)
+                if (state != null && !supported(editor)) {
+                    Disposer.dispose(state)
+                    invalidate(project, GoLensKind.entries)
+                } else install(editor)?.changed(false, discardTargets)
             }
         }
         internal fun refresh(project: Project) {
@@ -98,8 +102,8 @@ class GoEditorDecorations : EditorFactoryListener {
             if (state?.cached(view, kind) == null) {
                 ApplicationManager.getApplication().invokeLater { if (!editor.isDisposed) install(editor)?.request(view, kind) }
             }
-            // Never replace a valid visible snapshot with an empty list just because
-            // the document changed. Anchors follow edits; stale targets cannot navigate.
+            // A viewport change may reuse a valid snapshot. A semantic revision
+            // change must not display old counts as if they were current.
             return state?.displayEntries(kind).orEmpty()
         }
         private fun invalidate(project: Project, kinds: Collection<GoLensKind>) {
@@ -202,9 +206,10 @@ class GoEditorDecorations : EditorFactoryListener {
             val current = GoCodeVision.capture(editor)
             ctrlHover.projectChanged(current.revision)
             if (!force && !discardTargets && view?.covers(current) == true) return
+            val semanticChange = view?.sameSource(current) != true
             view = current.copy(first = (current.first - 16).coerceAtLeast(0), last = current.last + 16); generation++; cache = emptyMap(); pending.clear()
-            if (force || discardTargets) clearDisplays()
-            if (force || discardTargets || !ProbeSettings.enabled("markers")) clearMarkers()
+            if (force || discardTargets || semanticChange) clearDisplays()
+            if (force || discardTargets || semanticChange || !ProbeSettings.enabled("markers")) clearMarkers()
             else pruneMarkers()
             if (ProbeSettings.enabled("markers")) pending.add(GoLensKind.IMPLEMENTATIONS)
             invalidatePending = true
@@ -300,6 +305,7 @@ class GoEditorDecorations : EditorFactoryListener {
             val remaining = markers.toMutableList()
             val next = ArrayList<Marker>()
             for (hit in result.hits) {
+                if (hit.targets.any { it.source?.current() != true }) continue
                 val text = GoDecorationAnchor.textAt(editor.document.charsSequence, hit.offset) ?: continue
                 val prefix = GoDecorationAnchor.prefixAt(editor.document.charsSequence, hit.offset) ?: continue
                 val existing = remaining.firstOrNull { it.highlighter.startOffset == hit.offset &&

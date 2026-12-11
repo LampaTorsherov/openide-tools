@@ -16,6 +16,14 @@ internal fun goLocalTargetPath(raw: String, windows: Boolean): String? {
 internal fun goTargetPositionValid(line: Int, column: Int, lineCount: Int, lineLength: (Int) -> Int): Boolean =
     line in 0 until lineCount && column >= 0 && column <= lineLength(line)
 
+/** LSP UTF-16 positions and editor offsets share Java CharSequence units.
+ * Do not clamp an invalid server position or extend a zero-width EOF range. */
+internal fun goUtf16Offset(line: Int, column: Int, lineCount: Int,
+                           lineStart: (Int) -> Int, lineEnd: (Int) -> Int): Int? {
+    if (!goTargetPositionValid(line, column, lineCount) { lineEnd(it) - lineStart(it) }) return null
+    return lineStart(line) + column
+}
+
 /** An incomplete result is never an authoritative count. */
 internal fun <T, R : Any> goResolveComplete(values: List<T>, resolve: (T) -> R?): List<R>? {
     val result = ArrayList<R>(values.size)

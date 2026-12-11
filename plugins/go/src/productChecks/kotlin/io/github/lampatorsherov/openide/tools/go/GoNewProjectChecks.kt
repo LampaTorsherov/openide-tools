@@ -36,6 +36,10 @@ object GoNewProjectChecks {
                 setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
             }.newDocumentBuilder().parse(it)
         }
+        check(pluginXml.getElementsByTagName("id").item(0).textContent == "io.github.lampatorsherov.go.tools")
+        check(pluginXml.getElementsByTagName("name").item(0).textContent == "Go Tools")
+        val notifications = pluginXml.getElementsByTagName("notificationGroup")
+        check(notifications.length == 1 && (notifications.item(0) as org.w3c.dom.Element).getAttribute("id") == "Go Tools")
         val buildActions = pluginXml.getElementsByTagName("action")
         val build = (0 until buildActions.length).map { buildActions.item(it) as org.w3c.dom.Element }.single { it.getAttribute("id") == "OpenIDETools.GoBuild" }
         val groups = build.getElementsByTagName("add-to-group")

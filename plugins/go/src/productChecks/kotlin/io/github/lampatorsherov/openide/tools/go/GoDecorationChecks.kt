@@ -20,6 +20,10 @@ object GoDecorationChecks {
         check(GoDecorationAnchor.prefixAt("\t" + text, 6) == "func ")
         check(GoDecorationAnchor.prefixAt("// " + text, 8) == "// func ")
         check(GoDecorationAnchor.prefixAt("x".repeat(513) + " A", 514) == null)
-        println("Go decoration anchor checks PASS")
+        check(goVisionSnapshotCurrent(7, 11, 7, 11))
+        check(!goVisionSnapshotCurrent(7, 11, 8, 11)) // local edit
+        check(!goVisionSnapshotCurrent(7, 11, 7, 12)) // cross-file edit, deletion, SDK/server change
+        check(!goVisionSnapshotCurrent(7, 11, 8, 12))
+        println("Go decoration anchor and snapshot checks PASS")
     }
 }

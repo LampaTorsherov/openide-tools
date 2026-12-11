@@ -28,6 +28,17 @@ object GoTargetAndFileChecks {
         check(!goSameLocalTargetPath("file:///C:/work/other.go", "C:/work/main.go", true))
         check(!goSameLocalTargetPath("file://other/C:/work/main.go", "C:/work/main.go", true) { _, _ -> error("remote") })
         check(goSameLocalTargetPath("file:///tmp/a%20b.go", "/tmp/a b.go", false))
+        // UTF-16 offsets, supplementary characters, CRLF and zero-width EOF.
+        val firstLine = "a𐐀b"
+        val starts = listOf(0, firstLine.length + 2, firstLine.length + 4)
+        val ends = listOf(firstLine.length, firstLine.length + 2, firstLine.length + 4)
+        fun offset(line: Int, column: Int) = goUtf16Offset(line, column, starts.size, starts::get, ends::get)
+        check(offset(0, 3) == 3 && offset(0, 4) == 4)
+        check(offset(1, 0) == 6 && offset(2, 0) == 8)
+        val normalizedStarts = listOf(0, firstLine.length + 1, firstLine.length + 2)
+        val normalizedEnds = listOf(firstLine.length, firstLine.length + 1, firstLine.length + 2)
+        check(goUtf16Offset(2, 0, 3, normalizedStarts::get, normalizedEnds::get) == 6)
+        check(offset(0, 5) == null && offset(2, 1) == null && offset(3, 0) == null && offset(-1, 0) == null)
         check(goTargetPositionValid(0, 3, 1) { 3 })
         check(!goTargetPositionValid(0, 4, 1) { 3 })
         check(!goTargetPositionValid(-1, 0, 1) { error("out-of-range access") })

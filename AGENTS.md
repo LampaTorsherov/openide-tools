@@ -20,6 +20,6 @@ Read `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/API_AU
 2. Implement a focused change on an experimental branch, with regression tests. Run formatter, compilation, tests, packaging and checks where available; use CI for real target SDK builds.
 3. Update STATUS, API/AUDIT as relevant, SMOKE_TEST and CHANGELOG. Do not fabricate verification. Report blockers plainly.
 4. Deliver binary ZIPs for runtime acceptance and complete sources or a binary-safe git patch. Check `git apply --check` against the actual baseline and replay before delivery. No patch against invented source. Use a plain `Скачать PATCH` download label; Termux apply commands in one `&&` chain, downloads at `~/home/Download`.
-5. User decides product UX and release/merge. Never publish or merge main without explicit approval. Pre-release schemas may reset with notice; first public storage schema is 1. No gratuitous migrations or unrelated refactors.
+5. User decides product UX and release/merge. Never publish or merge main without explicit approval. User decision (dev.35): backward compatibility is not required until explicitly reinstated; changes to identifiers or storage may reset with notice, without migrations. No unrelated refactors.
 
 Reference process: https://github.com/LampaTorsherov/lathe-tools/blob/main/AGENTS.md . Adapt the workflow, not the Lathe implementation.

@@ -2,13 +2,17 @@
 
 Two independently installable plugins for open-source OpenIDE: Go Tools and Remote Tools. Go Tools targets a GoLand-like native editor, project and execution experience using gopls, the Go toolchain and Delve. Remote Tools targets real Linux projects through SSH and, subsequently, WSL.
 
-**Status: Go 0.2.0-dev.34 is the inlay compatibility candidate. User accepted dev.33 automatic import removal and reported normal speed after warm-up. On dev.33 ordinary gopls leaves orphan hints; the standalone null-to-array probe immediately clears them with gopls v0.25.0 built by Go 1.27.5. The platform source explains the failure: successful null is interpreted as a failed pull and retains stale hints. The plugin now adapts only successful inlayHint futures at the descriptor's internal LSP4J wrapper hook; no external executable, duplicate requests or renderer recovery. Local future tests pass; exact SDK CI and native runtime acceptance remain pending. The single hammer, modern Go New Project wizard, New Module and Project Structure removal are accepted; dev.19 remains the last fully accepted baseline.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
+**Status: Go Tools 0.2.0-dev.35 is the editor/navigation consistency candidate. User confirms that dev.34 was built and tested with the null-to-empty inlay adapter working; dev.33 automatic import removal and its current Undo behavior are accepted. Dev.35 renames the plugin to Go Tools (ID `io.github.lampatorsherov.go.tools`), invalidates stale relation snapshots, guards asynchronous navigation and adds opt-in diagnostic range comparison. Exact SDK CI and runtime acceptance for dev.35 are pending. Full minor release acceptance is not established.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
 
 Read [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [API audit](docs/API_AUDIT.md), [status](docs/STATUS.md) and [acceptance](docs/SMOKE_TEST.md). Development instructions: [AGENTS.md](AGENTS.md).
 
 The maintainer provides CI-built ZIPs and verified patches. The user installs and checks behavior; no Gradle or plugin-development toolchain required for normal use. After a successful GitHub Actions build, download the `go-tools` / `remote-tools` artifacts, extract the inner plugin ZIP, and install it from disk. See smoke tests.
 
 For the P2a local gopls probe, see [smoke tests](docs/SMOKE_TEST.md#p2a--local-gopls) and the [fixture](examples/p2-go/README.md).
+
+## Go Tools 0.2.0-dev.35 — consistency and identity
+
+Uninstall the old Go plugin before installing the new CI-built ZIP: the plugin ID changed, so the IDE treats them as different plugins. Do not install both. No migration or backward compatibility is required in this development phase. Internal SDK/module type, settings keys, Kotlin package and action IDs are intentionally unchanged; Remote Tools is unchanged. For diagnostic offset evidence and regression scenarios see [SMOKE_TEST](docs/SMOKE_TEST.md#go-tools-020-dev35--consistency-and-identity).
 
 ## Go 0.2.0-dev.1 — first feature candidate
 

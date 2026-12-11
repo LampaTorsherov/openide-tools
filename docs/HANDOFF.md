@@ -338,3 +338,7 @@ Use dev.33 over dev.32. Import Quick Fix absence is reproduced outside IDE and i
 ## dev.34 handoff
 
 Apply over dev.33. User accepted auto imports (delay resolved) and confirmed null-normalizing probe eliminates native orphan hints. Comparable target upstream source identifies Failed pull on successful null. Go descriptor implements internal Lsp4jServerWrapperCreator, wraps only inlayHint future; no standalone EXE in production, no other behavior changes. Direct real gopls runtime and exact SDK CI pending. If SDK hook is absent/inaccessible, report and reconsider supported API; do not silently restore recovery. Remove adapter when upstream fix is verified.
+
+## dev.35 handoff
+
+User accepted the direct dev.34 inlay adapter and existing Undo semantics. Apply dev.35 over commit `58e81d069bf00cfe3b1aaab20aa592c330f6aa2c`. New plugin identity Go Tools (`io.github.lampatorsherov.go.tools`); uninstall old plugin before installation. No compatibility requirement until explicit user notice. See STATUS/SMOKE_TEST for consistency changes, unresolved diagnostic range evidence and runtime acceptance. Next planned block: workspace/vendor/local replace, followed by contextual Run/Test. No Remote/Debug changes.

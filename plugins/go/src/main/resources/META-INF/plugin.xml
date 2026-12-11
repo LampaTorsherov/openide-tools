@@ -1,7 +1,7 @@
 <idea-plugin>
-    <id>io.github.lampatorsherov.openide.tools.go</id>
-    <name>OpenIDE Go Tools</name>
-    <vendor>OpenIDE Tools contributors</vendor>
+    <id>io.github.lampatorsherov.go.tools</id>
+    <name>Go Tools</name>
+    <vendor>Go Tools contributors</vendor>
     <description>Go-only local project model, native gopls editor integration and Go execution. Offline-friendly; no automatic installations.</description>
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lsp</depends>
@@ -23,7 +23,7 @@
         <lang.syntaxHighlighterFactory language="OpenIDEGoManifest" implementationClass="io.github.lampatorsherov.openide.tools.go.GoManifestHighlighterFactory"/>
         <projectViewNestingRulesProvider implementation="io.github.lampatorsherov.openide.tools.go.GoManifestNesting"/>
         <fileIconProvider implementation="io.github.lampatorsherov.openide.tools.go.GoFileIconProvider" order="first"/>
-        <notificationGroup id="OpenIDE Go Tools" displayType="BALLOON"/>
+        <notificationGroup id="Go Tools" displayType="BALLOON"/>
         <postStartupActivity implementation="io.github.lampatorsherov.openide.tools.go.GoSdkStartupActivity"/>
         <sdkType implementation="io.github.lampatorsherov.openide.tools.go.GoSdkType"/>
         <moduleType id="OPENIDE_GO_MODULE" implementationClass="io.github.lampatorsherov.openide.tools.go.GoModuleType"/>

@@ -97,8 +97,8 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
             }
             override fun onSuccess() {
                 if (!live()) return
-                if (!declaration) { native(e); return }
                 if (!targetsCurrent()) { HintManager.getInstance().showInformationHint(editor, "Go source changed; retry navigation"); return }
+                if (!declaration) { native(e); return }
                 val usages = targets
                 when {
                     builtin && usages.isNullOrEmpty() -> HintManager.getInstance().showInformationHint(editor, "Built-in usages are not supported by gopls")
@@ -111,6 +111,7 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
             }
             override fun onThrowable(error: Throwable) {
                 if (error is ProcessCanceledException || !live()) return
+                if (!targetsCurrent()) { goTargetsOutdated(project, editor); return }
                 if (declaration) HintManager.getInstance().showErrorHint(editor, "Go usages unavailable") else native(e)
             }
         }.queue()

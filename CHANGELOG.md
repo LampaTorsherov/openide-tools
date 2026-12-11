@@ -1,3 +1,10 @@
+## 0.2.0-dev.35 — Go Tools identity and editor consistency
+
+- Rename plugin to Go Tools and change plugin ID to `io.github.lampatorsherov.go.tools`; uninstall the old plugin first. No pre-release compatibility requirement. Remote Tools unchanged.
+- Clear stale Code Vision and gutter snapshots on document/project revision changes and reject invalid targets and asynchronous navigation fallback after revision/session changes. Keep viewport reuse and existing event-driven debounce; no new retries or server restarts. Invalidate relation state on SDK attachment before the existing restart.
+- Expand the opt-in diagnostic range trace to compare LSP UTF-16 positions with editor offsets. No unverified annotation range correction. Fix import help text only; automatic removal, Undo semantics and inlay adapter unchanged. User confirms dev.34 direct inlay adapter works.
+- Exact SDK CI, packaged ZIP and in-IDE acceptance pending.
+
 ## 0.2.0-dev.34 — Normalize successful empty native inlay responses
 
 - Runtime dev.33: automatic unused import removal works; reported delay resolved after warm-up. Direct gopls still leaves one or more orphan inlays when a nonempty hint set becomes empty. On the same plugin, the diagnostic null-to-array probe immediately clears them (gopls v0.25.0 / Go 1.27.5). No import behavior change.

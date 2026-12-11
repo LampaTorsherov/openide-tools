@@ -242,7 +242,7 @@ private fun queryGoLibraries(go: String, dir: Path, env: Map<String, String>, se
 }
 
 private fun notify(project: Project, text: String, kind: NotificationType) =
-    NotificationGroupManager.getInstance().getNotificationGroup("OpenIDE Go Tools").createNotification(text, kind).notify(project)
+    NotificationGroupManager.getInstance().getNotificationGroup("Go Tools").createNotification(text, kind).notify(project)
 
 private fun decodeModule(json: JsonObject): GoListedModule {
     fun str(key: String) = json.get(key)?.takeUnless { it.isJsonNull }?.asString.orEmpty()

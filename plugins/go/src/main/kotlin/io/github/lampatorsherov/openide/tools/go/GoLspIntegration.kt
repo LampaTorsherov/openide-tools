@@ -112,7 +112,7 @@ class GoLspIntegrationProvider : LspIntegrationProvider {
         if (ProbeSettings.goSelection(project).isNotBlank() && GoToolchain.go(project) == null) {
             if (project.getUserData(MISSING_GO) != true) {
                 project.putUserData(MISSING_GO, true)
-                NotificationGroupManager.getInstance().getNotificationGroup("OpenIDE Go Tools")
+                NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
                     .createNotification("Selected Go executable not found. Check Settings > Go > Project Go settings or the application Go executable.", NotificationType.WARNING).notify(project)
             }
             return
@@ -122,7 +122,7 @@ class GoLspIntegrationProvider : LspIntegrationProvider {
         if (executable == null) {
             if (project.getUserData(MISSING_GOPLS) != true) {
                 project.putUserData(MISSING_GOPLS, true)
-                NotificationGroupManager.getInstance().getNotificationGroup("OpenIDE Go Tools")
+                NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
                     .createNotification("gopls not found. Configure its path in Settings > Go, or install it yourself: go install golang.org/x/tools/gopls@latest", NotificationType.WARNING).notify(project)
             }
             return
@@ -258,10 +258,14 @@ internal class GoLspDescriptor private constructor(project: Project, private val
             override fun createAnnotation(holder: AnnotationHolder, diagnostic: Diagnostic, textRange: TextRange, quickFixes: List<IntentionAction>) {
                 // Diagnostic evidence only when this debug category is explicitly enabled.
                 // No paths, source text, message, arguments or project data in the trace.
-                if (GO_DIAGNOSTIC_LOG.isDebugEnabled && holder.currentAnnotationSession.file.name in setOf("go.mod", "go.work") && diagnostic.severity == DiagnosticSeverity.Error) {
+                if (GO_DIAGNOSTIC_LOG.isDebugEnabled) {
                     val start = diagnostic.range.start
                     val end = diagnostic.range.end
-                    GO_DIAGNOSTIC_LOG.debug("Go manifest error LSP range ${start.line}:${start.character}-${end.line}:${end.character}; editor offsets ${textRange.startOffset}-${textRange.endOffset}")
+                    val document = com.intellij.psi.PsiDocumentManager.getInstance(project).getDocument(holder.currentAnnotationSession.file)
+                    val expectedStart = document?.let { goUtf16Offset(start.line, start.character, it.lineCount, it::getLineStartOffset, it::getLineEndOffset) }
+                    val expectedEnd = document?.let { goUtf16Offset(end.line, end.character, it.lineCount, it::getLineStartOffset, it::getLineEndOffset) }
+                    val matches = expectedStart == textRange.startOffset && expectedEnd == textRange.endOffset
+                    GO_DIAGNOSTIC_LOG.debug("Go diagnostic LSP range ${start.line}:${start.character}-${end.line}:${end.character}; editor offsets ${textRange.startOffset}-${textRange.endOffset}; expected UTF-16 offsets $expectedStart-$expectedEnd; matches=$matches")
                 }
                 super.createAnnotation(holder, diagnostic, textRange, quickFixes)
                 if (ProbeSettings.autoUnusedImports() && diagnostic.severity == DiagnosticSeverity.Error) {

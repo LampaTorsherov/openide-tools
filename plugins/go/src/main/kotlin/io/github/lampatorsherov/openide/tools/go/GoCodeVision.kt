@@ -27,7 +27,8 @@ internal enum class GoLensKind(val providerId: String) {
  * platform highlighting/read-action pass. The editor lifecycle owns the worker. */
 open class GoCodeVision(private val implementations: Boolean = false) : CodeVisionProvider<GoCodeVision.View>, DumbAware {
     data class View(val first: Int, val last: Int, val stamp: Long, val revision: Long) {
-        fun covers(other: View) = stamp == other.stamp && revision == other.revision && first <= other.first && last >= other.last
+        fun sameSource(other: View) = goVisionSnapshotCurrent(stamp, revision, other.stamp, other.revision)
+        fun covers(other: View) = sameSource(other) && first <= other.first && last >= other.last
     }
     private val kind get() = if (implementations) GoLensKind.IMPLEMENTATIONS else GoLensKind.USAGES
     override val id get() = kind.providerId
@@ -82,15 +83,15 @@ internal object GoVisionQueries {
     }
 
     fun isCurrent(project: Project, editor: Editor, result: Result): Boolean =
-        !project.isDisposed && !editor.isDisposed && editor.document.modificationStamp == result.view.stamp &&
-            project.getService(GoVisionRevision::class.java).value == result.view.revision &&
+        !project.isDisposed && !editor.isDisposed && goVisionSnapshotCurrent(result.view.stamp, result.view.revision,
+            editor.document.modificationStamp, project.getService(GoVisionRevision::class.java).value) &&
             result.client?.let { goSessionCurrent(project, it) } == true
 
     fun entries(editor: Editor, kind: GoLensKind, result: Result, positions: List<Pair<Hit, Int>>): List<Pair<TextRange, CodeVisionEntry>> {
         val project = editor.project ?: return emptyList()
         val client = result.client ?: return emptyList()
-        if (editor.isDisposed || project.isDisposed) return emptyList()
-        return positions.map { (hit, offset) ->
+        if (!isCurrent(project, editor, result)) return emptyList()
+        return positions.filter { (hit, _) -> hit.targets.all { it.source?.current() == true } }.map { (hit, offset) ->
             val count = hit.targets.size
             val title = when {
                 kind == GoLensKind.USAGES -> "$count usage${if (count == 1) "" else "s"}"
@@ -100,7 +101,7 @@ internal object GoVisionQueries {
             val entry = ClickableTextCodeVisionEntry(title, kind.providerId, { mouse, ed ->
                 if (!isCurrent(project, ed, result)) goTargetsOutdated(project, ed)
                 else showTargets(project, ed, client, hit.targets, title, mouse, offset) { isCurrent(project, ed, result) }
-            }, null, title, if (isCurrent(project, editor, result)) title else "$title (updating)", emptyList())
+            }, null, title, title, emptyList())
             TextRange(offset, offset) to entry
         }
     }

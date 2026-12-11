@@ -210,8 +210,10 @@ internal fun refreshGoSdk(project: Project, restart: Boolean) {
                 else if (selection.isNotBlank() || restart) ProjectRootManager.getInstance(project).projectSdk = null
             }
             if (home == null) SDK_LOG.debug("Selected SDK home or source root unavailable during reconciliation")
-            if (restart) LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
-            else reconcileGoLspRoots(project)
+            if (restart) {
+                project.getService(GoVisionRevision::class.java).changed(discardTargets = true)
+                LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
+            } else reconcileGoLspRoots(project)
             synchronizer.request()
         }
     }
