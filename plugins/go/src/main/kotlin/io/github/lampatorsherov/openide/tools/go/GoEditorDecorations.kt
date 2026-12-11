@@ -88,6 +88,7 @@ class GoEditorDecorations : EditorFactoryListener {
     }
     private class State(private val editor: Editor) : Disposable {
         private val alarm = Alarm(Alarm.ThreadToUse.SWING_THREAD, this)
+        private val ctrlHover = GoCtrlHover(editor, this)
         @Volatile private var closed = false
         @Volatile private var generation = 0L
         @Volatile private var cache: Map<GoLensKind, GoVisionQueries.Result> = emptyMap()
@@ -163,6 +164,7 @@ class GoEditorDecorations : EditorFactoryListener {
             previous?.hits?.forEach { it.range.dispose() }
         }
         fun changed(force: Boolean) {
+            if (force) ctrlHover.reset()
             if (!active()) return
             val current = GoCodeVision.capture(editor)
             if (!force && view?.covers(current) == true) return

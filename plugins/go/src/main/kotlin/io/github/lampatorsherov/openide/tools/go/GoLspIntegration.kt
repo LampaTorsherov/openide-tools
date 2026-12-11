@@ -2,6 +2,8 @@ package io.github.lampatorsherov.openide.tools.go
 
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.module.ModuleType
 import com.intellij.openapi.util.Key
@@ -17,6 +19,9 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspIntegrationProvider
+import com.intellij.platform.lsp.api.LspClient
+import com.intellij.platform.lsp.api.lsWidget.LspClientWidgetItem
+import com.google.gson.JsonParser
 import com.intellij.platform.lsp.api.LspClientDescriptor
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.openapi.project.BaseProjectDirectories.Companion.getBaseDirectories
@@ -82,6 +87,20 @@ internal fun isGoProject(project: Project): Boolean = ReadAction.compute<Boolean
     root.findChild("go.mod") != null || root.findChild("go.work") != null
 }
 class GoLspIntegrationProvider : LspIntegrationProvider {
+    override fun createWidgetItem(lspClient: LspClient, currentFile: VirtualFile?): LspClientWidgetItem =
+        object : LspClientWidgetItem(lspClient, currentFile, GoIcons.TOOL, GoProbeConfigurable::class.java) {
+            override val versionPostfix: String
+                get() {
+                    val raw = lspClient.initializeResult?.serverInfo?.version.orEmpty()
+                    if (raw.isBlank()) return ""
+                    val version = if (raw.trimStart().startsWith("{")) runCatching {
+                        val info = JsonParser.parseString(raw).asJsonObject
+                        info.getAsJsonObject("Main")?.get("Version")?.asString?.takeIf { it.isNotBlank() }
+                    }.getOrNull() ?: "(version unavailable)" else raw.take(80)
+                    return " $version"
+                }
+        }
+
     override fun fileOpened(project: Project, file: VirtualFile, clientStarter: LspIntegrationProvider.LspClientStarter) {
         if (!isGoFile(file) || !isLocalProject(project) || !TrustedProjects.isProjectTrusted(project) || !isGoProject(project)) return
         if (ProbeSettings.goSelection(project).isNotBlank() && GoToolchain.go(project) == null) {
@@ -164,6 +183,11 @@ internal class GoLspDescriptor private constructor(project: Project, private val
     override val lspServerListener = object : com.intellij.platform.lsp.api.LspServerListener {
         override fun serverInitialized(params: org.eclipse.lsp4j.InitializeResult) {
             GoEditorDecorations.refresh(project)
+            // Re-run native highlighting after initialization, including already-open files.
+            // The platform still owns didOpen/didChange and semantic token synchronization.
+            ApplicationManager.getApplication().invokeLater {
+                if (!project.isDisposed) DaemonCodeAnalyzer.getInstance(project).restart()
+            }
         }
         override fun serverStopped(shutdownNormally: Boolean) {
             GoEditorDecorations.refresh(project)

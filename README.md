@@ -2,7 +2,7 @@
 
 Two independently installable plugins for open-source OpenIDE: Go Tools and Remote Tools. Go Tools targets a GoLand-like native editor, project and execution experience using gopls, the Go toolchain and Delve. Remote Tools targets real Linux projects through SSH and, subsequently, WSL.
 
-**Status: Go 0.2.0-dev.16 is a source candidate for the first parity implementation pass; dev.15 remains the last CI-green baseline (user report).** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
+**Status: Go 0.2.0-dev.17 is a source candidate for acceptance fixes; dev.16 is the last runtime-tested working baseline (user report, see STATUS).** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
 
 Read [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [API audit](docs/API_AUDIT.md), [status](docs/STATUS.md) and [acceptance](docs/SMOKE_TEST.md). Development instructions: [AGENTS.md](AGENTS.md).
 
@@ -24,3 +24,8 @@ GOROOT sources are SDK roots. Use **Tools > Refresh Go External Libraries** to r
 ## Go 0.2.0-dev.16 — project synchronization and SDK selection
 
 Settings > Go > Project Go settings: choose a project-specific Go executable (empty inherits the application default) and explicitly enable **Automatically refresh Go External Libraries**. Automatic queries may use the configured proxy, VCS or toolchain downloads; disabled by default in the current dev.16 code. The revised approved policy permits normal Go toolchain network activity and requires default-on synchronization in a subsequent code patch, without a separate cache-only mode. Opening a trusted dedicated local project, saved/external manifest changes and settings changes trigger coalesced refresh when enabled. The explicit Tools refresh remains available. Settings > Go > Go Modules enables server-provided module maintenance Code Lenses; executing them requires a click, automatic vulnerability analysis remains off. Current dev.16 also exposes an explicit govulncheck lens by default; do not invoke it against a public database. The revised policy requires disabling vulnerability actions by default and allowing only explicitly configured corporate-database integration, with no public fallback. These default changes are pending implementation. Actual display and execution require CI/runtime acceptance. See STATUS for partial G01/G03/G07 and open parity items.
+
+
+## Go 0.2.0-dev.17 — acceptance fixes
+
+Default-on automatic dependency synchronization in trusted dedicated Go projects follows the configured Go environment; the machine-local off switch and manual Refresh remain. Tidy, Upgrade and Vendor are explicit actions; both vulnerability Code Lenses and automatic vulnerability analysis default off. No corporate vulnerability integration is implemented. Use native executable pickers and Ctrl+/ in go.mod/go.work. The Language Services widget shows a compact gopls version, not its Go build-info JSON. A Go-only Ctrl-hover display fallback confirms definitions through the existing gopls session before drawing the IDE hyperlink style; the platform still owns click navigation. Declaration-to-usages, custom keymaps, diagnostic range fixes and automatic import optimization remain open. See STATUS and SMOKE_TEST for limitations and acceptance.

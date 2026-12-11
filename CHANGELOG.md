@@ -1,3 +1,11 @@
+## 0.2.0-dev.17 — Acceptance fixes (source candidate)
+
+- Default-on automatic library refresh in trusted Go projects; preserve explicit off and manual Refresh. Disable default `run_govulncheck` lens, keep automatic vulnerability analysis and `vulncheck` lens off. No network environment override or corporate database implementation.
+- Native indented line commenting in go.mod/go.work, not block comments or checksum files. Replace executable AWT dialogs with native chooser controls bound to the actual settings fields.
+- Compact gopls version in the existing language-services widget, with Go settings link. A Go-only Ctrl-hover visual fallback uses existing LSP definition requests, native hyperlink attributes, debounce, single-flight and stale-result guards. No click/keymap override or new semantic engine. Declaration-to-usages and unwanted native documentation popups remain open.
+- Request native daemon rehighlighting once on server initialization, as a candidate fix for already-open editors after SDK switch; actual lifecycle recovery requires runtime proof. Library query failures report exit code and safe fixed categories derived from a bounded in-memory stderr sample; retain old roots and deduplicate equivalent failures.
+- Independent Kotlin checks for display spans, policy and safe error categories plus existing pure checks passed; exact SDK compile, full productChecks and runtime acceptance pending. Diagnostic range and automatic imports unchanged; Build/Run/Test, debugger, Remote and CI unchanged.
+
 ## 0.2.0-dev.16 — First parity implementation pass (source candidate)
 
 - Project-lifetime dependency synchronizer: optional automatic refresh on open, saved/external changes to Go manifests and vendor/modules.txt, and effective settings changes; debounce, single-flight tasks, cancellation, generation validation, no-op root model reconciliation, retain previous roots on failed queries. Manual refresh remains available. No polling or imposed Go environment. Automatic tool execution is a machine-local per-project opt-in, disabled by default because Go queries may use the configured network or select a toolchain.

@@ -53,7 +53,7 @@ private data class GoLibrarySnapshot(val roots: List<GoDependencyRoot>, val watc
 
 /**
  * Project lifetime, single-flight. Never change Go environment values to impose a network mode.
- * Automatic Go queries require an explicit project opt-in because even go env may select a toolchain.
+ * Automatic Go queries default on for trusted projects and respect the configured environment.
  * VFS events observe saved/external changes (not keystrokes or an independent cache scan).
  */
 @Service(Service.Level.PROJECT)
@@ -66,7 +66,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     @Volatile private var indicator: ProgressIndicator? = null
     @Volatile private var watch = setOfNotNull(base)
     @Volatile private var currentTicket: GoLibrarySyncState.Ticket? = null
-    private var lastFailure = false
+    private var lastFailure: String? = null
 
     init {
         project.messageBus.connect(this).subscribe(VirtualFileManager.VFS_CHANGES, object : BulkFileListener {
@@ -114,16 +114,20 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         currentTicket = ticket
         object : Task.Backgroundable(project, "Refresh Go External Libraries", true) {
             private var snapshot: GoLibrarySnapshot? = null
+            private var failure = "Go module query failed."
             override fun run(progress: ProgressIndicator) {
                 indicator = progress
                 try {
                     if (closed || currentTicket != ticket || project.isDisposed || !TrustedProjects.isProjectTrusted(project)) throw ProcessCanceledException()
                     progress.checkCanceled()
-                    val go = GoToolchain.resolve("go", selection) ?: error("Go executable not found")
+                    val go = GoToolchain.resolve("go", selection) ?: throw GoQueryFailure("Go executable not found. Check the selected SDK.")
                     val env = GoToolchain.environment(settings, selection)
                     snapshot = queryGoLibraries(go, dir, env, settings, progress)
                 } catch (e: ProcessCanceledException) { throw e }
-                catch (_: Exception) { progress.checkCanceled() }
+                catch (e: Exception) {
+                    progress.checkCanceled()
+                    if (e is GoQueryFailure) failure = e.message.orEmpty()
+                }
                 finally { indicator = null }
             }
             override fun onSuccess() {
@@ -131,8 +135,8 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                     settings != ProbeSettings.configuration(project) || (!ticket.explicit && !ProbeSettings.autoLibraries(project))) return
                 val result = snapshot
                 if (result == null) {
-                    if (ticket.explicit || !lastFailure) notify(project, "Could not resolve Go modules. Existing library roots were retained. Check go list -m all in the project (including vendor mode).", NotificationType.WARNING)
-                    lastFailure = true
+                    if (ticket.explicit || lastFailure != failure) notify(project, "Could not resolve Go modules. Existing library roots were retained. $failure", NotificationType.WARNING)
+                    lastFailure = failure
                     return
                 }
                 val changed = WriteAction.compute<Boolean, RuntimeException> {
@@ -140,7 +144,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                     applyGoLibraries(project, result.roots)
                 }
                 watch = setOf(dir) + result.watch
-                lastFailure = false
+                lastFailure = null
                 // Compare actual routing roots even if only the effective GOROOT changed.
                 if (changed || result.sdkHome != null) reconcileGoLspRoots(project)
                 if (ticket.explicit) notify(project, "Refreshed ${result.roots.size} downloaded Go dependency roots.", NotificationType.INFORMATION)
@@ -196,22 +200,55 @@ private fun decodeModule(json: JsonObject): GoListedModule {
     return GoListedModule(str("Path"), str("Version"), str("Dir"), json.get("Main")?.asBoolean == true, replace)
 }
 
+private class GoQueryFailure(message: String) : RuntimeException(message)
+
 private fun runGo(go: String, dir: Path, env: Map<String, String>, args: List<String>, indicator: ProgressIndicator): String {
     val output = Files.createTempFile("openide-go-modules-", ".json")
     try {
         val builder = ProcessBuilder(listOf(go) + args).directory(dir.toFile())
-            .redirectOutput(output.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD)
+            .redirectOutput(output.toFile())
         builder.environment().putAll(env)
-        val process = builder.start()
+        val process = try { builder.start() } catch (_: java.io.IOException) {
+            throw GoQueryFailure("Could not start Go ${args.first()}. Check the selected executable and working directory.")
+        }
+        // Drain stderr concurrently so the Go process cannot block on a full pipe.
+        // Keep only a fixed-size sample in memory; never write raw stderr to logs or disk.
+        val sample = java.io.ByteArrayOutputStream()
+        val errorBytes = java.util.concurrent.atomic.AtomicLong()
+        val drain = Thread.ofVirtual().start {
+            try {
+                process.errorStream.use { stream ->
+                    val buffer = ByteArray(4096)
+                    while (true) {
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        errorBytes.addAndGet(count.toLong())
+                        synchronized(sample) {
+                            val keep = minOf(count, 65536 - sample.size())
+                            if (keep > 0) sample.write(buffer, 0, keep)
+                        }
+                    }
+                }
+            } catch (_: java.io.IOException) { /* Process stopped or stream closed. */ }
+        }
         try {
             process.outputStream.close()
             val deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(2)
             while (!process.waitFor(100, TimeUnit.MILLISECONDS)) {
                 indicator.checkCanceled()
-                check(System.nanoTime() < deadline && Files.size(output) <= MAX_OUTPUT) { "Go module query limit exceeded" }
+                if (System.nanoTime() >= deadline || Files.size(output) > MAX_OUTPUT || errorBytes.get() > MAX_OUTPUT)
+                    throw GoQueryFailure("Go ${args.first()} exceeded the time or output limit.")
             }
             indicator.checkCanceled()
-            check(process.exitValue() == 0 && Files.size(output) <= MAX_OUTPUT) { "Go module query failed" }
+            drain.join(1000)
+            indicator.checkCanceled()
+            if (Files.size(output) > MAX_OUTPUT || errorBytes.get() > MAX_OUTPUT)
+                throw GoQueryFailure("Go ${args.first()} exceeded the output limit.")
+            if (process.exitValue() != 0) {
+                // Classify bounded stderr, never display raw paths, credentials, proxy URLs or arguments.
+                val detail = synchronized(sample) { goQueryFailureKind(sample.toString(Charsets.UTF_8)) }
+                throw GoQueryFailure("Go ${args.first()} exited with code ${process.exitValue()}: $detail. Check the command in the project terminal.")
+            }
             return Files.readString(output)
         } finally {
             if (process.isAlive) {
@@ -219,6 +256,7 @@ private fun runGo(go: String, dir: Path, env: Map<String, String>, args: List<St
                 process.destroyForcibly()
                 process.waitFor(1, TimeUnit.SECONDS)
             }
+            drain.interrupt()
         }
     } finally { runCatching { Files.deleteIfExists(output) } }
 }

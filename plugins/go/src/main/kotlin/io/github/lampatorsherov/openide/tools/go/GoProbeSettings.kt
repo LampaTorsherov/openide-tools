@@ -36,7 +36,7 @@ internal object ProbeSettings {
     fun localProjectGet(project: Project, key: String) = PropertiesComponent.getInstance().getValue(localProjectKey(project, key)).orEmpty()
     fun localProjectPut(project: Project, key: String, value: String) = PropertiesComponent.getInstance().setValue(localProjectKey(project, key), value)
     fun goSelection(project: Project? = null): String = project?.let { localProjectGet(it, "go") }.orEmpty().ifBlank { get("go") }
-    fun autoLibraries(project: Project) = localProjectGet(project, "autoLibraries") == "true"
+    fun autoLibraries(project: Project) = goAutoLibrariesEnabled(localProjectGet(project, "autoLibraries"))
     val hintKeys = listOf("assignVariableTypes", "compositeLiteralFields", "compositeLiteralTypes", "constantValues",
         "functionTypeParameters", "ignoredError", "parameterNames", "rangeVariableTypes")
     fun hintEnabled(key: String): Boolean = get("hint.$key").ifBlank {
@@ -61,7 +61,7 @@ internal object ProbeSettings {
             "hints" to hintKeys.associateWith(::hintEnabled), "local" to get("local"),
             "vulncheck" to "Off", "linksInHover" to false, "importShortcut" to "Definition",
             "codelenses" to mapOf("tidy" to enabled("moduleActions"), "vendor" to enabled("moduleActions"),
-                "upgrade_dependency" to enabled("moduleActions"), "run_govulncheck" to enabled("moduleActions"), "vulncheck" to false))
+                "upgrade_dependency" to enabled("moduleActions"), "run_govulncheck" to false, "vulncheck" to false))
         // Advanced parameters are explicit user settings. Deep-merge map values to preserve unrelated defaults.
         fun merge(into: MutableMap<String, Any>, other: Map<String, Any>) {
             other.forEach { (key, value) ->
@@ -117,7 +117,7 @@ class GoProbeConfigurable : Configurable {
         field("Local import prefixes", local, "Comma-separated import prefixes grouped separately by organize imports.")
         full(withGoHelp(tokens, "Use semantic token classifications returned by gopls."))
         full(JSeparator()); full(JLabel("Go Modules"))
-        full(withGoHelp(moduleActions, "Show gopls Tidy, Vendor, Check upgrades and Run govulncheck commands. Commands run on click; automatic vulnerability analysis stays off unless explicitly overridden in advanced settings."))
+        full(withGoHelp(moduleActions, "Show gopls Tidy, Vendor and Check upgrades commands. Commands run on click. Vulnerability actions and automatic scans are disabled by default."))
         full(JSeparator()); full(JLabel("Gutter navigation"))
         full(withGoHelp(markers, "Show Go interface and method relationships, independently of usage counts and inlay hints."))
         full(JSeparator()); full(JLabel("Code Vision"))
@@ -195,8 +195,8 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
     private val json = JBTextArea(12, 50)
     override fun getDisplayName() = "Project Go settings"
     override fun createComponent(): JComponent = GoForm().apply {
-        field("Project Go executable", executablePicker(go), "Leave empty to use the application Go executable. Stored on this machine, not in the project files.")
-        full(withGoHelp(autoLibraries, "Run Go module queries after opening this project and saved/external manifest changes. May use your configured proxy, VCS or toolchain downloads. Disabled by default; manual Refresh remains available."))
+        field("Project Go executable", executablePicker(go, project), "Leave empty to use the application Go executable. Stored on this machine, not in the project files.")
+        full(withGoHelp(autoLibraries, "Run Go module queries after opening this project and saved/external manifest changes. May use your configured proxy, VCS or toolchain downloads. Enabled by default in trusted projects; manual Refresh remains available."))
         full(JSeparator())
         full(JLabel("Project-local gopls JSON: env, buildFlags, analyses, workspace and other settings"))
         full(JBScrollPane(json)); finish(); reset()

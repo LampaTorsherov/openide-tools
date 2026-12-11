@@ -6,7 +6,9 @@ import com.intellij.ui.components.JBTextField
 import com.intellij.util.ui.JBUI
 import java.awt.*
 import java.awt.datatransfer.StringSelection
-import java.io.File
+import com.intellij.openapi.ui.TextFieldWithBrowseButton
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
+import com.intellij.openapi.project.Project
 import javax.swing.*
 
 /** Natural-height controls; let the enclosing IDE settings dialog own scrolling. */
@@ -45,27 +47,11 @@ internal fun withGoHelp(control: JComponent, help: String): JComponent = JPanel(
     })
 }
 
-/** AWT FileDialog uses the OS file picker (including Windows Explorer). */
-internal fun executablePicker(field: JTextField): JComponent = JPanel(BorderLayout(JBUI.scale(4), 0)).apply {
-    add(field, BorderLayout.CENTER)
-    add(JButton("…").apply {
-        toolTipText = "Browse for executable"
-        addActionListener {
-            val owner = SwingUtilities.getWindowAncestor(field)
-            val dialog = when (owner) {
-                is Dialog -> FileDialog(owner, "Choose executable", FileDialog.LOAD)
-                is Frame -> FileDialog(owner, "Choose executable", FileDialog.LOAD)
-                else -> FileDialog(null as Frame?, "Choose executable", FileDialog.LOAD)
-            }
-            try {
-                val previous = File(field.text)
-                if (previous.isAbsolute) { dialog.directory = previous.parent; dialog.file = previous.name }
-                dialog.isVisible = true
-                dialog.file?.let { field.text = File(dialog.directory, it).absolutePath }
-            } finally { dialog.dispose() }
-        }
-    }, BorderLayout.EAST)
-}
+/** Native chooser writes into the same field used by reset/apply. */
+internal fun executablePicker(field: JTextField, project: Project? = null): JComponent =
+    TextFieldWithBrowseButton(field).apply {
+        addBrowseFolderListener(project, FileChooserDescriptorFactory.createSingleLocalFileDescriptor().withTitle("Choose executable"))
+    }
 
 internal fun installationHelp() {
     val form = GoForm()

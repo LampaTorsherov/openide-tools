@@ -4,6 +4,14 @@ import java.nio.file.Path
 
 object GoLibrarySyncChecks {
     @JvmStatic fun main(args: Array<String>) {
+        check(goAutoLibrariesEnabled(""))
+        check(goAutoLibrariesEnabled("true"))
+        check(!goAutoLibrariesEnabled("false"))
+        check(goQueryFailureKind("go: inconsistent vendoring in secret/project") == "vendor mode or inconsistent vendor metadata")
+        check(goQueryFailureKind("https://user:secret@example.invalid: 401 Unauthorized") == "repository or proxy authentication/access failure")
+        check(goQueryFailureKind("go: x509: certificate signed by unknown authority") == "TLS certificate error")
+        check(goQueryFailureKind("go: errors parsing go.mod") == "invalid module or workspace manifest")
+        check(goQueryFailureKind("arbitrary secret") == "module resolution failed")
         val state = GoLibrarySyncState()
         check(state.begin() == null)
         state.request(false)
