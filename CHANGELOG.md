@@ -1,3 +1,8 @@
+## 0.2.0-dev.28 — Auto-import compilation hotfix
+
+- CI run 132036370858 (dev.27, commit b8a594ea514ff44cadb5342986c68b1eac6e22ed) failed at :go-tools:compileKotlin: GoAutoImports.kt:188:37, VAL_REASSIGNMENT. The local document snapshot named source shadowed Diagnostic.source in apply. Rename it to documentText and explicitly assign this.source. Remote Tools buildPlugin completed; Go product checks and packaging did not run.
+- Build-only fix; dev.27 behavior and focused acceptance remain unchanged. Exact SDK compilation pending CI.
+
 ## 0.2.0-dev.27 — Go-only project UI and editor recovery candidate
 
 - dev.26 user confirmed Go is under New Project, a sample project is created and generic New Module is absent. Screenshots still show an unused fmt import and an orphan parameter hint after removing a call, even in otherwise valid code. Generic JVM Project Structure exposes JDKs and two green hammers are visible. No complete dev.21–26 acceptance is established.

@@ -137,7 +137,7 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
         if (!state.begin(candidate.stamp, candidate.end)) return
         val origin = state.editOrigin(candidate.stamp) ?: return
         if (document.textLength > 2_000_000) { LOG.debug("Auto import skipped: document too large"); return }
-        val source = document.text
+        val documentText = document.text
         running = true
         app.executeOnPooledThread {
             var plannedEdits: List<GoImportTextEdit>? = null
@@ -185,7 +185,7 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                                 // Still require a targeted, versioned edit computed by the server, not a local deletion.
                                 val compatible = Diagnostic().apply {
                                     range = original.range; message = Either.forLeft(normalized); severity = original.severity
-                                    source = original.source; setCode(original.code)
+                                    this.source = original.source; setCode(original.code)
                                 }
                                 matchingAction(compatible)
                             } else null
@@ -199,11 +199,11 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                                         is Either<*, *> -> if (raw.isLeft) raw.left as? TextEdit else null
                                         else -> null
                                     } ?: return@mapNotNull null
-                                    val start = goImportOffset(source, edit.range.start.line, edit.range.start.character) ?: return@mapNotNull null
-                                    val end = goImportOffset(source, edit.range.end.line, edit.range.end.character) ?: return@mapNotNull null
+                                    val start = goImportOffset(documentText, edit.range.start.line, edit.range.start.character) ?: return@mapNotNull null
+                                    val end = goImportOffset(documentText, edit.range.end.line, edit.range.end.character) ?: return@mapNotNull null
                                     GoImportTextEdit(start, end, edit.newText.replace("\r\n", "\n"))
                                 }
-                                plannedEdits = if (converted.size == rawEdits.size) goValidateImportEdits(source, converted, origin) else null
+                                plannedEdits = if (converted.size == rawEdits.size) goValidateImportEdits(documentText, converted, origin) else null
                                 reason = "invalid or empty versioned edit ranges"
                                 LOG.debug("Auto import validated edit count=${plannedEdits?.size ?: 0}")
                             }
