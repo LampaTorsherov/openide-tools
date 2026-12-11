@@ -60,5 +60,41 @@ internal class GoAutoImportState {
         attempted = false
         return true
     }
+    fun editOrigin(version: Long): Int? = origin.takeIf { current(version) }
     fun current(version: Long): Boolean = stamp == version && !blocked && attempted
 }
+
+/** Validated edits from gopls, using the LSP UTF-16 position encoding and the
+ * IDE's LF-normalized document. Never clamp a malformed server position. */
+internal data class GoImportTextEdit(val start: Int, val end: Int, val text: String)
+internal fun goImportOffset(text: String, line: Int, column: Int): Int? {
+    if (line < 0 || column < 0) return null
+    var start = 0
+    repeat(line) { start = text.indexOf('\n', start).takeIf { it >= 0 }?.plus(1) ?: return null }
+    val end = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+    if (column > end - start) return null
+    val offset = start + column
+    if (offset > start && offset < end && text[offset].isLowSurrogate() && text[offset - 1].isHighSurrogate()) return null
+    return offset
+}
+internal fun goValidateImportEdits(text: String, edits: List<GoImportTextEdit>, origin: Int): List<GoImportTextEdit>? {
+    if (edits.isEmpty() || edits.size > 64 || origin !in 0..text.length) return null
+    val sorted = edits.sortedByDescending { it.start }
+    var boundary = origin
+    var previousStart = -1
+    for (edit in sorted) {
+        if (edit.start < 0 || edit.end < edit.start || edit.end > boundary || edit.start == previousStart || '\r' in edit.text) return null
+        if (edit.text.length > 65536) return null
+        boundary = edit.start
+        previousStart = edit.start
+    }
+    if (sorted.all { text.substring(it.start, it.end) == it.text }) return null
+    return sorted
+}
+
+/** Restrict the editor-side recovery to LSP inline renderers owned by the platform.
+ * Unknown renderer implementations are logged but not touched. */
+internal fun goDeletedLspHint(renderer: String, offset: Int, start: Int, end: Int): Boolean =
+    start >= 0 && offset >= start && offset < end && renderer.startsWith("com.intellij.platform.lsp.") &&
+        renderer.substringAfterLast('.').contains("Inlay", ignoreCase = true) &&
+        !renderer.substringAfterLast('.').contains("Color", ignoreCase = true)

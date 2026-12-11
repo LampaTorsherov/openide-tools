@@ -249,3 +249,12 @@ Install green CI artifact. Keep earlier dev.21/dev.22 acceptance open. Use an in
 
 - CI must compile GoAutoImports and GoLspIntegration with the target SDK and pass goProductChecks. The four Diagnostic.message type errors from dev.25 must be absent.
 - After a successful build, run the dev.25 regression scenarios above unchanged, including unused imports with the opt-in enabled. No separate full acceptance is required for the message adapter.
+
+
+### Go 0.2.0-dev.27 — focused editor and Go-only UI regression
+
+1. Existing dedicated Go project, no recreation: File > Project Structure and context Open Module Settings/F4 must not expose the generic JVM UI; Go settings and Go SDK selection still work. New Module stays absent. Non-Go project retains both original actions and module wizard. No global SDK table changes.
+2. In a newly created Go project, exactly one hammer in the active toolbar; it builds without running. Ctrl+F9 and Build/Run/Tools menu actions still work; normal Run/Test unchanged. If duplicate persists, use existing Build UI Diagnostics, not global toolbar reset.
+3. Enable Go > Imports > Optimize unused imports on the fly, temporarily disable Optimize imports on Save. In a valid Go file add fmt.Println("hello"), wait for hint and import, delete the entire call by line selection and Backspace. Expect unused import removed without save, and parameter hint gone without reopening. Repeat with CRLF/LF, alias, multi-import block, completion and Undo; used/blank/cgo imports must survive, malformed/other-error code must not be automatically altered. Add a new call after deleting the previous one: hint returns at the new valid location. Test adjacent unaffected hints.
+4. If either editor failure persists, enable `#openide.go.imports.auto` and `#openide.go.lsp.recovery` in Help > Diagnostic Tools > Debug Log Settings before reproducing; collect matching lines from idea.log, not all project source. Logs distinguish hook arrival, admission, action counts/version, validated edit count and application, deleted-range renderer class and server/editor hint counts. `serverCount=-1` is ambiguous. If necessary use a disposable project for the official platform LSP trace; raw trace can contain source paths and text, so inspect/redact before sharing. Disable debug logging afterward.
+5. Wizard regression only: Go remains under New Project with fields, creates go.mod and optional valid sample. The already confirmed wizard/menu fixes must not regress. Full remaining dev.21–26 acceptance remains open.

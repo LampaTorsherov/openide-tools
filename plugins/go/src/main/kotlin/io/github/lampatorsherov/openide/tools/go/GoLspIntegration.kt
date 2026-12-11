@@ -257,6 +257,7 @@ internal class GoLspDescriptor private constructor(project: Project, private val
                 }
                 super.createAnnotation(holder, diagnostic, textRange, quickFixes)
                 if (ProbeSettings.autoUnusedImports() && diagnostic.severity == DiagnosticSeverity.Error) {
+                    Logger.getInstance("openide.go.imports.auto").debug("Auto import annotation hook received an error")
                     val psiFile = holder.currentAnnotationSession.file
                     if (psiFile.virtualFile?.extension == "go") {
                         com.intellij.psi.PsiDocumentManager.getInstance(project).getDocument(psiFile)?.let { document ->

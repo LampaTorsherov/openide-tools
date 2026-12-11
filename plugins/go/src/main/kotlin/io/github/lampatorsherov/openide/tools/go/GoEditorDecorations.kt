@@ -10,6 +10,7 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.editor.Inlay
 import com.intellij.openapi.editor.RangeMarker
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
@@ -51,6 +52,7 @@ class GoEditorDecorations : EditorFactoryListener {
         private val stateKey = Key.create<State>("openide.go.editor.decorations")
         private val permits = Semaphore(2, true)
         private val log = Logger.getInstance(GoEditorDecorations::class.java)
+        private val inlayLog = Logger.getInstance("openide.go.lsp.recovery")
         private fun supported(editor: Editor): Boolean = !editor.isDisposed && editor.project?.isDisposed == false &&
             FileDocumentManager.getInstance().getFile(editor.document)?.extension == "go"
         private fun install(editor: Editor): State? {
@@ -112,6 +114,7 @@ class GoEditorDecorations : EditorFactoryListener {
     private class State(private val editor: Editor) : Disposable {
         private val alarm = Alarm(Alarm.ThreadToUse.SWING_THREAD, this)
         private var inlayRefreshPending = false
+        private var removedHintAnchors: List<Inlay<*>> = emptyList()
         private val ctrlHover = GoCtrlHover(editor, this)
         private val autoImports = GoAutoImports(editor, this)
         fun resetAutoImports() = autoImports.reset()
@@ -151,20 +154,41 @@ class GoEditorDecorations : EditorFactoryListener {
             editor.scrollingModel.addVisibleAreaListener(scroll)
             editor.document.addDocumentListener(object : DocumentListener {
                 override fun beforeDocumentChange(event: DocumentEvent) {
+                    removedHintAnchors = emptyList()
+                    inlayRefreshPending = false
                     if (ApplicationManager.getApplication().isDispatchThread && active() && event.oldLength > 0 &&
-                        ProbeSettings.hintKeys.any(ProbeSettings::hintEnabled) &&
-                        (event.oldFragment.any { it == '(' || it == ')' } || editor.inlayModel.getInlineElementsInRange(
-                            editor.document.getLineStartOffset(editor.document.getLineNumber(event.offset)),
-                            editor.document.getLineEndOffset(editor.document.getLineNumber(event.offset + event.oldLength))
-                        ).isNotEmpty())) {
-                        inlayRefreshPending = true
+                        editor.project?.let(::isDedicatedGoProject) == true && ProbeSettings.hintKeys.any(ProbeSettings::hintEnabled)) {
+                        val end = event.offset + event.oldLength
+                        val inline = editor.inlayModel.getInlineElementsInRange(event.offset, end)
+                        // Capture only native LSP inline hints whose anchor is actually deleted.
+                        // Do not dispose Code Vision, debugger or other plugin inlays, or hints on an adjacent line.
+                        removedHintAnchors = inline.filter { hint ->
+                            val renderer = hint.renderer.javaClass.name
+                            if (inlayLog.isDebugEnabled) inlayLog.debug("Go deleted-range inline renderer=$renderer")
+                            goDeletedLspHint(renderer, hint.offset, event.offset, end) && event.oldFragment.any { !it.isWhitespace() }
+                        }
+                        inlayRefreshPending = removedHintAnchors.isNotEmpty() ||
+                            event.oldFragment.any { it == '(' || it == ')' }
                     }
                 }
                 override fun documentChanged(event: DocumentEvent) {
                     if (ApplicationManager.getApplication().isDispatchThread) {
                         val affected = inlayRefreshPending
                         inlayRefreshPending = false
-                        editor.project?.getService(GoLspResultRecovery::class.java)?.edited(affected)
+                        val removed = removedHintAnchors
+                        removedHintAnchors = emptyList()
+                        if (removed.isNotEmpty()) {
+                            // Run after the document notification, when the inlay model has moved its anchors.
+                            val stamp = editor.document.modificationStamp
+                            ApplicationManager.getApplication().invokeLater {
+                                if (!closed && !editor.isDisposed && editor.document.modificationStamp == stamp) {
+                                    val valid = removed.filter { it.isValid }
+                                    valid.forEach { Disposer.dispose(it) }
+                                    inlayLog.debug("Go deleted-range native LSP inlays cleared=${valid.size}")
+                                }
+                            }
+                        }
+                        if (affected) editor.project?.getService(GoLspResultRecovery::class.java)?.edited(editor)
                     }
                     autoImports.edited(event)
                     val app = ApplicationManager.getApplication()

@@ -7,7 +7,7 @@ import com.intellij.openapi.actionSystem.OverridingAction
 import com.intellij.openapi.actionSystem.impl.ActionManagerImpl
 import com.intellij.openapi.project.DumbAwareAction
 
-/** Restrict the generic JVM module wizard only in dedicated Go projects. */
+/** Restrict JVM module and project-structure actions only in dedicated Go projects. */
 class GoNewModuleGuard : DumbAwareAction(), OverridingAction {
     private fun base() = (ActionManager.getInstance() as? ActionManagerImpl)?.getBaseAction(this)
     override fun getActionUpdateThread() = ActionUpdateThread.BGT

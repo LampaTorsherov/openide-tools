@@ -1,3 +1,11 @@
+## 0.2.0-dev.27 — Go-only project UI and editor recovery candidate
+
+- dev.26 user confirmed Go is under New Project, a sample project is created and generic New Module is absent. Screenshots still show an unused fmt import and an orphan parameter hint after removing a call, even in otherwise valid code. Generic JVM Project Structure exposes JDKs and two green hammers are visible. No complete dev.21–26 acceptance is established.
+- G11: contextually guard ShowProjectStructureSettings and OpenModuleSettings in dedicated Go projects, preserving the original actions in other projects and Go settings. Keep the accepted ToolbarRunGroup Build action placement and remove the extra MainToolbarRight fallback; actual duplicate origin and remaining single hammer require runtime verification. No toolbar customization mutation or global Java disable.
+- G10: retain compiler diagnostic, exact target, single-document versioned gopls quick fix and focus/Undo guards; apply its validated UTF-16 text edits synchronously in one platform write command instead of asynchronous intention invocation. Reject invalid, overlapping, no-op or out-of-edit-region edits and non-UTF-16 encodings. Add reason-only logging; root cause of the reported failure is still unproven.
+- G09: replace ineffective whole-session cache reset with a narrowly scoped removal of platform LSP inline hints whose pre-edit anchors were inside deleted non-whitespace text. Unknown renderer classes are left alone. Optional debug-only same-session inlay response counts and renderer class names help distinguish stale server results from editor retention; no source content, automatic new server, or periodic polling.
+- Pure policy and XML registration checks pass; exact SDK CI and real editor behavior remain unverified. Existing wizard, Go SDK selection, Build/Run/Test execution, navigation, Remote and debugger unchanged.
+
 ## 0.2.0-dev.26 — Diagnostic message API build hotfix
 
 - dev.25 CI run 132022605338 failed in :go-tools:compileKotlin: OpenIDE's LSP Diagnostic.message is Either<String, MarkupContent>, not String (four compiler errors in GoAutoImports and GoLspIntegration).

@@ -78,6 +78,25 @@ object GoEditorParityChecks {
         check(state.begin(31, 20))
         state.userEdit(32, 100, false)
         check(!state.retry(31) && !state.accepts(32, 20))
+        val text = "package main\n\nimport \"fmt\"\n\nfunc main() {}\n"
+        val start = goImportOffset(text, 2, 0)!!
+        val end = goImportOffset(text, 3, 0)!!
+        val origin = text.indexOf("func main") + 12
+        val deletion = GoImportTextEdit(start, end, "")
+        check(goValidateImportEdits(text, listOf(deletion), origin) == listOf(deletion))
+        check(text.replaceRange(start, end, "").contains("func main() {}"))
+        check(goValidateImportEdits(text, listOf(deletion, deletion), origin) == null)
+        check(goValidateImportEdits(text, listOf(GoImportTextEdit(start, origin+1, "")), origin) == null)
+        check(goValidateImportEdits(text, listOf(GoImportTextEdit(start, end, text.substring(start, end))), origin) == null)
+        check(goValidateImportEdits(text, listOf(GoImportTextEdit(start, end, "\r")), origin) == null)
+        check(goImportOffset(text, 2, 500) == null && goImportOffset(text, 100, 0) == null)
+        check(goImportOffset("a😀b\n", 0, 3) == 3 && goImportOffset("a😀b\n", 0, 2) == null)
+        check(goImportOffset("a\n", 1, 0) == 2)
+        val lspRenderer = "com.intellij.platform.lsp.impl.features.inlayHints.LspInlayRenderer"
+        check(goDeletedLspHint(lspRenderer, 6, 3, 9))
+        check(!goDeletedLspHint(lspRenderer, 9, 3, 9))
+        check(!goDeletedLspHint("com.intellij.codeInsight.hints.declarative.Renderer", 6, 3, 9))
+        check(!goDeletedLspHint("com.intellij.platform.lsp.impl.ColorInlayRenderer", 6, 3, 9))
         println("Go editor parity checks PASS")
     }
 }

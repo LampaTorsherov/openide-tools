@@ -15,7 +15,8 @@ import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.platform.lsp.api.LspClientManager
-import com.intellij.platform.lsp.api.customization.LspIntentionAction
+import com.intellij.openapi.command.WriteCommandAction
+import org.eclipse.lsp4j.TextEdit
 import com.intellij.util.Alarm
 import org.eclipse.lsp4j.CodeActionContext
 import org.eclipse.lsp4j.CodeActionParams
@@ -76,16 +77,20 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
 
     fun offer(diagnostic: Diagnostic, message: String, stamp: Long, endOffset: Int) {
         val project = editor.project ?: return
-        if (!eligible(project) || document.modificationStamp != stamp || diagnostic.severity != DiagnosticSeverity.Error) return
+        if (!eligible(project) || document.modificationStamp != stamp || diagnostic.severity != DiagnosticSeverity.Error) {
+            LOG.debug("Auto import diagnostic skipped: enabled=${ProbeSettings.autoUnusedImports()}, currentStamp=${document.modificationStamp == stamp}, eligible=${eligible(project)}")
+            return
+        }
         val code = diagnostic.code?.let { if (it.isLeft) it.left else null }
         val path = goUnusedImportPath(code, diagnostic.source, message)
         if (path == null) {
-            LOG.debug("Auto import diagnostic blocked by non-unused error (code present=${code != null})")
+            LOG.debug("Auto import diagnostic blocked by non-unused error (compiler=${diagnostic.source == "compiler"}, unusedCode=${code == "UnusedImport"})")
             // Avoid automatic edits while another compiler/parser error is known
             // for this document snapshot. Preserve all explicit quick fixes.
             state.block(stamp); alarm.cancelAllRequests(); pending = null
             return
         }
+        LOG.debug("Auto import received compiler-confirmed unused diagnostic")
         if (!state.accepts(stamp, endOffset)) { LOG.debug("Auto import diagnostic not armed for this document stamp"); return }
         if (pending == null) {
             pending = Candidate(diagnostic, path, stamp, endOffset)
@@ -126,11 +131,16 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
         val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
             .singleOrNull { it.state.toString().equals("Running", true) }
         if (client == null) { retry(candidate, "server not ready", false); return }
+        val encoding = client.initializeResult?.capabilities?.positionEncoding
+        if (encoding != null && encoding != "utf-16") { LOG.debug("Auto import skipped: unsupported position encoding"); return }
         val version = client.getDocumentVersion(document)
         if (!state.begin(candidate.stamp, candidate.end)) return
+        val origin = state.editOrigin(candidate.stamp) ?: return
+        if (document.textLength > 2_000_000) { LOG.debug("Auto import skipped: document too large"); return }
+        val source = document.text
         running = true
         app.executeOnPooledThread {
-            var intention: LspIntentionAction? = null
+            var plannedEdits: List<GoImportTextEdit>? = null
             var reason = "request not admitted"
             fun snapshotValid() = !project.isDisposed && !editor.isDisposed && document.modificationStamp == candidate.stamp &&
                 client.state.toString().equals("Running", true) && client.getDocumentVersion(document) == version
@@ -145,6 +155,14 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                                 val params = CodeActionParams(id, diagnostic.range, context)
                                 val actions = client.sendRequestSync(3000) { it.textDocumentService.codeAction(params) }
                                 LOG.debug("Auto import code actions received: ${actions?.size ?: -1}")
+                                if (LOG.isDebugEnabled) actions.orEmpty().filter { it.isRight }.map { it.right }.filter {
+                                    goDeleteImportAction(it.title, candidate.path)
+                                }.forEach { action ->
+                                    val change = action.edit?.documentChanges?.singleOrNull()?.takeIf { it.isLeft }?.left
+                                    LOG.debug("Auto import targeted action: kind=${action.kind == "quickfix"}, command=${action.command != null}, " +
+                                        "sameUri=${change?.textDocument?.uri == id.uri}, version=${change?.textDocument?.version}, expectedVersion=$version, " +
+                                        "diagnostics=${action.diagnostics?.size ?: 0}, edits=${change?.edits?.size ?: 0}")
+                                }
                                 return actions.orEmpty().filter { it.isRight }.map { it.right }.filter { action ->
                                     action.kind == "quickfix" && action.disabled == null && action.command == null &&
                                         goDeleteImportAction(action.title, candidate.path) &&
@@ -172,9 +190,22 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                                 matchingAction(compatible)
                             } else null
                             if (action != null && snapshotValid()) {
-                                val native = LspIntentionAction(client, action)
-                                if (ReadAction.compute<Boolean, RuntimeException> { snapshotValid() && native.isAvailable() }) intention = native
-                                else reason = "native quick fix unavailable"
+                                val rawEdits = action.edit.documentChanges.single().left.edits
+                                val converted = rawEdits.mapNotNull { item ->
+                                    // LSP4J variants use either TextEdit directly or a union with annotated edits.
+                                    val raw: Any = item
+                                    val edit = when (raw) {
+                                        is TextEdit -> raw
+                                        is Either<*, *> -> if (raw.isLeft) raw.left as? TextEdit else null
+                                        else -> null
+                                    } ?: return@mapNotNull null
+                                    val start = goImportOffset(source, edit.range.start.line, edit.range.start.character) ?: return@mapNotNull null
+                                    val end = goImportOffset(source, edit.range.end.line, edit.range.end.character) ?: return@mapNotNull null
+                                    GoImportTextEdit(start, end, edit.newText.replace("\r\n", "\n"))
+                                }
+                                plannedEdits = if (converted.size == rawEdits.size) goValidateImportEdits(source, converted, origin) else null
+                                reason = "invalid or empty versioned edit ranges"
+                                LOG.debug("Auto import validated edit count=${plannedEdits?.size ?: 0}")
                             }
                         }
                     } finally { permits.release() }
@@ -187,20 +218,21 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                 app.invokeLater {
                     running = false
                     if (editor.isDisposed || project.isDisposed) return@invokeLater
-                    val fix = intention
+                    val fix = plannedEdits
                     val canApply = fix != null && active(project) && !editor.selectionModel.hasSelection() && LookupManager.getActiveLookup(editor) == null &&
                         snapshotValid() && file.isValid && file.isWritable &&
                         editor.caretModel.offset > candidate.end && state.current(candidate.stamp) &&
                         LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).any { it === client }
                     if (canApply && fix != null) {
-                        CommandProcessor.getInstance().executeCommand(project, Runnable {
-                            if (!snapshotValid() || !state.current(candidate.stamp) || !active(project)) return@Runnable
+                        WriteCommandAction.runWriteCommandAction(project, "Remove unused Go import", null, Runnable {
+                            if (!snapshotValid() || !state.current(candidate.stamp) || !active(project) || !file.isWritable || !document.isWritable) return@Runnable
                             applying = true
                             try {
-                                fix.invoke(file)
-                                if (document.modificationStamp == candidate.stamp) retry(candidate, "native quick fix made no edit", true)
+                                // All edits were checked against this exact snapshot; reverse order preserves offsets.
+                                for (edit in fix) document.replaceString(edit.start, edit.end, edit.text)
+                                LOG.debug("Auto import applied ${fix.size} versioned edits")
                             } finally { applying = false }
-                        }, "Remove unused Go import", null, document)
+                        })
                     } else {
                         retry(candidate, if (fix != null) "editor or project changed" else reason, true)
                     }

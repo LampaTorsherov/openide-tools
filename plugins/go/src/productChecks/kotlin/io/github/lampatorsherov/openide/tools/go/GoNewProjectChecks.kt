@@ -25,12 +25,23 @@ object GoNewProjectChecks {
         check(wizard.getAttribute("implementation").endsWith(".GoNewProjectWizard"))
         check((wizard.parentNode as org.w3c.dom.Element).getAttribute("defaultExtensionNs") == "com.intellij")
         val actions = xml.getElementsByTagName("action")
-        for (id in listOf("NewModule", "NewModuleInGroup")) {
+        for (id in listOf("NewModule", "NewModuleInGroup", "ShowProjectStructureSettings", "OpenModuleSettings")) {
             check((0 until actions.length).map { actions.item(it) as org.w3c.dom.Element }.count {
                 it.getAttribute("id") == id && it.getAttribute("overrides") == "true" &&
                     it.getAttribute("class").endsWith(".GoNewModuleGuard")
             } == 1) { "Missing Go-only action guard: $id" }
         }
+        val pluginXml = checkNotNull(GoNewProjectChecks::class.java.classLoader.getResourceAsStream("META-INF/plugin.xml")).use {
+            javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+                setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            }.newDocumentBuilder().parse(it)
+        }
+        val buildActions = pluginXml.getElementsByTagName("action")
+        val build = (0 until buildActions.length).map { buildActions.item(it) as org.w3c.dom.Element }.single { it.getAttribute("id") == "OpenIDETools.GoBuild" }
+        val groups = build.getElementsByTagName("add-to-group")
+        val groupIds = (0 until groups.length).map { (groups.item(it) as org.w3c.dom.Element).getAttribute("group-id") }
+        check(groupIds.count { it == "ToolbarRunGroup" } == 1 && "MainToolbarRight" !in groupIds)
+        check(listOf("RunMenu", "BuildMenu", "ToolsMenu").all { it in groupIds })
         println("Go new project policy and registration checks PASS")
     }
 }
