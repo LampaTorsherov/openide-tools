@@ -279,13 +279,6 @@ internal class GoLspDescriptor private constructor(project: Project, private val
             @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
             override fun shouldAskServerForInlayHints(file: VirtualFile): Boolean =
                 isGoFile(file) && (probeConfiguration["hints"] as? Map<*, *>)?.values?.any { it == true } == true
-            override fun shouldDisplayInlayHint(file: VirtualFile, inlayHint: org.eclipse.lsp4j.InlayHint): Boolean {
-                val display = super.shouldDisplayInlayHint(file, inlayHint)
-                if (display && file.extension == "go" && !project.isDisposed) {
-                    project.getService(GoNativeHintEvidence::class.java).record(file, inlayHint)
-                }
-                return display
-            }
         }
         override val semanticTokensCustomizer: LspSemanticTokensSupport = object : LspSemanticTokensSupport() {
             @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")

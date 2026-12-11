@@ -329,3 +329,8 @@ git push
 Прочитать этот документ как постановку задачи, а не как утверждённую техническую реализацию. Начать с аудита открытой OpenIDE, точного SDK, LSP4IJ и `go-codelens-ls`; параллельно определить, какой remote development API доступен без Pro/Ultimate. Запросить у пользователя только действительно недостающие данные о его целевой установке (в первую очередь build number). Предложить маленькие проверяемые probes и затем подготовить реальный skeleton/артефакты, а не ограничиваться общими рекомендациями.
 
 Ключевой принцип: **нативный JetBrains UX, полноценная семантика Go, настоящий remote project, offline-first, без ненужного форка IDE и без зависимости от закрытых плагинов.**
+
+
+## dev.33 handoff
+
+Use dev.33 over dev.32. Import Quick Fix absence is reproduced outside IDE and in RPC. The new conservative server organize action is unaccepted. Inlay recovery is removed intentionally for clean native isolation; do not reintroduce renderer heuristics, synthetic events or timer retries. Compare native direct gopls with optional standalone diagnostic null-to-array probe; only successful empty responses to inlayHint are modified in the experiment. No production proxy, no new semantic backend. Exact SDK CI and Windows acceptance pending.

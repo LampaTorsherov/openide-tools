@@ -1,6 +1,6 @@
 package io.github.lampatorsherov.openide.tools.go
 
-/** Match the compiler diagnostic and gopls's targeted import-delete action,
+/** Match the structured compiler diagnostic,
  * never infer unused packages from spelling or usages counters. */
 internal fun goUnusedImportPath(code: String?, source: String?, message: String): String? {
     if (source != "compiler" || code != "UnusedImport") return null
@@ -11,15 +11,9 @@ internal fun goUnusedImportPath(code: String?, source: String?, message: String)
     return match.groupValues[1].takeIf { it != "C" && "_" !in aliases && aliases.size <= 1 }
 }
 
-internal fun goDeleteImportAction(title: String, path: String): Boolean {
-    if (path == "C") return false
-    val match = Regex("""^Delete import: +(?:([\p{L}\p{N}_.]+) +)?"([^"\\]+)"$""").matchEntire(title) ?: return false
-    return match.groupValues[1] != "_" && match.groupValues[2] == path
-}
-
 /** EDT-only state. Automatic changes never rearm an unarmed document, and
  * Undo/Redo explicitly disarm. The bounded chain permits multiple imports to
- * be removed, one server-versioned action at a time. */
+ * be removed, one server-versioned action per snapshot. */
 internal class GoAutoImportState {
     private var stamp = Long.MIN_VALUE
     private var origin = -1
@@ -76,18 +70,60 @@ internal fun goValidateImportEdits(text: String, edits: List<GoImportTextEdit>, 
     return sorted
 }
 
-/** PresentationRenderer is shared; accept it only with matching gopls evidence.
- * SequencePresentation may wrap a single text label in square brackets. */
-internal fun goHintLabelMatches(label: String, presentation: String): Boolean =
-    label.isNotBlank() && (presentation.trim() == label.trim() || presentation.trim() == "[${label.trim()}]")
-
-internal const val GO_SHARED_HINT_RENDERER = "com.intellij.codeInsight.hints.presentation.PresentationRenderer"
-internal fun goRecoverableHintRenderer(renderer: String): Boolean =
-    renderer == GO_SHARED_HINT_RENDERER || (renderer.startsWith("com.intellij.platform.lsp.") &&
-        renderer.substringAfterLast('.').contains("Inlay", ignoreCase = true) &&
-        !renderer.substringAfterLast('.').contains("Color", ignoreCase = true))
-
-/** Missing label at an offset is not proof of absence when the server returned
- * an unsupported/unknown label there. An empty successful list is authoritative. */
-internal fun goHintAbsent(label: String, currentLabels: List<String?>): Boolean =
-    currentLabels.none { it == null || it.trim() == label.trim() }
+/** A deliberately restricted syntactic proof, not another Go analyzer. Accept
+ * ordinary single-line import declarations and multiline groups. Unusual syntax,
+ * escaped paths, comments within imports and cgo are left to explicit Optimize
+ * Imports. The rest of the source must be byte-for-byte unchanged (except blank
+ * lines separating the package/import section and the following declaration). */
+private data class GoImportSpec(val alias: String, val path: String)
+private data class GoImportSection(val prefix: String, val imports: List<GoImportSpec>, val tail: String)
+private val goImportPackage = Regex("""\A(?:[\t \n]++|//[^\n]*\n|/\*[\s\S]*?\*/)*+package[\t ]+[\p{L}_][\p{L}\p{N}_]*[\t ]*\n""")
+private val goImportSpec = Regex("""(?:(\.|[\p{L}_][\p{L}\p{N}_]*)[\t ]+)?"([^"\\\r\n]+)"""")
+private val goImportDeclaration = Regex("""import[\t ]+(.+)""")
+private fun goImportSection(text: String): GoImportSection? {
+    val prefix = goImportPackage.find(text)?.value ?: return null
+    var offset = prefix.length
+    val imports = mutableListOf<GoImportSpec>()
+    val seen = HashSet<String>()
+    fun line(): String = text.substring(offset, text.indexOf('\n', offset).let { if (it < 0) text.length else it })
+    fun advance() { offset = text.indexOf('\n', offset).let { if (it < 0) text.length else it + 1 } }
+    fun spec(value: String): Boolean {
+        val match = goImportSpec.matchEntire(value) ?: return false
+        val item = GoImportSpec(match.groupValues[1], match.groupValues[2])
+        if (item.path == "C" || imports.size >= 4096 || !seen.add(item.path)) return false
+        imports.add(item)
+        return true
+    }
+    while (offset < text.length) {
+        val current = line().trim(' ', '\t')
+        if (current.isEmpty()) { advance(); continue }
+        val declaration = goImportDeclaration.matchEntire(current) ?: break
+        advance()
+        val value = declaration.groupValues[1]
+        if (value != "(") {
+            if (!spec(value)) return null
+        } else {
+            var closed = false
+            while (offset < text.length) {
+                val member = line().trim(' ', '\t'); advance()
+                if (member == ")") { closed = true; break }
+                if (member.isNotEmpty() && !spec(member)) return null
+            }
+            if (!closed) return null
+        }
+    }
+    return GoImportSection(prefix, imports, text.substring(offset))
+}
+internal fun goValidateOrganizeImportEdits(
+    text: String, edits: List<GoImportTextEdit>, origin: Int, confirmedUnused: Set<String>
+): List<GoImportTextEdit>? {
+    val sorted = goValidateImportEdits(text, edits, origin) ?: return null
+    val before = goImportSection(text) ?: return null
+    val afterText = sorted.fold(text) { source, edit -> source.replaceRange(edit.start, edit.end, edit.text) }
+    val after = goImportSection(afterText) ?: return null
+    if (before.prefix != after.prefix || before.tail != after.tail) return null
+    val removed = before.imports.filter { it !in after.imports }
+    if (removed.isEmpty() || removed.any { it.path !in confirmedUnused || it.alias == "_" }) return null
+    if (before.imports.filterNot { it in removed } != after.imports) return null
+    return sorted
+}

@@ -1,3 +1,9 @@
+## 0.2.0-dev.33 — Separate import action and native inlay defects
+
+- Runtime RPC evidence from two v0.24.0 sessions (built with Go 1.27.5 and 1.27.3): seven `UnusedImport` Quick Fix requests return successful `null`; unrelated `UnusedVar` produces a normal versioned edit. CLI confirms `source.organizeImports` exists in v0.24.0 and v0.25.0. No new URI hypothesis. Use a single versioned organize-imports action for the automatic policy; reject additions, alias changes, reordered retained imports, removed unconfirmed imports, non-import changes, unsupported syntax and comments within imports. Preserve trust, snapshot, version, file identity, Undo and editor gates. Manual Optimize Imports unchanged.
+- Both RPC sessions return correct current inlay results; all 19 successful empty responses are JSON null. Remove `GoLspResultRecovery`, its evidence service, renderer heuristics, timer and duplicate RPCs so native behavior can be independently tested. A standalone diagnostic null-to-empty-array probe may test this hypothesis; not part of the production plugin. Native hint bug is NOT fixed or accepted yet.
+- Local pure Kotlin editor checks pass. Exact SDK compile and Windows runtime acceptance remain pending.
+
 ## 0.2.0-dev.32 — Canonical local Windows LSP document identity
 
 - Dev.31 runtime: duplicate hammer fixed (one visible). Unused fmt import and orphan parameter hint still reproduce on the home Windows PC; user reports earlier import optimization worked on the work PC. No fresh dev.31 RPC or import trace supplied; shared root cause and remaining failing guard are not proven.

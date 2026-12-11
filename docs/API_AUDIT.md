@@ -216,3 +216,8 @@ Target upstream `idea/263.7307.200`: [CaretModel](https://github.com/JetBrains/i
 ### dev.32 — URI contract
 
 - [Target LspClientDescriptor](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/lsp/src/api/LspClientDescriptor.kt): `getFileUri(VirtualFile)` is open; platform escapes the drive colon and lowercases the letter. `findFileByUri` resolves via `findLocalFileByPath`. [gopls protocol URI](https://github.com/golang/tools/blob/master/gopls/internal/protocol/uri.go): `ParseDocumentURI` uppercases drive and re-encodes using net/url. Local drive URI spelling is canonicalized at descriptor boundary, preserving platform fallback for other URI shapes. gopls source reviewed is upstream master, not the exact installed executable. Exact OpenIDE ABI and runtime remain pending.
+
+
+### dev.33 — RPC evidence and existing API
+
+The two supplied gopls v0.24.0 RPC sessions contain successful `result:null` for all seven code actions carrying `UnusedImport` diagnostics, including native triggerKind 2. A separate `UnusedVar` action returns valid documentChanges. `source.organizeImports` is already advertised and uses the existing codeAction API; upstream v0.24.0 codeaction.go generates it with DocumentChangeEdit, independently of quick-fix diagnostic text matching. No new IntelliJ API dependency. The existing native LspInlayHintSupport remains; its display hook and recovery service are removed. A null result is allowed by the LSP contract; actual platform applier behavior requires runtime validation. Exact SDK CI pending.

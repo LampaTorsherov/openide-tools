@@ -35,15 +35,15 @@ import java.awt.event.FocusAdapter
 import java.awt.event.FocusEvent
 
 /** Conservative opt-in automatic removal. Diagnostics initiate the work; the
- * only mutation is a versioned, single-document gopls Delete import quick fix.
- * No full organize-imports pass, no RPC in a highlighting pass or on EDT. */
+ * only mutation is a versioned, single-document organize-imports edit proven
+ * to delete only compiler-confirmed unused imports. No RPC on EDT. */
 internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
     private val alarm = Alarm(Alarm.ThreadToUse.SWING_THREAD, parent)
     private val document = editor.document
     private val state = GoAutoImportState()
     private var applying = false
     private var running = false
-    private data class Candidate(val diagnostic: Diagnostic, val path: String, val stamp: Long, val end: Int)
+    private data class Candidate(val stamp: Long, var end: Int, val diagnostics: MutableMap<String, Diagnostic>)
     private var pending: Candidate? = null
     private var ready: (() -> Boolean)? = null
     private val app get() = ApplicationManager.getApplication()
@@ -136,8 +136,17 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
         LOG.debug("Auto import received compiler-confirmed unused diagnostic")
         if (!state.accepts(stamp, endOffset)) { LOG.debug("Auto import diagnostic not armed for this document stamp"); return }
         if (pending == null) {
-            pending = Candidate(diagnostic, path, stamp, endOffset)
+            pending = Candidate(stamp, endOffset, linkedMapOf(path to diagnostic))
             schedule()
+        } else {
+            pending?.takeIf { it.stamp == stamp }?.let { candidate ->
+                if (candidate.diagnostics.size >= 4096 && path !in candidate.diagnostics) {
+                    state.block(stamp); alarm.cancelAllRequests(); pending = null
+                    return
+                }
+                candidate.end = maxOf(candidate.end, endOffset)
+                candidate.diagnostics[path] = diagnostic
+            }
         }
     }
 
@@ -188,41 +197,24 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                 if (permits.tryAcquire()) {
                     try {
                         if (snapshotValid()) {
-                            reason = "no matching versioned quick fix"
+                            reason = "no matching versioned organize-imports edit"
                             val id = client.getDocumentIdentifier(file)
-                            fun sameDocument(uri: String?): Boolean = goUriNamesFile(client, uri, file)
-                            val pathLog = Logger.getInstance("openide.go.lsp.paths")
-                            if (pathLog.isDebugEnabled && file.isInLocalFileSystem &&
-                                goLocalTargetPath(id.uri, com.intellij.openapi.util.SystemInfo.isWindows) != null) {
-                                pathLog.debug("Go import request URI=${id.uri}; editor=${file.path}")
+                            val diagnostics = candidate.diagnostics.values.toList()
+                            val context = CodeActionContext(diagnostics).apply { only = listOf("source.organizeImports") }
+                            val params = CodeActionParams(id, diagnostics.first().range, context)
+                            val actions = client.sendRequestSync(3000) { server ->
+                                server.textDocumentService.codeAction(params).thenApply { result -> result.orEmpty() }
                             }
-                            fun matchingAction(diagnostic: Diagnostic): org.eclipse.lsp4j.CodeAction? {
-                                val context = CodeActionContext(listOf(diagnostic)).apply { only = listOf("quickfix") }
-                                val params = CodeActionParams(id, diagnostic.range, context)
-                                val actions = client.sendRequestSync(3000) { it.textDocumentService.codeAction(params) }
-                                LOG.debug("Auto import code actions received: ${actions?.size ?: -1}")
-                                if (LOG.isDebugEnabled) actions.orEmpty().filter { it.isRight }.map { it.right }.filter {
-                                    goDeleteImportAction(it.title, candidate.path)
-                                }.forEach { action ->
-                                    val change = action.edit?.documentChanges?.singleOrNull()?.takeIf { it.isLeft }?.left
-                                    LOG.debug("Auto import targeted action: kind=${action.kind == "quickfix"}, command=${action.command != null}, " +
-                                        "sameUri=${sameDocument(change?.textDocument?.uri)}, rawUriEqual=${change?.textDocument?.uri == id.uri}, version=${change?.textDocument?.version}, expectedVersion=$version, " +
-                                        "diagnostics=${action.diagnostics?.size ?: 0}, diagnosticMatch=${action.diagnostics.orEmpty().any { it.range == diagnostic.range && it.message == diagnostic.message }}, " +
-                                        "disabled=${action.disabled != null}, mapChanges=${action.edit?.changes?.size ?: 0}, documentChanges=${action.edit?.documentChanges?.size ?: 0}, edits=${change?.edits?.size ?: 0}")
-                                }
-                                return actions.orEmpty().filter { it.isRight }.map { it.right }.filter { action ->
-                                    action.kind == "quickfix" && action.disabled == null && action.command == null &&
-                                        goDeleteImportAction(action.title, candidate.path) &&
-                                        action.diagnostics.orEmpty().any { it.range == diagnostic.range && it.message == diagnostic.message } &&
-                                        action.edit?.let { edit ->
-                                            edit.changes.isNullOrEmpty() && edit.documentChanges?.singleOrNull()?.let { change ->
-                                                change.isLeft && sameDocument(change.left.textDocument.uri) &&
-                                                    change.left.textDocument.version == version && change.left.edits.isNotEmpty()
-                                            } == true
+                            LOG.debug("Auto import organize actions received: ${actions?.size ?: -1}")
+                            val action = actions.orEmpty().filter { it.isRight }.map { it.right }.filter { action ->
+                                action.kind == "source.organizeImports" && action.disabled == null && action.command == null &&
+                                    action.edit?.let { edit ->
+                                        edit.changes.isNullOrEmpty() && edit.documentChanges?.singleOrNull()?.let { change ->
+                                            change.isLeft && goUriNamesFile(client, change.left.textDocument.uri, file) &&
+                                                change.left.textDocument.version == version && change.left.edits.isNotEmpty()
                                         } == true
-                                }.singleOrNull()
-                            }
-                            val action = matchingAction(candidate.diagnostic)
+                                    } == true
+                            }.singleOrNull()
                             if (action != null && snapshotValid()) {
                                 val rawEdits = action.edit.documentChanges.single().left.edits
                                 val converted = rawEdits.mapNotNull { item ->
@@ -237,8 +229,8 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                                     val end = goImportOffset(documentText, edit.range.end.line, edit.range.end.character) ?: return@mapNotNull null
                                     GoImportTextEdit(start, end, edit.newText.replace("\r\n", "\n"))
                                 }
-                                plannedEdits = if (converted.size == rawEdits.size) goValidateImportEdits(documentText, converted, origin) else null
-                                reason = "invalid or empty versioned edit ranges"
+                                plannedEdits = if (converted.size == rawEdits.size) goValidateOrganizeImportEdits(documentText, converted, origin, candidate.diagnostics.keys) else null
+                                reason = "organize edit changes more than confirmed unused imports or unsupported import layout"
                                 LOG.debug("Auto import validated edit count=${plannedEdits?.size ?: 0}")
                             }
                         }
@@ -265,7 +257,7 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                                 try {
                                     // All edits were checked against this exact snapshot; reverse order preserves offsets.
                                     for (edit in fix) document.replaceString(edit.start, edit.end, edit.text)
-                                    LOG.debug("Auto import applied ${fix.size} versioned edits")
+                                    LOG.debug("Auto import applied ${fix.size} versioned organize edits")
                                 } finally { applying = false }
                             })
                             true

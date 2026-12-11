@@ -31,16 +31,6 @@ object GoEditorParityChecks {
         check(unused("\"fmt\" imported but not used as _") == null)
         check(goUnusedImportPath("UnusedVar", "compiler", "\"fmt\" imported but not used") == null)
         check(goUnusedImportPath("UnusedImport", "other", "\"fmt\" imported but not used") == null)
-        check(goDeleteImportAction("Delete import:  \"fmt\"", "fmt"))
-        check(goDeleteImportAction("Delete import: alias \"example.org/dep\"", "example.org/dep"))
-        check(goDeleteImportAction("Delete import: . \"fmt\"", "fmt"))
-        check(!goDeleteImportAction("Delete import: _ \"fmt\"", "fmt"))
-        check(!goDeleteImportAction("Delete import:  \"C\"", "C"))
-        check(!goDeleteImportAction("Add import:  \"fmt\"", "fmt"))
-        check(!goDeleteImportAction("Delete import:  \"other\"", "fmt"))
-        check(!goDeleteImportAction("Organize Imports", "fmt"))
-
-
         val state = GoAutoImportState()
         check(!state.accepts(1, 1)) // no mutation on opening a file
         state.userEdit(1, 100, true)
@@ -87,20 +77,30 @@ object GoEditorParityChecks {
         check(goImportOffset(text, 2, 500) == null && goImportOffset(text, 100, 0) == null)
         check(goImportOffset("a😀b\n", 0, 3) == 3 && goImportOffset("a😀b\n", 0, 2) == null)
         check(goImportOffset("a\n", 1, 0) == 2)
-        check(goRecoverableHintRenderer("com.intellij.platform.lsp.impl.features.inlayHints.LspInlayRenderer"))
-        check(goRecoverableHintRenderer(GO_SHARED_HINT_RENDERER))
-        check(!goRecoverableHintRenderer("com.intellij.codeInsight.hints.declarative.Renderer"))
-        check(!goRecoverableHintRenderer("com.intellij.platform.lsp.impl.ColorInlayRenderer"))
-        check(goHintLabelMatches("a...:", "a...:"))
-        check(goHintLabelMatches("a...:", "[a...:]"))
-        check(!goHintLabelMatches("a...:", "[a...: other]"))
-        check(!goHintLabelMatches("a...:", "other a...:"))
-        check(!goHintLabelMatches("", ""))
-        check(goHintAbsent("a...:", emptyList()))
-        check(goHintAbsent("a...:", listOf("other:")))
-        check(!goHintAbsent("a...:", listOf("a...:")))
-        check(!goHintAbsent("a...:", listOf(null)))
-        check(!goHintAbsent("a...:", listOf("a...: ", "other:")))
+        check(goValidateOrganizeImportEdits(text, listOf(deletion), origin, setOf("fmt")) == listOf(deletion))
+        check(goValidateOrganizeImportEdits(text, listOf(deletion), origin, setOf("other")) == null)
+        fun organize(before: String, after: String, allowed: Set<String>): Boolean {
+            // Simulate gopls's header replacement, not a local semantic decision.
+            val end = before.indexOf("func main")
+            val newEnd = after.indexOf("func main")
+            val edit = GoImportTextEdit(0, end, after.substring(0, newEnd))
+            return goValidateOrganizeImportEdits(before, listOf(edit), end, allowed) != null
+        }
+        val grouped = "package main\n\nimport (\n\t\"fmt\"\n\talias \"os\"\n\t_ \"net/http/pprof\"\n)\n\nfunc main() {}\n"
+        val withoutFmt = grouped.replace("\t\"fmt\"\n", "")
+        check(organize(grouped, withoutFmt, setOf("fmt")))
+        check(organize(grouped, withoutFmt.replace("\talias \"os\"\n", ""), setOf("fmt", "os")))
+        check(!organize(grouped, withoutFmt.replace("\talias \"os\"\n", ""), setOf("fmt")))
+        check(!organize(grouped, withoutFmt.replace("\t_ \"net/http/pprof\"\n", ""), setOf("fmt", "net/http/pprof")))
+        check(!organize(grouped, withoutFmt.replace("alias \"os\"", "\"os\""), setOf("fmt")))
+        check(!organize(grouped, withoutFmt.replace("alias \"os\"", "alias \"os\"\n\t\"net\""), setOf("fmt")))
+        check(!organize(grouped.replace("\"fmt\"", "\"fmt\" // preserve"), withoutFmt, setOf("fmt")))
+        check(!organize(grouped.replace("\"fmt\"", "\"C\""), withoutFmt, setOf("C")))
+        check(organize("// license\n" + text, "// license\n" + text.replace("import \"fmt\"\n", ""), setOf("fmt")))
+        check(!organize("// license\n" + text, text.replace("import \"fmt\"\n", ""), setOf("fmt")))
+        check(!organize(grouped, withoutFmt.replace("\talias \"os\"\n\t_ \"net/http/pprof\"", "\t_ \"net/http/pprof\"\n\talias \"os\""), setOf("fmt")))
+        val bodyEdit = GoImportTextEdit(origin, origin + 1, "x")
+        check(goValidateOrganizeImportEdits(text, listOf(deletion, bodyEdit), text.length, setOf("fmt")) == null)
         println("Go editor parity checks PASS")
     }
 }
