@@ -1,3 +1,8 @@
+## 0.2.0-dev.31 — Restore LSP4J Either import
+
+- CI run 132065352817 (dev.30, commit 85a461bd6c406198f457d2788d68aaa787b1f57b) failed at :go-tools:compileKotlin: missing Either import in GoAutoImports.kt:234 caused three unresolved references. Restore the import from dev.29; no change to behavior, retries, or validation. Remote Tools buildPlugin completed; Go product checks and packaging did not run.
+- Build-only hotfix. Exact SDK compilation and dev.30 runtime acceptance remain pending.
+
 ## 0.2.0-dev.30 — Remove speculative recovery loops
 
 - G10: remove the four automatic retry attempts and the unproven diagnostic wording rewrite. The original, compiler-confirmed diagnostic is sent once per admitted edit snapshot. Busy editors defer the candidate or the already validated edit until real focus, caret, selection, completion or server lifecycle events; no second RPC for a ready edit. Preserve local-file URI identity, exact versions, safe offsets, Undo, and single-document edit guards.

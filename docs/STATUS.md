@@ -335,3 +335,8 @@ Dev.24 is not accepted: user reproduced persistent unused `fmt` and displaced pa
 - G02: remove speculative full DaemonCodeAnalyzer restart on initialization; keep native server lifecycle and our own decoration invalidation. Recheck already-open editor after SDK change. Required root/configuration restarts, actual SDK attachment and event-driven dependency refresh are unchanged. Ctrl-hover, file creation and accepted wizard/UI logic unchanged.
 - Remaining production alarms: Ctrl-hover 120 ms, Code Vision 350 ms, library sync 850 ms, imports 1000 ms, targeted hint recovery 700 ms. All coalesce real events, none polls or retries unchanged failed results. Pooled Code Vision semaphore wait checks cancellation; explicit LocalToolProbe DAP listener startup has bounded wait and is not background editor polling. These are intentional, not old bug workaround timers.
 - Autonomous GoEditorParityChecks and GoTargetAndFileChecks pass using local Kotlin 1.9/JDK 21; actual SDK compile, full productChecks and functional acceptance remain open. No change to network policy, Remote Tools, or execution/debugger behavior.
+
+### Go 0.2.0-dev.31 — build-only hotfix
+
+- CI run 132065352817 failed in GoAutoImports.kt:234 after dev.30 removed the still-needed LSP4J Either import. Restore the exact import used in dev.29. The two unresolved member errors are cascading errors. Remote Tools buildPlugin completed; Go compilation, product checks and packaging did not complete.
+- No runtime or policy changes. Dev.30 acceptance remains applicable after exact SDK CI passes.
