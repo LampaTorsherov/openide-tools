@@ -1,3 +1,9 @@
+## 0.2.0-dev.23 — Fresh Go project SDK attachment (hotfix candidate)
+
+- User reports that a clean project opened with automatic External Libraries refresh enabled lacks the SDK in External Libraries. Exact runtime root cause not yet established. Source audit: an otherwise valid effective GOROOT was discarded when dependency listing failed; startup could skip a late dedicated module model; URL-only root registration did not verify actual native roots.
+- Publish validated GOROOT independently of module query success, attach missing SDK promptly under the existing ticket/settings/trust guards, preserve existing dependency roots on failed module listing, and treat no-module/no-workspace as an empty graph. Use resolved VFS source roots and check actual module SDK inheritance. Reconcile late dedicated model once on root events and resume automatic refresh when trust is granted; no generic/JVM migration, polling or environment overrides.
+- Pure regression checks cover partial SDK discovery, empty graph and workspace discrimination. Full exact SDK CI and runtime acceptance pending. Template hotfix retained; no editor/Run/Test changes.
+
 ## 0.2.0-dev.22 — Native Go file template registration (hotfix candidate)
 
 - dev.21 runtime feedback: creating an Empty Go File raises `Unknown bundled file template: OpenIDE Go Empty: go` from `FileTypeUsageCounterCollector.logCreated`, called by `CreateFileFromTemplateAction` in `GoNewFileAction.kt:97`. All three internal templates lacked explicit platform registration; register them through `com.intellij.internalFileTemplate` without changing the creation action or contents.

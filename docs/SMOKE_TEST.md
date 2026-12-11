@@ -217,3 +217,13 @@ Install only the green CI Go plugin. Keep the existing project and use one dispo
 
 1. Install dev.22 after CI. In a writable Go package use New > Go File > Empty file, then Simple application in a suitable empty directory, then New > Go Test File. For each, confirm correct file name/content and opening, and no new IDE Internal Errors (`Unknown bundled file template`). If dev.21 already left a file behind, choose a fresh name.
 2. Check Cancel, duplicate-name rejection, Undo and absence of unexpected duplicate New actions. Resume all outstanding dev.21 checks; no changes to navigation or Code Vision in this hotfix.
+
+### Go 0.2.0-dev.23 — SDK startup hotfix
+
+Install green CI artifact. Keep earlier dev.21/dev.22 acceptance open. Use an installed Go SDK and fresh trusted local directories; no plugin-managed install or environment overrides.
+
+1. Open a fresh Go module with no .idea, automatic External Libraries on. Verify Go SDK (GOROOT/src) appears without reopening or pressing Refresh, including a module with no dependencies. Reopen; no duplicate SDK/root entries, no Java SDK.
+2. In a dedicated empty Go project before go mod init, SDK appears with no dependency roots and no module-not-found warning. After explicit go mod init, automatic synchronization picks up the new manifest. A valid go.work with no top-level go.mod must still resolve its module graph.
+3. Open a fresh module where go env succeeds but go list fails (e.g. unavailable dependency via configured proxy). SDK remains present/attaches while old dependency roots are preserved and module failure is reported. Restore valid manifest and verify convergence.
+4. Disable auto refresh; local installed SDK still attaches on open, automatic module queries stop. Manual Refresh works. Safe mode must not execute automatic Go commands; trusting the project resumes automatic sync if enabled. No implicit migration of an existing generic/JVM project.
+5. Change SDK while sync is running, verify late results never revert selection. Navigation into stdlib works after attachment. If missing SDK persists, note whether Tools > Refresh Go External Libraries is available and optionally provide relevant lines from `#openide.go.sdk` and `#openide.go.libraries.sync` without unrelated logs.

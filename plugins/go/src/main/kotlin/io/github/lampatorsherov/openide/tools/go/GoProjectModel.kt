@@ -18,8 +18,11 @@ import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.openapi.roots.ModifiableRootModel
 import com.intellij.openapi.roots.OrderRootType
 import com.intellij.openapi.util.Key
+import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.roots.ModuleRootEvent
+import com.intellij.openapi.roots.ModuleRootListener
 import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.openapi.roots.ProjectRootManager
 import com.intellij.openapi.vfs.VirtualFile
@@ -29,11 +32,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.Icon
 import org.jdom.Element
 
 internal const val GO_MODULE = "OPENIDE_GO_MODULE"
 internal const val GO_SDK = "OpenIDE Go SDK"
+private val SDK_LOG = Logger.getInstance("openide.go.sdk")
 
 class GoSdkType : SdkType(GO_SDK) {
     override fun getPresentableName() = "Go SDK"
@@ -99,27 +104,28 @@ private fun selectGoSdk(project: Project, root: Path): Sdk {
 
 /** Refresh the SDK directory before committing the model; SdkModificator resolves existing VFS files. */
 internal fun discoverGoSdkHome(project: Project? = null): Path? = discoverSelectedGoSdkHome(ProbeSettings.goSelection(project))
-private fun discoverSelectedGoSdkHome(selection: String): Path? = GoToolchain.goRootForSelection(selection)?.also { home ->
-    LocalFileSystem.getInstance().refreshAndFindFileByNioFile(home.resolve("src"))
+private fun discoverSelectedGoSdkHome(selection: String): Path? = GoToolchain.goRootForSelection(selection)?.takeIf { home ->
+    LocalFileSystem.getInstance().refreshAndFindFileByNioFile(home.resolve("src"))?.let { it.isValid && it.isDirectory } == true
 }
 
 /** URL-based roots avoid synchronous VFS refresh while holding the write lock. */
 internal fun goRootUrl(path: Path): String = VirtualFileManager.constructUrl("file", path.toString().replace('\\', '/'))
 private fun addGoSdkSources(mod: SdkModificator, home: Path) {
-    val url = goRootUrl(home.resolve("src"))
+    // Resolve the already discovered VFS file, not a synthesized URL. On a fresh
+    // project addRoot(String, ...) may silently do nothing for an unresolved URL.
+    val source = LocalFileSystem.getInstance().findFileByNioFile(home.resolve("src"))?.takeIf { it.isValid && it.isDirectory } ?: return
     // Go distributions are source based. CLASSES exposes the SDK in the native tree;
     // SOURCES supplies library-source classification. No Java bytecode root is added.
-    for (kind in listOf(OrderRootType.CLASSES, OrderRootType.SOURCES)) {
-        mod.addRoot(url, kind)
-    }
+    for (kind in listOf(OrderRootType.CLASSES, OrderRootType.SOURCES)) mod.addRoot(source, kind)
 }
 private fun reconcileGoSdkSources(sdk: Sdk, home: Path) {
-    val url = goRootUrl(home.resolve("src"))
-    if (listOf(OrderRootType.CLASSES, OrderRootType.SOURCES).all { url in sdk.rootProvider.getUrls(it) }) return
-    val mod = sdk.sdkModificator
-    for (kind in listOf(OrderRootType.CLASSES, OrderRootType.SOURCES)) {
-        if (url !in sdk.rootProvider.getUrls(kind)) mod.addRoot(url, kind)
+    val source = LocalFileSystem.getInstance().findFileByNioFile(home.resolve("src"))?.takeIf { it.isValid && it.isDirectory } ?: return
+    val missing = listOf(OrderRootType.CLASSES, OrderRootType.SOURCES).filter { kind ->
+        sdk.rootProvider.getFiles(kind).none { it.isValid && it.url == source.url }
     }
+    if (missing.isEmpty()) return
+    val mod = sdk.sdkModificator
+    for (kind in missing) mod.addRoot(source, kind)
     mod.commitChanges()
 }
 
@@ -130,6 +136,17 @@ internal fun isDedicatedGoProject(project: Project): Boolean = ReadAction.comput
     modules.isNotEmpty() && modules.all { ModuleType.get(it).id == GO_MODULE }
 }
 
+/** The project SDK and each Go module must actually resolve its native roots. */
+internal fun hasGoSdkRoots(project: Project): Boolean = ReadAction.compute<Boolean, RuntimeException> {
+    if (!isDedicatedGoProject(project)) return@compute false
+    val sdk = ProjectRootManager.getInstance(project).projectSdk ?: return@compute false
+    sdk.sdkType is GoSdkType && listOf(OrderRootType.CLASSES, OrderRootType.SOURCES).all { kind ->
+        sdk.rootProvider.getFiles(kind).any { it.isValid && it.isDirectory }
+    } && ModuleManager.getInstance(project).modules.all { module ->
+        ModuleRootManager.getInstance(module).let { it.isSdkInherited && it.sdk == sdk }
+    }
+}
+
 /** Called with write access on EDT, after the module model is committed. */
 internal fun attachGoSdk(project: Project, home: Path) {
     if (!isDedicatedGoProject(project)) return
@@ -138,7 +155,7 @@ internal fun attachGoSdk(project: Project, home: Path) {
     if (projectRoots.projectSdk != sdk) projectRoots.projectSdk = sdk
     for (module in ModuleManager.getInstance(project).modules) {
         val roots = ModuleRootManager.getInstance(module)
-        if (roots.isSdkInherited) continue
+        if (roots.isSdkInherited && roots.sdk == sdk) continue
         val model = roots.modifiableModel
         var committed = false
         try {
@@ -146,6 +163,7 @@ internal fun attachGoSdk(project: Project, home: Path) {
             model.commit(); committed = true
         } finally { if (!committed) model.dispose() }
     }
+    SDK_LOG.debug("Go SDK reconciled; classes=${sdk.rootProvider.getFiles(OrderRootType.CLASSES).size}, sources=${sdk.rootProvider.getFiles(OrderRootType.SOURCES).size}; inherited modules=${ModuleManager.getInstance(project).modules.count { ModuleRootManager.getInstance(it).sdk == sdk }}")
 }
 
 private val GO_SDK_GENERATION = Key.create<Long>("openide.go.sdk.generation")
@@ -166,8 +184,9 @@ internal fun refreshGoSdk(project: Project, restart: Boolean) {
                 project.getUserData(GO_SDK_GENERATION) != generation) return@invokeLater
             WriteAction.run<RuntimeException> {
                 if (home != null) attachGoSdk(project, home)
-                else ProjectRootManager.getInstance(project).projectSdk = null
+                else if (selection.isNotBlank() || restart) ProjectRootManager.getInstance(project).projectSdk = null
             }
+            if (home == null) SDK_LOG.debug("Selected SDK home or source root unavailable during reconciliation")
             if (restart) LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
             else reconcileGoLspRoots(project)
             synchronizer.request()
@@ -178,18 +197,31 @@ internal fun refreshGoSdk(project: Project, restart: Boolean) {
 /** Local SDK reconciliation plus optional automatic module synchronization on open. */
 class GoSdkStartupActivity : ProjectActivity {
     override suspend fun execute(project: Project) {
-        if (!isDedicatedGoProject(project) || !isLocalProject(project)) return
-        val selection = ProbeSettings.goSelection(project)
-        val generation = project.getUserData(GO_SDK_GENERATION)
-        val home = withContext(Dispatchers.IO) { discoverSelectedGoSdkHome(selection) }
+        if (!isLocalProject(project)) return
         withContext(Dispatchers.EDT) {
-            if (project.isDisposed || ProbeSettings.goSelection(project) != selection || project.getUserData(GO_SDK_GENERATION) != generation) return@withContext
-            WriteAction.run<RuntimeException> {
-                if (home != null) attachGoSdk(project, home)
-                else if (selection.isNotBlank()) ProjectRootManager.getInstance(project).projectSdk = null
+            if (project.isDisposed) return@withContext
+            if (isDedicatedGoProject(project)) {
+                refreshGoSdk(project, restart = false)
+                return@withContext
             }
-            reconcileGoLspRoots(project)
-            project.getService(GoLibrarySynchronizer::class.java).request()
+            // If an opening path publishes the Go module after startup activities,
+            // Listen only until the dedicated model exists, never convert a JVM or
+            // generic module and never start a periodic retry.
+            if (!isGoProject(project)) return@withContext
+            SDK_LOG.debug("SDK startup waiting for dedicated Go module model")
+            val connection = project.messageBus.connect(project)
+            connection.subscribe(ModuleRootListener.TOPIC, object : ModuleRootListener {
+                private val queued = AtomicBoolean()
+                override fun rootsChanged(event: ModuleRootEvent) {
+                    if (project.isDisposed || !queued.compareAndSet(false, true)) return
+                    ApplicationManager.getApplication().invokeLater {
+                        queued.set(false)
+                        if (project.isDisposed || !isDedicatedGoProject(project)) return@invokeLater
+                        connection.disconnect()
+                        refreshGoSdk(project, restart = false)
+                    }
+                }
+            })
         }
     }
 }

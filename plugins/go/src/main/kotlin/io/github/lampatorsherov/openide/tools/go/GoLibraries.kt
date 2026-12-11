@@ -4,6 +4,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.JsonStreamParser
 import com.intellij.ide.trustedProjects.TrustedProjects
+import com.intellij.ide.trustedProjects.TrustedProjectsListener
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.Disposable
@@ -53,7 +54,7 @@ class GoRefreshLibrariesAction : AnAction() {
     }
 }
 
-private data class GoLibrarySnapshot(val roots: List<GoDependencyRoot>, val watch: Set<Path>, val sdkHome: Path?)
+private data class GoLibrarySnapshot(val roots: List<GoDependencyRoot>, val watch: Set<Path>)
 
 /**
  * Project lifetime, single-flight. Never change Go environment values to impose a network mode.
@@ -73,6 +74,15 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     private var lastFailure: String? = null
 
     init {
+        // A fresh project can be opened in safe mode and trusted after startup.
+        app.messageBus.connect(this).subscribe(TrustedProjectsListener.TOPIC, object : TrustedProjectsListener {
+            override fun onProjectTrusted(project: Project) {
+                if (project === this@GoLibrarySynchronizer.project) request()
+            }
+            override fun onProjectUntrusted(project: Project) {
+                if (project === this@GoLibrarySynchronizer.project) settingsChanged(scheduleRefresh = false)
+            }
+        })
         project.messageBus.connect(this).subscribe(VirtualFileManager.VFS_CHANGES, object : BulkFileListener {
             // Before catches the old path of a renamed/moved manifest; after catches the new one.
             override fun before(events: List<VFileEvent>) = changed(events.filter { it is VFileMoveEvent || it is VFilePropertyChangeEvent && it.propertyName == "name" })
@@ -118,7 +128,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         val selection = ProbeSettings.goSelection(project)
         currentTicket = ticket
         object : Task.Backgroundable(project, "Refresh Go External Libraries", true) {
-            private var snapshot: GoLibrarySnapshot? = null
+            private val resolution = GoLibraryResolution<GoLibrarySnapshot>()
             private var failure = "Go module query failed."
             override fun run(progress: ProgressIndicator) {
                 indicator = progress
@@ -128,7 +138,18 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                     val go = GoToolchain.resolve("go", selection) ?: throw GoQueryFailure("Go executable not found. Check the selected SDK.")
                     val env = GoToolchain.environment(settings, selection)
                     val start = System.nanoTime()
-                    snapshot = queryGoLibraries(go, dir, env, settings, progress)
+                    resolution.query { publishSdk ->
+                        queryGoLibraries(go, dir, env, settings, progress) { home ->
+                            publishSdk(home)
+                            // If no SDK is attached yet, do not wait for a potentially slow
+                            // module resolution/download to finish. Recheck all guards on EDT.
+                            app.invokeLater {
+                                if (progress.isCanceled || !isCurrent() || hasGoSdkRoots(project)) return@invokeLater
+                                WriteAction.run<RuntimeException> { attachGoSdk(project, home) }
+                                reconcileGoLspRoots(project)
+                            }
+                        }
+                    }
                     SYNC_LOG.debug("Library query completed in ${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)} ms")
                 } catch (e: ProcessCanceledException) { throw e }
                 catch (e: Exception) {
@@ -137,25 +158,34 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 }
                 finally { indicator = null }
             }
+            private fun isCurrent() = eligible() && state.current(ticket) && selection == ProbeSettings.goSelection(project) &&
+                settings == ProbeSettings.configuration(project) && (ticket.explicit || ProbeSettings.autoLibraries(project))
+
             override fun onSuccess() {
-                if (!eligible() || !state.current(ticket) || selection != ProbeSettings.goSelection(project) ||
-                    settings != ProbeSettings.configuration(project) || (!ticket.explicit && !ProbeSettings.autoLibraries(project))) return
-                val result = snapshot
+                if (!isCurrent()) return
+                val result = resolution.snapshot
+                val sdkHome = resolution.sdkHome
                 if (result == null) {
+                    // A valid effective GOROOT is independent of the module graph.
+                    // Keep the existing dependency roots, but do not discard SDK discovery.
+                    sdkHome?.let { home ->
+                        WriteAction.run<RuntimeException> { attachGoSdk(project, home) }
+                        reconcileGoLspRoots(project)
+                    }
                     if (ticket.explicit || lastFailure != failure) notify(project, "Could not resolve Go modules. Existing library roots were retained. $failure", NotificationType.WARNING)
                     lastFailure = failure
                     return
                 }
                 val applyStart = System.nanoTime()
                 val changed = WriteAction.compute<Boolean, RuntimeException> {
-                    result.sdkHome?.let { attachGoSdk(project, it) }
+                    sdkHome?.let { attachGoSdk(project, it) }
                     applyGoLibraries(project, result.roots)
                 }
                 SYNC_LOG.debug("Library model applied in ${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - applyStart)} ms; changed=$changed")
                 watch = setOf(dir) + result.watch
                 lastFailure = null
                 // Compare actual routing roots even if only the effective GOROOT changed.
-                if (changed || result.sdkHome != null) reconcileGoLspRoots(project)
+                if (changed || sdkHome != null) reconcileGoLspRoots(project)
                 if (ticket.explicit) notify(project, "Refreshed ${result.roots.size} downloaded Go dependency roots.", NotificationType.INFORMATION)
             }
             override fun onFinished() {
@@ -168,16 +198,27 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     override fun dispose() { closed = true; currentTicket = null; indicator?.cancel() }
 }
 
-private fun queryGoLibraries(go: String, dir: Path, env: Map<String, String>, settings: Map<String, Any>, indicator: ProgressIndicator): GoLibrarySnapshot {
+private fun queryGoLibraries(go: String, dir: Path, env: Map<String, String>, settings: Map<String, Any>, indicator: ProgressIndicator,
+                             onSdkHome: (Path) -> Unit): GoLibrarySnapshot {
     val effective = JsonParser.parseString(runGo(go, dir, env, listOf("env", "-json", "GOMODCACHE", "GOROOT", "GOWORK", "GOMOD"), indicator)).asJsonObject
-    fun path(key: String): Path? = effective.get(key)?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotBlank() && it != "off" }
+    fun value(key: String): String? = effective.get(key)?.takeUnless { it.isJsonNull }?.asString
+    fun path(key: String): Path? = value(key)?.takeIf { it.isNotBlank() && it != "off" }
         ?.let { Path.of(it).takeIf { p -> p.isAbsolute }?.normalize() }
+    // The launcher may select a different installed toolchain through GOTOOLCHAIN.
+    val home = path("GOROOT")?.takeIf { Files.isDirectory(it.resolve("src")) && (Files.isRegularFile(it.resolve("bin/go")) || Files.isRegularFile(it.resolve("bin/go.exe"))) }
+    if (home != null && LocalFileSystem.getInstance().refreshAndFindFileByNioFile(home.resolve("src"))?.let { it.isValid && it.isDirectory } == true) {
+        onSdkHome(home)
+    }
+    // A genuinely empty dedicated Go project has an SDK, but no module graph yet.
+    // Do not call go list all in that case; go mod init/go work init will trigger VFS sync.
+    val gomod = value("GOMOD")
+    val gowork = value("GOWORK")
+    if (gomod != null && gowork != null && goModuleGraphAbsent(gomod, gowork)) {
+        return GoLibrarySnapshot(emptyList(), setOf(dir))
+    }
     val cache = requireNotNull(path("GOMODCACHE"))
     // Distinguish a genuinely absent cache from an inaccessible one.
     check(Files.isDirectory(cache) || Files.notExists(cache))
-    // The launcher may select a different installed toolchain through GOTOOLCHAIN.
-    val home = path("GOROOT")?.takeIf { Files.isDirectory(it.resolve("src")) && (Files.isRegularFile(it.resolve("bin/go")) || Files.isRegularFile(it.resolve("bin/go.exe"))) }
-    if (home != null) check(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(home.resolve("src")) != null)
     val flags = (settings["buildFlags"] as? List<*>)?.filterIsInstance<String>().orEmpty()
     val output = runGo(go, dir, env, listOf("list", "-m", "-json") + flags + "all", indicator)
     val parser = JsonStreamParser(output)
@@ -197,7 +238,7 @@ private fun queryGoLibraries(go: String, dir: Path, env: Map<String, String>, se
         local?.dir?.takeIf { it.isNotBlank() }?.let { runCatching { Path.of(it).toAbsolutePath().normalize() }.getOrNull() }
     }.toSet() + listOfNotNull(path("GOWORK")?.takeIf { it.fileName.toString() == "go.work" }?.parent,
         path("GOMOD")?.takeIf { it.fileName.toString() == "go.mod" }?.parent)
-    return GoLibrarySnapshot(roots, watch, home)
+    return GoLibrarySnapshot(roots, watch)
 }
 
 private fun notify(project: Project, text: String, kind: NotificationType) =

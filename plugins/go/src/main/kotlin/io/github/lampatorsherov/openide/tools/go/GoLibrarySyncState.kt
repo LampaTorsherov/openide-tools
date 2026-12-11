@@ -30,6 +30,27 @@ internal class GoLibrarySyncState {
     fun finish(ticket: Ticket) { if (active == ticket) active = null }
 }
 
+/** SDK discovery is a separate outcome from resolving the module graph. In particular,
+ * a failed graph query must not discard a valid GOROOT published before it. */
+internal class GoLibraryResolution<T> {
+    var sdkHome: Path? = null
+        private set
+    var snapshot: T? = null
+        private set
+
+    fun query(resolve: ((Path) -> Unit) -> T) {
+        sdkHome = null
+        snapshot = null
+        snapshot = resolve { sdkHome = it }
+    }
+}
+
+/** Go reports the platform null device when module mode is on but no module exists.
+ * A workspace still provides a module graph even if GOMOD is empty or the null device. */
+internal fun goModuleGraphAbsent(gomod: String, gowork: String): Boolean =
+    (gowork.isBlank() || gowork == "off") &&
+        (gomod.isBlank() || gomod == "/dev/null" || gomod.equals("NUL", ignoreCase = true))
+
 /** Only manifest events in the project's known workspace/local module directories. */
 internal fun isGoLibrarySyncPath(path: Path, roots: Collection<Path>): Boolean {
     val name = path.fileName?.toString() ?: return false

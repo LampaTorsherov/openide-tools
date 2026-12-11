@@ -38,6 +38,24 @@ object GoLibrarySyncChecks {
         state.finish(afterFailure)
         check(!state.hasPending && state.begin() == null)
 
+        // Effective SDK discovery survives a failed or empty dependency graph query.
+        check(goModuleGraphAbsent("/dev/null", ""))
+        check(goModuleGraphAbsent("NUL", "off"))
+        check(goModuleGraphAbsent("", ""))
+        check(!goModuleGraphAbsent("/dev/null", "/project/go.work"))
+        check(!goModuleGraphAbsent("NUL", "C:/project/go.work"))
+        check(!goModuleGraphAbsent("C:/project/go.mod", "off"))
+        check(!goModuleGraphAbsent("/project/go.mod", ""))
+        val sdk = Path.of("sdk").toAbsolutePath().normalize()
+        val otherSdk = sdk.resolveSibling("other-sdk")
+        val resolution = GoLibraryResolution<List<String>>()
+        check(runCatching { resolution.query { publish -> publish(sdk); error("go list failed") } }.isFailure)
+        check(resolution.sdkHome == sdk && resolution.snapshot == null)
+        resolution.query { publish -> publish(otherSdk); emptyList() }
+        check(resolution.sdkHome == otherSdk && resolution.snapshot == emptyList<String>())
+        check(runCatching { resolution.query { error("go env failed") } }.isFailure)
+        check(resolution.sdkHome == null && resolution.snapshot == null)
+
         val root = Path.of("project").toAbsolutePath().normalize()
         val local = root.resolveSibling("local")
         val roots = listOf(root, local)

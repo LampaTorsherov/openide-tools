@@ -2,7 +2,7 @@
 
 Two independently installable plugins for open-source OpenIDE: Go Tools and Remote Tools. Go Tools targets a GoLand-like native editor, project and execution experience using gopls, the Go toolchain and Delve. Remote Tools targets real Linux projects through SSH and, subsequently, WSL.
 
-**Status: Go 0.2.0-dev.22 is a template registration hotfix candidate; dev.21 runtime reported a file creation assertion; dev.20 built, acceptance found cross-file Code Vision/navigation defects (39 PASS, 4 FAIL, 2 SKIP). Dev.19 is the last fully accepted baseline. See STATUS for scoped acceptance and remaining parity work.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
+**Status: Go 0.2.0-dev.23 is an SDK startup/synchronization hotfix candidate; dev.22 registered internal templates (runtime confirmation pending); dev.21 runtime reported a file creation assertion; dev.20 built, acceptance found cross-file Code Vision/navigation defects (39 PASS, 4 FAIL, 2 SKIP). Dev.19 is the last fully accepted baseline. See STATUS for scoped acceptance and remaining parity work.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
 
 Read [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [API audit](docs/API_AUDIT.md), [status](docs/STATUS.md) and [acceptance](docs/SMOKE_TEST.md). Development instructions: [AGENTS.md](AGENTS.md).
 
@@ -54,3 +54,7 @@ Register all three bundled internal Go templates in plugin.xml; native file crea
 ## Go 0.2.0-dev.20 — editor parity
 
 Settings > Go > Imports (section) offers opt-in **Optimize unused imports on the fly**. After editing valid surrounding code, compiler-confirmed unused imports can be removed via the versioned gopls Delete import quick fix, without saving or running full organize imports. Explicit optimization and Actions on Save remain independent. Code Vision now invalidates across relevant project file edits and continues through bounded batches beyond the previous 32-declaration ceiling. Stale navigation results are rejected. Diagnostic range and full native Show Usages parity remain open. See STATUS and SMOKE_TEST for limitations; exact SDK CI and runtime acceptance are pending.
+
+## Go 0.2.0-dev.23 — SDK startup hotfix
+
+The SDK is reconciled independently of module graph resolution. A valid effective GOROOT can be attached even when module listing fails, and a dedicated Go project without go.mod/go.work has an empty dependency graph instead of a failed module query. Native SDK source roots are validated as actual VFS files; startup uses the existing SDK generation guards and a one-time event-driven recovery if the dedicated module model appears late. Automatic queries remain conditional on project trust and the existing auto-refresh switch. No conversion of generic/JVM projects. See STATUS and SMOKE_TEST for acceptance and diagnostic limits.
