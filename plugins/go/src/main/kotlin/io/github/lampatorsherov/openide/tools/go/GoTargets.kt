@@ -3,6 +3,7 @@ package io.github.lampatorsherov.openide.tools.go
 import com.intellij.codeInsight.hint.HintManager
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.fileEditor.FileDocumentManager
@@ -66,6 +67,26 @@ internal class GoTargetResolver(private val client: LspClient) {
             }
             if (valid) target.copy(source = source) else null
         }?.distinctBy { Triple(it.source!!.file.url, it.line, it.column) }
+}
+
+/** Pooled callers only. Resolve against the editor's VirtualFile, not two
+ * serialized URI strings. Local drive/POSIX files only, no authority rewriting. */
+internal fun goUriNamesFile(client: LspClient, uri: String?, file: VirtualFile): Boolean {
+    if (uri == null || !file.isValid || !file.isInLocalFileSystem || file.isDirectory) return false
+    val windows = SystemInfo.isWindows
+    val log = Logger.getInstance("openide.go.lsp.paths")
+    val target = goLocalTargetPath(uri, windows) ?: run {
+        log.debug("Go local identity: rejected non-local or malformed document URI")
+        return false
+    }
+    val actual = file.path
+    val same = goSameLocalTargetPath(uri, actual, windows) { left, right ->
+        val resolved = client.descriptor.findFileByUri(uri)
+        resolved == file || runCatching { Files.isSameFile(Path.of(left), Path.of(right)) }.getOrDefault(false)
+    }
+    // Explicit, separate opt-in category. Local paths only, no content or credentials.
+    if (log.isDebugEnabled) log.debug("Go local identity: same=$same uri=$uri decoded=$target editor=$actual")
+    return same
 }
 
 internal fun goSessionCurrent(project: Project, client: LspClient): Boolean = !project.isDisposed &&

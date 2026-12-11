@@ -173,6 +173,15 @@ internal class GoLspDescriptor private constructor(project: Project, private val
 
     override fun getLanguageId(file: VirtualFile): String = if (file.extension == "go") "go" else file.name
 
+    // Use the server's canonical drive-URI spelling for the whole local session,
+    // not just for individual quick fixes. Keep platform routing for other files.
+    override fun getFileUri(file: VirtualFile): String {
+        val raw = super.getFileUri(file)
+        if (!com.intellij.openapi.util.SystemInfo.isWindows || !file.isInLocalFileSystem ||
+            goLocalTargetPath(raw, true) == null) return raw
+        return goCanonicalWindowsPathUri(file.path) ?: raw
+    }
+
     // Keep platform URI decoding and navigation; normalize only an unresolved local Windows drive path.
     override fun findLocalFileByPath(path: String): VirtualFile? =
         super.findLocalFileByPath(path) ?: if (com.intellij.openapi.util.SystemInfo.isWindows &&

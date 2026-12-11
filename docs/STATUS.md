@@ -340,3 +340,10 @@ Dev.24 is not accepted: user reproduced persistent unused `fmt` and displaced pa
 
 - CI run 132065352817 failed in GoAutoImports.kt:234 after dev.30 removed the still-needed LSP4J Either import. Restore the exact import used in dev.29. The two unresolved member errors are cascading errors. Remote Tools buildPlugin completed; Go compilation, product checks and packaging did not complete.
 - No runtime or policy changes. Dev.30 acceptance remains applicable after exact SDK CI passes.
+
+
+### Go 0.2.0-dev.32 — local document identity candidate
+
+- User confirmed one hammer on dev.31; close that defect. Both unused fmt import and orphan parameter hint remain on home Windows setup; earlier work-PC behavior was reportedly correct. The dev.28 trace proved an URI rejection at that time, not necessarily on dev.31. Do not mark the remaining two defects fixed.
+- Target upstream default descriptor emits lower drive and escaped colon; gopls DocumentURI normalizes drive and re-encodes paths. Use canonical local drive URI from VirtualFile.path consistently at the descriptor boundary. Use actual editor file identity for automatic import and self-definition comparison. No changes to remote routing, SDK discovery, toolchain or safety guards.
+- Go target/file Kotlin checks and independent Go net/url examples passed locally. Exact SDK CI and native inlay behavior unverified. New opt-in path trace logs local filenames; review/redact before sharing. No new workaround loop; existing narrow inlay recovery remains an unaccepted candidate.

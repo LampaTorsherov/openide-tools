@@ -142,7 +142,7 @@ private fun lspSnapshot(project: Project, file: VirtualFile?, text: String, indi
     }
     check("References to ProbeSay (expect at least 2 in probe.go, 2 in tests)") {
         client.sendRequestSync(5000) { it.textDocumentService.references(ReferenceParams(id, say, ReferenceContext(false))) }?.let { refs ->
-            "total=${refs.size}; currentFile=${refs.count { it.uri == id.uri }}"
+            "total=${refs.size}; currentFile=${refs.count { goUriNamesFile(client, it.uri, file) }}"
         }
     }
     for ((label, pos) in listOf("Interface -> implementations" to iface, "Value type -> interfaces" to concrete, "Pointer type -> interfaces" to pointer)) {

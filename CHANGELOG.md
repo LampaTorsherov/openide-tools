@@ -1,3 +1,10 @@
+## 0.2.0-dev.32 — Canonical local Windows LSP document identity
+
+- Dev.31 runtime: duplicate hammer fixed (one visible). Unused fmt import and orphan parameter hint still reproduce on the home Windows PC; user reports earlier import optimization worked on the work PC. No fresh dev.31 RPC or import trace supplied; shared root cause and remaining failing guard are not proven.
+- Canonicalize local drive URIs in the Go descriptor to match gopls's uppercase-drive, net/url path spelling, encoding the actual VFS path exactly once. Compare Quick Fix and self-definition targets to the actual editor VirtualFile/path, with VFS and background physical identity fallback, not two serialized document identifiers. No blanket case folding or remote authority rewriting. Keep document-version, edit, trust and Undo validation unchanged.
+- Add opt-in `openide.go.lsp.paths` debug category for local URI/path comparison; add Quick Fix rejection predicates and hint evidence counts to existing diagnostics. No new inlay recovery behavior, retries, timers, server restarts or invalidations. Path change may affect native hints but is not a proven hint fix.
+- Pure Kotlin target/file tests pass; example URI strings independently match Go net/url. Exact SDK compilation and Windows runtime acceptance remain pending.
+
 ## 0.2.0-dev.31 — Restore LSP4J Either import
 
 - CI run 132065352817 (dev.30, commit 85a461bd6c406198f457d2788d68aaa787b1f57b) failed at :go-tools:compileKotlin: missing Either import in GoAutoImports.kt:234 caused three unresolved references. Restore the import from dev.29; no change to behavior, retries, or validation. Remote Tools buildPlugin completed; Go product checks and packaging did not run.

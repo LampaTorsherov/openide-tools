@@ -93,7 +93,8 @@ internal class GoLspResultRecovery(private val editor: Editor, parent: Disposabl
             // Ambiguous shared renderer/position is deliberately not touched.
             if (label == null || inlays.count { it.offset == inlay.offset &&
                     goRecoverableHintRenderer(it.renderer.javaClass.name) && goHintLabelMatches(label, it.renderer.toString()) } != 1) {
-                LOG.debug("Go inlay recovery: unmatched or ambiguous display evidence; renderer=${renderer.javaClass.name}")
+                LOG.debug("Go inlay recovery: unmatched or ambiguous display evidence; renderer=${renderer.javaClass.name}, " +
+                    "offset=${inlay.offset}, labels=${evidence.labels(document, inlay.offset).size}, presentationLength=${renderer.toString().length}")
                 continue
             }
             pending[inlay] = Candidate(label, renderer)

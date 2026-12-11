@@ -12,9 +12,6 @@ import com.intellij.openapi.command.CommandProcessor
 import com.intellij.openapi.command.undo.UndoManager
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.util.Disposer
-import com.intellij.openapi.util.SystemInfo
-import java.nio.file.Files
-import java.nio.file.Path
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.CaretEvent
@@ -193,12 +190,12 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                         if (snapshotValid()) {
                             reason = "no matching versioned quick fix"
                             val id = client.getDocumentIdentifier(file)
-                            fun sameDocument(uri: String?): Boolean = file.isInLocalFileSystem && uri != null &&
-                                goSameLocalFileUri(uri, id.uri, SystemInfo.isWindows) { left, right ->
-                                    // A different spelling/case can still designate the same local file.
-                                    // This runs on the pooled request thread, never EDT.
-                                    runCatching { Files.isSameFile(Path.of(left), Path.of(right)) }.getOrDefault(false)
-                                }
+                            fun sameDocument(uri: String?): Boolean = goUriNamesFile(client, uri, file)
+                            val pathLog = Logger.getInstance("openide.go.lsp.paths")
+                            if (pathLog.isDebugEnabled && file.isInLocalFileSystem &&
+                                goLocalTargetPath(id.uri, com.intellij.openapi.util.SystemInfo.isWindows) != null) {
+                                pathLog.debug("Go import request URI=${id.uri}; editor=${file.path}")
+                            }
                             fun matchingAction(diagnostic: Diagnostic): org.eclipse.lsp4j.CodeAction? {
                                 val context = CodeActionContext(listOf(diagnostic)).apply { only = listOf("quickfix") }
                                 val params = CodeActionParams(id, diagnostic.range, context)
@@ -210,7 +207,8 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                                     val change = action.edit?.documentChanges?.singleOrNull()?.takeIf { it.isLeft }?.left
                                     LOG.debug("Auto import targeted action: kind=${action.kind == "quickfix"}, command=${action.command != null}, " +
                                         "sameUri=${sameDocument(change?.textDocument?.uri)}, rawUriEqual=${change?.textDocument?.uri == id.uri}, version=${change?.textDocument?.version}, expectedVersion=$version, " +
-                                        "diagnostics=${action.diagnostics?.size ?: 0}, edits=${change?.edits?.size ?: 0}")
+                                        "diagnostics=${action.diagnostics?.size ?: 0}, diagnosticMatch=${action.diagnostics.orEmpty().any { it.range == diagnostic.range && it.message == diagnostic.message }}, " +
+                                        "disabled=${action.disabled != null}, mapChanges=${action.edit?.changes?.size ?: 0}, documentChanges=${action.edit?.documentChanges?.size ?: 0}, edits=${change?.edits?.size ?: 0}")
                                 }
                                 return actions.orEmpty().filter { it.isRight }.map { it.right }.filter { action ->
                                     action.kind == "quickfix" && action.disabled == null && action.command == null &&

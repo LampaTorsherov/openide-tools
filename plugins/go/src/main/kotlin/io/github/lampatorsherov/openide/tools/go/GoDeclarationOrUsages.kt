@@ -68,7 +68,7 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
                 val definitions = client.sendRequestSync(2500) { it.textDocumentService.definition(DefinitionParams(id, pos)) }
                 indicator.checkCanceled()
                 fun self(uri: String, start: Position): Boolean = isGoDeclarationPosition(
-                    uri == id.uri || client.descriptor.findFileByUri(uri) == file,
+                    goUriNamesFile(client, uri, file),
                     query, GoNavigationPosition(start.line, start.character))
                 declaration = definitions?.let { result ->
                     if (result.isLeft) result.left.size == 1 && result.left.any { self(it.uri, it.range.start) }

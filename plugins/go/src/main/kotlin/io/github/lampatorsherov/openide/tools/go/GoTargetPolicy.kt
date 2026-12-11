@@ -23,14 +23,33 @@ internal fun <T, R : Any> goResolveComplete(values: List<T>, resolve: (T) -> R?)
     return result
 }
 
-/** Compare decoded local URIs, not their serialized spelling. A Windows drive
- * letter is case insensitive; do not lowercase path components (Windows can
- * have case-sensitive directories). The optional physical identity check is
- * supplied by the pooled caller and never runs for malformed/non-local URIs. */
-internal fun goSameLocalFileUri(first: String, second: String, windows: Boolean,
-                                sameFile: (String, String) -> Boolean = { _, _ -> false }): Boolean {
-    val a = goLocalTargetPath(first, windows) ?: return false
-    val b = goLocalTargetPath(second, windows) ?: return false
-    fun drive(path: String) = if (windows) path[0].lowercaseChar() + path.substring(1) else path
-    return drive(a) == drive(b) || sameFile(a, b)
+/** The local Windows form emitted by gopls's DocumentURI (upper drive, Go
+ * net/url path escaping). Encode the actual VFS path once; do not alter
+ * directory case. Non-drive paths remain the platform's responsibility. */
+internal fun goCanonicalWindowsPathUri(filePath: String): String? {
+    val path = filePath.replace('\\', '/')
+    if (path.length < 3 || path[0] !in 'A'..'Z' && path[0] !in 'a'..'z' || path[1] != ':' || path[2] != '/' || '\u0000' in path) return null
+    val absolute = "/" + path[0].uppercaseChar() + path.substring(1)
+    val hex = "0123456789ABCDEF"
+    return buildString {
+        append("file://")
+        for (byte in absolute.toByteArray(Charsets.UTF_8)) {
+            val n = byte.toInt() and 255
+            val c = n.toChar()
+            if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "-._~$&+,/:;=@") append(c)
+            else { append('%'); append(hex[n ushr 4]); append(hex[n and 15]) }
+        }
+    }
+}
+
+/** Compare a server URI to the actual editor path, rather than to another
+ * serialization of a URI. No blind case folding of Windows directories. */
+internal fun goSameLocalTargetPath(uri: String, editorPath: String, windows: Boolean,
+                                   sameFile: (String, String) -> Boolean = { _, _ -> false }): Boolean {
+    val target = goLocalTargetPath(uri, windows) ?: return false
+    val local = if (windows) editorPath.replace('\\', '/') else editorPath
+    if (windows && !(local.length >= 3 && local[0].isLetter() && local[1] == ':' && local[2] == '/')) return false
+    if (!windows && !local.startsWith('/')) return false
+    fun drive(path: String) = if (windows) path[0].uppercaseChar() + path.substring(1) else path
+    return drive(target) == drive(local) || sameFile(target, local)
 }
