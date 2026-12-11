@@ -334,3 +334,7 @@ git push
 ## dev.33 handoff
 
 Use dev.33 over dev.32. Import Quick Fix absence is reproduced outside IDE and in RPC. The new conservative server organize action is unaccepted. Inlay recovery is removed intentionally for clean native isolation; do not reintroduce renderer heuristics, synthetic events or timer retries. Compare native direct gopls with optional standalone diagnostic null-to-array probe; only successful empty responses to inlayHint are modified in the experiment. No production proxy, no new semantic backend. Exact SDK CI and Windows acceptance pending.
+
+## dev.34 handoff
+
+Apply over dev.33. User accepted auto imports (delay resolved) and confirmed null-normalizing probe eliminates native orphan hints. Comparable target upstream source identifies Failed pull on successful null. Go descriptor implements internal Lsp4jServerWrapperCreator, wraps only inlayHint future; no standalone EXE in production, no other behavior changes. Direct real gopls runtime and exact SDK CI pending. If SDK hook is absent/inaccessible, report and reconsider supported API; do not silently restore recovery. Remove adapter when upstream fix is verified.

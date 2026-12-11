@@ -1,3 +1,9 @@
+## 0.2.0-dev.34 — Normalize successful empty native inlay responses
+
+- Runtime dev.33: automatic unused import removal works; reported delay resolved after warm-up. Direct gopls still leaves one or more orphan inlays when a nonempty hint set becomes empty. On the same plugin, the diagnostic null-to-array probe immediately clears them (gopls v0.25.0 / Go 1.27.5). No import behavior change.
+- The comparable upstream 263.7307.200 inlay cache maps null through aggregateToPullResult to Failed and retains the old snapshot. Use the descriptor-specific internal Lsp4jServerWrapperCreator hook to normalize successful null results to empty lists only for textDocument/inlayHint, before the request executor. Forward every other operation and preserve errors and cancellation. No additional processes, RPCs, timers, cache invalidation or editor manipulation. Remove the adapter when upstream fixes the cache contract.
+- Local future checks pass. Exact vendor SDK compilation and direct-gopls Windows acceptance pending.
+
 ## 0.2.0-dev.33 — Separate import action and native inlay defects
 
 - Runtime RPC evidence from two v0.24.0 sessions (built with Go 1.27.5 and 1.27.3): seven `UnusedImport` Quick Fix requests return successful `null`; unrelated `UnusedVar` produces a normal versioned edit. CLI confirms `source.organizeImports` exists in v0.24.0 and v0.25.0. No new URI hypothesis. Use a single versioned organize-imports action for the automatic policy; reject additions, alias changes, reordered retained imports, removed unconfirmed imports, non-import changes, unsupported syntax and comments within imports. Preserve trust, snapshot, version, file identity, Undo and editor gates. Manual Optimize Imports unchanged.

@@ -23,6 +23,8 @@ import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.lsWidget.LspClientWidgetItem
 import com.google.gson.JsonParser
 import com.intellij.platform.lsp.api.LspClientDescriptor
+import com.intellij.platform.lsp.impl.connector.Lsp4jServerWrapperCreator
+import org.eclipse.lsp4j.services.LanguageServer
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.openapi.project.BaseProjectDirectories.Companion.getBaseDirectories
 import com.intellij.openapi.roots.LibraryOrderEntry
@@ -160,8 +162,11 @@ internal fun reconcileGoLspRoots(project: Project) {
 }
 
 internal class GoLspDescriptor private constructor(project: Project, private val executable: String, private val goRoots: GoLspRoots) :
-    LspClientDescriptor(project, "gopls", *goRoots.routing.toTypedArray()) {
+    LspClientDescriptor(project, "gopls", *goRoots.routing.toTypedArray()), Lsp4jServerWrapperCreator {
     constructor(project: Project, executable: String) : this(project, executable, goLspRoots(project))
+
+    // Internal connector hook in the pinned SDK; isolate the temporary adapter.
+    override fun wrapLsp4jServer(lsp4jServer: LanguageServer): LanguageServer = wrapGoInlayServer(lsp4jServer)
 
     @Suppress("DEPRECATION")
     override fun createInitializeParams(): InitializeParams = super.createInitializeParams().apply {
