@@ -1,3 +1,11 @@
+## 0.2.0-dev.20 — Editor parity (source candidate)
+
+- dev.19 runtime acceptance: 39 PASS, 0 SKIP, 0 FAIL, no additional defects reported. Bodyless navigation, mouse keymap, module refresh and native Optimize Imports on Save accepted.
+- G10/G11: opt-in compiler-confirmed unused import removal while editing; targeted versioned gopls quick fix, debounce, stale snapshot checks, bounded chain, Undo/Redo guard. Existing explicit and on-save optimization unchanged. Imports section in Go settings.
+- G08: project-scoped revision invalidation for relevant document/VFS changes; bounded continuation beyond 32 declarations, stale usage/implementation selection rejection, existing shared gopls and concurrency limits retained.
+- G04: reject stale explicit declaration-to-usages results; existing chooser retained. G05 range diagnostics unchanged pending concrete server range evidence.
+- Standalone Kotlin checks passed; exact SDK CI and runtime acceptance pending. Build/Run/Test, debugger, Remote and network policy unchanged.
+
 ## 0.2.0-dev.19 — Navigation edge cases and module refresh (source candidate)
 
 - dev.18 runtime navigation acceptance: 35 PASS, 1 SKIP, 0 FAIL; compact popup styling remains an issue. dev.17 feedback: slow library removal after Tidy.

@@ -27,8 +27,8 @@ internal enum class GoLensKind(val providerId: String) {
 /** Native Code Vision is only a cache consumer. Never wait for gopls in a
  * platform highlighting/read-action pass. The editor lifecycle owns the worker. */
 open class GoCodeVision(private val implementations: Boolean = false) : CodeVisionProvider<GoCodeVision.View>, DumbAware {
-    data class View(val first: Int, val last: Int, val stamp: Long) {
-        fun covers(other: View) = stamp == other.stamp && first <= other.first && last >= other.last
+    data class View(val first: Int, val last: Int, val stamp: Long, val revision: Long) {
+        fun covers(other: View) = stamp == other.stamp && revision == other.revision && first <= other.first && last >= other.last
     }
     private val kind get() = if (implementations) GoLensKind.IMPLEMENTATIONS else GoLensKind.USAGES
     override val id get() = kind.providerId
@@ -46,7 +46,9 @@ open class GoCodeVision(private val implementations: Boolean = false) : CodeVisi
             val last = editor.xyToLogicalPosition(Point(area.x, area.y + area.height)).line.coerceAtLeast(first)
             // A small stable viewport bucket prevents re-querying merely because
             // Code Vision itself has changed the height of a few editor lines.
-            return View(first / 16 * 16, (last / 16 + 1) * 16 - 1, editor.document.modificationStamp)
+            return View(first / 16 * 16, (last / 16 + 1) * 16 - 1, editor.document.modificationStamp,
+                if (FileDocumentManager.getInstance().getFile(editor.document)?.extension == "go")
+                    editor.project?.getService(GoVisionRevision::class.java)?.value ?: 0L else 0L)
         }
     }
 }
@@ -65,18 +67,24 @@ internal object GoVisionQueries {
         override fun toString() = "${uri.substringAfterLast('/')}:${line + 1}:${column + 1}"
     }
     data class Hit(val offset: Int, val line: Int, val forward: Boolean, val targets: List<Target>)
-    data class Result(val view: GoCodeVision.View, val client: LspClient?, val hits: List<Hit>)
-    private data class Declaration(val position: Position, val relation: Boolean, val forward: Boolean)
+    data class Result(val view: GoCodeVision.View, val client: LspClient?, val hits: List<Hit>,
+                      val remaining: List<Declaration> = emptyList())
+    data class Declaration(val position: Position, val relation: Boolean, val forward: Boolean)
 
-    fun showTargets(project: Project, editor: Editor, client: LspClient, targets: List<Target>, title: String, mouse: MouseEvent?, offset: Int) {
-        if (targets.isEmpty() || editor.isDisposed || project.isDisposed) return
+    fun showTargets(project: Project, editor: Editor, client: LspClient, targets: List<Target>, title: String, mouse: MouseEvent?, offset: Int, current: () -> Boolean = { true }) {
+        if (targets.isEmpty() || editor.isDisposed || project.isDisposed || !current()) return
         val popup = JBPopupFactory.getInstance().createPopupChooserBuilder(targets).setTitle(title)
-            .setItemChosenCallback { target -> client.descriptor.findFileByUri(target.uri)?.let { f ->
+            .setItemChosenCallback { target -> if (current()) client.descriptor.findFileByUri(target.uri)?.let { f ->
                 if (f.isValid && !project.isDisposed) OpenFileDescriptor(project, f, target.line, target.column).navigate(true)
             } }.createPopup()
         if (mouse != null) popup.show(RelativePoint(mouse))
         else popup.show(RelativePoint(editor.contentComponent, editor.offsetToXY(offset.coerceIn(0, editor.document.textLength))))
     }
+
+    fun isCurrent(project: Project, editor: Editor, result: Result): Boolean =
+        !project.isDisposed && !editor.isDisposed && editor.document.modificationStamp == result.view.stamp &&
+            project.getService(GoVisionRevision::class.java).value == result.view.revision &&
+            result.client?.state?.toString()?.equals("Running", true) == true
 
     fun entries(editor: Editor, kind: GoLensKind, result: Result, positions: List<Pair<Hit, Int>>): List<Pair<TextRange, CodeVisionEntry>> {
         val project = editor.project ?: return emptyList()
@@ -90,17 +98,17 @@ internal object GoVisionQueries {
                 else -> "$count interface${if (count == 1) "" else "s"}"
             }
             val entry = ClickableTextCodeVisionEntry(title, kind.providerId, { mouse, ed ->
-                if (!ed.isDisposed && ed.document.modificationStamp == result.view.stamp) {
-                    showTargets(project, ed, client, hit.targets, title, mouse, offset)
+                if (isCurrent(project, ed, result)) {
+                    showTargets(project, ed, client, hit.targets, title, mouse, offset) { isCurrent(project, ed, result) }
                 }
-            }, null, title, if (editor.document.modificationStamp == result.view.stamp) title else "$title (updating)", emptyList())
+            }, null, title, if (isCurrent(project, editor, result)) title else "$title (updating)", emptyList())
             TextRange(offset, offset) to entry
         }
     }
 
     /** Called only by the pooled editor worker, outside EDT and platform read actions.
      * Missing/time-limited responses are not converted into zero-count hints. */
-    fun query(editor: Editor, view: GoCodeVision.View, kinds: Set<GoLensKind>, current: () -> Boolean): Map<GoLensKind, Result> {
+    fun query(editor: Editor, view: GoCodeVision.View, kinds: Set<GoLensKind>, previous: Map<GoLensKind, Result>, current: () -> Boolean): Map<GoLensKind, Result> {
         fun empty(client: LspClient? = null) = kinds.associateWith { Result(view, client, emptyList()) }
         val project = editor.project ?: return empty()
         if (!current() || project.isDisposed) return empty()
@@ -111,7 +119,8 @@ internal object GoVisionQueries {
         val document = editor.document
         val builtinSource = isGoBuiltinSource(project, file)
         val identifier = client.getDocumentIdentifier(file)
-        val symbols = client.sendRequestSync(500) { it.textDocumentService.documentSymbol(DocumentSymbolParams(identifier)) } ?: return empty()
+        val continued = previous.filterValues { it.client === client && it.view == view && it.remaining.isNotEmpty() }
+        val symbols = if (kinds.all { it in continued }) emptyList() else client.sendRequestSync(500) { it.textDocumentService.documentSymbol(DocumentSymbolParams(identifier)) }
         val positions = ArrayList<Declaration>()
         val typeKinds = setOf(SymbolKind.Interface, SymbolKind.Struct, SymbolKind.Class, SymbolKind.Enum,
             SymbolKind.Number, SymbolKind.String, SymbolKind.Boolean, SymbolKind.Array, SymbolKind.Object)
@@ -127,43 +136,52 @@ internal object GoVisionQueries {
             add(symbol.kind, symbol.selectionRange.start, parentInterface && symbol.kind in members)
             symbol.children.orEmpty().forEach { visit(it, symbol.kind == SymbolKind.Interface) }
         }
-        val interfaces = symbols.filter { it.isLeft && it.left.kind == SymbolKind.Interface }.map { it.left.name }.toSet()
-        for (symbol in symbols) if (symbol.isRight) visit(symbol.right) else {
+        val interfaces = symbols.orEmpty().filter { it.isLeft && it.left.kind == SymbolKind.Interface }.map { it.left.name }.toSet()
+        for (symbol in symbols.orEmpty()) if (symbol.isRight) visit(symbol.right) else {
             val info = symbol.left
             val member = info.kind in members && info.containerName in interfaces
             add(info.kind, info.location.range.start, member)
         }
-        val ordered = positions.distinctBy { it.position.line to it.position.character }.sortedBy { it.position.line }
+        val ordered = positions.distinctBy { it.position.line to it.position.character }.sortedWith(compareBy<Declaration> { it.position.line }.thenBy { it.position.character })
         val output = LinkedHashMap<GoLensKind, Result>()
         // Independent budgets: relation queries must never starve usage hints.
         for (kind in listOf(GoLensKind.USAGES, GoLensKind.IMPLEMENTATIONS).filter { it in kinds }) {
-            val deadline = System.nanoTime() + 1_500_000_000L
-            val hits = ArrayList<Hit>()
-            val declarations = if (kind == GoLensKind.USAGES) ordered else ordered.filter { it.relation }
-                .sortedWith(compareBy<Declaration> { !it.forward }.thenBy { it.position.line })
-            for (declaration in declarations.take(32)) {
-                if (!current() || editor.isDisposed || document.modificationStamp != view.stamp) return empty()
-                val pos = declaration.position
-                val remaining = ((deadline - System.nanoTime()) / 1_000_000).coerceAtMost(400).toInt()
-                if (remaining <= 0) break
-                val targets = if (kind == GoLensKind.USAGES) {
-                    if (builtinSource) continue
-                    val refs = client.sendRequestSync(remaining) { it.textDocumentService.references(ReferenceParams(identifier, pos, ReferenceContext(false))) } ?: continue
-                    refs.map { Target(it.uri, it.range.start.line, it.range.start.character) }.distinct()
-                } else {
-                    val impls = client.sendRequestSync(remaining) { it.textDocumentService.implementation(ImplementationParams(identifier, pos)) } ?: continue
-                    val locations = if (impls.isLeft) impls.left.map { Target(it.uri, it.range.start.line, it.range.start.character) }
-                    else impls.right.map { Target(it.targetUri, it.targetSelectionRange.start.line, it.targetSelectionRange.start.character) }
-                    locations.distinct().takeIf { it.isNotEmpty() } ?: continue
-                }
-                // Short snapshot read only, never hold a read action over the LSP call.
-                val offset = com.intellij.openapi.application.ReadAction.compute<Int?, RuntimeException> {
-                    if (document.modificationStamp != view.stamp || pos.line !in 0 until document.lineCount) null
-                    else (document.getLineStartOffset(pos.line) + pos.character).coerceAtMost(document.getLineEndOffset(pos.line))
-                } ?: continue
-                hits.add(Hit(offset, pos.line, declaration.forward, targets))
+            val prior = continued[kind]
+            if (prior == null && symbols == null) {
+                output[kind] = Result(view, null, emptyList())
+                continue
             }
-            output[kind] = Result(view, client, hits)
+            val hits = ArrayList<Hit>(prior?.hits.orEmpty())
+            val declarations = prior?.remaining ?: when {
+                kind == GoLensKind.USAGES -> if (builtinSource) emptyList() else ordered
+                else -> ordered.filter { it.relation }.sortedWith(compareBy<Declaration> { !it.forward }.thenBy { it.position.line })
+            }
+            val done = goVisionBatch(declarations.size) { index, timeout ->
+                if (!current() || editor.isDisposed || document.modificationStamp != view.stamp) return@goVisionBatch false
+                val declaration = declarations[index]
+                val pos = declaration.position
+                val targets = if (kind == GoLensKind.USAGES) {
+                    client.sendRequestSync(timeout) { it.textDocumentService.references(ReferenceParams(identifier, pos, ReferenceContext(false))) }
+                        ?.map { Target(it.uri, it.range.start.line, it.range.start.character) }?.distinct()
+                } else {
+                    client.sendRequestSync(timeout) { it.textDocumentService.implementation(ImplementationParams(identifier, pos)) }?.let { impls ->
+                        val locations = if (impls.isLeft) impls.left.map { Target(it.uri, it.range.start.line, it.range.start.character) }
+                        else impls.right.map { Target(it.targetUri, it.targetSelectionRange.start.line, it.targetSelectionRange.start.character) }
+                        locations.distinct().takeIf { it.isNotEmpty() }
+                    }
+                }
+                // A failed request is not a zero count. Advance to avoid starving later declarations.
+                if (targets != null && current()) {
+                    val offset = com.intellij.openapi.application.ReadAction.compute<Int?, RuntimeException> {
+                        if (document.modificationStamp != view.stamp || pos.line !in 0 until document.lineCount) null
+                        else (document.getLineStartOffset(pos.line) + pos.character).coerceAtMost(document.getLineEndOffset(pos.line))
+                    }
+                    if (offset != null) hits.add(Hit(offset, pos.line, declaration.forward, targets))
+                }
+                true
+            }
+            if (!current()) return empty()
+            output[kind] = Result(view, client, hits, declarations.drop(done))
         }
         return output
     }

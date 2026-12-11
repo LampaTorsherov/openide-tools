@@ -47,6 +47,8 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
         val pos = Position(line, span.start - doc.getLineStartOffset(line))
         val query = GoNavigationPosition(pos.line, pos.character)
         val stamp = doc.modificationStamp
+        val revision = project.getService(GoVisionRevision::class.java)
+        val epoch = revision.value
         val hadFocus = editor.contentComponent.isFocusOwner
         val name = doc.charsSequence.subSequence(span.start, span.end).toString()
         fun live() = !project.isDisposed && !editor.isDisposed && file.isValid && editor.contentComponent.isShowing &&
@@ -54,12 +56,14 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
             (!hadFocus || editor.contentComponent.isFocusOwner)
         fun sameSession() = client.state.toString().equals("Running", true) &&
             LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).any { it === client }
+        fun targetsCurrent() = !project.isDisposed && !editor.isDisposed && file.isValid &&
+            doc.modificationStamp == stamp && revision.value == epoch && sameSession()
         object : Task.Backgroundable(project, "Go declaration or usages", true) {
             private var declaration = false
             private var builtin = false
             private var targets: List<GoVisionQueries.Target>? = null
             override fun run(indicator: ProgressIndicator) {
-                if (project.isDisposed || doc.modificationStamp != stamp || !sameSession()) return
+                if (!targetsCurrent()) return
                 val id = client.getDocumentIdentifier(file)
                 val definitions = client.sendRequestSync(2500) { it.textDocumentService.definition(DefinitionParams(id, pos)) }
                 indicator.checkCanceled()
@@ -92,7 +96,8 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
             }
             override fun onSuccess() {
                 if (!live()) return
-                if (!sameSession() || !declaration) { native(e); return }
+                if (!declaration) { native(e); return }
+                if (!targetsCurrent()) { HintManager.getInstance().showInformationHint(editor, "Go source changed; retry navigation"); return }
                 val usages = targets
                 when {
                     builtin && usages.isNullOrEmpty() -> HintManager.getInstance().showInformationHint(editor, "Built-in usages are not supported by gopls")
@@ -104,7 +109,7 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
                         if (targetFile?.isValid == true) OpenFileDescriptor(project, targetFile, target.line, target.column).navigate(true)
                         else HintManager.getInstance().showErrorHint(editor, "Go usage source unavailable")
                     }
-                    else -> GoVisionQueries.showTargets(project, editor, client, usages, "Usages of $name (${usages.size})", mouse, span.start)
+                    else -> GoVisionQueries.showTargets(project, editor, client, usages, "Usages of $name (${usages.size})", mouse, span.start, ::targetsCurrent)
                 }
             }
             override fun onThrowable(error: Throwable) {

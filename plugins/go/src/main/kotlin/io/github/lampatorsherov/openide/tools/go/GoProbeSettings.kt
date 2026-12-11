@@ -36,6 +36,7 @@ internal object ProbeSettings {
     fun localProjectGet(project: Project, key: String) = PropertiesComponent.getInstance().getValue(localProjectKey(project, key)).orEmpty()
     fun localProjectPut(project: Project, key: String, value: String) = PropertiesComponent.getInstance().setValue(localProjectKey(project, key), value)
     fun goSelection(project: Project? = null): String = project?.let { localProjectGet(it, "go") }.orEmpty().ifBlank { get("go") }
+    fun autoUnusedImports() = get("autoUnusedImports") == "true"
     fun autoLibraries(project: Project) = goAutoLibrariesEnabled(localProjectGet(project, "autoLibraries"))
     val hintKeys = listOf("assignVariableTypes", "compositeLiteralFields", "compositeLiteralTypes", "constantValues",
         "functionTypeParameters", "ignoredError", "parameterNames", "rangeVariableTypes")
@@ -85,6 +86,7 @@ class GoProbeConfigurable : Configurable {
     private val local = JBTextField(40)
     private val strict = JBCheckBox("Use stricter gofumpt formatting")
     private val tokens = JBCheckBox("Semantic highlighting")
+    private val autoUnusedImports = JBCheckBox("Optimize unused imports on the fly")
     private val moduleActions = JBCheckBox("Show module maintenance actions in go.mod")
     private val markers = JBCheckBox("Interface implementation gutter markers")
     private val hintDescriptions = linkedMapOf(
@@ -114,8 +116,10 @@ class GoProbeConfigurable : Configurable {
         full(status)
         full(JSeparator()); full(JLabel("Editor and formatting"))
         full(withGoHelp(strict, "Use gopls's gofumpt formatter instead of standard gofmt."))
-        field("Local import prefixes", local, "Comma-separated import prefixes grouped separately by organize imports.")
         full(withGoHelp(tokens, "Use semantic token classifications returned by gopls."))
+        full(JSeparator()); full(JLabel("Imports"))
+        field("Local import prefixes", local, "Comma-separated import prefixes grouped separately by organize imports.")
+        full(withGoHelp(autoUnusedImports, "Opt in to remove compiler-confirmed unused imports after editing code. Uses a versioned gopls quick fix; skips other known errors and Undo/Redo."))
         full(JSeparator()); full(JLabel("Go Modules"))
         full(withGoHelp(moduleActions, "Show gopls Tidy, Vendor and Check upgrades commands. Commands run on click. Vulnerability actions and automatic scans are disabled by default."))
         full(JSeparator()); full(JLabel("Gutter navigation"))
@@ -147,6 +151,7 @@ class GoProbeConfigurable : Configurable {
     }
     override fun isModified() = go.text.trim() != ProbeSettings.get("go") || gopls.text.trim() != configuredGopls().orEmpty() ||
         dlv.text.trim() != ProbeSettings.get("dlv") || local.text.trim() != ProbeSettings.get("local") ||
+        autoUnusedImports.isSelected != ProbeSettings.autoUnusedImports() ||
         strict.isSelected != ProbeSettings.enabled("gofumpt") || tokens.isSelected != ProbeSettings.enabled("semanticTokens") ||
         markers.isSelected != ProbeSettings.enabled("markers") || moduleActions.isSelected != ProbeSettings.enabled("moduleActions") ||
         hints.any { (key, box) -> box.isSelected != ProbeSettings.hintEnabled(key) } || advanced.text.trim() != ProbeSettings.get("advanced")
@@ -155,6 +160,7 @@ class GoProbeConfigurable : Configurable {
         local.text = ProbeSettings.get("local"); strict.isSelected = ProbeSettings.enabled("gofumpt")
         tokens.isSelected = ProbeSettings.enabled("semanticTokens"); markers.isSelected = ProbeSettings.enabled("markers")
         moduleActions.isSelected = ProbeSettings.enabled("moduleActions")
+        autoUnusedImports.isSelected = ProbeSettings.autoUnusedImports()
         hints.forEach { (key, box) -> box.isSelected = ProbeSettings.hintEnabled(key) }
         advanced.text = ProbeSettings.get("advanced"); detect(false)
     }
@@ -165,12 +171,14 @@ class GoProbeConfigurable : Configurable {
         val oldPaths = listOf(ProbeSettings.get("go"), configuredGopls().orEmpty(), ProbeSettings.get("dlv"))
         val oldConfig = ProbeSettings.configuration()
         val oldMarkers = ProbeSettings.enabled("markers")
+        val oldAutoUnusedImports = ProbeSettings.autoUnusedImports()
         ProbeSettings.put("go", go.text.trim()); setConfiguredGopls(gopls.text.trim()); ProbeSettings.put("dlv", dlv.text.trim())
         ProbeSettings.put("local", local.text.trim()); ProbeSettings.put("gofumpt", strict.isSelected.toString())
         ProbeSettings.put("semanticTokens", tokens.isSelected.toString()); ProbeSettings.put("markers", markers.isSelected.toString())
         hints.forEach { (key, box) -> ProbeSettings.put("hint.$key", box.isSelected.toString()) }
         ProbeSettings.put("advanced", advanced.text.trim())
         ProbeSettings.put("moduleActions", moduleActions.isSelected.toString())
+        ProbeSettings.put("autoUnusedImports", autoUnusedImports.isSelected.toString())
         val pathsChanged = oldPaths != listOf(ProbeSettings.get("go"), configuredGopls().orEmpty(), ProbeSettings.get("dlv"))
         if (pathsChanged) GoToolchain.clear()
         val globalGoChanged = oldPaths[0] != ProbeSettings.get("go")
@@ -178,6 +186,7 @@ class GoProbeConfigurable : Configurable {
         ProjectManager.getInstance().openProjects.forEach { project ->
             if (project.isDisposed || !isGoProject(project)) return@forEach
             val sdkChanged = globalGoChanged && ProbeSettings.localProjectGet(project, "go").isBlank()
+            if (oldAutoUnusedImports != autoUnusedImports.isSelected) GoEditorDecorations.resetAutoImports(project)
             if (oldMarkers != markers.isSelected || otherServerChanged || sdkChanged) GoEditorDecorations.refresh(project)
             if (sdkChanged && isDedicatedGoProject(project)) refreshGoSdk(project, restart = true)
             else if (otherServerChanged || sdkChanged) LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)

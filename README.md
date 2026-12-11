@@ -2,7 +2,7 @@
 
 Two independently installable plugins for open-source OpenIDE: Go Tools and Remote Tools. Go Tools targets a GoLand-like native editor, project and execution experience using gopls, the Go toolchain and Delve. Remote Tools targets real Linux projects through SSH and, subsequently, WSL.
 
-**Status: Go 0.2.0-dev.19 is a source candidate; dev.18 navigation accepted (35 PASS, 1 SKIP, 0 FAIL). See STATUS for scoped acceptance and remaining parity work.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
+**Status: Go 0.2.0-dev.20 is a source candidate; dev.19 accepted (39 PASS, 0 SKIP, 0 FAIL). See STATUS for scoped acceptance and remaining parity work.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
 
 Read [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [API audit](docs/API_AUDIT.md), [status](docs/STATUS.md) and [acceptance](docs/SMOKE_TEST.md). Development instructions: [AGENTS.md](AGENTS.md).
 
@@ -39,3 +39,8 @@ Ctrl-hover retains its server-confirmed underline and adds a brief, non-focusabl
 ## Go 0.2.0-dev.19 — navigation edge cases and dependency action refresh
 
 For declarations without a self-definition response, Go navigation can use the exact function/method identifier selection returned by gopls document symbols. Built-in universe usages are not supported by gopls: the SDK `builtin.go` documentation file no longer shows misleading zero usage counts. Compact hover uses a native padded label and the active navigation mouse keymap; full documentation and native Show Usages parity remain open. Explicit module maintenance commands now schedule the existing library synchronizer on successful response, in addition to normal VFS events; clean open go.mod/go.sum documents affected by a go.mod action are saved before the query. Existing automatic refresh and Go network policy are unchanged. Native Optimize Imports uses gopls for Go source when supported, including platform save/commit triggers if enabled. On-the-fly imports and diagnostic range fixes remain open. See STATUS and SMOKE_TEST for verification limits.
+
+
+## Go 0.2.0-dev.20 — editor parity
+
+Settings > Go > Imports (section) offers opt-in **Optimize unused imports on the fly**. After editing valid surrounding code, compiler-confirmed unused imports can be removed via the versioned gopls Delete import quick fix, without saving or running full organize imports. Explicit optimization and Actions on Save remain independent. Code Vision now invalidates across relevant project file edits and continues through bounded batches beyond the previous 32-declaration ceiling. Stale navigation results are rejected. Diagnostic range and full native Show Usages parity remain open. See STATUS and SMOKE_TEST for limitations; exact SDK CI and runtime acceptance are pending.

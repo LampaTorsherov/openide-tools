@@ -256,6 +256,14 @@ internal class GoLspDescriptor private constructor(project: Project, private val
                     GO_DIAGNOSTIC_LOG.debug("Go manifest error LSP range ${start.line}:${start.character}-${end.line}:${end.character}; editor offsets ${textRange.startOffset}-${textRange.endOffset}")
                 }
                 super.createAnnotation(holder, diagnostic, textRange, quickFixes)
+                if (ProbeSettings.autoUnusedImports() && diagnostic.severity == DiagnosticSeverity.Error) {
+                    val psiFile = holder.currentAnnotationSession.file
+                    if (psiFile.virtualFile?.extension == "go") {
+                        com.intellij.psi.PsiDocumentManager.getInstance(project).getDocument(psiFile)?.let { document ->
+                            GoEditorDecorations.importDiagnostic(project, document, diagnostic, getMessage(diagnostic), textRange.endOffset, document.modificationStamp)
+                        }
+                    }
+                }
             }
             override fun getHighlightSeverity(diagnostic: Diagnostic): HighlightSeverity? =
                 if (diagnostic.severity == DiagnosticSeverity.Error) HighlightSeverity.ERROR else super.getHighlightSeverity(diagnostic)

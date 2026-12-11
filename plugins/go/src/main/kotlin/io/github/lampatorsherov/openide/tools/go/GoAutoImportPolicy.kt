@@ -1,0 +1,45 @@
+package io.github.lampatorsherov.openide.tools.go
+
+/** Match the compiler diagnostic and gopls's targeted import-delete action,
+ * never infer unused packages from spelling or usages counters. */
+internal fun goUnusedImportPath(code: String?, source: String?, message: String): String? {
+    if (source != "compiler" || code != "UnusedImport") return null
+    val match = Regex("^\"([^\"\\\\]+)\" imported but not used(?: as ([\\p{L}\\p{N}_]+))?$").matchEntire(message) ?: return null
+    return match.groupValues[1].takeIf { it != "C" && match.groupValues[2] != "_" }
+}
+
+internal fun goDeleteImportAction(title: String, path: String): Boolean {
+    if (path == "C") return false
+    val match = Regex("^Delete import: ([\\p{L}\\p{N}_.]*) \"([^\"\\\\]+)\"$").matchEntire(title) ?: return false
+    return match.groupValues[1] != "_" && match.groupValues[2] == path
+}
+
+/** EDT-only state. Automatic changes never rearm an unarmed document, and
+ * Undo/Redo explicitly disarm. The bounded chain permits multiple imports to
+ * be removed, one server-versioned action at a time. */
+internal class GoAutoImportState {
+    private var stamp = Long.MIN_VALUE
+    private var origin = -1
+    private var remaining = 0
+    private var attempted = false
+    private var blocked = false
+
+    fun userEdit(version: Long, offset: Int, eligible: Boolean) {
+        stamp = version; origin = offset; remaining = if (eligible) 16 else 0
+        attempted = false; blocked = false
+    }
+    fun automaticEdit(version: Long, offset: Int, oldLength: Int, newLength: Int) {
+        stamp = version
+        if (offset + oldLength <= origin) origin += newLength - oldLength else remaining = 0
+        attempted = false; blocked = false
+    }
+    fun block(version: Long) { if (stamp == version) blocked = true }
+    fun accepts(version: Long, endOffset: Int): Boolean =
+        stamp == version && remaining > 0 && !blocked && !attempted && endOffset < origin
+    fun begin(version: Long, endOffset: Int): Boolean {
+        if (!accepts(version, endOffset)) return false
+        attempted = true; remaining--
+        return true
+    }
+    fun current(version: Long): Boolean = stamp == version && !blocked && attempted
+}

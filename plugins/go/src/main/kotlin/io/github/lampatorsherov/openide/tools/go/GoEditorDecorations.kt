@@ -55,6 +55,7 @@ class GoEditorDecorations : EditorFactoryListener {
             FileDocumentManager.getInstance().getFile(editor.document)?.extension == "go"
         private fun install(editor: Editor): State? {
             if (!supported(editor)) return null
+            editor.project?.getService(GoVisionRevision::class.java)
             return editor.getUserData(stateKey) ?: State(editor).also { state ->
                 Disposer.register(ApplicationManager.getApplication().getService(GoDecorationLifetime::class.java), state)
                 editor.putUserData(stateKey, state)
@@ -62,7 +63,29 @@ class GoEditorDecorations : EditorFactoryListener {
                 state.changed(true)
             }
         }
+        internal fun importDiagnostic(project: Project, document: com.intellij.openapi.editor.Document,
+                                      diagnostic: org.eclipse.lsp4j.Diagnostic, message: String, endOffset: Int, stamp: Long) {
+            ApplicationManager.getApplication().invokeLater {
+                if (!project.isDisposed && document.modificationStamp == stamp) {
+                    EditorFactory.getInstance().allEditors.filter { it.project === project && it.document === document &&
+                        !it.isDisposed && it.contentComponent.isFocusOwner }.forEach { editor ->
+                        editor.getUserData(stateKey)?.offerImport(diagnostic, message, stamp, endOffset)
+                    }
+                }
+            }
+        }
+        internal fun resetAutoImports(project: Project) {
+            if (!project.isDisposed) EditorFactory.getInstance().allEditors.filter { it.project === project }.forEach { editor ->
+                editor.getUserData(stateKey)?.resetAutoImports()
+            }
+        }
+        internal fun projectChanged(project: Project) {
+            if (!project.isDisposed) EditorFactory.getInstance().allEditors.filter { it.project === project }.forEach { editor ->
+                install(editor)?.changed(false)
+            }
+        }
         internal fun refresh(project: Project) {
+            if (!project.isDisposed) project.getService(GoVisionRevision::class.java).changed()
             ApplicationManager.getApplication().invokeLater {
                 if (!project.isDisposed) EditorFactory.getInstance().allEditors.filter { it.project === project }.forEach { editor ->
                     install(editor)?.changed(true)
@@ -89,6 +112,9 @@ class GoEditorDecorations : EditorFactoryListener {
     private class State(private val editor: Editor) : Disposable {
         private val alarm = Alarm(Alarm.ThreadToUse.SWING_THREAD, this)
         private val ctrlHover = GoCtrlHover(editor, this)
+        private val autoImports = GoAutoImports(editor, this)
+        fun resetAutoImports() = autoImports.reset()
+        fun offerImport(diagnostic: org.eclipse.lsp4j.Diagnostic, message: String, stamp: Long, endOffset: Int) = autoImports.offer(diagnostic, message, stamp, endOffset)
         @Volatile private var closed = false
         @Volatile private var generation = 0L
         @Volatile private var cache: Map<GoLensKind, GoVisionQueries.Result> = emptyMap()
@@ -123,6 +149,7 @@ class GoEditorDecorations : EditorFactoryListener {
             editor.scrollingModel.addVisibleAreaListener(scroll)
             editor.document.addDocumentListener(object : DocumentListener {
                 override fun documentChanged(event: DocumentEvent) {
+                    autoImports.edited(event)
                     val app = ApplicationManager.getApplication()
                     app.invokeLater { if (!closed) changed(false) }
                 }
@@ -164,7 +191,7 @@ class GoEditorDecorations : EditorFactoryListener {
             previous?.hits?.forEach { it.range.dispose() }
         }
         fun changed(force: Boolean) {
-            if (force) ctrlHover.reset()
+            if (force) { ctrlHover.reset(); autoImports.reset() }
             if (!active()) return
             val current = GoCodeVision.capture(editor)
             if (!force && view?.covers(current) == true) return
@@ -202,15 +229,17 @@ class GoEditorDecorations : EditorFactoryListener {
             val requested = view ?: return
             val kinds = pending.toSet(); pending.clear()
             val ticket = generation
+            val previous = cache
+            val revision = editor.project?.getService(GoVisionRevision::class.java) ?: return
             running = true; runningGeneration = ticket; runningKinds = kinds
             ApplicationManager.getApplication().executeOnPooledThread {
                 var acquired = false
                 var result: Map<GoLensKind, GoVisionQueries.Result> = emptyMap()
-                fun current() = !closed && !editor.isDisposed && generation == ticket && editor.document.modificationStamp == requested.stamp
+                fun current() = !closed && !editor.isDisposed && generation == ticket && revision.value == requested.revision && editor.document.modificationStamp == requested.stamp
                 try {
                     // Wait only on a pooled worker, not a platform read action or EDT.
                     while (current() && !acquired) acquired = permits.tryAcquire(150, TimeUnit.MILLISECONDS)
-                    if (acquired && current()) result = GoVisionQueries.query(editor, requested, kinds, ::current)
+                    if (acquired && current()) result = GoVisionQueries.query(editor, requested, kinds, previous, ::current)
                 } catch (_: ProcessCanceledException) {
                     // A later actual editor/server event may retry a cancelled request.
                 } catch (_: InterruptedException) {
@@ -221,12 +250,13 @@ class GoEditorDecorations : EditorFactoryListener {
                     if (acquired) permits.release()
                     ApplicationManager.getApplication().invokeLater {
                         running = false; runningKinds = emptySet()
-                        if (active() && generation == ticket && view == requested && editor.document.modificationStamp == requested.stamp) {
+                        if (active() && generation == ticket && revision.value == requested.revision && view == requested && editor.document.modificationStamp == requested.stamp) {
                             // A failed attempt is cached to avoid retry/invalidate loops,
                             // but is not an authoritative empty display snapshot.
                             val attempts = kinds.associateWith { result[it] ?: GoVisionQueries.Result(requested, null, emptyList()) }
                             attempts.forEach { (kind, snapshot) -> if (snapshot.client != null) publishDisplay(kind, snapshot) }
                             cache = cache + attempts
+                            pending.addAll(attempts.filterValues { it.remaining.isNotEmpty() }.keys)
                             attempts[GoLensKind.IMPLEMENTATIONS]?.takeIf { it.client != null }?.let(::publishMarkers)
                             editor.project?.let { invalidate(it, kinds) }
                         }
@@ -275,9 +305,9 @@ class GoEditorDecorations : EditorFactoryListener {
                         override fun actionPerformed(e: AnActionEvent) {
                             val snapshot = marker.result
                             val client = snapshot.client ?: return
-                            if (editor.isDisposed || editor.document.modificationStamp != snapshot.view.stamp || !marker.highlighter.isValid) return
+                            if (!GoVisionQueries.isCurrent(project, editor, snapshot) || !marker.highlighter.isValid) return
                             val current = marker.hit
-                            GoVisionQueries.showTargets(project, editor, client, current.targets, if (current.forward) "Go implementations" else "Implemented Go interfaces", e.inputEvent as? MouseEvent, marker.highlighter.startOffset)
+                            GoVisionQueries.showTargets(project, editor, client, current.targets, if (current.forward) "Go implementations" else "Implemented Go interfaces", e.inputEvent as? MouseEvent, marker.highlighter.startOffset) { GoVisionQueries.isCurrent(project, editor, snapshot) }
                         }
                     }
                     override fun equals(other: Any?) = this === other
