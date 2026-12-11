@@ -10,6 +10,7 @@ object GoProductChecks {
         GoLibrarySyncChecks.main(emptyArray())
         GoHoverChecks.main(emptyArray())
         GoEditorParityChecks.main(emptyArray())
+        GoNewProjectChecks.main(emptyArray())
         GoTargetAndFileChecks.main(emptyArray())
         GoTemplateRegistrationChecks.main(emptyArray())
         val messages = mutableListOf<String>()

@@ -7,6 +7,8 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.command.CommandProcessor
 import com.intellij.openapi.command.undo.UndoManager
+import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.fileEditor.FileDocumentManager
@@ -20,6 +22,8 @@ import org.eclipse.lsp4j.CodeActionParams
 import org.eclipse.lsp4j.Diagnostic
 import org.eclipse.lsp4j.DiagnosticSeverity
 import java.util.concurrent.Semaphore
+import java.awt.event.FocusAdapter
+import java.awt.event.FocusEvent
 
 /** Conservative opt-in automatic removal. Diagnostics initiate the work; the
  * only mutation is a versioned, single-document gopls Delete import quick fix.
@@ -30,14 +34,21 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
     private val state = GoAutoImportState()
     private var applying = false
     private var running = false
-    private data class Candidate(val diagnostic: Diagnostic, val path: String, val stamp: Long, val end: Int)
+    private data class Candidate(val diagnostic: Diagnostic, val path: String, val stamp: Long, val end: Int, val retry: Int = 0)
     private var pending: Candidate? = null
     private val app get() = ApplicationManager.getApplication()
 
-    private fun active(project: Project): Boolean = !editor.isDisposed && !project.isDisposed &&
-        editor.contentComponent.isShowing && editor.contentComponent.isFocusOwner && editor.caretModel.caretCount == 1 &&
-        !editor.isViewer && document.isWritable &&
-        ProbeSettings.autoUnusedImports() && TrustedProjects.isProjectTrusted(project)
+    private fun eligible(project: Project): Boolean = !editor.isDisposed && !project.isDisposed &&
+        !editor.isViewer && document.isWritable && ProbeSettings.autoUnusedImports() && TrustedProjects.isProjectTrusted(project)
+    private fun active(project: Project): Boolean = eligible(project) && editor.contentComponent.isShowing &&
+        editor.contentComponent.isFocusOwner && editor.caretModel.caretCount == 1
+    private val focus = object : FocusAdapter() {
+        override fun focusGained(e: FocusEvent) { if (pending != null) schedule() }
+    }
+    init {
+        editor.contentComponent.addFocusListener(focus)
+        Disposer.register(parent, Disposable { editor.contentComponent.removeFocusListener(focus) })
+    }
 
     fun reset() {
         alarm.cancelAllRequests(); pending = null
@@ -63,7 +74,7 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
 
     fun offer(diagnostic: Diagnostic, message: String, stamp: Long, endOffset: Int) {
         val project = editor.project ?: return
-        if (!active(project) || document.modificationStamp != stamp || diagnostic.severity != DiagnosticSeverity.Error) return
+        if (!eligible(project) || document.modificationStamp != stamp || diagnostic.severity != DiagnosticSeverity.Error) return
         val code = diagnostic.code?.let { if (it.isLeft) it.left else null }
         val path = goUnusedImportPath(code, diagnostic.source, message)
         if (path == null) {
@@ -79,35 +90,54 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
         }
     }
 
-    private fun schedule() {
+    private fun schedule(delay: Int = 1000) {
         alarm.cancelAllRequests()
-        alarm.addRequest({ if (!running) start() }, 1000)
+        alarm.addRequest({ if (!running) start() }, delay)
+    }
+
+    private fun retry(candidate: Candidate, reason: String, started: Boolean) {
+        // Retry only transient failures of the same edit; a newer diagnostic/edit
+        // wins. Never retry an Undo, another compiler error, or a stale document.
+        LOG.debug("Auto import deletion deferred: $reason")
+        if (pending != null || candidate.retry >= 2 || document.modificationStamp != candidate.stamp) return
+        if (started && !state.retry(candidate.stamp)) return
+        if (!state.accepts(candidate.stamp, candidate.end)) return
+        pending = candidate.copy(retry = candidate.retry + 1)
+        val project = editor.project ?: return
+        if (active(project)) schedule(700)
     }
 
     private fun start() {
         val candidate = pending ?: return
-        pending = null
         val project = editor.project ?: return
         val file = FileDocumentManager.getInstance().getFile(document) ?: return
-        if (!active(project) || editor.selectionModel.hasSelection() || LookupManager.getActiveLookup(editor) != null ||
-            document.modificationStamp != candidate.stamp || !file.isValid || !file.isWritable ||
-            editor.caretModel.offset <= candidate.end || !FileDocumentManager.getInstance().isDocumentUnsaved(document) ||
-            !ReadAction.compute<Boolean, RuntimeException> { ProjectFileIndex.getInstance(project).isInContent(file) } ||
-            !state.begin(candidate.stamp, candidate.end)) return
+        if (!eligible(project) || document.modificationStamp != candidate.stamp || !file.isValid || !file.isWritable ||
+            !state.accepts(candidate.stamp, candidate.end)) { pending = null; return }
+        // Losing focus (including IDE autosave on window switch) must not consume
+        // an otherwise valid edit. Resume on focus, not by polling the editor.
+        if (!active(project)) return
+        pending = null
+        if (editor.selectionModel.hasSelection() || LookupManager.getActiveLookup(editor) != null ||
+            editor.caretModel.offset <= candidate.end) { retry(candidate, "editor busy", false); return }
+        if (!ReadAction.compute<Boolean, RuntimeException> { ProjectFileIndex.getInstance(project).isInContent(file) }) return
         val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
-            .singleOrNull { it.state.toString().equals("Running", true) } ?: return
+            .singleOrNull { it.state.toString().equals("Running", true) }
+        if (client == null) { retry(candidate, "server not ready", false); return }
         val version = client.getDocumentVersion(document)
+        if (!state.begin(candidate.stamp, candidate.end)) return
         val revision = project.getService(GoVisionRevision::class.java)
         val epoch = revision.value
         running = true
         app.executeOnPooledThread {
             var intention: LspIntentionAction? = null
+            var reason = "request not admitted"
             fun snapshotValid() = !project.isDisposed && !editor.isDisposed && document.modificationStamp == candidate.stamp &&
                 revision.value == epoch && client.state.toString().equals("Running", true) && client.getDocumentVersion(document) == version
             try {
                 if (permits.tryAcquire()) {
                     try {
                         if (snapshotValid()) {
+                            reason = "no matching versioned quick fix"
                             val id = client.getDocumentIdentifier(file)
                             val context = CodeActionContext(listOf(candidate.diagnostic)).apply { only = listOf("quickfix") }
                             val params = CodeActionParams(id, candidate.diagnostic.range, context)
@@ -131,28 +161,35 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                     } finally { permits.release() }
                 }
             } catch (_: com.intellij.openapi.progress.ProcessCanceledException) {
-                // No retry without another editor event.
+                reason = "request cancelled"
             } catch (_: Exception) {
-                // Fail closed; do not log source text, action data or credentials.
+                reason = "request failed"
             } finally {
                 app.invokeLater {
                     running = false
+                    if (editor.isDisposed || project.isDisposed) return@invokeLater
                     val fix = intention
-                    if (fix != null && active(project) && !editor.selectionModel.hasSelection() && LookupManager.getActiveLookup(editor) == null &&
+                    val canApply = fix != null && active(project) && !editor.selectionModel.hasSelection() && LookupManager.getActiveLookup(editor) == null &&
                         snapshotValid() && file.isValid && file.isWritable &&
                         editor.caretModel.offset > candidate.end && state.current(candidate.stamp) &&
-                        LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).any { it === client }) {
+                        LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).any { it === client }
+                    if (canApply && fix != null) {
                         CommandProcessor.getInstance().executeCommand(project, Runnable {
                             if (!snapshotValid() || !state.current(candidate.stamp) || !active(project)) return@Runnable
                             applying = true
                             try { fix.invoke(file) } finally { applying = false }
                         }, "Remove unused Go import", null, document)
+                    } else {
+                        retry(candidate, if (fix != null) "editor or project changed" else reason, true)
                     }
-                    if (pending != null && !editor.isDisposed && !project.isDisposed) schedule()
+                    if (pending != null && active(project)) schedule()
                 }
             }
         }
     }
 
-    private companion object { val permits = Semaphore(2, true) }
+    private companion object {
+        val permits = Semaphore(2, true)
+        val LOG = Logger.getInstance("openide.go.imports.auto")
+    }
 }

@@ -1,3 +1,11 @@
+## 0.2.0-dev.24 — Import recovery and native Go project creation (source candidate)
+
+- dev.23 user screenshots show an orphan parameter inlay after removing a call and a retained unused `fmt` import even after reopening; SDK is visible in External Libraries. Full dev.21–23 acceptance is not established.
+- G10: accept compiler unused-import wording variants; preserve pending eligible edits through autosave/focus changes; bounded retries for rejected or stale requests, no automatic edits on initial open, no weakening of versioned single-document Quick Fix/Undo checks. Category-only debug logging `openide.go.imports.auto`.
+- G09: one debounced native inlay pass recomputation after deleting a range containing inline inlays. Candidate mitigation, exact runtime cause unproven; no manual disposal of platform hints or server restart.
+- G02/G03/G11: extend existing Go module builder with installed executable selection, module path and optional sample, initialize go.mod, attach SDK and preserve existing manifests. Hide generic NewModule action only in dedicated Go projects when Java plugin is installed; delegate elsewhere. No new nested Go module wizard, no blanket prohibition of Java actions in other IDE dialogs.
+- Pure regression checks pass; exact SDK compilation and real wizard/editor acceptance pending. Build/Run/Test, debugger, navigation and Remote Tools unchanged.
+
 ## 0.2.0-dev.23 — Fresh Go project SDK attachment (hotfix candidate)
 
 - User reports that a clean project opened with automatic External Libraries refresh enabled lacks the SDK in External Libraries. Exact runtime root cause not yet established. Source audit: an otherwise valid effective GOROOT was discarded when dependency listing failed; startup could skip a late dedicated module model; URL-only root registration did not verify actual native roots.

@@ -191,3 +191,8 @@ Comparable branch `idea/263.7307.200`: [GotoDeclarationAction](https://github.co
 ### dev.20 editor parity API audit
 
 Target upstream `idea/263.7307.200`: `LspDiagnosticsSupport.createAnnotation` and `getMessage` expose the diagnostic, `LspClient.getDocumentVersion` permits matching a versioned edit, `LspIntentionAction(client, action).isAvailable()` / `invoke(VirtualFile)` provide native quick-fix execution. Use `textDocument/codeAction` with quickfix context; gopls compiler `UnusedImport` and targeted `Delete import` action, not whole-file organizeImports. EditorFactory document multicaster, VFS bulk events, ProjectFileIndex, CommandProcessor, UndoManager and LookupManager serve lifecycle/eligibility guards. Pure state and batch tests are not proof of exact SDK integration. No new public service or semantic backend.
+
+
+### dev.24 editor refresh / project creation
+
+Target upstream `idea/263.7307.200`: `DeclarativeInlayHintsPassFactory.scheduleRecompute(Editor, Project)` resets that editor's pass stamp and requests daemon recomputation (candidate mitigation for native LSP hints, not a proven runtime fix). `ModuleBuilder.modifySettingsStep(SettingsStep)` provides the validation/update callback; `SettingsStep` exposes native settings fields and `ModuleNameLocationSettings`. Generic `NewModule` action override uses `OverridingAction` and `ActionManagerImpl.getBaseAction`, isolated in optional Java-plugin descriptor. These contracts were source-checked; exact OpenIDE binary compatibility and native wizard wiring need CI/runtime validation.

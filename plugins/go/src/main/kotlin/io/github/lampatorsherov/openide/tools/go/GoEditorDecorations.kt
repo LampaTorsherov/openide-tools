@@ -2,6 +2,7 @@ package io.github.lampatorsherov.openide.tools.go
 
 import com.intellij.codeInsight.codeVision.CodeVisionEntry
 import com.intellij.codeInsight.codeVision.CodeVisionHost
+import com.intellij.codeInsight.hints.declarative.impl.DeclarativeInlayHintsPassFactory
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.AnActionEvent
@@ -68,7 +69,7 @@ class GoEditorDecorations : EditorFactoryListener {
             ApplicationManager.getApplication().invokeLater {
                 if (!project.isDisposed && document.modificationStamp == stamp) {
                     EditorFactory.getInstance().allEditors.filter { it.project === project && it.document === document &&
-                        !it.isDisposed && it.contentComponent.isFocusOwner }.forEach { editor ->
+                        !it.isDisposed }.forEach { editor ->
                         editor.getUserData(stateKey)?.offerImport(diagnostic, message, stamp, endOffset)
                     }
                 }
@@ -111,6 +112,8 @@ class GoEditorDecorations : EditorFactoryListener {
     }
     private class State(private val editor: Editor) : Disposable {
         private val alarm = Alarm(Alarm.ThreadToUse.SWING_THREAD, this)
+        private val inlayAlarm = Alarm(Alarm.ThreadToUse.SWING_THREAD, this)
+        private var inlayRefreshPending = false
         private val ctrlHover = GoCtrlHover(editor, this)
         private val autoImports = GoAutoImports(editor, this)
         fun resetAutoImports() = autoImports.reset()
@@ -149,7 +152,22 @@ class GoEditorDecorations : EditorFactoryListener {
             editor.contentComponent.addHierarchyListener(visibility)
             editor.scrollingModel.addVisibleAreaListener(scroll)
             editor.document.addDocumentListener(object : DocumentListener {
+                override fun beforeDocumentChange(event: DocumentEvent) {
+                    if (ApplicationManager.getApplication().isDispatchThread && active() && event.oldLength > 0 &&
+                        ProbeSettings.hintKeys.any(ProbeSettings::hintEnabled) &&
+                        editor.inlayModel.getInlineElementsInRange(event.offset, event.offset + event.oldLength).isNotEmpty()) {
+                        inlayRefreshPending = true
+                    }
+                }
                 override fun documentChanged(event: DocumentEvent) {
+                    if (ApplicationManager.getApplication().isDispatchThread && inlayRefreshPending) {
+                        inlayAlarm.cancelAllRequests()
+                        inlayAlarm.addRequest({
+                            inlayRefreshPending = false
+                            val project = editor.project
+                            if (active() && project != null) DeclarativeInlayHintsPassFactory.scheduleRecompute(editor, project)
+                        }, 700)
+                    }
                     autoImports.edited(event)
                     val app = ApplicationManager.getApplication()
                     app.invokeLater { if (!closed) changed(false) }
@@ -197,7 +215,7 @@ class GoEditorDecorations : EditorFactoryListener {
             previous?.hits?.forEach { it.range.dispose() }
         }
         fun changed(force: Boolean, discardTargets: Boolean = false) {
-            if (force) { ctrlHover.reset(); autoImports.reset() }
+            if (force) ctrlHover.reset()
             if (!active()) return
             val current = GoCodeVision.capture(editor)
             ctrlHover.projectChanged(current.revision)

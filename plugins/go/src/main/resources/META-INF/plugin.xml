@@ -6,6 +6,7 @@
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lsp</depends>
     <depends>com.intellij.platform.testRunner</depends>
+    <depends optional="true" config-file="go-java-actions.xml">com.intellij.java</depends>
     <extensions defaultExtensionNs="com.intellij.platform.lsp">
         <integrationProvider implementation="io.github.lampatorsherov.openide.tools.go.GoLspIntegrationProvider"/>
     </extensions>

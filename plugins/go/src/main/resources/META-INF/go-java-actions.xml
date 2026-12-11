@@ -1,0 +1,5 @@
+<idea-plugin>
+    <actions>
+        <action id="NewModule" class="io.github.lampatorsherov.openide.tools.go.GoNewModuleGuard" overrides="true"/>
+    </actions>
+</idea-plugin>

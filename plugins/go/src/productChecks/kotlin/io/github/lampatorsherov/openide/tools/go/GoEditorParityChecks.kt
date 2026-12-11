@@ -23,6 +23,9 @@ object GoEditorParityChecks {
 
         fun unused(message: String) = goUnusedImportPath("UnusedImport", "compiler", message)
         check(unused("\"fmt\" imported but not used") == "fmt")
+        check(unused("\"fmt\" imported and not used") == "fmt")
+        check(unused("\"example.org/dep\" imported as dep and not used") == "example.org/dep")
+        check(unused("\"fmt\" imported as _ and not used") == null)
         check(unused("\"example.org/dep\" imported but not used as dep") == "example.org/dep")
         check(unused("\"C\" imported but not used") == null)
         check(unused("\"fmt\" imported but not used as _") == null)
@@ -61,6 +64,15 @@ object GoEditorParityChecks {
         check(state.begin(22, 20))
         state.automaticEdit(23, 100, 2, 0)
         check(!state.accepts(23, 1)) // unexpected edit beyond origin disarms
+        state.userEdit(30, 100, true)
+        check(state.begin(30, 20) && state.retry(30) && state.begin(30, 20))
+        state.block(30)
+        check(!state.retry(30))
+        state.userEdit(31, 100, true)
+        check(!state.retry(30))
+        check(state.begin(31, 20))
+        state.userEdit(32, 100, false)
+        check(!state.retry(31) && !state.accepts(32, 20))
         println("Go editor parity checks PASS")
     }
 }

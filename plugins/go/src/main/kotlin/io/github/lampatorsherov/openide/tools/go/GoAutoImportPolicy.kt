@@ -4,13 +4,16 @@ package io.github.lampatorsherov.openide.tools.go
  * never infer unused packages from spelling or usages counters. */
 internal fun goUnusedImportPath(code: String?, source: String?, message: String): String? {
     if (source != "compiler" || code != "UnusedImport") return null
-    val match = Regex("^\"([^\"\\\\]+)\" imported but not used(?: as ([\\p{L}\\p{N}_]+))?$").matchEntire(message) ?: return null
-    return match.groupValues[1].takeIf { it != "C" && match.groupValues[2] != "_" }
+    // go/types uses "and not used" (alias before that phrase); some
+    // gopls/toolchain versions instead report "but not used" and a suffix alias.
+    val match = Regex("""^"([^"\\]+)" imported(?: as ([\p{L}\p{N}_]+|\.))? (?:and|but) not used(?: as ([\p{L}\p{N}_]+|\.))?$""").matchEntire(message) ?: return null
+    val aliases = match.groupValues.drop(2).filter { it.isNotEmpty() }
+    return match.groupValues[1].takeIf { it != "C" && "_" !in aliases && aliases.size <= 1 }
 }
 
 internal fun goDeleteImportAction(title: String, path: String): Boolean {
     if (path == "C") return false
-    val match = Regex("^Delete import: ([\\p{L}\\p{N}_.]*) \"([^\"\\\\]+)\"$").matchEntire(title) ?: return false
+    val match = Regex("""^Delete import: +(?:([\p{L}\p{N}_.]+) +)?"([^"\\]+)"$""").matchEntire(title) ?: return false
     return match.groupValues[1] != "_" && match.groupValues[2] == path
 }
 
@@ -39,6 +42,13 @@ internal class GoAutoImportState {
     fun begin(version: Long, endOffset: Int): Boolean {
         if (!accepts(version, endOffset)) return false
         attempted = true; remaining--
+        return true
+    }
+    /** Re-arm only the same unblocked edit, never a new document/undo. The
+     * bounded budget also limits failed requests, not just successful edits. */
+    fun retry(version: Long): Boolean {
+        if (!current(version) || remaining <= 0) return false
+        attempted = false
         return true
     }
     fun current(version: Long): Boolean = stamp == version && !blocked && attempted

@@ -3,6 +3,14 @@ package io.github.lampatorsherov.openide.tools.go
 import com.intellij.ide.impl.OpenProjectTask
 import com.intellij.ide.impl.toOpenProjectTask
 import com.intellij.ide.util.projectWizard.ModuleBuilder
+import com.intellij.ide.util.projectWizard.ModuleWizardStep
+import com.intellij.ide.util.projectWizard.SettingsStep
+import com.intellij.openapi.options.ConfigurationException
+import com.intellij.openapi.progress.ProgressManager
+import com.intellij.ui.components.JBTextField
+import com.intellij.ui.components.JBCheckBox
+import javax.swing.JComponent
+import javax.swing.JPanel
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.ReadAction
@@ -27,7 +35,6 @@ import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.openapi.roots.ProjectRootManager
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.projectImport.ProjectOpenProcessor
-import com.intellij.icons.AllIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.file.Files
@@ -61,25 +68,75 @@ class GoModuleType : ModuleType<GoModuleBuilder>(GO_MODULE) {
     override fun createModuleBuilder() = GoModuleBuilder()
     override fun getName() = "Go"
     override fun getDescription() = "Go project (Go modules and CGO)"
-    override fun getNodeIcon(isOpened: Boolean): Icon = AllIcons.Nodes.Module
+    override fun getNodeIcon(isOpened: Boolean): Icon = GoIcons.MODULE
     override fun isValidSdk(module: com.intellij.openapi.module.Module, sdk: Sdk?) = sdk?.sdkType is GoSdkType
 }
 
 class GoModuleBuilder : ModuleBuilder() {
+    private data class Prepared(val selection: String, val home: Path, val version: String, val manifest: String, val sample: Boolean)
+    private var prepared: Prepared? = null
+
     override fun getModuleType(): ModuleType<*> = ModuleTypeManager.getInstance().findByID(GO_MODULE)
+
+    override fun modifySettingsStep(settingsStep: SettingsStep): ModuleWizardStep {
+        val executable = JBTextField(32).apply { emptyText.text = "Inherit default Go executable" }
+        val modulePath = JBTextField(32).apply { emptyText.text = "Project name" }
+        val sample = JBCheckBox("Add sample code", true)
+        settingsStep.addSettingsField("Go executable:", executablePicker(executable, settingsStep.context.project))
+        settingsStep.addSettingsField("Module path:", modulePath)
+        settingsStep.addSettingsComponent(sample)
+        return object : ModuleWizardStep() {
+            override fun getComponent(): JComponent = JPanel()
+            override fun updateDataModel() = Unit
+            override fun validate(): Boolean {
+                prepared = null
+                if (!settingsStep.context.isCreatingNewProject) throw ConfigurationException("Create a separate Go project using File | New | Project.")
+                val name = settingsStep.moduleNameLocationSettings?.moduleName ?: settingsStep.context.projectName
+                val path = goNewModulePath(modulePath.text, name.orEmpty())
+                    ?: throw ConfigurationException("Enter a valid Go module path (for example example.org/myapp).")
+                val selection = executable.text.trim()
+                val effective = selection.ifBlank { ProbeSettings.goSelection() }
+                var home: Path? = null
+                var version: String? = null
+                val completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
+                    home = discoverSelectedGoSdkHome(effective)
+                    version = home?.let { SdkType.findInstance(GoSdkType::class.java).getVersionString(it.toString()) }
+                }, "Detect Go SDK", true, settingsStep.context.project)
+                if (!completed) return false
+                val root = home ?: throw ConfigurationException("Select an installed Go executable with a valid GOROOT.")
+                val sdkVersion = version ?: throw ConfigurationException("Cannot determine the installed Go SDK version.")
+                val manifest = goNewModuleManifest(path, sdkVersion)
+                    ?: throw ConfigurationException("Unsupported Go SDK version for module creation.")
+                prepared = Prepared(selection, root, sdkVersion, manifest, sample.isSelected)
+                return true
+            }
+        }
+    }
+
     override fun setupRootModel(model: ModifiableRootModel) {
-        doAddContentEntry(model)
+        val options = prepared ?: throw ConfigurationException("Go project settings have not been validated.")
         val project = model.module.project
-        val sdk = GoToolchain.goRoot(project)?.let { selectGoSdk(project, it) }
-        if (sdk != null) {
-            ProjectRootManager.getInstance(project).projectSdk = sdk
-            model.inheritSdk()
-        } else model.sdk = null
+        if (ModuleManager.getInstance(project).modules.any { ModuleType.get(it).id != GO_MODULE }) {
+            throw ConfigurationException("Go Tools does not create mixed JVM/Go projects.")
+        }
+        val root = doAddContentEntry(model)?.file ?: throw ConfigurationException("Cannot create the Go project directory.")
+        val sdk = selectGoSdk(project, options.home, options.version)
+        ProjectRootManager.getInstance(project).projectSdk = sdk
+        model.inheritSdk()
+        ProbeSettings.localProjectPut(project, "go", options.selection)
+        // Never overwrite an existing manifest or source. File creation uses
+        // the wizard's native write command; no Go process runs under the lock.
+        if (root.findChild("go.mod") == null && root.findChild("go.work") == null) {
+            root.createChildData(this, "go.mod").setBinaryContent(options.manifest.toByteArray(Charsets.UTF_8))
+            if (options.sample && root.children.none { !it.isDirectory && it.extension == "go" }) {
+                root.createChildData(this, "main.go").setBinaryContent(GO_PROJECT_SAMPLE.toByteArray(Charsets.UTF_8))
+            }
+        }
     }
 }
 
 /** No Java class roots, no download, no process execution during SDK registration. Call under write access. */
-private fun selectGoSdk(project: Project, root: Path): Sdk {
+private fun selectGoSdk(project: Project, root: Path, preparedVersion: String? = null): Sdk {
     val home = root.toString()
     val type = SdkType.findInstance(GoSdkType::class.java)
     val table = ProjectJdkTable.getInstance(project)
@@ -90,12 +147,12 @@ private fun selectGoSdk(project: Project, root: Path): Sdk {
         reconcileGoSdkSources(existingSdk, root)
         return existingSdk
     }
-    val name = type.suggestSdkName(null, home)
+    val name = preparedVersion?.let { "Go $it" } ?: type.suggestSdkName(null, home)
     val unique = generateSequence(1) { it + 1 }.map { if (it == 1) name else "$name ($it)" }.first { table.findJdk(it) == null }
     val sdk = table.createSdk(unique, type)
     val mod = sdk.sdkModificator
     mod.homePath = home
-    mod.versionString = type.getVersionString(home)
+    mod.versionString = preparedVersion ?: type.getVersionString(home)
     addGoSdkSources(mod, root)
     mod.commitChanges()
     table.addJdk(sdk)
