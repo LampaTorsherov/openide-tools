@@ -36,6 +36,7 @@
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoCommandType"/>
     </extensions>
     <actions>
+        <action id="GotoDeclaration" class="io.github.lampatorsherov.openide.tools.go.GoDeclarationOrUsages" overrides="true" text="Go to Declaration or Usages"/>
         <action id="OpenIDETools.GoRefreshLibraries" class="io.github.lampatorsherov.openide.tools.go.GoRefreshLibrariesAction" text="Refresh Go External Libraries" description="Resolve downloaded dependency sources using the configured Go environment">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>

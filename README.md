@@ -2,7 +2,7 @@
 
 Two independently installable plugins for open-source OpenIDE: Go Tools and Remote Tools. Go Tools targets a GoLand-like native editor, project and execution experience using gopls, the Go toolchain and Delve. Remote Tools targets real Linux projects through SSH and, subsequently, WSL.
 
-**Status: Go 0.2.0-dev.17 is a source candidate for acceptance fixes; dev.16 is the last runtime-tested working baseline (user report, see STATUS).** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
+**Status: Go 0.2.0-dev.18 is a navigation source candidate; dev.17 Ctrl-hover underlining and recovery of unused-symbol dimming after fixing errors are user-confirmed. See STATUS for scoped acceptance.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
 
 Read [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [API audit](docs/API_AUDIT.md), [status](docs/STATUS.md) and [acceptance](docs/SMOKE_TEST.md). Development instructions: [AGENTS.md](AGENTS.md).
 
@@ -29,3 +29,8 @@ Settings > Go > Project Go settings: choose a project-specific Go executable (em
 ## Go 0.2.0-dev.17 — acceptance fixes
 
 Default-on automatic dependency synchronization in trusted dedicated Go projects follows the configured Go environment; the machine-local off switch and manual Refresh remain. Tidy, Upgrade and Vendor are explicit actions; both vulnerability Code Lenses and automatic vulnerability analysis default off. No corporate vulnerability integration is implemented. Use native executable pickers and Ctrl+/ in go.mod/go.work. The Language Services widget shows a compact gopls version, not its Go build-info JSON. A Go-only Ctrl-hover display fallback confirms definitions through the existing gopls session before drawing the IDE hyperlink style; the platform still owns click navigation. Declaration-to-usages, custom keymaps, diagnostic range fixes and automatic import optimization remain open. See STATUS and SMOKE_TEST for limitations and acceptance.
+
+
+## Go 0.2.0-dev.18 — declaration navigation
+
+Ctrl-hover retains its server-confirmed underline and adds a brief, non-focusable definition popup from gopls hover content. The existing GotoDeclaration action is extended for Go source declarations: Ctrl+B or Ctrl+Click searches usages if gopls confirms that the symbol definition is at the current identifier; normal references fall back to platform navigation. Zero results show a hint, one navigates directly, multiple use the existing native chooser. No new shortcuts or semantic engine. Exact SDK compile and runtime acceptance are pending; full Show Usages tool integration, diagnostics range and automatic imports remain open.

@@ -52,3 +52,6 @@ Go 0.2.0-dev.15 candidate: `SdkModificator.addRoot`, `OrderRootType.SOURCES/CLAS
 
 
 Go 0.2.0-dev.16 candidate: project light service `GoLibrarySynchronizer`, `VirtualFileManager.VFS_CHANGES`/`BulkFileListener`, existing disposable `Alarm`, `Task.Backgroundable` and generation-checked native library updates. `LspDiagnosticsSupport.createAnnotation` optional coordinate-only trace delegates to platform; `LspCustomization` default Code Lens/commands support reused by gopls module settings. No new LSP transport, semantic engine or navigation handler. See API_AUDIT and STATUS for verification boundaries.
+
+
+Go 0.2.0-dev.18 navigation candidate: `GotoDeclarationAction` subclass registered for the existing action ID, Go-only self-definition branching via same-session `definition` and `references`, native chooser/OpenFileDescriptor and HintManager; existing Ctrl-hover display adapter adds `hover` and a non-focusable JBPopup. Exact SDK and keymap/runtime gates remain.

@@ -1,0 +1,102 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import com.intellij.codeInsight.hint.HintManager
+import com.intellij.codeInsight.navigation.actions.GotoDeclarationAction
+import com.intellij.openapi.actionSystem.ActionPlaces
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
+import com.intellij.openapi.progress.ProgressIndicator
+import com.intellij.openapi.progress.ProcessCanceledException
+import com.intellij.openapi.progress.Task
+import com.intellij.openapi.util.Key
+import com.intellij.platform.lsp.api.LspClientManager
+import com.intellij.ui.awt.RelativePoint
+import org.eclipse.lsp4j.DefinitionParams
+import org.eclipse.lsp4j.Position
+import org.eclipse.lsp4j.ReferenceContext
+import org.eclipse.lsp4j.ReferenceParams
+import java.awt.event.MouseEvent
+
+/** Narrow override of the existing action ID: no new keymap or mouse listener.
+ * Delegate non-Go and normal references to the original platform implementation.
+ * Only a server-confirmed self-definition takes the references branch. */
+class GoDeclarationOrUsages : GotoDeclarationAction() {
+    private fun native(e: AnActionEvent) = super.actionPerformed(e)
+
+    override fun actionPerformed(e: AnActionEvent) {
+        val project = e.project ?: return native(e)
+        val editor = e.getData(CommonDataKeys.EDITOR) ?: return native(e)
+        val doc = editor.document
+        val file = FileDocumentManager.getInstance().getFile(doc) ?: return native(e)
+        if (file.extension != "go" || editor.isDisposed || project.isDisposed) return native(e)
+        val ticket = (editor.getUserData(requestKey) ?: 0L) + 1
+        editor.putUserData(requestKey, ticket)
+        val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
+            .singleOrNull { it.state.toString().equals("Running", true) } ?: return native(e)
+        val mouse = (e.inputEvent as? MouseEvent)?.takeIf { e.place == ActionPlaces.MOUSE_SHORTCUT }
+        val caret = editor.caretModel.offset
+        val offset = if (mouse != null) editor.logicalPositionToOffset(
+            editor.xyToLogicalPosition(RelativePoint(mouse).getPoint(editor.contentComponent))) else caret
+        // Keyboard navigation also works with the caret just after an identifier.
+        val span = goHoverSpan(doc.charsSequence, offset)
+            ?: (if (mouse == null) goHoverSpan(doc.charsSequence, offset - 1)?.takeIf { it.end == offset } else null)
+            ?: return native(e)
+        val line = doc.getLineNumber(span.start)
+        val pos = Position(line, span.start - doc.getLineStartOffset(line))
+        val query = GoNavigationPosition(pos.line, pos.character)
+        val stamp = doc.modificationStamp
+        val hadFocus = editor.contentComponent.isFocusOwner
+        val name = doc.charsSequence.subSequence(span.start, span.end).toString()
+        fun live() = !project.isDisposed && !editor.isDisposed && file.isValid && editor.contentComponent.isShowing &&
+            doc.modificationStamp == stamp && editor.caretModel.offset == caret && editor.getUserData(requestKey) == ticket &&
+            (!hadFocus || editor.contentComponent.isFocusOwner)
+        fun sameSession() = client.state.toString().equals("Running", true) &&
+            LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).any { it === client }
+        object : Task.Backgroundable(project, "Go declaration or usages", true) {
+            private var declaration = false
+            private var targets: List<GoVisionQueries.Target>? = null
+            override fun run(indicator: ProgressIndicator) {
+                if (project.isDisposed || doc.modificationStamp != stamp || !sameSession()) return
+                val id = client.getDocumentIdentifier(file)
+                val definitions = client.sendRequestSync(2500) { it.textDocumentService.definition(DefinitionParams(id, pos)) }
+                indicator.checkCanceled()
+                fun self(uri: String, start: Position): Boolean = isGoDeclarationPosition(
+                    uri == id.uri || client.descriptor.findFileByUri(uri) == file,
+                    query, GoNavigationPosition(start.line, start.character))
+                declaration = definitions?.let { result ->
+                    if (result.isLeft) result.left.size == 1 && result.left.any { self(it.uri, it.range.start) }
+                    else result.right.size == 1 && result.right.any { self(it.targetUri, it.targetSelectionRange.start) }
+                } == true
+                if (!declaration || doc.modificationStamp != stamp || project.isDisposed) return
+                val refs = client.sendRequestSync(5000) { it.textDocumentService.references(ReferenceParams(id, pos, ReferenceContext(false))) }
+                indicator.checkCanceled()
+                targets = refs?.filterNot { self(it.uri, it.range.start) }
+                    ?.distinctBy { Triple(client.descriptor.findFileByUri(it.uri)?.url ?: it.uri, it.range.start.line, it.range.start.character) }
+                    ?.map { GoVisionQueries.Target(it.uri, it.range.start.line, it.range.start.character) }
+            }
+            override fun onSuccess() {
+                if (!live()) return
+                if (!sameSession() || !declaration) { native(e); return }
+                val usages = targets
+                when {
+                    usages == null -> HintManager.getInstance().showErrorHint(editor, "Go usages unavailable")
+                    usages.isEmpty() -> HintManager.getInstance().showInformationHint(editor, "No usages found")
+                    usages.size == 1 -> {
+                        val target = usages.single()
+                        val targetFile = client.descriptor.findFileByUri(target.uri)
+                        if (targetFile?.isValid == true) OpenFileDescriptor(project, targetFile, target.line, target.column).navigate(true)
+                        else HintManager.getInstance().showErrorHint(editor, "Go usage source unavailable")
+                    }
+                    else -> GoVisionQueries.showTargets(project, editor, client, usages, "Usages of $name (${usages.size})", mouse, span.start)
+                }
+            }
+            override fun onThrowable(error: Throwable) {
+                if (error is ProcessCanceledException || !live()) return
+                if (declaration) HintManager.getInstance().showErrorHint(editor, "Go usages unavailable") else native(e)
+            }
+        }.queue()
+    }
+    private companion object { val requestKey = Key.create<Long>("openide.go.navigation.request") }
+}

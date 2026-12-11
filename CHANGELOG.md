@@ -1,3 +1,10 @@
+## 0.2.0-dev.18 — Declaration navigation (source candidate)
+
+- dev.17 user confirmed Ctrl-hover checks and observed that unused private-symbol dimming recovers when compile errors are fixed; no independent unused analysis or diagnostic color change.
+- Extend the existing Go-only Ctrl-hover adapter with a bounded brief definition from same-session `textDocument/hover` after successful definition resolution. Publish underline before requesting hover; dismiss the non-focusable popup on existing invalidation events. No full-documentation or network changes.
+- Extend native `GotoDeclaration` action for Go source only using server-confirmed self-definition, then `textDocument/references` with `includeDeclaration=false`. Distinguish zero/one/many and unavailable results; use existing native chooser and OpenFileDescriptor. Delegate non-Go and normal definition cases to the platform implementation. No new keymap. Exact platform action registration, event dispatch and compatibility must pass CI/runtime.
+- Independent display/position checks passed. G05 diagnostic ranges, G10 imports and other backlog items are unchanged.
+
 ## 0.2.0-dev.17 — Acceptance fixes (source candidate)
 
 - Default-on automatic library refresh in trusted Go projects; preserve explicit off and manual Refresh. Disable default `run_govulncheck` lens, keep automatic vulnerability analysis and `vulncheck` lens off. No network environment override or corporate database implementation.
