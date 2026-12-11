@@ -49,6 +49,11 @@ object GoLibrarySyncChecks {
             check(!isGoLibrarySyncPath(root.resolve(name), roots)) { name }
         }
         check(!isGoLibrarySyncPath(root.resolveSibling("project-other").resolve("go.mod"), roots))
+        for (command in listOf("tidy", "vendor", "upgrade_dependency", "add_dependency", "remove_dependency", "go_get_package", "go_get_module", "update_go_sum"))
+            check(goCommandChangesLibraries("gopls.$command"))
+        check(!goCommandChangesLibraries("gopls.check_upgrades"))
+        check(!goCommandChangesLibraries("gopls.run_govulncheck"))
+        check(!goCommandChangesLibraries("other.tidy"))
         println("Go library sync scheduling and event filters PASS")
     }
 }

@@ -25,3 +25,30 @@ internal fun goBriefDefinition(value: String): String? {
     if (safe.size > 8) result.add("…")
     return result.joinToString("\n")
 }
+
+/** A self-definition is not required for a bodyless function: gopls can return
+ * a non-Go implementation, or no location at all. Only a server symbol's
+ * exact identifier selection is accepted as an alternative. */
+internal fun goNeedsFunctionDeclarationFallback(hasDefinition: Boolean, nonGoTarget: Boolean): Boolean =
+    !hasDefinition || nonGoTarget
+
+internal fun goDefinitionHtml(text: String): String = "<html><code>" + buildString {
+    for (c in text) append(when (c) {
+        '&' -> "&amp;"; '<' -> "&lt;"; '>' -> "&gt;"; '"' -> "&quot;"
+        ' ' -> "&nbsp;"; '\n' -> "<br>"; else -> c.toString()
+    })
+} + "</code></html>"
+
+/** Shortcut masks may use legacy or extended AWT keyboard bits. Ignore mouse buttons. */
+@Suppress("DEPRECATION")
+internal fun goNavigationModifiers(mask: Int): Int {
+    var result = 0
+    for ((old, extended) in listOf(
+        java.awt.event.InputEvent.CTRL_MASK to java.awt.event.InputEvent.CTRL_DOWN_MASK,
+        java.awt.event.InputEvent.META_MASK to java.awt.event.InputEvent.META_DOWN_MASK,
+        java.awt.event.InputEvent.SHIFT_MASK to java.awt.event.InputEvent.SHIFT_DOWN_MASK,
+        java.awt.event.InputEvent.ALT_MASK to java.awt.event.InputEvent.ALT_DOWN_MASK,
+        java.awt.event.InputEvent.ALT_GRAPH_MASK to java.awt.event.InputEvent.ALT_GRAPH_DOWN_MASK
+    )) if (mask and (old or extended) != 0) result = result or extended
+    return result
+}

@@ -4,6 +4,7 @@ import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.module.ModuleType
 import com.intellij.openapi.util.Key
@@ -31,6 +32,10 @@ import com.intellij.openapi.roots.OrderRootType
 import com.intellij.openapi.roots.ProjectRootManager
 import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.WorkspaceFolder
+import com.intellij.platform.lsp.api.customization.LspCommandsSupport
+import com.intellij.platform.lsp.api.customization.LspOptimizeImportsSupport
+import org.eclipse.lsp4j.Command
+import org.eclipse.lsp4j.ExecuteCommandParams
 import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspFormattingCustomizer
 import com.intellij.platform.lsp.api.customization.LspFormattingSupport
@@ -195,6 +200,47 @@ internal class GoLspDescriptor private constructor(project: Project, private val
     }
 
     override val lspCustomization: LspCustomization = object : LspCustomization() {
+        override val commandsCustomizer = object : LspCommandsSupport() {
+            override fun executeCommand(lspClient: LspClient, contextFile: VirtualFile, command: Command) {
+                if (!goCommandChangesLibraries(command.command)) {
+                    super.executeCommand(lspClient, contextFile, command)
+                    return
+                }
+                // gopls edits open manifests through WorkspaceEdit; Go CLI reads disk.
+                // Save only previously clean module documents for explicit go.mod actions.
+                val documents = FileDocumentManager.getInstance()
+                val cleanManifests = if (contextFile.name == "go.mod") {
+                    listOfNotNull(contextFile, contextFile.parent?.findChild("go.sum"))
+                        .mapNotNull(documents::getCachedDocument)
+                        .filterNot(documents::isDocumentUnsaved)
+                } else emptyList()
+                // Preserve the platform's request dispatch and arguments. Attach
+                // a completion hook to the same future, not a second invocation.
+                lspClient.sendNotification { server ->
+                    server.workspaceService.executeCommand(ExecuteCommandParams(command.command, command.arguments))
+                        .whenComplete { _, error ->
+                            if (error == null) ApplicationManager.getApplication().invokeLater {
+                                if (!project.isDisposed && TrustedProjects.isProjectTrusted(project) && ProbeSettings.autoLibraries(project)) {
+                                    if (LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).any { it === lspClient }) {
+                                        for (document in cleanManifests) {
+                                            if (documents.getFile(document)?.isValid == true && documents.isDocumentUnsaved(document))
+                                                documents.saveDocument(document)
+                                        }
+                                    }
+                                    project.getService(GoLibrarySynchronizer::class.java).request(false)
+                                }
+                            }
+                        }
+                }
+            }
+        }
+        override val optimizeImportsCustomizer = object : LspOptimizeImportsSupport() {
+            override fun shouldOptimizeImportsInThisFileExclusivelyByServer(
+                lspClient: LspClient, file: VirtualFile, ideCanOptimizeImportsInThisFileItself: Boolean
+            ): Boolean = super.shouldOptimizeImportsInThisFileExclusivelyByServer(
+                lspClient, file, if (file.extension == "go") false else ideCanOptimizeImportsInThisFileItself
+            )
+        }
         override val inheritanceMarkersCustomizer = object : LspInheritanceMarkersSupport() {
             override fun shouldAskServerForMarkers(file: VirtualFile) = false
             override fun isMethodLikeSymbol(kind: SymbolKind) = false

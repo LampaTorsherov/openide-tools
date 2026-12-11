@@ -109,6 +109,7 @@ internal object GoVisionQueries {
         val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
             .singleOrNull { it.state.toString().equals("Running", true) } ?: return empty()
         val document = editor.document
+        val builtinSource = isGoBuiltinSource(project, file)
         val identifier = client.getDocumentIdentifier(file)
         val symbols = client.sendRequestSync(500) { it.textDocumentService.documentSymbol(DocumentSymbolParams(identifier)) } ?: return empty()
         val positions = ArrayList<Declaration>()
@@ -146,6 +147,7 @@ internal object GoVisionQueries {
                 val remaining = ((deadline - System.nanoTime()) / 1_000_000).coerceAtMost(400).toInt()
                 if (remaining <= 0) break
                 val targets = if (kind == GoLensKind.USAGES) {
+                    if (builtinSource) continue
                     val refs = client.sendRequestSync(remaining) { it.textDocumentService.references(ReferenceParams(identifier, pos, ReferenceContext(false))) } ?: continue
                     refs.map { Target(it.uri, it.range.start.line, it.range.start.character) }.distinct()
                 } else {

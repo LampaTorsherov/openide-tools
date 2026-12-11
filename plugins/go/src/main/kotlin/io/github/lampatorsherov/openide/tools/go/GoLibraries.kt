@@ -7,6 +7,9 @@ import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.vfs.newvfs.events.VFileMoveEvent
+import com.intellij.openapi.vfs.newvfs.events.VFilePropertyChangeEvent
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
@@ -32,6 +35,7 @@ import java.util.concurrent.TimeUnit
 internal const val GO_LIBRARY_PREFIX = "[Go Tools] "
 private const val MAX_OUTPUT = 32L * 1024 * 1024
 private const val SYNC_DELAY_MS = 850
+private val SYNC_LOG = Logger.getInstance("openide.go.libraries.sync")
 
 /** Explicit refresh is always available, even when automatic tool execution is disabled. */
 class GoRefreshLibrariesAction : AnAction() {
@@ -71,7 +75,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     init {
         project.messageBus.connect(this).subscribe(VirtualFileManager.VFS_CHANGES, object : BulkFileListener {
             // Before catches the old path of a renamed/moved manifest; after catches the new one.
-            override fun before(events: List<VFileEvent>) = changed(events)
+            override fun before(events: List<VFileEvent>) = changed(events.filter { it is VFileMoveEvent || it is VFilePropertyChangeEvent && it.propertyName == "name" })
             override fun after(events: List<VFileEvent>) = changed(events)
         })
     }
@@ -86,6 +90,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         if (!app.isDispatchThread) { app.invokeLater { request(explicit) }; return }
         if (!eligible() || (!explicit && !ProbeSettings.autoLibraries(project))) return
         state.request(explicit)
+        SYNC_LOG.debug("Library refresh queued")
         currentTicket = null
         indicator?.cancel()
         schedule()
@@ -122,7 +127,9 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                     progress.checkCanceled()
                     val go = GoToolchain.resolve("go", selection) ?: throw GoQueryFailure("Go executable not found. Check the selected SDK.")
                     val env = GoToolchain.environment(settings, selection)
+                    val start = System.nanoTime()
                     snapshot = queryGoLibraries(go, dir, env, settings, progress)
+                    SYNC_LOG.debug("Library query completed in ${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)} ms")
                 } catch (e: ProcessCanceledException) { throw e }
                 catch (e: Exception) {
                     progress.checkCanceled()
@@ -139,10 +146,12 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                     lastFailure = failure
                     return
                 }
+                val applyStart = System.nanoTime()
                 val changed = WriteAction.compute<Boolean, RuntimeException> {
                     result.sdkHome?.let { attachGoSdk(project, it) }
                     applyGoLibraries(project, result.roots)
                 }
+                SYNC_LOG.debug("Library model applied in ${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - applyStart)} ms; changed=$changed")
                 watch = setOf(dir) + result.watch
                 lastFailure = null
                 // Compare actual routing roots even if only the effective GOROOT changed.

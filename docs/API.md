@@ -55,3 +55,6 @@ Go 0.2.0-dev.16 candidate: project light service `GoLibrarySynchronizer`, `Virtu
 
 
 Go 0.2.0-dev.18 navigation candidate: `GotoDeclarationAction` subclass registered for the existing action ID, Go-only self-definition branching via same-session `definition` and `references`, native chooser/OpenFileDescriptor and HintManager; existing Ctrl-hover display adapter adds `hover` and a non-focusable JBPopup. Exact SDK and keymap/runtime gates remain.
+
+
+Go 0.2.0-dev.19 candidate: upstream 263 `LspCommandsSupport.executeCommand(LspClient, VirtualFile, Command)` attaches completion to the existing LSP command future; `LspOptimizeImportsSupport.shouldOptimizeImportsInThisFileExclusivelyByServer` preserves server capability check. Active `Keymap.getShortcuts` supplies modifier+single-click navigation gestures. Existing documentSymbol protocol provides exact function/method selection for fallback, and native padded `JBLabel` renders escaped compact signatures. SDK compile and runtime integration remain unverified.

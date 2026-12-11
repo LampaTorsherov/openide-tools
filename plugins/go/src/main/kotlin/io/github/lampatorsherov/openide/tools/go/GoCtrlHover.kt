@@ -2,13 +2,15 @@ package io.github.lampatorsherov.openide.tools.go
 
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.colors.EditorColors
 import com.intellij.openapi.editor.colors.EditorFontType
 import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.ui.awt.RelativePoint
-import com.intellij.ui.components.JBTextArea
+import com.intellij.ui.components.JBLabel
+import com.intellij.util.ui.JBUI
 import com.intellij.openapi.editor.event.*
 import com.intellij.openapi.editor.markup.HighlighterLayer
 import com.intellij.openapi.editor.markup.HighlighterTargetArea
@@ -16,7 +18,8 @@ import com.intellij.openapi.editor.markup.RangeHighlighter
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.util.Disposer
-import com.intellij.openapi.util.SystemInfo
+import com.intellij.openapi.keymap.KeymapManager
+import com.intellij.openapi.actionSystem.MouseShortcut
 import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.util.Alarm
@@ -37,8 +40,6 @@ internal class GoCtrlHover(private val editor: Editor, parent: Disposable) : Dis
     private val alarm = Alarm(Alarm.ThreadToUse.SWING_THREAD, this)
     private val doc = editor.document
     private val component = editor.contentComponent
-    private val modifier = if (SystemInfo.isMac) InputEvent.META_DOWN_MASK else InputEvent.CTRL_DOWN_MASK
-    private val modifierKey = if (SystemInfo.isMac) KeyEvent.VK_META else KeyEvent.VK_CONTROL
     private var offset = -1
     private var held = false
     private var closed = false
@@ -63,14 +64,14 @@ internal class GoCtrlHover(private val editor: Editor, parent: Disposable) : Dis
     }
     private val keys = object : KeyAdapter() {
         override fun keyPressed(e: KeyEvent) {
-            if (e.keyCode == modifierKey || e.keyCode in listOf(KeyEvent.VK_ALT, KeyEvent.VK_SHIFT, KeyEvent.VK_META, KeyEvent.VK_CONTROL)) {
+            if (modifierMask(e.keyCode) != 0) {
                 held = matches(e.modifiersEx); update()
             }
         }
         override fun keyReleased(e: KeyEvent) {
-            if (e.keyCode == modifierKey) { held = false; update() }
-            else if (e.keyCode in listOf(KeyEvent.VK_ALT, KeyEvent.VK_SHIFT, KeyEvent.VK_META, KeyEvent.VK_CONTROL)) {
-                held = matches(e.modifiersEx); update()
+            val released = modifierMask(e.keyCode)
+            if (released != 0) {
+                held = matches(e.modifiersEx and released.inv()); update()
             }
         }
     }
@@ -89,7 +90,22 @@ internal class GoCtrlHover(private val editor: Editor, parent: Disposable) : Dis
             }
         }, this)
     }
-    private fun matches(mask: Int) = mask and (InputEvent.CTRL_DOWN_MASK or InputEvent.META_DOWN_MASK or InputEvent.SHIFT_DOWN_MASK or InputEvent.ALT_DOWN_MASK or InputEvent.ALT_GRAPH_DOWN_MASK) == modifier
+    private fun modifierMask(key: Int) = when (key) {
+        KeyEvent.VK_CONTROL -> InputEvent.CTRL_DOWN_MASK
+        KeyEvent.VK_META -> InputEvent.META_DOWN_MASK
+        KeyEvent.VK_SHIFT -> InputEvent.SHIFT_DOWN_MASK
+        KeyEvent.VK_ALT -> InputEvent.ALT_DOWN_MASK
+        KeyEvent.VK_ALT_GRAPH -> InputEvent.ALT_GRAPH_DOWN_MASK
+        else -> 0
+    }
+    private fun matches(mask: Int): Boolean {
+        val modifiers = goNavigationModifiers(mask)
+        if (modifiers == 0) return false
+        return KeymapManager.getInstance().activeKeymap.getShortcuts("GotoDeclaration")
+            .filterIsInstance<MouseShortcut>().any {
+                it.button in 1..3 && it.clickCount == 1 && goNavigationModifiers(it.modifiers) == modifiers
+            }
+    }
     private fun clear() {
         val popup = definitionPopup
         definitionPopup = null
@@ -103,10 +119,12 @@ internal class GoCtrlHover(private val editor: Editor, parent: Disposable) : Dis
             LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).any { it === client }
     }
     private fun showDefinition(request: Request, text: String) {
-        val area = JBTextArea(text).apply {
-            isEditable = false
+        // Native label/popup colors and padding; no text-area chrome or raw HTML
+        // from the server. Keep the compact signature distinct from full docs.
+        val area = JBLabel(goDefinitionHtml(text)).apply {
             isFocusable = false
             font = editor.colorsScheme.getFont(EditorFontType.PLAIN)
+            border = JBUI.Borders.empty(8, 12)
         }
         val popup = JBPopupFactory.getInstance().createComponentPopupBuilder(area, null)
             // The editor's own mouse/focus listeners cancel this hint. Do not
@@ -149,7 +167,9 @@ internal class GoCtrlHover(private val editor: Editor, parent: Disposable) : Dis
                                 val id = runningClient.getDocumentIdentifier(file)
                                 val result = runningClient.sendRequestSync(1200) { it.textDocumentService.definition(DefinitionParams(id, request.position)) }
                                 val navigable = result?.let { if (it.isLeft) it.left.isNotEmpty() else it.right.isNotEmpty() } == true
-                                if (navigable && generation == request.generation) {
+                                val declaration = if (!navigable && generation == request.generation)
+                                    goFunctionSymbolAt(runningClient, file, request.position, 800) else null
+                                if ((navigable || declaration != null) && generation == request.generation) {
                                     // Publish the already-confirmed underline before requesting hover.
                                     app.invokeLater {
                                         if (valid(request, runningClient)) {
@@ -169,7 +189,18 @@ internal class GoCtrlHover(private val editor: Editor, parent: Disposable) : Dis
                                                 }
                                         }
                                     }
-                                    val brief = value?.let(::goBriefDefinition)
+                                    val brief = value?.let(::goBriefDefinition) ?: declaration?.let { symbol ->
+                                        // For the SDK documentation pseudo-package, the
+                                        // server-confirmed source declaration itself is a
+                                        // useful presentation even when hover is unavailable.
+                                        val source = if (isGoBuiltinSource(project, file)) ReadAction.compute<String?, RuntimeException> {
+                                            val line = symbol.selectionRange.start.line
+                                            if (doc.modificationStamp != request.stamp || line !in 0 until doc.lineCount) null
+                                            else doc.charsSequence.subSequence(doc.getLineStartOffset(line),
+                                                minOf(doc.getLineEndOffset(line), doc.getLineStartOffset(line) + 512)).toString()
+                                        } else null
+                                        source?.let(::goBriefDefinition) ?: symbol.detail?.let(::goBriefDefinition)
+                                    }
                                     if (brief != null) app.invokeLater {
                                         if (valid(request, runningClient)) showDefinition(request, brief)
                                     }

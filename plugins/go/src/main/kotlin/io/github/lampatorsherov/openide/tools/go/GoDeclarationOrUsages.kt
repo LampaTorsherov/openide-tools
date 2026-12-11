@@ -56,6 +56,7 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
             LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).any { it === client }
         object : Task.Backgroundable(project, "Go declaration or usages", true) {
             private var declaration = false
+            private var builtin = false
             private var targets: List<GoVisionQueries.Target>? = null
             override fun run(indicator: ProgressIndicator) {
                 if (project.isDisposed || doc.modificationStamp != stamp || !sameSession()) return
@@ -69,7 +70,20 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
                     if (result.isLeft) result.left.size == 1 && result.left.any { self(it.uri, it.range.start) }
                     else result.right.size == 1 && result.right.any { self(it.targetUri, it.targetSelectionRange.start) }
                 } == true
+                val hasDefinition = definitions?.let { if (it.isLeft) it.left.isNotEmpty() else it.right.isNotEmpty() } == true
+                val nonGoTarget = definitions?.let { result ->
+                    if (result.isLeft) result.left.any { !it.uri.endsWith(".go", true) }
+                    else result.right.any { !it.targetUri.endsWith(".go", true) }
+                } == true
+                builtin = isGoBuiltinSource(project, file)
+                if (!declaration && (builtin || goNeedsFunctionDeclarationFallback(hasDefinition, nonGoTarget)) && doc.modificationStamp == stamp) {
+                    declaration = goFunctionSymbolAt(client, file, pos, 1200) != null
+                }
+                indicator.checkCanceled()
                 if (!declaration || doc.modificationStamp != stamp || project.isDisposed) return
+                // gopls does not support universe references. Do not query the
+                // documentation pseudo-package as if it represented actual usages.
+                if (builtin) return
                 val refs = client.sendRequestSync(5000) { it.textDocumentService.references(ReferenceParams(id, pos, ReferenceContext(false))) }
                 indicator.checkCanceled()
                 targets = refs?.filterNot { self(it.uri, it.range.start) }
@@ -81,6 +95,7 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
                 if (!sameSession() || !declaration) { native(e); return }
                 val usages = targets
                 when {
+                    builtin && usages.isNullOrEmpty() -> HintManager.getInstance().showInformationHint(editor, "Built-in usages are not supported by gopls")
                     usages == null -> HintManager.getInstance().showErrorHint(editor, "Go usages unavailable")
                     usages.isEmpty() -> HintManager.getInstance().showInformationHint(editor, "No usages found")
                     usages.size == 1 -> {

@@ -1,3 +1,11 @@
+## 0.2.0-dev.19 — Navigation edge cases and module refresh (source candidate)
+
+- dev.18 runtime navigation acceptance: 35 PASS, 1 SKIP, 0 FAIL; compact popup styling remains an issue. dev.17 feedback: slow library removal after Tidy.
+- G01: schedule coalesced library refresh after successful module-changing LSP command response; save previously clean cached go.mod/go.sum documents for explicit go.mod actions before the disk-based query; retain VFS fallback and automatic-refresh off switch. Timing-only debug category `openide.go.libraries.sync`; no source/path/credential logging.
+- G04: exact function/method selection from documentSymbol when definition is missing or targets non-Go implementation, with explicit builtin reference limitation and no misleading builtin zero counts. Compact escaped native label, active single-click mouse modifiers; no second navigation action.
+- G10: explicitly prefer supported server organizeImports for Go source through native implicit/explicit optimization actions. On-the-fly trigger still open. G05 unchanged; no diagnostic range guess. Full native Show Usages/hover renderer parity remains open.
+- Exact SDK CI and runtime acceptance pending. Build/Run/Test, debugger, Remote and network policy unchanged.
+
 ## 0.2.0-dev.18 — Declaration navigation (source candidate)
 
 - dev.17 user confirmed Ctrl-hover checks and observed that unused private-symbol dimming recovers when compile errors are fixed; no independent unused analysis or diagnostic color change.

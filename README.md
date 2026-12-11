@@ -2,7 +2,7 @@
 
 Two independently installable plugins for open-source OpenIDE: Go Tools and Remote Tools. Go Tools targets a GoLand-like native editor, project and execution experience using gopls, the Go toolchain and Delve. Remote Tools targets real Linux projects through SSH and, subsequently, WSL.
 
-**Status: Go 0.2.0-dev.18 is a navigation source candidate; dev.17 Ctrl-hover underlining and recovery of unused-symbol dimming after fixing errors are user-confirmed. See STATUS for scoped acceptance.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
+**Status: Go 0.2.0-dev.19 is a source candidate; dev.18 navigation accepted (35 PASS, 1 SKIP, 0 FAIL). See STATUS for scoped acceptance and remaining parity work.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
 
 Read [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [API audit](docs/API_AUDIT.md), [status](docs/STATUS.md) and [acceptance](docs/SMOKE_TEST.md). Development instructions: [AGENTS.md](AGENTS.md).
 
@@ -34,3 +34,8 @@ Default-on automatic dependency synchronization in trusted dedicated Go projects
 ## Go 0.2.0-dev.18 — declaration navigation
 
 Ctrl-hover retains its server-confirmed underline and adds a brief, non-focusable definition popup from gopls hover content. The existing GotoDeclaration action is extended for Go source declarations: Ctrl+B or Ctrl+Click searches usages if gopls confirms that the symbol definition is at the current identifier; normal references fall back to platform navigation. Zero results show a hint, one navigates directly, multiple use the existing native chooser. No new shortcuts or semantic engine. Exact SDK compile and runtime acceptance are pending; full Show Usages tool integration, diagnostics range and automatic imports remain open.
+
+
+## Go 0.2.0-dev.19 — navigation edge cases and dependency action refresh
+
+For declarations without a self-definition response, Go navigation can use the exact function/method identifier selection returned by gopls document symbols. Built-in universe usages are not supported by gopls: the SDK `builtin.go` documentation file no longer shows misleading zero usage counts. Compact hover uses a native padded label and the active navigation mouse keymap; full documentation and native Show Usages parity remain open. Explicit module maintenance commands now schedule the existing library synchronizer on successful response, in addition to normal VFS events; clean open go.mod/go.sum documents affected by a go.mod action are saved before the query. Existing automatic refresh and Go network policy are unchanged. Native Optimize Imports uses gopls for Go source when supported, including platform save/commit triggers if enabled. On-the-fly imports and diagnostic range fixes remain open. See STATUS and SMOKE_TEST for verification limits.

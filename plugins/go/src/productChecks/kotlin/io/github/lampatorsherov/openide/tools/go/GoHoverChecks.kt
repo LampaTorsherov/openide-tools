@@ -28,6 +28,15 @@ object GoHoverChecks {
         check(goBriefDefinition("abc\u0000def") == "abcdef")
         check(goBriefDefinition("a".repeat(200))?.length == 120)
         check(goBriefDefinition((1..12).joinToString("\n"))?.lines()?.size == 9)
+        check(goNeedsFunctionDeclarationFallback(false, false))
+        check(goNeedsFunctionDeclarationFallback(true, true))
+        check(!goNeedsFunctionDeclarationFallback(true, false))
+        check(goDefinitionHtml("<x>& \n y") == "<html><code>&lt;x&gt;&amp;&nbsp;<br>&nbsp;y</code></html>")
+        val ctrl = java.awt.event.InputEvent.CTRL_DOWN_MASK
+        val shift = java.awt.event.InputEvent.SHIFT_DOWN_MASK
+        check(goNavigationModifiers(ctrl or shift) == (ctrl or shift))
+        check(goNavigationModifiers(java.awt.event.InputEvent.BUTTON1_DOWN_MASK) == 0)
+        check(goNavigationModifiers(2) == ctrl) // legacy CTRL_MASK
         println("Go Ctrl-hover display and declaration position checks PASS")
     }
 }

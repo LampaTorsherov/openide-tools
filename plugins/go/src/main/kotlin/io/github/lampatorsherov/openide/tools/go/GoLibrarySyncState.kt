@@ -56,3 +56,10 @@ internal fun goQueryFailureKind(stderr: String): String {
         else -> "module resolution failed"
     }
 }
+
+/** Only commands which can change the selected module graph. A check for
+ * upgrades does not mutate it and must not schedule an extra Go query. */
+internal fun goCommandChangesLibraries(command: String): Boolean = command in setOf(
+    "gopls.tidy", "gopls.vendor", "gopls.upgrade_dependency", "gopls.add_dependency",
+    "gopls.remove_dependency", "gopls.go_get_package", "gopls.go_get_module", "gopls.update_go_sum"
+)
