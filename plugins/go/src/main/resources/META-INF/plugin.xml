@@ -36,6 +36,12 @@
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoCommandType"/>
     </extensions>
     <actions>
+        <action id="OpenIDETools.GoNewFile" class="io.github.lampatorsherov.openide.tools.go.GoNewFileAction" text="Go File" description="Create a Go source file" icon="/icons/goTool.svg">
+            <add-to-group group-id="NewGroup" anchor="first"/>
+        </action>
+        <action id="OpenIDETools.GoNewTestFile" class="io.github.lampatorsherov.openide.tools.go.GoNewTestFileAction" text="Go Test File" description="Create a Go test source file" icon="/icons/goTest.svg">
+            <add-to-group group-id="NewGroup" anchor="after" relative-to-action="OpenIDETools.GoNewFile"/>
+        </action>
         <action id="GotoDeclaration" class="io.github.lampatorsherov.openide.tools.go.GoDeclarationOrUsages" overrides="true" text="Go to Declaration or Usages"/>
         <action id="OpenIDETools.GoRefreshLibraries" class="io.github.lampatorsherov.openide.tools.go.GoRefreshLibrariesAction" text="Refresh Go External Libraries" description="Resolve downloaded dependency sources using the configured Go environment">
             <add-to-group group-id="ToolsMenu" anchor="last"/>

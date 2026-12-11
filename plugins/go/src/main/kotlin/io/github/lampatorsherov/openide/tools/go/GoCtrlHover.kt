@@ -49,7 +49,7 @@ internal class GoCtrlHover(private val editor: Editor, parent: Disposable) : Dis
     private var current: Request? = null
     private var highlighter: RangeHighlighter? = null
     private var definitionPopup: JBPopup? = null
-    private data class Request(val span: GoHoverSpan, val stamp: Long, val position: Position, val generation: Long)
+    private data class Request(val span: GoHoverSpan, val stamp: Long, val position: Position, val generation: Long, val revision: Long)
     private val motion = object : EditorMouseMotionListener {
         override fun mouseMoved(e: EditorMouseEvent) {
             offset = if (e.area == EditorMouseEventArea.EDITING_AREA && e.isOverText && e.collapsedFoldRegion == null && e.inlay == null) e.offset else -1
@@ -115,8 +115,7 @@ internal class GoCtrlHover(private val editor: Editor, parent: Disposable) : Dis
     private fun valid(request: Request, client: LspClient): Boolean {
         val project = editor.project ?: return false
         return active() && held && current == request && generation == request.generation && doc.modificationStamp == request.stamp &&
-            client.state.toString().equals("Running", true) &&
-            LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).any { it === client }
+            project.getService(GoVisionRevision::class.java).value == request.revision && goSessionCurrent(project, client)
     }
     private fun showDefinition(request: Request, text: String) {
         // Native label/popup colors and padding; no text-area chrome or raw HTML
@@ -139,15 +138,18 @@ internal class GoCtrlHover(private val editor: Editor, parent: Disposable) : Dis
         popup.show(RelativePoint(component, point))
     }
     fun reset() { held = false; offset = -1; invalidate() }
+    fun projectChanged(revision: Long) {
+        if (current?.let { it.revision != revision } == true) { invalidate(); update() }
+    }
     private fun invalidate() { generation++; current = null; ready = false; alarm.cancelAllRequests(); clear() }
     private fun active() = !closed && !editor.isDisposed && editor.project?.isDisposed == false && component.isShowing && component.isFocusOwner
     private fun update() {
         val span = if (held && active()) goHoverSpan(doc.charsSequence, offset) else null
         if (span == null) { invalidate(); return }
-        if (current?.let { it.span == span && it.stamp == doc.modificationStamp } == true) return
+        if (current?.let { it.span == span && it.stamp == doc.modificationStamp && it.revision == editor.project?.getService(GoVisionRevision::class.java)?.value } == true) return
         invalidate()
         val line = doc.getLineNumber(span.start)
-        current = Request(span, doc.modificationStamp, Position(line, span.start - doc.getLineStartOffset(line)), generation)
+        current = Request(span, doc.modificationStamp, Position(line, span.start - doc.getLineStartOffset(line)), generation, editor.project?.getService(GoVisionRevision::class.java)?.value ?: return)
         alarm.addRequest({ ready = true; launch() }, 120)
     }
     private fun launch() {
@@ -166,7 +168,9 @@ internal class GoCtrlHover(private val editor: Editor, parent: Disposable) : Dis
                             if (runningClient != null) {
                                 val id = runningClient.getDocumentIdentifier(file)
                                 val result = runningClient.sendRequestSync(1200) { it.textDocumentService.definition(DefinitionParams(id, request.position)) }
-                                val navigable = result?.let { if (it.isLeft) it.left.isNotEmpty() else it.right.isNotEmpty() } == true
+                                val raw = result?.let { if (it.isLeft) it.left.map { loc -> GoVisionQueries.Target(loc.uri, loc.range.start.line, loc.range.start.character) }
+                                    else it.right.map { loc -> GoVisionQueries.Target(loc.targetUri, loc.targetSelectionRange.start.line, loc.targetSelectionRange.start.character) } }
+                                val navigable = raw?.takeIf { it.isNotEmpty() }?.let { GoTargetResolver(runningClient).resolve(it) } != null
                                 val declaration = if (!navigable && generation == request.generation)
                                     goFunctionSymbolAt(runningClient, file, request.position, 800) else null
                                 if ((navigable || declaration != null) && generation == request.generation) {

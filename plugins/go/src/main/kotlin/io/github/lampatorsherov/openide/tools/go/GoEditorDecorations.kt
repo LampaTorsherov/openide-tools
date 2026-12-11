@@ -79,9 +79,9 @@ class GoEditorDecorations : EditorFactoryListener {
                 editor.getUserData(stateKey)?.resetAutoImports()
             }
         }
-        internal fun projectChanged(project: Project) {
+        internal fun projectChanged(project: Project, discardTargets: Boolean = false) {
             if (!project.isDisposed) EditorFactory.getInstance().allEditors.filter { it.project === project }.forEach { editor ->
-                install(editor)?.changed(false)
+                install(editor)?.changed(false, discardTargets)
             }
         }
         internal fun refresh(project: Project) {
@@ -124,6 +124,7 @@ class GoEditorDecorations : EditorFactoryListener {
         private var runningKinds = emptySet<GoLensKind>()
         private var ready = false
         private var invalidatePending = false
+        private val unavailableRetries = mutableMapOf<GoLensKind, Int>()
         private val pending = linkedSetOf<GoLensKind>()
         private data class AnchoredHit(val hit: GoVisionQueries.Hit, val range: RangeMarker, val text: String, val prefix: String)
         private data class Display(val result: GoVisionQueries.Result, val hits: List<AnchoredHit>)
@@ -140,7 +141,7 @@ class GoEditorDecorations : EditorFactoryListener {
                 else {
                     generation++
                     alarm.cancelAllRequests(); pending.clear(); ready = false
-                    view = null; cache = emptyMap(); clearDisplays(); clearMarkers()
+                    view = null; cache = emptyMap(); unavailableRetries.clear(); clearDisplays(); clearMarkers()
                 }
             }
         }
@@ -175,6 +176,11 @@ class GoEditorDecorations : EditorFactoryListener {
                     })
             }
         }
+        private fun clearDisplay(kind: GoLensKind) {
+            val old = displays[kind] ?: return
+            displays = displays - kind
+            old.hits.forEach { it.range.dispose() }
+        }
         private fun clearDisplays() {
             val old = displays; displays = emptyMap()
             old.values.forEach { display -> display.hits.forEach { it.range.dispose() } }
@@ -190,17 +196,19 @@ class GoEditorDecorations : EditorFactoryListener {
             displays = displays + (kind to Display(result, anchors))
             previous?.hits?.forEach { it.range.dispose() }
         }
-        fun changed(force: Boolean) {
+        fun changed(force: Boolean, discardTargets: Boolean = false) {
             if (force) { ctrlHover.reset(); autoImports.reset() }
             if (!active()) return
             val current = GoCodeVision.capture(editor)
-            if (!force && view?.covers(current) == true) return
-            view = current.copy(first = (current.first - 16).coerceAtLeast(0), last = current.last + 16); generation++; cache = emptyMap(); pending.clear()
-            if (force) clearDisplays()
-            if (force || !ProbeSettings.enabled("markers")) clearMarkers()
+            ctrlHover.projectChanged(current.revision)
+            if (!force && !discardTargets && view?.covers(current) == true) return
+            view = current.copy(first = (current.first - 16).coerceAtLeast(0), last = current.last + 16); generation++; cache = emptyMap(); pending.clear(); unavailableRetries.clear()
+            if (force || discardTargets) clearDisplays()
+            if (force || discardTargets || !ProbeSettings.enabled("markers")) clearMarkers()
             else pruneMarkers()
             if (ProbeSettings.enabled("markers")) pending.add(GoLensKind.IMPLEMENTATIONS)
             invalidatePending = true
+            if (discardTargets) editor.project?.let { invalidate(it, GoLensKind.entries) }
             schedule()
         }
         fun request(requested: GoCodeVision.View, kind: GoLensKind) {
@@ -211,7 +219,7 @@ class GoEditorDecorations : EditorFactoryListener {
             if (running && runningGeneration == generation && kind in runningKinds) return
             if (pending.add(kind)) schedule()
         }
-        private fun schedule() {
+        private fun schedule(delay: Int = 350) {
             ready = false
             alarm.cancelAllRequests()
             alarm.addRequest({
@@ -222,7 +230,7 @@ class GoEditorDecorations : EditorFactoryListener {
                     editor.project?.let { invalidate(it, GoLensKind.entries) }
                 }
                 drain()
-            }, 350)
+            }, delay)
         }
         private fun drain() {
             if (!active() || running || !ready || pending.isEmpty()) return
@@ -251,14 +259,28 @@ class GoEditorDecorations : EditorFactoryListener {
                     ApplicationManager.getApplication().invokeLater {
                         running = false; runningKinds = emptySet()
                         if (active() && generation == ticket && revision.value == requested.revision && view == requested && editor.document.modificationStamp == requested.stamp) {
-                            // A failed attempt is cached to avoid retry/invalidate loops,
-                            // but is not an authoritative empty display snapshot.
-                            val attempts = kinds.associateWith { result[it] ?: GoVisionQueries.Result(requested, null, emptyList()) }
-                            attempts.forEach { (kind, snapshot) -> if (snapshot.client != null) publishDisplay(kind, snapshot) }
+                            // Failed attempts get bounded retries; never publish them as zero counts.
+                            val attempts = kinds.associateWith { result[it] ?: GoVisionQueries.Result(requested, null, emptyList(), unavailable = true) }
+                            attempts.forEach { (kind, snapshot) ->
+                                if (snapshot.client != null) publishDisplay(kind, snapshot)
+                                else {
+                                    // Do not leave an old count or gutter pointing at deleted sources.
+                                    clearDisplay(kind)
+                                    if (kind == GoLensKind.IMPLEMENTATIONS) clearMarkers()
+                                }
+                            }
                             cache = cache + attempts
                             pending.addAll(attempts.filterValues { it.remaining.isNotEmpty() }.keys)
+                            val retry = attempts.filter { (kind, snapshot) -> snapshot.unavailable &&
+                                (unavailableRetries[kind] ?: 0) < GO_TARGET_RETRIES }.keys
+                            retry.forEach { unavailableRetries[it] = (unavailableRetries[it] ?: 0) + 1 }
+                            cache = cache - retry
+                            pending.addAll(retry)
                             attempts[GoLensKind.IMPLEMENTATIONS]?.takeIf { it.client != null }?.let(::publishMarkers)
                             editor.project?.let { invalidate(it, kinds) }
+                            if (retry.isNotEmpty() || attempts.values.any { it.remaining.isNotEmpty() && it.remaining.all { decl -> decl.attempt > 0 } }) {
+                                schedule(600)
+                            }
                         }
                         drain()
                     }
@@ -305,7 +327,9 @@ class GoEditorDecorations : EditorFactoryListener {
                         override fun actionPerformed(e: AnActionEvent) {
                             val snapshot = marker.result
                             val client = snapshot.client ?: return
-                            if (!GoVisionQueries.isCurrent(project, editor, snapshot) || !marker.highlighter.isValid) return
+                            if (!GoVisionQueries.isCurrent(project, editor, snapshot) || !marker.highlighter.isValid) {
+                                goTargetsOutdated(project, editor); return
+                            }
                             val current = marker.hit
                             GoVisionQueries.showTargets(project, editor, client, current.targets, if (current.forward) "Go implementations" else "Implemented Go interfaces", e.inputEvent as? MouseEvent, marker.highlighter.startOffset) { GoVisionQueries.isCurrent(project, editor, snapshot) }
                         }
@@ -319,7 +343,7 @@ class GoEditorDecorations : EditorFactoryListener {
             markers.clear(); markers.addAll(next)
         }
         override fun dispose() {
-            closed = true; generation++; cache = emptyMap(); pending.clear(); clearDisplays()
+            closed = true; generation++; cache = emptyMap(); pending.clear(); unavailableRetries.clear(); clearDisplays()
             if (!editor.isDisposed) {
                 editor.contentComponent.removeHierarchyListener(visibility)
                 editor.scrollingModel.removeVisibleAreaListener(scroll)

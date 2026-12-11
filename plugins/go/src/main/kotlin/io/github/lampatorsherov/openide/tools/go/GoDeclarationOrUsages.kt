@@ -6,7 +6,6 @@ import com.intellij.openapi.actionSystem.ActionPlaces
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.fileEditor.FileDocumentManager
-import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.progress.Task
@@ -31,6 +30,7 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
         val doc = editor.document
         val file = FileDocumentManager.getInstance().getFile(doc) ?: return native(e)
         if (file.extension != "go" || editor.isDisposed || project.isDisposed) return native(e)
+        goCancelPendingTarget(editor)
         val ticket = (editor.getUserData(requestKey) ?: 0L) + 1
         editor.putUserData(requestKey, ticket)
         val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
@@ -54,13 +54,13 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
         fun live() = !project.isDisposed && !editor.isDisposed && file.isValid && editor.contentComponent.isShowing &&
             doc.modificationStamp == stamp && editor.caretModel.offset == caret && editor.getUserData(requestKey) == ticket &&
             (!hadFocus || editor.contentComponent.isFocusOwner)
-        fun sameSession() = client.state.toString().equals("Running", true) &&
-            LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).any { it === client }
+        fun sameSession() = goSessionCurrent(project, client)
         fun targetsCurrent() = !project.isDisposed && !editor.isDisposed && file.isValid &&
-            doc.modificationStamp == stamp && revision.value == epoch && sameSession()
+            doc.modificationStamp == stamp && revision.value == epoch && editor.getUserData(requestKey) == ticket && sameSession()
         object : Task.Backgroundable(project, "Go declaration or usages", true) {
             private var declaration = false
             private var builtin = false
+            private var staleTargets = false
             private var targets: List<GoVisionQueries.Target>? = null
             override fun run(indicator: ProgressIndicator) {
                 if (!targetsCurrent()) return
@@ -90,9 +90,10 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
                 if (builtin) return
                 val refs = client.sendRequestSync(5000) { it.textDocumentService.references(ReferenceParams(id, pos, ReferenceContext(false))) }
                 indicator.checkCanceled()
-                targets = refs?.filterNot { self(it.uri, it.range.start) }
-                    ?.distinctBy { Triple(client.descriptor.findFileByUri(it.uri)?.url ?: it.uri, it.range.start.line, it.range.start.character) }
+                val raw = refs?.filterNot { self(it.uri, it.range.start) }
                     ?.map { GoVisionQueries.Target(it.uri, it.range.start.line, it.range.start.character) }
+                targets = raw?.let { GoTargetResolver(client).resolve(it) }
+                staleTargets = raw != null && targets == null
             }
             override fun onSuccess() {
                 if (!live()) return
@@ -101,14 +102,10 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
                 val usages = targets
                 when {
                     builtin && usages.isNullOrEmpty() -> HintManager.getInstance().showInformationHint(editor, "Built-in usages are not supported by gopls")
+                    staleTargets -> goTargetsOutdated(project, editor)
                     usages == null -> HintManager.getInstance().showErrorHint(editor, "Go usages unavailable")
                     usages.isEmpty() -> HintManager.getInstance().showInformationHint(editor, "No usages found")
-                    usages.size == 1 -> {
-                        val target = usages.single()
-                        val targetFile = client.descriptor.findFileByUri(target.uri)
-                        if (targetFile?.isValid == true) OpenFileDescriptor(project, targetFile, target.line, target.column).navigate(true)
-                        else HintManager.getInstance().showErrorHint(editor, "Go usage source unavailable")
-                    }
+                    usages.size == 1 -> goNavigateTarget(project, editor, client, usages.single(), ::targetsCurrent)
                     else -> GoVisionQueries.showTargets(project, editor, client, usages, "Usages of $name (${usages.size})", mouse, span.start, ::targetsCurrent)
                 }
             }

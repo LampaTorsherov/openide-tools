@@ -8,7 +8,6 @@ import com.intellij.codeInsight.codeVision.settings.CodeVisionGroupSettingProvid
 import com.intellij.codeInsight.codeVision.ui.model.ClickableTextCodeVisionEntry
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.fileEditor.FileDocumentManager
-import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopupFactory
@@ -63,20 +62,21 @@ class GoImplementationsVisionGroup : CodeVisionGroupSettingProvider {
 }
 
 internal object GoVisionQueries {
-    data class Target(val uri: String, val line: Int, val column: Int) {
-        override fun toString() = "${uri.substringAfterLast('/')}:${line + 1}:${column + 1}"
+    data class Target(val uri: String, val line: Int, val column: Int, val source: GoTargetSource? = null) {
+        override fun toString() = "${source?.file?.name ?: uri.substringAfterLast('/')}:${line + 1}:${column + 1}"
     }
     data class Hit(val offset: Int, val line: Int, val forward: Boolean, val targets: List<Target>)
     data class Result(val view: GoCodeVision.View, val client: LspClient?, val hits: List<Hit>,
-                      val remaining: List<Declaration> = emptyList())
-    data class Declaration(val position: Position, val relation: Boolean, val forward: Boolean)
+                      val remaining: List<Declaration> = emptyList(), val unavailable: Boolean = false)
+    data class Declaration(val position: Position, val relation: Boolean, val forward: Boolean, val attempt: Int = 0)
 
     fun showTargets(project: Project, editor: Editor, client: LspClient, targets: List<Target>, title: String, mouse: MouseEvent?, offset: Int, current: () -> Boolean = { true }) {
-        if (targets.isEmpty() || editor.isDisposed || project.isDisposed || !current()) return
+        if (targets.isEmpty() || editor.isDisposed || project.isDisposed) return
+        if (!current() || !goSessionCurrent(project, client) || targets.any { it.source?.current() != true }) {
+            goTargetsOutdated(project, editor); return
+        }
         val popup = JBPopupFactory.getInstance().createPopupChooserBuilder(targets).setTitle(title)
-            .setItemChosenCallback { target -> if (current()) client.descriptor.findFileByUri(target.uri)?.let { f ->
-                if (f.isValid && !project.isDisposed) OpenFileDescriptor(project, f, target.line, target.column).navigate(true)
-            } }.createPopup()
+            .setItemChosenCallback { target -> goNavigateTarget(project, editor, client, target, current) }.createPopup()
         if (mouse != null) popup.show(RelativePoint(mouse))
         else popup.show(RelativePoint(editor.contentComponent, editor.offsetToXY(offset.coerceIn(0, editor.document.textLength))))
     }
@@ -84,7 +84,7 @@ internal object GoVisionQueries {
     fun isCurrent(project: Project, editor: Editor, result: Result): Boolean =
         !project.isDisposed && !editor.isDisposed && editor.document.modificationStamp == result.view.stamp &&
             project.getService(GoVisionRevision::class.java).value == result.view.revision &&
-            result.client?.state?.toString()?.equals("Running", true) == true
+            result.client?.let { goSessionCurrent(project, it) } == true
 
     fun entries(editor: Editor, kind: GoLensKind, result: Result, positions: List<Pair<Hit, Int>>): List<Pair<TextRange, CodeVisionEntry>> {
         val project = editor.project ?: return emptyList()
@@ -98,9 +98,8 @@ internal object GoVisionQueries {
                 else -> "$count interface${if (count == 1) "" else "s"}"
             }
             val entry = ClickableTextCodeVisionEntry(title, kind.providerId, { mouse, ed ->
-                if (isCurrent(project, ed, result)) {
-                    showTargets(project, ed, client, hit.targets, title, mouse, offset) { isCurrent(project, ed, result) }
-                }
+                if (!isCurrent(project, ed, result)) goTargetsOutdated(project, ed)
+                else showTargets(project, ed, client, hit.targets, title, mouse, offset) { isCurrent(project, ed, result) }
             }, null, title, if (isCurrent(project, editor, result)) title else "$title (updating)", emptyList())
             TextRange(offset, offset) to entry
         }
@@ -116,6 +115,7 @@ internal object GoVisionQueries {
         if (file.extension != "go") return empty()
         val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
             .singleOrNull { it.state.toString().equals("Running", true) } ?: return empty()
+        val resolver = GoTargetResolver(client)
         val document = editor.document
         val builtinSource = isGoBuiltinSource(project, file)
         val identifier = client.getDocumentIdentifier(file)
@@ -148,7 +148,7 @@ internal object GoVisionQueries {
         for (kind in listOf(GoLensKind.USAGES, GoLensKind.IMPLEMENTATIONS).filter { it in kinds }) {
             val prior = continued[kind]
             if (prior == null && symbols == null) {
-                output[kind] = Result(view, null, emptyList())
+                output[kind] = Result(view, null, emptyList(), unavailable = true)
                 continue
             }
             val hits = ArrayList<Hit>(prior?.hits.orEmpty())
@@ -156,6 +156,7 @@ internal object GoVisionQueries {
                 kind == GoLensKind.USAGES -> if (builtinSource) emptyList() else ordered
                 else -> ordered.filter { it.relation }.sortedWith(compareBy<Declaration> { !it.forward }.thenBy { it.position.line })
             }
+            val retry = ArrayList<Declaration>()
             val done = goVisionBatch(declarations.size) { index, timeout ->
                 if (!current() || editor.isDisposed || document.modificationStamp != view.stamp) return@goVisionBatch false
                 val declaration = declarations[index]
@@ -167,21 +168,27 @@ internal object GoVisionQueries {
                     client.sendRequestSync(timeout) { it.textDocumentService.implementation(ImplementationParams(identifier, pos)) }?.let { impls ->
                         val locations = if (impls.isLeft) impls.left.map { Target(it.uri, it.range.start.line, it.range.start.character) }
                         else impls.right.map { Target(it.targetUri, it.targetSelectionRange.start.line, it.targetSelectionRange.start.character) }
-                        locations.distinct().takeIf { it.isNotEmpty() }
+                        locations.distinct()
                     }
                 }
-                // A failed request is not a zero count. Advance to avoid starving later declarations.
-                if (targets != null && current()) {
+                val resolved = targets?.let(resolver::resolve)
+                // A stale or incomplete server response is not a zero count.
+                // Retry only failed declarations, after the remaining fresh work.
+                if (resolved == null && declaration.attempt < GO_TARGET_RETRIES && current()) {
+                    retry.add(declaration.copy(attempt = declaration.attempt + 1))
+                }
+                if (resolved != null && current() && (kind == GoLensKind.USAGES || resolved.isNotEmpty())) {
                     val offset = com.intellij.openapi.application.ReadAction.compute<Int?, RuntimeException> {
-                        if (document.modificationStamp != view.stamp || pos.line !in 0 until document.lineCount) null
-                        else (document.getLineStartOffset(pos.line) + pos.character).coerceAtMost(document.getLineEndOffset(pos.line))
+                        if (document.modificationStamp != view.stamp || !goTargetPositionValid(pos.line, pos.character, document.lineCount) {
+                                document.getLineEndOffset(it) - document.getLineStartOffset(it)
+                            }) null else document.getLineStartOffset(pos.line) + pos.character
                     }
-                    if (offset != null) hits.add(Hit(offset, pos.line, declaration.forward, targets))
+                    if (offset != null) hits.add(Hit(offset, pos.line, declaration.forward, resolved))
                 }
                 true
             }
             if (!current()) return empty()
-            output[kind] = Result(view, client, hits, declarations.drop(done))
+            output[kind] = Result(view, client, hits, declarations.drop(done) + retry)
         }
         return output
     }

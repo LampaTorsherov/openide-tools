@@ -10,6 +10,7 @@ object GoProductChecks {
         GoLibrarySyncChecks.main(emptyArray())
         GoHoverChecks.main(emptyArray())
         GoEditorParityChecks.main(emptyArray())
+        GoTargetAndFileChecks.main(emptyArray())
         val messages = mutableListOf<String>()
         val events = GoTestEvents(messages::add)
         val stream = """{"Action":"start","Package":"p"}

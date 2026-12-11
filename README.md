@@ -2,7 +2,7 @@
 
 Two independently installable plugins for open-source OpenIDE: Go Tools and Remote Tools. Go Tools targets a GoLand-like native editor, project and execution experience using gopls, the Go toolchain and Delve. Remote Tools targets real Linux projects through SSH and, subsequently, WSL.
 
-**Status: Go 0.2.0-dev.20 is a source candidate; dev.19 accepted (39 PASS, 0 SKIP, 0 FAIL). See STATUS for scoped acceptance and remaining parity work.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
+**Status: Go 0.2.0-dev.21 is a source candidate; dev.20 built, acceptance found cross-file Code Vision/navigation defects (39 PASS, 4 FAIL, 2 SKIP). Dev.19 is the last fully accepted baseline. See STATUS for scoped acceptance and remaining parity work.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
 
 Read [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [API audit](docs/API_AUDIT.md), [status](docs/STATUS.md) and [acceptance](docs/SMOKE_TEST.md). Development instructions: [AGENTS.md](AGENTS.md).
 
@@ -40,6 +40,12 @@ Ctrl-hover retains its server-confirmed underline and adds a brief, non-focusabl
 
 For declarations without a self-definition response, Go navigation can use the exact function/method identifier selection returned by gopls document symbols. Built-in universe usages are not supported by gopls: the SDK `builtin.go` documentation file no longer shows misleading zero usage counts. Compact hover uses a native padded label and the active navigation mouse keymap; full documentation and native Show Usages parity remain open. Explicit module maintenance commands now schedule the existing library synchronizer on successful response, in addition to normal VFS events; clean open go.mod/go.sum documents affected by a go.mod action are saved before the query. Existing automatic refresh and Go network policy are unchanged. Native Optimize Imports uses gopls for Go source when supported, including platform save/commit triggers if enabled. On-the-fly imports and diagnostic range fixes remain open. See STATUS and SMOKE_TEST for verification limits.
 
+
+## Go 0.2.0-dev.21 — cross-file navigation and New actions
+
+- Validate all returned usage/implementation targets before publishing counts; shared safe navigation for direct jumps, Code Vision, and gutter; bounded retry of incomplete server snapshots. Handle structural VFS events and one coalesced trailing reconciliation after edits. Retain the single gopls session.
+- Native **New → Go File** (Empty file / Simple application) and **New → Go Test File** with package hint and `_test.go` suffix. No implicit Go commands or downloads.
+- Candidate pending CI and in-IDE acceptance; no changes to Run/Test/Build, debugger or Remote Tools.
 
 ## Go 0.2.0-dev.20 — editor parity
 

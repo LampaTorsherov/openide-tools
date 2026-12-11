@@ -1,3 +1,10 @@
+## 0.2.0-dev.21 — Cross-file target correctness and native New actions (source candidate)
+
+- dev.20 CI passed; user checklist: 39 PASS, 4 FAIL (delete usage file, delete implementation, refresh without reopening, stale counters), 2 SKIP (two cross-file navigation cases). User screenshot showed a retained `1 usage` for `file.go:4:2` and `Go usage source unavailable`; source audit confirms unvalidated target publication and separate unresolved navigation paths. Exact runtime origin of the stale server/VFS snapshot not proven.
+- G08/G04: resolve local file URIs and validate existing sources before publishing complete usage/implementation counts; retain VFS identity/URL and document/file stamps; unify direct jump and popup/gutter navigation, reject stale coordinates instead of silently failing. Use bounded retries and one trailing reconciliation after changes, never periodic polling or a new gopls session. Re-notify an actually absent project file at most once per URI/epoch (128 URI cap) only when a stale server response names it. Native ordinary definition navigation remains delegated.
+- G06/G11: native New Go File (Empty file, Simple application) and New Go Test File; bundled templates, bounded package header discovery off EDT, filename checks and native create/select workflow. No generated test bodies or go mod/work initialization actions yet.
+- Imports on the fly was accepted; no changes to that implementation. Build/Run/Test, debugger and Remote Tools untouched. Pure target/template checks pass; target SDK build and runtime acceptance pending.
+
 ## 0.2.0-dev.20 — Editor parity (source candidate)
 
 - dev.19 runtime acceptance: 39 PASS, 0 SKIP, 0 FAIL, no additional defects reported. Bodyless navigation, mouse keymap, module refresh and native Optimize Imports on Save accepted.
