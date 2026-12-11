@@ -40,10 +40,6 @@ object GoEditorParityChecks {
         check(!goDeleteImportAction("Delete import:  \"other\"", "fmt"))
         check(!goDeleteImportAction("Organize Imports", "fmt"))
 
-        check(goImportFixDiagnosticMessage("UnusedImport", "compiler", "\"fmt\" imported and not used") == "\"fmt\" imported but not used")
-        check(goImportFixDiagnosticMessage("UnusedImport", "compiler", "\"fmt\" imported as f and not used") == "\"fmt\" imported but not used as f")
-        check(goImportFixDiagnosticMessage("UnusedImport", "compiler", "\"fmt\" imported as _ and not used") == null)
-        check(goImportFixDiagnosticMessage("UnusedVar", "compiler", "\"fmt\" imported and not used") == null)
 
         val state = GoAutoImportState()
         check(!state.accepts(1, 1)) // no mutation on opening a file
@@ -70,14 +66,13 @@ object GoEditorParityChecks {
         state.automaticEdit(23, 100, 2, 0)
         check(!state.accepts(23, 1)) // unexpected edit beyond origin disarms
         state.userEdit(30, 100, true)
-        check(state.begin(30, 20) && state.retry(30) && state.begin(30, 20))
+        check(state.begin(30, 20) && !state.begin(30, 20)) // no repeated request for same edit
         state.block(30)
-        check(!state.retry(30))
+        check(!state.current(30))
         state.userEdit(31, 100, true)
-        check(!state.retry(30))
-        check(state.begin(31, 20))
+        check(state.begin(31, 20) && !state.current(30))
         state.userEdit(32, 100, false)
-        check(!state.retry(31) && !state.accepts(32, 20))
+        check(!state.current(31) && !state.accepts(32, 20))
         val text = "package main\n\nimport \"fmt\"\n\nfunc main() {}\n"
         val start = goImportOffset(text, 2, 0)!!
         val end = goImportOffset(text, 3, 0)!!
@@ -92,11 +87,20 @@ object GoEditorParityChecks {
         check(goImportOffset(text, 2, 500) == null && goImportOffset(text, 100, 0) == null)
         check(goImportOffset("a😀b\n", 0, 3) == 3 && goImportOffset("a😀b\n", 0, 2) == null)
         check(goImportOffset("a\n", 1, 0) == 2)
-        val lspRenderer = "com.intellij.platform.lsp.impl.features.inlayHints.LspInlayRenderer"
-        check(goDeletedLspHint(lspRenderer, 6, 3, 9))
-        check(!goDeletedLspHint(lspRenderer, 9, 3, 9))
-        check(!goDeletedLspHint("com.intellij.codeInsight.hints.declarative.Renderer", 6, 3, 9))
-        check(!goDeletedLspHint("com.intellij.platform.lsp.impl.ColorInlayRenderer", 6, 3, 9))
+        check(goRecoverableHintRenderer("com.intellij.platform.lsp.impl.features.inlayHints.LspInlayRenderer"))
+        check(goRecoverableHintRenderer(GO_SHARED_HINT_RENDERER))
+        check(!goRecoverableHintRenderer("com.intellij.codeInsight.hints.declarative.Renderer"))
+        check(!goRecoverableHintRenderer("com.intellij.platform.lsp.impl.ColorInlayRenderer"))
+        check(goHintLabelMatches("a...:", "a...:"))
+        check(goHintLabelMatches("a...:", "[a...:]"))
+        check(!goHintLabelMatches("a...:", "[a...: other]"))
+        check(!goHintLabelMatches("a...:", "other a...:"))
+        check(!goHintLabelMatches("", ""))
+        check(goHintAbsent("a...:", emptyList()))
+        check(goHintAbsent("a...:", listOf("other:")))
+        check(!goHintAbsent("a...:", listOf("a...:")))
+        check(!goHintAbsent("a...:", listOf(null)))
+        check(!goHintAbsent("a...:", listOf("a...: ", "other:")))
         println("Go editor parity checks PASS")
     }
 }

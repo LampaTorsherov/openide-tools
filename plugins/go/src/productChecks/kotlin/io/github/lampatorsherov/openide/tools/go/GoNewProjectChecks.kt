@@ -25,7 +25,7 @@ object GoNewProjectChecks {
         check(wizard.getAttribute("implementation").endsWith(".GoNewProjectWizard"))
         check((wizard.parentNode as org.w3c.dom.Element).getAttribute("defaultExtensionNs") == "com.intellij")
         val actions = xml.getElementsByTagName("action")
-        for (id in listOf("NewModule", "NewModuleInGroup", "ShowProjectStructureSettings", "OpenModuleSettings")) {
+        for (id in listOf("NewModule", "NewModuleInGroup", "ShowProjectStructureSettings", "OpenModuleSettings", "CompileDirty")) {
             check((0 until actions.length).map { actions.item(it) as org.w3c.dom.Element }.count {
                 it.getAttribute("id") == id && it.getAttribute("overrides") == "true" &&
                     it.getAttribute("class").endsWith(".GoNewModuleGuard")

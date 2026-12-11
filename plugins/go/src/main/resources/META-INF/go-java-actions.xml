@@ -3,6 +3,7 @@
         <newProjectWizard.languageGenerator implementation="io.github.lampatorsherov.openide.tools.go.GoNewProjectWizard"/>
     </extensions>
     <actions>
+        <action id="CompileDirty" class="io.github.lampatorsherov.openide.tools.go.GoNewModuleGuard" overrides="true"/>
         <action id="NewModule" class="io.github.lampatorsherov.openide.tools.go.GoNewModuleGuard" overrides="true"/>
         <action id="NewModuleInGroup" class="io.github.lampatorsherov.openide.tools.go.GoNewModuleGuard" overrides="true"/>
         <action id="ShowProjectStructureSettings" class="io.github.lampatorsherov.openide.tools.go.GoNewModuleGuard" overrides="true"/>

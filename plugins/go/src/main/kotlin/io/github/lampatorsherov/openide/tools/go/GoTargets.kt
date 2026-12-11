@@ -42,12 +42,6 @@ internal class GoTargetResolver(private val client: LspClient) {
         val rawPath = goLocalTargetPath(uri, SystemInfo.isWindows) ?: return null
         val path = try { Path.of(rawPath).normalize() } catch (_: java.nio.file.InvalidPathException) { return null }
         if (!path.isAbsolute) return null
-        if (Files.notExists(path)) {
-            // Some server snapshots lag structural VFS notifications. Re-send a
-            // deletion only for a proven absent local project file, once per epoch.
-            project.getService(GoVisionRevision::class.java).reportMissing(client, uri, path)
-            return null
-        }
         if (!Files.isRegularFile(path)) return null
         val file = client.descriptor.findFileByUri(uri)?.takeIf { it.isValid }
             ?: LocalFileSystem.getInstance().refreshAndFindFileByNioFile(path) ?: return null

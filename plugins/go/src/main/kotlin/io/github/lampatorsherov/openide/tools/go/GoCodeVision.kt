@@ -67,8 +67,8 @@ internal object GoVisionQueries {
     }
     data class Hit(val offset: Int, val line: Int, val forward: Boolean, val targets: List<Target>)
     data class Result(val view: GoCodeVision.View, val client: LspClient?, val hits: List<Hit>,
-                      val remaining: List<Declaration> = emptyList(), val unavailable: Boolean = false)
-    data class Declaration(val position: Position, val relation: Boolean, val forward: Boolean, val attempt: Int = 0)
+                      val remaining: List<Declaration> = emptyList())
+    data class Declaration(val position: Position, val relation: Boolean, val forward: Boolean)
 
     fun showTargets(project: Project, editor: Editor, client: LspClient, targets: List<Target>, title: String, mouse: MouseEvent?, offset: Int, current: () -> Boolean = { true }) {
         if (targets.isEmpty() || editor.isDisposed || project.isDisposed) return
@@ -120,7 +120,7 @@ internal object GoVisionQueries {
         val builtinSource = isGoBuiltinSource(project, file)
         val identifier = client.getDocumentIdentifier(file)
         val continued = previous.filterValues { it.client === client && it.view == view && it.remaining.isNotEmpty() }
-        val symbols = if (kinds.all { it in continued }) emptyList() else client.sendRequestSync(500) { it.textDocumentService.documentSymbol(DocumentSymbolParams(identifier)) }
+        val symbols = if (kinds.all { it in continued }) emptyList() else client.sendRequestSync(500) { it.textDocumentService.documentSymbol(DocumentSymbolParams(identifier)).thenApply { items -> items.orEmpty() } }
         val positions = ArrayList<Declaration>()
         val typeKinds = setOf(SymbolKind.Interface, SymbolKind.Struct, SymbolKind.Class, SymbolKind.Enum,
             SymbolKind.Number, SymbolKind.String, SymbolKind.Boolean, SymbolKind.Array, SymbolKind.Object)
@@ -148,7 +148,7 @@ internal object GoVisionQueries {
         for (kind in listOf(GoLensKind.USAGES, GoLensKind.IMPLEMENTATIONS).filter { it in kinds }) {
             val prior = continued[kind]
             if (prior == null && symbols == null) {
-                output[kind] = Result(view, null, emptyList(), unavailable = true)
+                output[kind] = Result(view, null, emptyList())
                 continue
             }
             val hits = ArrayList<Hit>(prior?.hits.orEmpty())
@@ -156,27 +156,24 @@ internal object GoVisionQueries {
                 kind == GoLensKind.USAGES -> if (builtinSource) emptyList() else ordered
                 else -> ordered.filter { it.relation }.sortedWith(compareBy<Declaration> { !it.forward }.thenBy { it.position.line })
             }
-            val retry = ArrayList<Declaration>()
             val done = goVisionBatch(declarations.size) { index, timeout ->
                 if (!current() || editor.isDisposed || document.modificationStamp != view.stamp) return@goVisionBatch false
                 val declaration = declarations[index]
                 val pos = declaration.position
                 val targets = if (kind == GoLensKind.USAGES) {
-                    client.sendRequestSync(timeout) { it.textDocumentService.references(ReferenceParams(identifier, pos, ReferenceContext(false))) }
-                        ?.map { Target(it.uri, it.range.start.line, it.range.start.character) }?.distinct()
+                    client.sendRequestSync(timeout) { server -> server.textDocumentService.references(ReferenceParams(identifier, pos, ReferenceContext(false)))
+                        .thenApply { locations -> locations.orEmpty().map { Target(it.uri, it.range.start.line, it.range.start.character) }.distinct() } }
                 } else {
-                    client.sendRequestSync(timeout) { it.textDocumentService.implementation(ImplementationParams(identifier, pos)) }?.let { impls ->
-                        val locations = if (impls.isLeft) impls.left.map { Target(it.uri, it.range.start.line, it.range.start.character) }
-                        else impls.right.map { Target(it.targetUri, it.targetSelectionRange.start.line, it.targetSelectionRange.start.character) }
-                        locations.distinct()
-                    }
+                    client.sendRequestSync(timeout) { server -> server.textDocumentService.implementation(ImplementationParams(identifier, pos)).thenApply { impls ->
+                        if (impls == null) emptyList() else {
+                            val locations = if (impls.isLeft) impls.left.map { Target(it.uri, it.range.start.line, it.range.start.character) }
+                            else impls.right.map { Target(it.targetUri, it.targetSelectionRange.start.line, it.targetSelectionRange.start.character) }
+                            locations.distinct()
+                        }
+                    } }
                 }
                 val resolved = targets?.let(resolver::resolve)
-                // A stale or incomplete server response is not a zero count.
-                // Retry only failed declarations, after the remaining fresh work.
-                if (resolved == null && declaration.attempt < GO_TARGET_RETRIES && current()) {
-                    retry.add(declaration.copy(attempt = declaration.attempt + 1))
-                }
+                // A stale/incomplete result is not zero; omit this declaration until a real event.
                 if (resolved != null && current() && (kind == GoLensKind.USAGES || resolved.isNotEmpty())) {
                     val offset = com.intellij.openapi.application.ReadAction.compute<Int?, RuntimeException> {
                         if (document.modificationStamp != view.stamp || !goTargetPositionValid(pos.line, pos.character, document.lineCount) {
@@ -188,7 +185,7 @@ internal object GoVisionQueries {
                 true
             }
             if (!current()) return empty()
-            output[kind] = Result(view, client, hits, declarations.drop(done) + retry)
+            output[kind] = Result(view, client, hits, declarations.drop(done))
         }
         return output
     }

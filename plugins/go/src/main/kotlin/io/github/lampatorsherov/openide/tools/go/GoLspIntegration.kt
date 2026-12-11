@@ -3,7 +3,6 @@ package io.github.lampatorsherov.openide.tools.go
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.ApplicationManager
-import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.module.ModuleType
@@ -188,11 +187,6 @@ internal class GoLspDescriptor private constructor(project: Project, private val
     override val lspServerListener = object : com.intellij.platform.lsp.api.LspServerListener {
         override fun serverInitialized(params: org.eclipse.lsp4j.InitializeResult) {
             GoEditorDecorations.refresh(project)
-            // Re-run native highlighting after initialization, including already-open files.
-            // The platform still owns didOpen/didChange and semantic token synchronization.
-            ApplicationManager.getApplication().invokeLater {
-                if (!project.isDisposed) DaemonCodeAnalyzer.getInstance(project).restart()
-            }
         }
         override fun serverStopped(shutdownNormally: Boolean) {
             GoEditorDecorations.refresh(project)
@@ -276,6 +270,13 @@ internal class GoLspDescriptor private constructor(project: Project, private val
             @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
             override fun shouldAskServerForInlayHints(file: VirtualFile): Boolean =
                 isGoFile(file) && (probeConfiguration["hints"] as? Map<*, *>)?.values?.any { it == true } == true
+            override fun shouldDisplayInlayHint(file: VirtualFile, inlayHint: org.eclipse.lsp4j.InlayHint): Boolean {
+                val display = super.shouldDisplayInlayHint(file, inlayHint)
+                if (display && file.extension == "go" && !project.isDisposed) {
+                    project.getService(GoNativeHintEvidence::class.java).record(file, inlayHint)
+                }
+                return display
+            }
         }
         override val semanticTokensCustomizer: LspSemanticTokensSupport = object : LspSemanticTokensSupport() {
             @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")

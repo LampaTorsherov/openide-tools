@@ -23,4 +23,14 @@ internal fun <T, R : Any> goResolveComplete(values: List<T>, resolve: (T) -> R?)
     return result
 }
 
-internal const val GO_TARGET_RETRIES = 2
+/** Compare decoded local URIs, not their serialized spelling. A Windows drive
+ * letter is case insensitive; do not lowercase path components (Windows can
+ * have case-sensitive directories). The optional physical identity check is
+ * supplied by the pooled caller and never runs for malformed/non-local URIs. */
+internal fun goSameLocalFileUri(first: String, second: String, windows: Boolean,
+                                sameFile: (String, String) -> Boolean = { _, _ -> false }): Boolean {
+    val a = goLocalTargetPath(first, windows) ?: return false
+    val b = goLocalTargetPath(second, windows) ?: return false
+    fun drive(path: String) = if (windows) path[0].lowercaseChar() + path.substring(1) else path
+    return drive(a) == drive(b) || sameFile(a, b)
+}

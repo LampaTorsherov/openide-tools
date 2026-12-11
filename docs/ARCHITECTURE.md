@@ -33,3 +33,7 @@ Dev.6 UX correction: preserve native LSP and Go project opener; root settings an
 ## dev.10 correction: editor and execution lifecycle
 
 Separate native usage and implementation Code Vision providers consume cached editor-scoped results. Event-driven pooled computation uses one worker per editor and a global concurrency bound, shares the relation results with gutter, and never waits on the EDT or in a native highlighting read action. No per-keystroke literal markup. Candidate editor-local color scheme normalization runs at editor creation; semantic built-ins are classified by gopls tokens. Run configuration options match LocatableConfigurationBase. Preserve the platform's LSP initialization capabilities.
+
+### Editor scheduling after dev.30
+
+Use actual document, VFS, editor focus/caret/selection/lookup and server lifecycle events. One debounce per subsystem is for coalescing, not recovery. An unsuccessful unchanged snapshot is not a reason to schedule another attempt. Preserve explicit cancellation, version/identity checks, bounded background concurrency and finite continuation of unprocessed Code Vision declarations. Native LSP owns file synchronization and highlighting; target resolution is read-only and does not fabricate file events. A verified deferred import plan is reused rather than issuing another RPC. Any compatibility recovery must be narrow, evidenced, and independently removable; current dev.29 orphan-inlay recovery is still pending runtime validation.

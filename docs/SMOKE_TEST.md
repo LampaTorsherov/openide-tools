@@ -262,3 +262,20 @@ Install green CI artifact. Keep earlier dev.21/dev.22 acceptance open. Use an in
 ### Go 0.2.0-dev.28 — build-only hotfix
 
 Pass exact SDK CI, then execute the dev.27 focused editor and Go-only UI regression checklist above unchanged. No separate runtime scope.
+
+
+### Go 0.2.0-dev.29 — focused log-driven acceptance
+
+1. Existing dedicated Go project and fresh Go project: one visible Go hammer. Build UI report (if needed) must show `OpenIDETools.GoBuild` and not `CompileDirty` in visible NavBarToolbar. Go hammer and Ctrl+F9 build only; native Java/Kotlin build action remains in non-Go project. Project Structure and New Module remain hidden only in dedicated Go projects.
+2. Enable Go Imports on-the-fly, disable Optimize Imports on Save for isolation. Type `fmt.Println("smt")`, wait for hint and import, delete via rapid Backspace and via selecting the entire call. Both import and hint disappear without file reopening. Repeat with CRLF and LF, aliased import, spaces/Unicode in project path, multiple imports and neighboring valid hints. Keep Undo/Redo, other errors, used/blank/cgo imports and manual optimize behavior. Test inlay cleanup with automatic imports disabled too.
+3. If failing, use the same two debug categories. Import trace now includes `sameUri` (decoded/physical identity) and `rawUriEqual` separately. Expected: sameUri=true, validated edit count and applied versioned edits. Inlay trace distinguishes matched/ambiguous display evidence, successful serverCount (including zero), number cleared, and failed/timeout responses. No source/URI/label text is logged by these categories. A failed request must not clear an inlay. New call restores its hint; adjacent unaffected inlays and Code Vision remain intact.
+4. Exact SDK CI and the earlier regression checklists still gate final acceptance; this hotfix does not claim complete parity.
+
+### Go 0.2.0-dev.30 — cleanup regression checks
+
+Run dev.29 focused acceptance unchanged; dev.29 behavior was not yet confirmed when the cleanup was prepared. Additional tests:
+
+1. With imports opt-in enabled, remove the last usage, switch tabs/window immediately before and while the action is fetched, return to editor; close completion with Escape and move caret out of the import region. Valid deferred work resumes on editor events, with no repeat request for an already validated edit. Make another edit or Undo before resuming; stale plan must not mutate source. Test multiple unused imports, aliases, used/blank/cgo imports and unrelated compiler errors. No periodic retry messages when idle, even on an unavailable action.
+2. Repeat type/delete `fmt.Println("smt")` in valid code, quickly and slowly, with imports on/off, and adjacent valid hints. One coalesced recovery per current destructive edit sequence, no timed retries on failed/malformed responses; never remove a neighboring hint or one with ambiguous ownership. If recovery fails, keep diagnostic categories and report evidence rather than adding sleep/retry.
+3. Cross-file Code Vision: add/remove usage and implementation; create/delete/rename/recreate files; no ghost targets or false zero. Observe automatic updates without reopening, including a successful empty result and more than 32 visible declarations. If a valid count remains absent until a further event, record as regression. No synthetic deletion notifications or second revision 1.4 s later.
+4. Change project SDK while source is open; normal native semantic tokens, diagnostics, hints and our Code Vision recover without forced daemon restart or reopening. Verify clean project SDK attachment, Tidy refresh, Ctrl-hover, Run/Test and one hammer remain functional. Exact SDK build and full product checks are still required.

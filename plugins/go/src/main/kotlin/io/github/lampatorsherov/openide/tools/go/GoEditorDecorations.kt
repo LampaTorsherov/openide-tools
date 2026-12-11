@@ -10,7 +10,6 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.EditorFactory
-import com.intellij.openapi.editor.Inlay
 import com.intellij.openapi.editor.RangeMarker
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
@@ -52,7 +51,6 @@ class GoEditorDecorations : EditorFactoryListener {
         private val stateKey = Key.create<State>("openide.go.editor.decorations")
         private val permits = Semaphore(2, true)
         private val log = Logger.getInstance(GoEditorDecorations::class.java)
-        private val inlayLog = Logger.getInstance("openide.go.lsp.recovery")
         private fun supported(editor: Editor): Boolean = !editor.isDisposed && editor.project?.isDisposed == false &&
             FileDocumentManager.getInstance().getFile(editor.document)?.extension == "go"
         private fun install(editor: Editor): State? {
@@ -90,7 +88,7 @@ class GoEditorDecorations : EditorFactoryListener {
             if (!project.isDisposed) project.getService(GoVisionRevision::class.java).changed()
             ApplicationManager.getApplication().invokeLater {
                 if (!project.isDisposed) EditorFactory.getInstance().allEditors.filter { it.project === project }.forEach { editor ->
-                    install(editor)?.changed(true)
+                    install(editor)?.let { it.changed(true); it.resumeAutoImports() }
                 }
             }
         }
@@ -113,11 +111,11 @@ class GoEditorDecorations : EditorFactoryListener {
     }
     private class State(private val editor: Editor) : Disposable {
         private val alarm = Alarm(Alarm.ThreadToUse.SWING_THREAD, this)
-        private var inlayRefreshPending = false
-        private var removedHintAnchors: List<Inlay<*>> = emptyList()
+        private val inlayRecovery = GoLspResultRecovery(editor, this)
         private val ctrlHover = GoCtrlHover(editor, this)
         private val autoImports = GoAutoImports(editor, this)
         fun resetAutoImports() = autoImports.reset()
+        fun resumeAutoImports() = autoImports.resume()
         fun offerImport(diagnostic: org.eclipse.lsp4j.Diagnostic, message: String, stamp: Long, endOffset: Int) = autoImports.offer(diagnostic, message, stamp, endOffset)
         @Volatile private var closed = false
         @Volatile private var generation = 0L
@@ -128,7 +126,6 @@ class GoEditorDecorations : EditorFactoryListener {
         private var runningKinds = emptySet<GoLensKind>()
         private var ready = false
         private var invalidatePending = false
-        private val unavailableRetries = mutableMapOf<GoLensKind, Int>()
         private val pending = linkedSetOf<GoLensKind>()
         private data class AnchoredHit(val hit: GoVisionQueries.Hit, val range: RangeMarker, val text: String, val prefix: String)
         private data class Display(val result: GoVisionQueries.Result, val hits: List<AnchoredHit>)
@@ -145,7 +142,7 @@ class GoEditorDecorations : EditorFactoryListener {
                 else {
                     generation++
                     alarm.cancelAllRequests(); pending.clear(); ready = false
-                    view = null; cache = emptyMap(); unavailableRetries.clear(); clearDisplays(); clearMarkers()
+                    view = null; cache = emptyMap(); clearDisplays(); clearMarkers()
                 }
             }
         }
@@ -154,42 +151,13 @@ class GoEditorDecorations : EditorFactoryListener {
             editor.scrollingModel.addVisibleAreaListener(scroll)
             editor.document.addDocumentListener(object : DocumentListener {
                 override fun beforeDocumentChange(event: DocumentEvent) {
-                    removedHintAnchors = emptyList()
-                    inlayRefreshPending = false
                     if (ApplicationManager.getApplication().isDispatchThread && active() && event.oldLength > 0 &&
                         editor.project?.let(::isDedicatedGoProject) == true && ProbeSettings.hintKeys.any(ProbeSettings::hintEnabled)) {
-                        val end = event.offset + event.oldLength
-                        val inline = editor.inlayModel.getInlineElementsInRange(event.offset, end)
-                        // Capture only native LSP inline hints whose anchor is actually deleted.
-                        // Do not dispose Code Vision, debugger or other plugin inlays, or hints on an adjacent line.
-                        removedHintAnchors = inline.filter { hint ->
-                            val renderer = hint.renderer.javaClass.name
-                            if (inlayLog.isDebugEnabled) inlayLog.debug("Go deleted-range inline renderer=$renderer")
-                            goDeletedLspHint(renderer, hint.offset, event.offset, end) && event.oldFragment.any { !it.isWhitespace() }
-                        }
-                        inlayRefreshPending = removedHintAnchors.isNotEmpty() ||
-                            event.oldFragment.any { it == '(' || it == ')' }
+                        inlayRecovery.beforeEdit(event)
                     }
                 }
                 override fun documentChanged(event: DocumentEvent) {
-                    if (ApplicationManager.getApplication().isDispatchThread) {
-                        val affected = inlayRefreshPending
-                        inlayRefreshPending = false
-                        val removed = removedHintAnchors
-                        removedHintAnchors = emptyList()
-                        if (removed.isNotEmpty()) {
-                            // Run after the document notification, when the inlay model has moved its anchors.
-                            val stamp = editor.document.modificationStamp
-                            ApplicationManager.getApplication().invokeLater {
-                                if (!closed && !editor.isDisposed && editor.document.modificationStamp == stamp) {
-                                    val valid = removed.filter { it.isValid }
-                                    valid.forEach { Disposer.dispose(it) }
-                                    inlayLog.debug("Go deleted-range native LSP inlays cleared=${valid.size}")
-                                }
-                            }
-                        }
-                        if (affected) editor.project?.getService(GoLspResultRecovery::class.java)?.edited(editor)
-                    }
+                    if (ApplicationManager.getApplication().isDispatchThread) inlayRecovery.edited()
                     autoImports.edited(event)
                     val app = ApplicationManager.getApplication()
                     app.invokeLater { if (!closed) changed(false) }
@@ -242,7 +210,7 @@ class GoEditorDecorations : EditorFactoryListener {
             val current = GoCodeVision.capture(editor)
             ctrlHover.projectChanged(current.revision)
             if (!force && !discardTargets && view?.covers(current) == true) return
-            view = current.copy(first = (current.first - 16).coerceAtLeast(0), last = current.last + 16); generation++; cache = emptyMap(); pending.clear(); unavailableRetries.clear()
+            view = current.copy(first = (current.first - 16).coerceAtLeast(0), last = current.last + 16); generation++; cache = emptyMap(); pending.clear()
             if (force || discardTargets) clearDisplays()
             if (force || discardTargets || !ProbeSettings.enabled("markers")) clearMarkers()
             else pruneMarkers()
@@ -259,7 +227,7 @@ class GoEditorDecorations : EditorFactoryListener {
             if (running && runningGeneration == generation && kind in runningKinds) return
             if (pending.add(kind)) schedule()
         }
-        private fun schedule(delay: Int = 350) {
+        private fun schedule() {
             ready = false
             alarm.cancelAllRequests()
             alarm.addRequest({
@@ -270,7 +238,7 @@ class GoEditorDecorations : EditorFactoryListener {
                     editor.project?.let { invalidate(it, GoLensKind.entries) }
                 }
                 drain()
-            }, delay)
+            }, 350)
         }
         private fun drain() {
             if (!active() || running || !ready || pending.isEmpty()) return
@@ -299,8 +267,8 @@ class GoEditorDecorations : EditorFactoryListener {
                     ApplicationManager.getApplication().invokeLater {
                         running = false; runningKinds = emptySet()
                         if (active() && generation == ticket && revision.value == requested.revision && view == requested && editor.document.modificationStamp == requested.stamp) {
-                            // Failed attempts get bounded retries; never publish them as zero counts.
-                            val attempts = kinds.associateWith { result[it] ?: GoVisionQueries.Result(requested, null, emptyList(), unavailable = true) }
+                            // No timed retries: failed attempts never become zero counts.
+                            val attempts = kinds.associateWith { result[it] ?: GoVisionQueries.Result(requested, null, emptyList()) }
                             attempts.forEach { (kind, snapshot) ->
                                 if (snapshot.client != null) publishDisplay(kind, snapshot)
                                 else {
@@ -311,16 +279,9 @@ class GoEditorDecorations : EditorFactoryListener {
                             }
                             cache = cache + attempts
                             pending.addAll(attempts.filterValues { it.remaining.isNotEmpty() }.keys)
-                            val retry = attempts.filter { (kind, snapshot) -> snapshot.unavailable &&
-                                (unavailableRetries[kind] ?: 0) < GO_TARGET_RETRIES }.keys
-                            retry.forEach { unavailableRetries[it] = (unavailableRetries[it] ?: 0) + 1 }
-                            cache = cache - retry
-                            pending.addAll(retry)
                             attempts[GoLensKind.IMPLEMENTATIONS]?.takeIf { it.client != null }?.let(::publishMarkers)
                             editor.project?.let { invalidate(it, kinds) }
-                            if (retry.isNotEmpty() || attempts.values.any { it.remaining.isNotEmpty() && it.remaining.all { decl -> decl.attempt > 0 } }) {
-                                schedule(600)
-                            }
+
                         }
                         drain()
                     }
@@ -383,7 +344,7 @@ class GoEditorDecorations : EditorFactoryListener {
             markers.clear(); markers.addAll(next)
         }
         override fun dispose() {
-            closed = true; generation++; cache = emptyMap(); pending.clear(); unavailableRetries.clear(); clearDisplays()
+            closed = true; generation++; cache = emptyMap(); pending.clear(); clearDisplays()
             if (!editor.isDisposed) {
                 editor.contentComponent.removeHierarchyListener(visibility)
                 editor.scrollingModel.removeVisibleAreaListener(scroll)

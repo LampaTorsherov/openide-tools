@@ -1,3 +1,19 @@
+## 0.2.0-dev.30 — Remove speculative recovery loops
+
+- G10: remove the four automatic retry attempts and the unproven diagnostic wording rewrite. The original, compiler-confirmed diagnostic is sent once per admitted edit snapshot. Busy editors defer the candidate or the already validated edit until real focus, caret, selection, completion or server lifecycle events; no second RPC for a ready edit. Preserve local-file URI identity, exact versions, safe offsets, Undo, and single-document edit guards.
+- G09: retain the evidence-correlated dev.29 orphan-inlay candidate, but remove the timed retry loop. A failed/malformed/obsolete response never authorizes disposal; a newer document edit may trigger the normal coalesced request. The shared renderer is not cleared wholesale.
+- G08: remove the 1.4-second duplicate project revision, per-declaration and unavailable-result retries, and synthetic didChangeWatchedFiles from target resolution. Preserve real document/VFS/server lifecycle invalidation, finite continuation batches, target validation and stale-navigation guards. Normalize successful null list results at the protocol future so an empty result is distinct from failure. Missing/unavailable results are omitted, not converted to zero.
+- G02: remove the unconditional daemon restart on server initialization; platform owns native highlighting, our decoration refresh remains tied to server lifecycle. No SDK/library/root routing changes. Leave legitimate event debounces, bounded RPC deadlines, and explicit local DAP diagnostic probe unchanged.
+- Source and two autonomous Kotlin check suites verified; exact SDK CI and runtime pending. Repeat dev.29 acceptance plus cross-file creation/deletion, SDK switching, and focus/completion/Undo import scenarios. No new feature or changed network policy.
+
+## 0.2.0-dev.29 — Log-driven build UI and editor recovery
+
+- Dev.28 runtime: Go-only Project Structure removal accepted. New Project and New Module remain accepted. Duplicate hammer and unused imports/orphan inlays still reproduce after typing and deleting `fmt.Println("smt")`.
+- Build UI report identifies `CompileDirty` plus `OpenIDETools.GoBuild` in the visible NavBarToolbar. Guard native JVM CompileDirty only in dedicated Go projects; keep the Go action and other project types unchanged.
+- Import trace confirms a targeted Quick Fix with matching document version, but `sameUri=false`. Compare decoded local file identities (including Windows drive spelling), not raw URI strings; preserve all other edit validation and use no UI-thread filesystem access.
+- Inlay trace identifies the shared `PresentationRenderer`. Collect prior gopls display evidence, correlate a unique position/label on affected lines, and reconcile only these candidates against the current successful server response. Distinguish a successful JSON null from transport/timeout failure; coalesce rapid edits per editor. No generic renderer-wide deletion or server restart. Association and UI recovery remain candidates pending runtime acceptance.
+- Added regression checks for URI variants, hint evidence/absence policy and CompileDirty guard registration. Exact SDK compile and runtime are pending.
+
 ## 0.2.0-dev.28 — Auto-import compilation hotfix
 
 - CI run 132036370858 (dev.27, commit b8a594ea514ff44cadb5342986c68b1eac6e22ed) failed at :go-tools:compileKotlin: GoAutoImports.kt:188:37, VAL_REASSIGNMENT. The local document snapshot named source shadowed Diagnostic.source in apply. Rename it to documentText and explicitly assign this.source. Remote Tools buildPlugin completed; Go product checks and packaging did not run.

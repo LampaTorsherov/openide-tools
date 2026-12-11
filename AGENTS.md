@@ -12,6 +12,8 @@ Read `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/API_AU
 
 - Go-only project model; CGO/C/C++ at the Go toolchain boundary, no mixed Go/JVM model. Remote work deferred until Go feature release. Do not require more standalone user engineering probes; feature acceptance and CI remain mandatory.
 
+- No speculative timed retries, duplicate refresh timers, synthetic server file events or blanket invalidation to mask editor defects. Coalesce real events with one debounce; preserve cancellation, bounded RPC deadlines and finite work batches. Prefer a verified root-cause correction; document and independently remove temporary workarounds. An unaccepted narrow compatibility adapter must not be reported as a fixed upstream defect.
+
 ## Workflow
 
 1. Read current repository revision and evidence; reproduce failures with exact build and minimal fixture. Investigate upstream source before adding an API dependency.

@@ -11,15 +11,6 @@ internal fun goUnusedImportPath(code: String?, source: String?, message: String)
     return match.groupValues[1].takeIf { it != "C" && "_" !in aliases && aliases.size <= 1 }
 }
 
-/** gopls import fixes in some releases match the older compiler wording.
- * Only normalize an already compiler-confirmed unused-import diagnostic. */
-internal fun goImportFixDiagnosticMessage(code: String?, source: String?, message: String): String? {
-    val path = goUnusedImportPath(code, source, message) ?: return null
-    val alias = Regex(""" imported as ([\p{L}\p{N}_.]+) (?:and|but) not used$""").find(message)?.groupValues?.get(1)
-        ?: Regex(""" not used as ([\p{L}\p{N}_.]+)$""").find(message)?.groupValues?.get(1)
-    return "\"$path\" imported but not used" + (alias?.let { " as $it" } ?: "")
-}
-
 internal fun goDeleteImportAction(title: String, path: String): Boolean {
     if (path == "C") return false
     val match = Regex("""^Delete import: +(?:([\p{L}\p{N}_.]+) +)?"([^"\\]+)"$""").matchEntire(title) ?: return false
@@ -51,13 +42,6 @@ internal class GoAutoImportState {
     fun begin(version: Long, endOffset: Int): Boolean {
         if (!accepts(version, endOffset)) return false
         attempted = true; remaining--
-        return true
-    }
-    /** Re-arm only the same unblocked edit, never a new document/undo. The
-     * bounded budget also limits failed requests, not just successful edits. */
-    fun retry(version: Long): Boolean {
-        if (!current(version) || remaining <= 0) return false
-        attempted = false
         return true
     }
     fun editOrigin(version: Long): Int? = origin.takeIf { current(version) }
@@ -92,9 +76,18 @@ internal fun goValidateImportEdits(text: String, edits: List<GoImportTextEdit>, 
     return sorted
 }
 
-/** Restrict the editor-side recovery to LSP inline renderers owned by the platform.
- * Unknown renderer implementations are logged but not touched. */
-internal fun goDeletedLspHint(renderer: String, offset: Int, start: Int, end: Int): Boolean =
-    start >= 0 && offset >= start && offset < end && renderer.startsWith("com.intellij.platform.lsp.") &&
+/** PresentationRenderer is shared; accept it only with matching gopls evidence.
+ * SequencePresentation may wrap a single text label in square brackets. */
+internal fun goHintLabelMatches(label: String, presentation: String): Boolean =
+    label.isNotBlank() && (presentation.trim() == label.trim() || presentation.trim() == "[${label.trim()}]")
+
+internal const val GO_SHARED_HINT_RENDERER = "com.intellij.codeInsight.hints.presentation.PresentationRenderer"
+internal fun goRecoverableHintRenderer(renderer: String): Boolean =
+    renderer == GO_SHARED_HINT_RENDERER || (renderer.startsWith("com.intellij.platform.lsp.") &&
         renderer.substringAfterLast('.').contains("Inlay", ignoreCase = true) &&
-        !renderer.substringAfterLast('.').contains("Color", ignoreCase = true)
+        !renderer.substringAfterLast('.').contains("Color", ignoreCase = true))
+
+/** Missing label at an offset is not proof of absence when the server returned
+ * an unsupported/unknown label there. An empty successful list is authoritative. */
+internal fun goHintAbsent(label: String, currentLabels: List<String?>): Boolean =
+    currentLabels.none { it == null || it.trim() == label.trim() }
