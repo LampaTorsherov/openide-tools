@@ -110,7 +110,7 @@ private fun selectGoSdk(project: Project, root: Path, preparedVersion: String? =
         runCatching { Path.of(existing).normalize() == root.normalize() }.getOrDefault(false)
     } == true }
     if (existingSdk != null) {
-        reconcileGoSdkSources(existingSdk, root)
+        clearConfiguredSdkRoots(existingSdk)
         return existingSdk
     }
     val name = preparedVersion?.let { "Go $it" } ?: type.suggestSdkName(null, home)
@@ -119,7 +119,6 @@ private fun selectGoSdk(project: Project, root: Path, preparedVersion: String? =
     val mod = sdk.sdkModificator
     mod.homePath = home
     mod.versionString = preparedVersion ?: type.getVersionString(home)
-    addGoSdkSources(mod, root)
     mod.commitChanges()
     table.addJdk(sdk)
     return sdk
@@ -133,22 +132,11 @@ internal fun discoverSelectedGoSdkHome(selection: String): Path? = GoToolchain.g
 
 /** URL-based roots avoid synchronous VFS refresh while holding the write lock. */
 internal fun goRootUrl(path: Path): String = VirtualFileManager.constructUrl("file", path.toString().replace('\\', '/'))
-private fun addGoSdkSources(mod: SdkModificator, home: Path) {
-    // Resolve the already discovered VFS file, not a synthesized URL. On a fresh
-    // project addRoot(String, ...) may silently do nothing for an unresolved URL.
-    val source = LocalFileSystem.getInstance().findFileByNioFile(home.resolve("src"))?.takeIf { it.isValid && it.isDirectory } ?: return
-    // Go distributions are source based. CLASSES exposes the SDK in the native tree;
-    // SOURCES supplies library-source classification. No Java bytecode root is added.
-    for (kind in listOf(OrderRootType.CLASSES, OrderRootType.SOURCES)) mod.addRoot(source, kind)
-}
-private fun reconcileGoSdkSources(sdk: Sdk, home: Path) {
-    val source = LocalFileSystem.getInstance().findFileByNioFile(home.resolve("src"))?.takeIf { it.isValid && it.isDirectory } ?: return
-    val missing = listOf(OrderRootType.CLASSES, OrderRootType.SOURCES).filter { kind ->
-        sdk.rootProvider.getFiles(kind).none { it.isValid && it.url == source.url }
-    }
-    if (missing.isEmpty()) return
+/** Configured SDK is an identity/launcher, not the effective standard library of every context. */
+private fun clearConfiguredSdkRoots(sdk: Sdk) {
+    if (listOf(OrderRootType.CLASSES, OrderRootType.SOURCES).none { sdk.rootProvider.getUrls(it).isNotEmpty() }) return
     val mod = sdk.sdkModificator
-    for (kind in missing) mod.addRoot(source, kind)
+    mod.removeAllRoots()
     mod.commitChanges()
 }
 
@@ -157,17 +145,6 @@ internal fun isDedicatedGoProject(project: Project): Boolean = ReadAction.comput
     if (project.isDisposed || project.isDefault) return@compute false
     val modules = ModuleManager.getInstance(project).modules
     modules.isNotEmpty() && modules.all { ModuleType.get(it).id == GO_MODULE }
-}
-
-/** The project SDK and each Go module must actually resolve its native roots. */
-internal fun hasGoSdkRoots(project: Project): Boolean = ReadAction.compute<Boolean, RuntimeException> {
-    if (!isDedicatedGoProject(project)) return@compute false
-    val sdk = ProjectRootManager.getInstance(project).projectSdk ?: return@compute false
-    sdk.sdkType is GoSdkType && listOf(OrderRootType.CLASSES, OrderRootType.SOURCES).all { kind ->
-        sdk.rootProvider.getFiles(kind).any { it.isValid && it.isDirectory }
-    } && ModuleManager.getInstance(project).modules.all { module ->
-        ModuleRootManager.getInstance(module).let { it.isSdkInherited && it.sdk == sdk }
-    }
 }
 
 /** Called with write access on EDT, after the module model is committed. */
@@ -194,21 +171,23 @@ private val GO_SDK_GENERATION = Key.create<Long>("openide.go.sdk.generation")
 /** Reconcile the selected installed SDK, then restart gopls for this setting change. */
 internal fun refreshGoSdk(project: Project, restart: Boolean) {
     if (project.isDisposed || !isDedicatedGoProject(project) || !isLocalProject(project)) return
-    val selection = ProbeSettings.goSelection(project)
+    val configuration = runCatching { ProbeSettings.projectConfiguration(project) }.getOrNull()
+    val selection = configuration?.selection.orEmpty()
     val generation = (project.getUserData(GO_SDK_GENERATION) ?: 0L) + 1L
     project.putUserData(GO_SDK_GENERATION, generation)
     val synchronizer = project.getService(GoLibrarySynchronizer::class.java)
     synchronizer.settingsChanged(scheduleRefresh = false)
     val app = ApplicationManager.getApplication()
     app.executeOnPooledThread {
-        val home = discoverSelectedGoSdkHome(selection)
+        val home = configuration?.let { GoToolchain.configuredHome(it) }?.takeIf { LocalFileSystem.getInstance().refreshAndFindFileByNioFile(it.resolve("src")) != null }
         app.invokeLater {
-            if (project.isDisposed || !isDedicatedGoProject(project) || ProbeSettings.goSelection(project) != selection ||
+            if (project.isDisposed || !isDedicatedGoProject(project) || runCatching { ProbeSettings.projectConfiguration(project) }.getOrNull() != configuration ||
                 project.getUserData(GO_SDK_GENERATION) != generation) return@invokeLater
             WriteAction.run<RuntimeException> {
                 if (home != null) attachGoSdk(project, home)
                 else if (selection.isNotBlank() || restart) ProjectRootManager.getInstance(project).projectSdk = null
             }
+            synchronizer.configuredSdkChanged(home)
             if (home == null) SDK_LOG.debug("Selected SDK home or source root unavailable during reconciliation")
             if (restart) {
                 project.getService(GoVisionRevision::class.java).changed(discardTargets = true)
@@ -257,7 +236,8 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
     override val name: String get() = "Go"
     override fun canOpenProject(file: VirtualFile): Boolean = root(file)?.let { dir ->
         dir.isInLocalFileSystem && dir.findChild(".idea") == null &&
-            (dir.findChild("go.mod") != null || dir.findChild("go.work") != null)
+            (generateSequence(dir) { it.parent }.any { it.findChild("go.mod") != null || it.findChild("go.work") != null } ||
+                dir.children.any { it.isDirectory && it.name !in setOf(".git", ".idea", "vendor", "node_modules") && (it.findChild("go.mod") != null || it.findChild("go.work") != null) })
     } == true
     private fun root(file: VirtualFile): VirtualFile? = if (file.isDirectory) file else if (file.name in setOf("go.mod", "go.work")) file.parent else null
     override val isStrongProjectInfoHolder: Boolean get() = true

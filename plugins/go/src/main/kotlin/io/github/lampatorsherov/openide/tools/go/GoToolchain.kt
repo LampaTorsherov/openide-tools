@@ -19,11 +19,11 @@ internal object GoToolchain {
     } catch (_: Exception) { null }
     private fun usable(p: Path?): Boolean = p != null && Files.isRegularFile(p) && Files.isExecutable(p)
     private fun dirs(s: String?) = s.orEmpty().split(File.pathSeparator).mapNotNull(::path)
-    private fun goEnvFile(): Map<String, String> {
-        val explicit = System.getenv("GOENV")
+    private fun goEnvFile(environment: (String) -> String?): Map<String, String> {
+        val explicit = environment("GOENV")
         if (explicit == "off") return emptyMap()
-        val default = if (windows) path(System.getenv("APPDATA"))?.resolve("go/env")
-        else (path(System.getenv("XDG_CONFIG_HOME")) ?: path(System.getProperty("user.home"))?.resolve(".config"))?.resolve("go/env")
+        val default = if (windows) path(environment("APPDATA"))?.resolve("go/env")
+        else (path(environment("XDG_CONFIG_HOME")) ?: path(System.getProperty("user.home"))?.resolve(".config"))?.resolve("go/env")
         val file = path(explicit) ?: default ?: return emptyMap()
         return try {
             if (!Files.isRegularFile(file) || Files.size(file) > 65536) emptyMap()
@@ -32,21 +32,16 @@ internal object GoToolchain {
             }.toMap()
         } catch (_: Exception) { emptyMap() }
     }
-    fun go(project: Project? = null) = resolve("go", ProbeSettings.goSelection(project))
+    fun go(project: Project? = null) = runCatching { invocation(ProbeSettings.projectConfiguration(project))?.executable }.getOrNull()
     fun gopls() = resolve("gopls", configuredGopls().orEmpty())
     fun delve() = resolve("dlv", ProbeSettings.get("dlv"))
     fun clear() = cache.clear()
-    fun environment(settings: Map<String, Any>, selection: String = ProbeSettings.goSelection()): MutableMap<String, String> {
-        val env = (settings["env"] as? Map<*, *>)?.entries?.filter { it.key is String && it.value is String }
-            ?.associate { it.key as String to it.value as String }.orEmpty().toMutableMap()
-        // A selected executable should be the first go found by gopls. Never change global Go settings.
-        if (env.keys.none { it.equals("PATH", windows) }) {
-            path(resolve("go", selection))?.parent?.let { bin ->
-                val inherited = System.getenv("PATH").orEmpty()
-                if (selection.isNotBlank() || bin !in dirs(inherited)) env["PATH"] = bin.toString() + File.pathSeparator + inherited
-            }
-        }
-        return env
+    fun invocation(config: GoProjectConfiguration, overrides: Map<String, String?> = emptyMap()): GoInvocation? {
+        val env = goProcessEnvironment(config, null, overrides)
+        val executable = if (config.selection.isNotBlank()) resolve("go", config.selection)
+            else resolve("go", "", env)
+        if (executable == null) return null
+        return GoInvocation(executable, goProcessEnvironment(config, executable, overrides), config.packageFlags, config.buildFlags)
     }
     /** Only the explicit Detect button runs version commands. */
     fun describe(name: String, executable: String?): String {
@@ -70,25 +65,30 @@ internal object GoToolchain {
         }.getOrElse { "version unavailable" }
         return "$name: $executable — $version"
     }
-    fun goRoot(project: Project? = null): Path? = goRootForSelection(ProbeSettings.goSelection(project))
-    fun goRootForSelection(selection: String): Path? {
-        val env = path(System.getenv("GOROOT"))
-        val binary = path(resolve("go", selection)) ?: return null
-        return resolveGoSdkHome(binary, env, suffix)
+    fun goRoot(project: Project? = null): Path? = runCatching { configuredHome(ProbeSettings.projectConfiguration(project)) }.getOrNull()
+    fun configuredHome(config: GoProjectConfiguration): Path? {
+        val invocation = invocation(config) ?: return null
+        return resolveGoSdkHome(Path.of(invocation.executable), path(invocation.environment["GOROOT"]), suffix)
     }
-    fun resolve(name: String, override: String): String? {
-        val key = "$name\u0000$override"
+    fun goRootForSelection(selection: String): Path? {
+        return configuredHome(ProbeSettings.projectConfiguration().copy(selection = selection))
+    }
+    fun resolve(name: String, override: String, inherited: Map<String, String> = System.getenv()): String? {
+        // Cache only discovery inputs, not arbitrary proxy/credential environment values.
+        val keys = listOf("PATH", "GOROOT", "GOENV", "GOBIN", "GOPATH", "APPDATA", "XDG_CONFIG_HOME", "ProgramFiles", "LOCALAPPDATA")
+        fun settingEnv(key: String) = inherited.entries.firstOrNull { it.key.equals(key, windows) }?.value
+        val key = "$name\u0000$override\u0000" + keys.joinToString("\u0000") { settingEnv(it).orEmpty() }
         return cache.computeIfAbsent(key) {
             val manual = path(override)
             if (override.isNotBlank()) return@computeIfAbsent Cached(manual?.takeIf(::usable)?.toString())
-            val env = goEnvFile()
-            fun setting(key: String) = System.getenv(key)?.takeIf { it.isNotBlank() } ?: env[key]
+            val env = goEnvFile(::settingEnv)
+            fun setting(key: String) = settingEnv(key)?.takeIf { it.isNotBlank() } ?: env[key]
             val extra = if (name == "go") listOfNotNull(
-                path(setting("GOROOT"))?.resolve("bin"), path(System.getenv("ProgramFiles"))?.resolve("Go/bin"),
-                path(System.getenv("LOCALAPPDATA"))?.resolve("Programs/Go/bin"), path("C:/Go/bin"), path("/usr/local/go/bin"))
+                path(setting("GOROOT"))?.resolve("bin"), path(settingEnv("ProgramFiles"))?.resolve("Go/bin"),
+                path(settingEnv("LOCALAPPDATA"))?.resolve("Programs/Go/bin"), path("C:/Go/bin"), path("/usr/local/go/bin"))
             else listOfNotNull(path(setting("GOBIN")), path(System.getProperty("user.home"))?.resolve("go/bin")) +
                 dirs(setting("GOPATH")).map { it.resolve("bin") }
-            Cached((dirs(System.getenv("PATH")) + extra).distinct().firstNotNullOfOrNull { it.resolve(name + suffix).takeIf(::usable) }?.toString())
+            Cached((dirs(settingEnv("PATH")) + extra).distinct().firstNotNullOfOrNull { it.resolve(name + suffix).takeIf(::usable) }?.toString())
         }.path
     }
 }

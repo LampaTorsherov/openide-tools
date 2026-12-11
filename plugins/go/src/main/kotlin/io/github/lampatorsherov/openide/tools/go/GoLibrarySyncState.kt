@@ -70,9 +70,10 @@ internal fun goQueryFailureKind(stderr: String): String {
         "missing go.sum entry" in text -> "missing go.sum entry"
         "errors parsing go.mod" in text || "errors parsing go.work" in text || "unknown directive" in text -> "invalid module or workspace manifest"
         "requires go" in text || "toolchain not available" in text -> "toolchain version or availability"
-        "401 unauthorized" in text || "403 forbidden" in text || "authentication failed" in text -> "repository or proxy authentication/access failure"
+        "401 unauthorized" in text || "403 forbidden" in text || "407 proxy authentication" in text || "authentication failed" in text -> "repository or proxy authentication/access failure"
+        "checksum mismatch" in text || "security error" in text || "verifying module" in text -> "module checksum verification failed"
         "certificate" in text || "x509" in text -> "TLS certificate error"
-        "no such host" in text || "connection refused" in text || "i/o timeout" in text -> "network or proxy connectivity error"
+        "no such host" in text || "connection refused" in text || "i/o timeout" in text || "context deadline exceeded" in text || "proxyconnect" in text -> "network or proxy connectivity error"
         "go.mod file not found" in text || "cannot find main module" in text -> "module not found"
         else -> "module resolution failed"
     }

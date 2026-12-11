@@ -2,7 +2,7 @@
 
 Two independently installable plugins for open-source OpenIDE: Go Tools and Remote Tools. Go Tools targets a GoLand-like native editor, project and execution experience using gopls, the Go toolchain and Delve. Remote Tools targets real Linux projects through SSH and, subsequently, WSL.
 
-**Status: Go Tools 0.2.0-dev.35 is the editor/navigation consistency candidate. User confirms that dev.34 was built and tested with the null-to-empty inlay adapter working; dev.33 automatic import removal and its current Undo behavior are accepted. Dev.35 renames the plugin to Go Tools (ID `io.github.lampatorsherov.go.tools`), invalidates stale relation snapshots, guards asynchronous navigation and adds opt-in diagnostic range comparison. Exact SDK CI and runtime acceptance for dev.35 are pending. Full minor release acceptance is not established.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
+**Status: Go Tools 0.2.0-dev.36.1 is the project core candidate. Configured SDK is separate from the observed effective toolchain; resolution is per module/workspace context. The final Project Structure, wizard and icon revision remain dev.36.2. Exact SDK compilation and Windows runtime acceptance are pending.** Target: OpenIDE 2026.3, IC-263.7307.200.5. Network-neutral: Go toolchain networking and user proxy configuration are preserved.
 
 Read [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [API audit](docs/API_AUDIT.md), [status](docs/STATUS.md) and [acceptance](docs/SMOKE_TEST.md). Development instructions: [AGENTS.md](AGENTS.md).
 

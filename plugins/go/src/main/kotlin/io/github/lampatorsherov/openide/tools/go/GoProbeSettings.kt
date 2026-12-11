@@ -56,6 +56,37 @@ internal object ProbeSettings {
         }
         return decode(json) as Map<String, Any>
     }
+    fun applicationCoreLayer() = decodeGoConfigurationLayer(get("core.local"))
+    fun localCoreLayer(project: Project) = decodeGoConfigurationLayer(localProjectGet(project, "core.local"))
+    fun sharedCoreLayer(project: Project) = decodeGoConfigurationLayer(project.getService(GoSharedConfiguration::class.java).getState().json, shared = true)
+    fun projectConfiguration(project: Project? = null): GoProjectConfiguration = resolveGoConfiguration(goSelection(project),
+        applicationCoreLayer(), project?.let(::sharedCoreLayer) ?: GoConfigurationLayer(), project?.let(::localCoreLayer) ?: GoConfigurationLayer())
+
+    /** Transactional entry point for the final Project Structure UI. Call on EDT after form validation. */
+    fun applyProjectCore(project: Project, selected: String, auto: Boolean, local: GoConfigurationLayer, shared: GoConfigurationLayer) {
+        val old = projectConfiguration(project)
+        val oldAuto = autoLibraries(project)
+        val selection = selected.ifBlank { get("go") }
+        val next = resolveGoConfiguration(selection, applicationCoreLayer(), shared, local)
+        require(selected.isBlank() || validLocalToolPath(selected)) { "Invalid local Go executable" }
+        val localJson = encodeGoConfigurationLayer(local)
+        val sharedJson = encodeGoConfigurationLayer(shared, shared = true)
+        localProjectPut(project, "go", selected)
+        localProjectPut(project, "core.local", localJson)
+        localProjectPut(project, "autoLibraries", auto.toString())
+        project.getService(GoSharedConfiguration::class.java).replace(sharedJson)
+        if (old.selection != next.selection || old.environment != next.environment || old.toolchain != next.toolchain) {
+            GoToolchain.clear()
+            if (isDedicatedGoProject(project)) refreshGoSdk(project, restart = true)
+            else LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
+        } else if (old != next || oldAuto != auto) {
+            if (old.packageFlags != next.packageFlags) LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
+            if (isDedicatedGoProject(project)) project.getService(GoLibrarySynchronizer::class.java).settingsChanged()
+        }
+    }
+    fun semanticObject(text: String): Map<String, Any> = parseObject(text).also {
+        require("env" !in it && "buildFlags" !in it) { "env and buildFlags belong to Go Project Configuration (dev.36.1: core.local), not gopls JSON" }
+    }
     fun configuration(project: Project? = null): Map<String, Any> {
         val base = linkedMapOf<String, Any>(
             "gofumpt" to enabled("gofumpt"), "semanticTokens" to enabled("semanticTokens"),
@@ -73,8 +104,8 @@ internal object ProbeSettings {
                 } else into[key] = value
             }
         }
-        merge(base, runCatching { parseObject(get("advanced")) }.getOrDefault(emptyMap()))
-        if (project != null) merge(base, runCatching { parseObject(projectGet(project, "advanced")) }.getOrDefault(emptyMap()))
+        merge(base, runCatching { semanticObject(get("advanced")) }.getOrDefault(emptyMap()))
+        if (project != null) merge(base, runCatching { semanticObject(localProjectGet(project, "advanced")) }.getOrDefault(emptyMap()))
         return base
     }
 }
@@ -165,7 +196,7 @@ class GoProbeConfigurable : Configurable {
         advanced.text = ProbeSettings.get("advanced"); detect(false)
     }
     override fun apply() {
-        try { ProbeSettings.parseObject(advanced.text) } catch (e: Exception) { throw ConfigurationException("Invalid gopls JSON: ${e.message}") }
+        try { ProbeSettings.semanticObject(advanced.text) } catch (e: Exception) { throw ConfigurationException("Invalid gopls JSON: ${e.message}") }
         for (field in listOf(go, gopls, dlv)) if (field.text.isNotBlank() && !validLocalToolPath(field.text.trim()))
             throw ConfigurationException("Tool paths must be absolute local paths")
         val oldPaths = listOf(ProbeSettings.get("go"), configuredGopls().orEmpty(), ProbeSettings.get("dlv"))
@@ -207,26 +238,26 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         field("Project Go executable", executablePicker(go, project), "Leave empty to use the application Go executable. Stored on this machine, not in the project files.")
         full(withGoHelp(autoLibraries, "Run Go module queries after opening this project and saved/external manifest changes. May use your configured proxy, VCS or toolchain downloads. Enabled by default in trusted projects; manual Refresh remains available."))
         full(JSeparator())
-        full(JLabel("Project-local gopls JSON: env, buildFlags, analyses, workspace and other settings"))
+        full(JLabel("Project-local gopls JSON: analyses and other semantic settings (not env/buildFlags)"))
         full(JBScrollPane(json)); finish(); reset()
     }
-    override fun isModified() = json.text.trim() != ProbeSettings.projectGet(project, "advanced") ||
+    override fun isModified() = json.text.trim() != ProbeSettings.localProjectGet(project, "advanced") ||
         go.text.trim() != ProbeSettings.localProjectGet(project, "go") || autoLibraries.isSelected != ProbeSettings.autoLibraries(project)
     override fun reset() {
-        json.text = ProbeSettings.projectGet(project, "advanced")
+        json.text = ProbeSettings.localProjectGet(project, "advanced")
         go.text = ProbeSettings.localProjectGet(project, "go")
         autoLibraries.isSelected = ProbeSettings.autoLibraries(project)
     }
     override fun apply() {
-        try { ProbeSettings.parseObject(json.text) } catch (e: Exception) { throw ConfigurationException("Invalid gopls JSON: ${e.message}") }
+        try { ProbeSettings.semanticObject(json.text) } catch (e: Exception) { throw ConfigurationException("Invalid gopls JSON: ${e.message}") }
         val selection = go.text.trim()
         if (selection.isNotBlank() && !validLocalToolPath(selection)) throw ConfigurationException("Go executable must be an absolute local path")
         val sdkChanged = selection != ProbeSettings.localProjectGet(project, "go")
-        val configChanged = json.text.trim() != ProbeSettings.projectGet(project, "advanced")
+        val configChanged = json.text.trim() != ProbeSettings.localProjectGet(project, "advanced")
         val autoChanged = autoLibraries.isSelected != ProbeSettings.autoLibraries(project)
         ProbeSettings.localProjectPut(project, "go", selection)
         ProbeSettings.localProjectPut(project, "autoLibraries", autoLibraries.isSelected.toString())
-        ProbeSettings.projectPut(project, "advanced", json.text.trim())
+        ProbeSettings.localProjectPut(project, "advanced", json.text.trim())
         if (sdkChanged) GoToolchain.clear()
         if (sdkChanged && isDedicatedGoProject(project)) refreshGoSdk(project, restart = true)
         else if (sdkChanged || configChanged) LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)

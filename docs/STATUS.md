@@ -370,3 +370,11 @@ Dev.24 is not accepted: user reproduced persistent unused `fmt` and displaced pa
 - G05: the existing opt-in `#openide.go.diagnostics.range` trace now compares all delivered diagnostic positions against strict UTF-16 document offsets and reports mismatches, including null for invalid coordinates. The platform may intentionally expand zero-width ranges; a mismatch is evidence for investigation, not necessarily a defect. No change to annotation ranges, severity, auto-import input or protocol encoding negotiation without a reproduction.
 - G10/G09: corrected stale auto-import settings help; no edit to GoAutoImports, GoAutoImportPolicy, GoInlayServerAdapter or GoInlayResponse. No change to Undo grouping or successful-null adapter.
 - Local autonomous checks and patch replay are recorded in the delivery; exact SDK compilation, full Gradle checks, packaging and Windows runtime for dev.35 pending. Workspace/vendor/replace and Run/Test UX remain next roadmap blocks; Delve and GUI debugger excluded.
+
+### Go Tools 0.2.0-dev.36.1 — Go Project Core candidate
+
+- Typed project configuration and invocation environment; shared flags/exclusions separate from machine-local SDK and environment. Advanced gopls JSON is semantic only. Existing UI remains until dev.36.2.
+- Configured SDK is never changed by an effective toolchain observation. Standard sources and dependencies are projected through in-memory synthetic libraries, not persisted generated module library entries.
+- Per-module/workspace resolution via Go, including package source paths, selected build lists, external members and replacements, and module/workspace vendor metadata. Vendor metadata is not a full MVS graph. Separate failed and stale context states.
+- Go command failures are classified without logging credential-bearing raw stderr. No forced offline policy or plugin downloader.
+- W01–W14 core implementation candidate, with W16 configuration contracts. W15–W17 final presentation remains dev.36.2. Exact SDK build, native editable external roots, LSP routing, real SDK switches, network error paths and regression acceptance must be verified before closing W01–W14. No claim of full parity.

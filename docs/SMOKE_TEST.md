@@ -307,3 +307,14 @@ After green exact-SDK CI, uninstall the old OpenIDE Go Tools plugin, install the
 3. Switch between two installed Go SDKs while editors are open. Check the selected GOROOT, External Libraries, normal native diagnostics, inlays and completion; Code Vision/gutter must recover after server initialization without reopening or a second forced restart.
 4. Check diagnostics in ordinary Go source and go.mod/go.work: ASCII, a supplementary Unicode character before the diagnostic, CRLF on disk, empty last line and EOF. If a range is wrong, enable `#openide.go.diagnostics.range` in Debug Log Settings and reproduce. The trace compares protocol positions with editor offsets without source text, paths or diagnostic messages. A zero-width EOF diagnostic may deliberately be expanded by the platform; do not conclude that every mismatch is a defect. No unverified range correction is shipped.
 5. Regression only: reproduce dev.33 automatic import removal, Undo/Redo (current grouping is intentional), manual Optimize Imports and dev.34 ordinary-gopls inlay removal. No behavior changes expected. See existing detailed acceptance above only if a regression is found.
+
+### dev.36.1 project core acceptance
+
+1. Reopen an existing Go module, refresh, confirm SDK sources and dependencies, completion and build. Switch configured SDK from 1.27.5 to 1.26.12 while `go.mod` requires 1.27.5, with inherited auto toolchain: configured selection must remain 1.26.12, effective sources may be 1.27.5. Lower the manifest and refresh; effective sources should revert. With local policy, incompatibility must produce a diagnostic.
+2. Open two independent modules with different required versions of the same dependency. Confirm both contexts, roots and actual navigation; break one manifest and verify the other remains operational. Open from a module subdirectory.
+3. Create a workspace with internal and external modules, add/remove members, toggle GOWORK, and check navigation and editable external files. Test local and versioned replace. Verify watches are removed on detach/close.
+4. Exercise module and workspace vendor with local dependencies and an empty cache; switch -mod mode and test inconsistent metadata. Confirm no implicit fallback into cache and no duplicate source roots.
+5. Test user proxy settings, disconnected proxy, authentication, TLS and strict toolchain errors. Cancel a long refresh; change manifests during resolution and verify old results do not publish. Confirm no raw credentials in diagnostic log.
+6. Repeat dev.35 editor/Code Vision/inlay/import Undo, build/test and Java/mixed project smoke cases. Confirm unchanged branding and UI. Final new UI and SDK selectors belong to dev.36.2.
+
+The `GoWorkspaceChecks` entry point also accepts an installed Go executable as its sole argument to run isolated local fixtures (Go 1.23+). These do not contact the network. The final native IDE acceptance is separate.

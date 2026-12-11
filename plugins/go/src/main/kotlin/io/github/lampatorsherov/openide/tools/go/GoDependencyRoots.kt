@@ -4,8 +4,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 internal data class GoListedModule(val path: String, val version: String, val dir: String, val main: Boolean = false,
-                                   val replacement: GoListedModule? = null)
-internal data class GoDependencyRoot(val label: String, val directory: Path)
+                                   val replacement: GoListedModule? = null, val indirect: Boolean = false, val goVersion: String = "")
+internal data class GoDependencyRoot(val label: String, val directory: Path, val standard: Boolean = false)
 
 /** Resolve only downloaded, versioned modules from the effective module cache. Never a local replace. */
 internal fun selectGoDependencyRoots(modules: List<GoListedModule>, cache: Path, project: Path? = null): List<GoDependencyRoot> {

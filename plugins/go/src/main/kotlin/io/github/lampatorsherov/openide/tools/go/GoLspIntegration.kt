@@ -27,10 +27,6 @@ import com.intellij.platform.lsp.impl.connector.Lsp4jServerWrapperCreator
 import org.eclipse.lsp4j.services.LanguageServer
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.openapi.project.BaseProjectDirectories.Companion.getBaseDirectories
-import com.intellij.openapi.roots.LibraryOrderEntry
-import com.intellij.openapi.roots.ModuleRootManager
-import com.intellij.openapi.roots.OrderRootType
-import com.intellij.openapi.roots.ProjectRootManager
 import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.WorkspaceFolder
 import com.intellij.platform.lsp.api.customization.LspCommandsSupport
@@ -109,11 +105,19 @@ class GoLspIntegrationProvider : LspIntegrationProvider {
 
     override fun fileOpened(project: Project, file: VirtualFile, clientStarter: LspIntegrationProvider.LspClientStarter) {
         if (!isGoFile(file) || !isLocalProject(project) || !TrustedProjects.isProjectTrusted(project) || !isGoProject(project)) return
-        if (ProbeSettings.goSelection(project).isNotBlank() && GoToolchain.go(project) == null) {
+        if (GoToolchain.go(project) == null) {
             if (project.getUserData(MISSING_GO) != true) {
                 project.putUserData(MISSING_GO, true)
                 NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
                     .createNotification("Selected Go executable not found. Check Settings > Go > Project Go settings or the application Go executable.", NotificationType.WARNING).notify(project)
+            }
+            return
+        }
+        if (runCatching { ProbeSettings.projectConfiguration(project) }.isFailure) {
+            if (project.getUserData(MISSING_GO) != true) {
+                project.putUserData(MISSING_GO, true)
+                NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
+                    .createNotification("Invalid Go project configuration.", NotificationType.WARNING).notify(project)
             }
             return
         }
@@ -135,17 +139,12 @@ class GoLspIntegrationProvider : LspIntegrationProvider {
 /** IDE routing roots and actual Go workspace roots are distinct. Never add stdlib/deps to workspaceFolders. */
 private data class GoLspRoots(val workspace: List<VirtualFile>, val routing: List<VirtualFile>)
 private fun goLspRoots(project: Project): GoLspRoots = ReadAction.compute<GoLspRoots, RuntimeException> {
-    val workspace = project.getBaseDirectories().toList()
-    val libraries = if (isDedicatedGoProject(project)) buildList {
-        ProjectRootManager.getInstance(project).projectSdk?.takeIf { it.sdkType is GoSdkType }
-            ?.rootProvider?.getFiles(OrderRootType.SOURCES)?.let { addAll(it) }
-        for (module in ModuleManager.getInstance(project).modules) {
-            for (entry in ModuleRootManager.getInstance(module).orderEntries.filterIsInstance<LibraryOrderEntry>()) {
-                val library = entry.library ?: continue
-                if (library.name?.startsWith(GO_LIBRARY_PREFIX) == true) addAll(library.getFiles(OrderRootType.SOURCES))
-            }
-        }
-    } else emptyList()
+    val base = project.getBaseDirectories().toList()
+    val snapshot = if (isDedicatedGoProject(project)) project.getService(GoLibrarySynchronizer::class.java).snapshot else null
+    val resolved = snapshot?.workspaceRoots.orEmpty().mapNotNull { LocalFileSystem.getInstance().findFileByNioFile(it) }
+    val workspace = (resolved + base.filter { root -> resolved.none { com.intellij.openapi.vfs.VfsUtilCore.isAncestor(root, it, false) } })
+        .filter { it.isValid }.distinctBy { it.url }.ifEmpty { base }
+    val libraries = if (isDedicatedGoProject(project)) project.getService(GoLibraryProjection::class.java).libraries.map { it.root } else emptyList()
     GoLspRoots(workspace, (workspace + libraries).filter { it.isValid }.distinctBy { it.url }.sortedBy { it.url })
 }
 
@@ -155,8 +154,10 @@ internal fun reconcileGoLspRoots(project: Project) {
     val manager = LspClientManager.getInstance(project)
     val clients = manager.getClients(GoLspIntegrationProvider::class.java)
     if (clients.isEmpty()) return
-    val roots = goLspRoots(project).routing.map { it.url }.toSet()
-    if (clients.size != 1 || clients.any { it.descriptor.roots.map { root -> root.url }.toSet() != roots }) {
+    val next = goLspRoots(project)
+    val roots = next.routing.map { it.url }.toSet()
+    if (clients.size != 1 || clients.any { it.descriptor.roots.map { root -> root.url }.toSet() != roots ||
+            (it.descriptor as? GoLspDescriptor)?.workspaceUrls != next.workspace.map { root -> root.url }.toSet() }) {
         manager.stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
     }
 }
@@ -164,6 +165,8 @@ internal fun reconcileGoLspRoots(project: Project) {
 internal class GoLspDescriptor private constructor(project: Project, private val executable: String, private val goRoots: GoLspRoots) :
     LspClientDescriptor(project, "gopls", *goRoots.routing.toTypedArray()), Lsp4jServerWrapperCreator {
     constructor(project: Project, executable: String) : this(project, executable, goLspRoots(project))
+
+    internal val workspaceUrls = goRoots.workspace.map { it.url }.toSet()
 
     // Internal connector hook in the pinned SDK; isolate the temporary adapter.
     override fun wrapLsp4jServer(lsp4jServer: LanguageServer): LanguageServer = wrapGoInlayServer(lsp4jServer)
@@ -194,8 +197,8 @@ internal class GoLspDescriptor private constructor(project: Project, private val
             super.findLocalFileByPath(path.substring(1))
         } else null
 
-    private val goSelection = ProbeSettings.goSelection(project)
-    internal val probeConfiguration = ProbeSettings.configuration(project)
+    private val invocation = requireNotNull(GoToolchain.invocation(ProbeSettings.projectConfiguration(project))) { "Go executable unavailable" }
+    internal val probeConfiguration = ProbeSettings.configuration(project) + mapOf("buildFlags" to invocation.packageFlags)
     internal val configurationRequests = AtomicInteger()
 
     override val lspServerListener = object : com.intellij.platform.lsp.api.LspServerListener {
@@ -327,7 +330,8 @@ internal class GoLspDescriptor private constructor(project: Project, private val
     override fun createCommandLine(): GeneralCommandLine =
         GeneralCommandLine(executable, "serve")
             .withWorkDirectory(requireNotNull(project.basePath))
-            .withEnvironment(GoToolchain.environment(probeConfiguration, goSelection))
+            .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.NONE)
+            .withEnvironment(invocation.environment)
 }
 
 /** Temporary native configuration action for the focused P2a acceptance test. */

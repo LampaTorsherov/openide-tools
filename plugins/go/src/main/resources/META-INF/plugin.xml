@@ -25,6 +25,7 @@
         <fileIconProvider implementation="io.github.lampatorsherov.openide.tools.go.GoFileIconProvider" order="first"/>
         <notificationGroup id="Go Tools" displayType="BALLOON"/>
         <postStartupActivity implementation="io.github.lampatorsherov.openide.tools.go.GoSdkStartupActivity"/>
+        <additionalLibraryRootsProvider implementation="io.github.lampatorsherov.openide.tools.go.GoAdditionalLibraries"/>
         <sdkType implementation="io.github.lampatorsherov.openide.tools.go.GoSdkType"/>
         <moduleType id="OPENIDE_GO_MODULE" implementationClass="io.github.lampatorsherov.openide.tools.go.GoModuleType"/>
         <projectOpenProcessor implementation="io.github.lampatorsherov.openide.tools.go.GoProjectOpenProcessor" order="first"/>

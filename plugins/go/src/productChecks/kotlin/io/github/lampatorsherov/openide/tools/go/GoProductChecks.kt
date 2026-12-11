@@ -8,6 +8,7 @@ object GoProductChecks {
         GoSdkHomeChecks.main(emptyArray())
         GoLibraryManifestChecks.main(emptyArray())
         GoLibrarySyncChecks.main(emptyArray())
+        GoWorkspaceChecks.main(emptyArray())
         GoHoverChecks.main(emptyArray())
         GoEditorParityChecks.main(emptyArray())
         GoInlayResponseChecks.main(emptyArray())

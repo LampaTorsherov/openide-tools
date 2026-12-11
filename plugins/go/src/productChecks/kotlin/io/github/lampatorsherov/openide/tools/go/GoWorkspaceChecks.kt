@@ -1,0 +1,125 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.TimeUnit
+
+/** Pure checks always run; real Go fixtures are opt-in, use only a local Go installation. */
+object GoWorkspaceChecks {
+    @JvmStatic fun main(args: Array<String>) {
+        val temp = Files.createTempDirectory("go-workspace-check-")
+        try {
+            val config = resolveGoConfiguration("/sdk/bin/go", GoConfigurationLayer(mapOf("GOPROXY" to "https://proxy.invalid", "DROP" to "x"), "auto"),
+                GoConfigurationLayer(dependencyMode = GoDependencyMode.READONLY, resolutionFlags = listOf("-tags=integration")),
+                GoConfigurationLayer(mapOf("DROP" to null, "EMPTY" to ""), "inherit", GoDependencyMode.VENDOR, buildFlags = listOf("-ldflags=-s")))
+            check(config.toolchain == null && config.packageFlags == listOf("-tags=integration", "-mod=vendor"))
+            check(config.buildFlags == listOf("-ldflags=-s"))
+            val env = goProcessEnvironment(config, "/sdk/bin/go", mapOf("GOPROXY" to "file:///proxy"), mapOf("PATH" to "/old/bin", "GOTOOLCHAIN" to "local", "DROP" to "parent"), false)
+            check(env["GOTOOLCHAIN"] == "local" && env["GOPROXY"] == "file:///proxy" && "DROP" !in env && env["EMPTY"] == "")
+            check(env["PATH"] == "/sdk/bin${java.io.File.pathSeparator}/old/bin")
+            check(runCatching { GoProjectConfiguration(environment = mapOf("GOTOOLCHAIN" to "auto")) }.isFailure)
+            check(runCatching { GoProjectConfiguration(resolutionFlags = listOf("-ldflags=-s")) }.isFailure)
+            check(runCatching { resolveGoConfiguration("", GoConfigurationLayer(), GoConfigurationLayer(mapOf("SECRET" to "x")), GoConfigurationLayer()) }.isFailure)
+            val root = Files.createDirectories(temp.resolve("project"))
+            val a = Files.createDirectories(root.resolve("a")); val b = Files.createDirectories(root.resolve("b")); val nested = Files.createDirectories(a.resolve("nested"))
+            val vendor = Files.createDirectories(a.resolve("vendor/example.com/b")); val skip = Files.createDirectories(root.resolve(".git/other"))
+            val outside = Files.createDirectories(temp.resolve("external module"))
+            for (p in listOf(a,b,nested,vendor,skip,outside)) Files.writeString(p.resolve("go.mod"), "module example.com/${p.fileName}\ngo 1.23.0\n")
+            check(discoverGoContexts(setOf(root), emptyList()) {} == setOf(a,b,nested))
+            check(discoverGoContexts(setOf(a.resolve("nested")), emptyList()) {} == setOf(nested))
+            check(discoverGoContexts(setOf(root), setOf(b)) {} == setOf(a,nested))
+            Files.writeString(a.resolve("vendor/modules.txt"), "# example.com/lib v1.2.3 => ../external module\n## explicit; go 1.23.0\nexample.com/lib\n# example.com/lib => ../external module\n")
+            val listed = readGoVendorMetadata(a.resolve("vendor/modules.txt")).single().module
+            check(listed.path == "example.com/lib" && listed.version == "v1.2.3" && listed.replacement?.path == "../external module")
+            val effective = GoEffectiveToolchain("go1.27.5", temp.resolve("toolchain"), "auto")
+            val localDep = GoResolvedDependency(GoListedModule("example.com/lib", "v1.0.0", "", replacement = GoListedModule("../external", "", outside.toString())), GoSourceKind.LOCAL, outside)
+            val ctx = GoResolutionContext(a, null, setOf(a), effective, listOf(localDep))
+            val old = GoProjectSnapshot(mapOf(a to ctx), GoResolutionStatus.RESOLVED)
+            val failed = GoProjectSnapshot(mapOf(a to ctx.copy(dependencies = emptyList(), status = GoResolutionStatus.FAILED, errors = listOf("TLS"))), GoResolutionStatus.FAILED)
+            val stale = retainStaleGoContexts(failed, old)
+            check(stale.contexts[a]?.status == GoResolutionStatus.STALE && stale.contexts[a]?.dependencies == listOf(localDep))
+            check(projectedRoots(stale, null).none { it.directory == outside })
+            check(projectedRoots(old, temp.resolve("configured")).any { it.standard && it.directory == effective.root?.resolve("src") })
+            check(projectedRoots(old, temp.resolve("configured")).none { it.directory.startsWith(temp.resolve("configured")) })
+            check(old.owner(a.resolve("nested/x.go")) == a)
+            check(retainStaleGoContexts(GoProjectSnapshot(), old).contexts.isEmpty())
+            check(goQueryFailureKind("407 Proxy Authentication Required") == "repository or proxy authentication/access failure")
+            check(goQueryFailureKind("checksum mismatch") == "module checksum verification failed")
+            println("Go workspace core checks PASS")
+        } finally { temp.toFile().deleteRecursively() }
+        if (args.isNotEmpty()) realGo(args.single())
+    }
+
+    private fun realGo(executable: String) {
+        val temp = Files.createTempDirectory("go-local-fixtures-")
+        val env = System.getenv().toMutableMap().apply {
+            put("GOTOOLCHAIN", "local"); put("GOPROXY", "off"); put("GOSUMDB", "off"); put("GOENV", "off"); put("GOWORK", "off")
+            put("GOMODCACHE", temp.resolve("cache").toString()); put("GOFLAGS", "")
+        }
+        fun command(dir: Path, args: List<String>, overrides: Map<String, String> = emptyMap()): String {
+            val out = Files.createTempFile(temp, "stdout", ".txt"); val err = Files.createTempFile(temp, "stderr", ".txt")
+            try {
+                val builder = ProcessBuilder(listOf(executable) + args).directory(dir.toFile()).redirectOutput(out.toFile()).redirectError(err.toFile())
+                builder.environment().clear(); builder.environment().putAll(env + overrides)
+                val p = builder.start()
+                try {
+                    check(p.waitFor(90, TimeUnit.SECONDS)) { "Go fixture timeout" }
+                    if (p.exitValue() != 0) {
+                        val stderr = Files.readString(err)
+                        throw GoQueryFailure("Go ${args.first()}: ${goQueryFailureKind(stderr)}", "can't compute 'all' using the vendor directory" in stderr)
+                    }
+                    return Files.readString(out)
+                } finally { if (p.isAlive) p.destroyForcibly() }
+            } finally { Files.deleteIfExists(out); Files.deleteIfExists(err) }
+        }
+        fun create(dir: Path, module: String, src: String, extra: String = ""): Path {
+            Files.createDirectories(dir)
+            Files.writeString(dir.resolve("go.mod"), "module $module\ngo 1.23.0\n$extra")
+            Files.writeString(dir.resolve("main.go"), src)
+            return goPath(dir)
+        }
+        try {
+            val external = create(temp.resolve("external"), "example.com/lib", "package lib\nconst X = 1\n")
+            val project = Files.createDirectories(temp.resolve("project"))
+            val a = create(project.resolve("a"), "example.com/a", "package a\nimport \"example.com/lib\"\nvar _ = lib.X\n", "require example.com/lib v1.0.0\nreplace example.com/lib => ../../external\n")
+            val b = create(project.resolve("b"), "example.com/b", "package b\nimport \"example.com/lib\"\nvar _ = lib.X\n", "require example.com/lib v1.1.0\nreplace example.com/lib => ../../external\n")
+            fun resolve(overrides: Map<String, String> = emptyMap(), flags: List<String> = emptyList()): GoProjectSnapshot =
+                GoWorkspaceResolver(GoQueryRunner { cwd, args -> command(cwd,args,overrides) }, flags) {}.resolve(discoverGoContexts(setOf(project), emptyList()) {})
+            val independent = resolve()
+            check(independent.status == GoResolutionStatus.RESOLVED) { independent.contexts.toString() }
+            check(independent.contexts.size == 2)
+            check(independent.contexts[a]?.dependencies?.single()?.module?.version == "v1.0.0")
+            check(independent.contexts[b]?.dependencies?.single()?.module?.version == "v1.1.0")
+            check(independent.contexts[a]?.dependencies?.single()?.root == external)
+            check(independent.contexts[a]?.dependencies?.single()?.source == GoSourceKind.LOCAL)
+            command(a, listOf("mod", "vendor")); command(b, listOf("mod", "vendor"))
+            val vendored = resolve()
+            check(vendored.status == GoResolutionStatus.RESOLVED) { vendored.contexts.toString() }
+            check(vendored.contexts[a]?.dependencies?.single()?.root == a.resolve("vendor/example.com/lib"))
+            check(vendored.contexts[b]?.dependencies?.single()?.source == GoSourceKind.VENDOR)
+            check(!vendored.contexts.getValue(a).completeBuildList)
+            val forced = resolve(flags = listOf("-mod=mod"))
+            check(forced.contexts[a]?.dependencies?.single()?.root == external)
+            command(project, listOf("work", "init", "./a", "./b"), mapOf("GOWORK" to ""))
+            val workFile = project.resolve("go.work")
+            val active = mapOf("GOWORK" to workFile.toString())
+            val workspace = resolve(active)
+            check(workspace.status == GoResolutionStatus.RESOLVED) { workspace.contexts.toString() }
+            check(workspace.contexts.size == 1 && workspace.contexts[workFile]?.members == setOf(a,b))
+            check(workspace.contexts[workFile]?.dependencies?.single()?.module?.version == "v1.1.0")
+            command(project, listOf("work", "vendor"), active)
+            val workspaceVendor = resolve(active)
+            check(workspaceVendor.status == GoResolutionStatus.RESOLVED) { workspaceVendor.contexts.toString() }
+            check(workspaceVendor.contexts[workFile]?.dependencies?.single()?.root == project.resolve("vendor/example.com/lib"))
+            check(workspaceVendor.contexts[workFile]?.dependencies?.single()?.module?.version == "v1.1.0")
+            check(workspaceVendor.contexts[workFile]?.vendorMetadata?.map { it.module.version }?.toSet() == setOf("v1.0.0", "v1.1.0"))
+            check(resolve().contexts.size == 2) // GOWORK=off, module vendor remains independently active
+            // A broken independent module does not erase the healthy context.
+            Files.writeString(b.resolve("go.mod"), "not a manifest\n")
+            val partial = resolve()
+            check(partial.contexts[a]?.status == GoResolutionStatus.RESOLVED)
+            check(partial.contexts[b]?.status == GoResolutionStatus.FAILED || partial.contexts[b]?.status == GoResolutionStatus.PARTIAL)
+            println("Real local Go multi-module, replace, module vendor, workspace vendor and failure isolation checks PASS")
+        } finally { temp.toFile().deleteRecursively() }
+    }
+}

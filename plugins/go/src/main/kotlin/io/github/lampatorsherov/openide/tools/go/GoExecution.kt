@@ -15,6 +15,8 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.execution.configurations.*
 import com.intellij.execution.process.ProcessHandler
+import com.intellij.execution.process.ProcessAdapter
+import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessHandlerFactory
 import com.intellij.execution.process.ProcessTerminatedListener
 import com.intellij.execution.runners.ExecutionEnvironment
@@ -62,6 +64,7 @@ private class GoExecutionConfiguration(project: Project, factory: ConfigurationF
     var directory = ""
     var flags = ""
     var arguments = ""
+    private var environmentId = java.util.UUID.randomUUID().toString()
     var environmentText = ""
     var buildOnly = false
     override fun readExternal(element: Element) {
@@ -70,14 +73,17 @@ private class GoExecutionConfiguration(project: Project, factory: ConfigurationF
         directory = element.getAttributeValue("goDirectory").orEmpty()
         flags = element.getAttributeValue("goFlags").orEmpty()
         arguments = element.getAttributeValue("goArguments").orEmpty()
-        environmentText = element.getAttributeValue("goEnvironment").orEmpty()
+        environmentId = element.getAttributeValue("goEnvironmentId") ?: environmentId
+        environmentText = ProbeSettings.localProjectGet(project, "run.env.$environmentId")
         buildOnly = element.getAttributeValue("goBuildOnly") == "true"
     }
     override fun writeExternal(element: Element) {
         super.writeExternal(element)
         element.setAttribute("goTarget", target); element.setAttribute("goDirectory", directory)
         element.setAttribute("goFlags", flags); element.setAttribute("goArguments", arguments)
-        element.setAttribute("goEnvironment", environmentText); element.setAttribute("goBuildOnly", buildOnly.toString())
+        element.setAttribute("goEnvironmentId", environmentId); element.removeAttribute("goEnvironment")
+        ProbeSettings.localProjectPut(project, "run.env.$environmentId", environmentText)
+        element.setAttribute("goBuildOnly", buildOnly.toString())
     }
     override fun getConfigurationEditor(): SettingsEditor<out RunConfiguration> = object : SettingsEditor<GoExecutionConfiguration>() {
         private val target = JBTextField(30); private val dir = TextFieldWithBrowseButton(); private val flags = JBTextField(30); private val args = JBTextField(30)
@@ -92,7 +98,7 @@ private class GoExecutionConfiguration(project: Project, factory: ConfigurationF
             dir.addBrowseFolderListener(project, FileChooserDescriptorFactory.createSingleFolderDescriptor())
             field(if (tool) "Command" else "Package / files", target,
                 if (tool) "For example: mod tidy, work sync, generate ./..." else "Package path or quoted list of Go files.")
-            field("Working directory", dir, "Empty means the project root.")
+            field("Working directory", dir, "Empty uses the single resolved module, or the project root.")
             if (!tool) {
                 field("Go tool arguments", flags, "For example: -tags=integration")
                 field(if (test) "Test binary arguments" else "Program arguments", args)
@@ -116,35 +122,50 @@ private class GoExecutionConfiguration(project: Project, factory: ConfigurationF
             }
             override fun startProcess(): ProcessHandler {
                 if (!TrustedProjects.isProjectTrusted(project)) throw ExecutionException("Trust the project first")
-                val go = GoToolchain.go(project) ?: throw ExecutionException("Go not found. Configure its path in Settings > Go.")
                 val root = project.basePath ?: throw ExecutionException("No local project root")
                 if (root.startsWith("//") || root.startsWith("\\\\")) throw ExecutionException("Remote execution is not implemented")
-                val cwd = try { Path.of(root).resolve(directory.ifBlank { "." }).normalize() } catch (_: Exception) { throw ExecutionException("Invalid working directory") }
+                val base = Path.of(root)
+                val members = project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.snapshot?.currentContexts?.flatMap { it.members }?.distinct().orEmpty()
+                val cwd = try {
+                    if (directory.isNotBlank()) base.resolve(directory).normalize()
+                    else if (tool) base
+                    else members.singleOrNull() ?: base
+                } catch (_: Exception) { throw ExecutionException("Invalid working directory") }
                 if (!Files.isDirectory(cwd)) throw ExecutionException("Working directory does not exist")
                 val targets = ParametersListUtil.parse(target)
                 if (targets.isEmpty() || (!tool && targets.any { it.startsWith("-") })) throw ExecutionException("Enter package paths or Go files, not flags")
-                val options = ProbeSettings.configuration(project)
-                val buildFlags = (options["buildFlags"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-                val env = GoToolchain.environment(options, ProbeSettings.goSelection(project))
+                val overrides = linkedMapOf<String, String?>()
                 for (line in environmentText.lineSequence().filter { it.isNotBlank() }) {
                     val eq = line.indexOf('='); if (eq <= 0 || !line.substring(0, eq).matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) throw ExecutionException("Invalid environment entry")
-                    env[line.substring(0, eq)] = line.substring(eq + 1)
+                    overrides[line.substring(0, eq)] = line.substring(eq + 1)
                 }
+                val invocation = try { GoToolchain.invocation(ProbeSettings.projectConfiguration(project), overrides) }
+                    catch (_: IllegalArgumentException) { throw ExecutionException("Invalid Go project configuration") }
+                    ?: throw ExecutionException("Go not found. Configure its path in Settings > Go.")
+                val go = invocation.executable
+                val env = invocation.environment
                 val params = mutableListOf(go)
                 if (tool) {
                     if (targets.first() !in setOf("mod", "work", "get", "generate", "vet", "list", "env", "tool", "version", "clean"))
                         throw ExecutionException("Unsupported Go Tool command")
                     params.addAll(targets)
-                    val commandLine = GeneralCommandLine(params).withWorkDirectory(cwd.toString()).withEnvironment(env)
-                    return ProcessHandlerFactory.getInstance().createColoredProcessHandler(commandLine).also { ProcessTerminatedListener.attach(it) }
+                    val commandLine = GeneralCommandLine(params).withWorkDirectory(cwd.toString()).withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.NONE).withEnvironment(env)
+                    return ProcessHandlerFactory.getInstance().createColoredProcessHandler(commandLine).also { handler ->
+                        ProcessTerminatedListener.attach(handler)
+                        if (targets.first() in setOf("mod", "work", "get")) handler.addProcessListener(object : ProcessAdapter() {
+                            override fun processTerminated(event: ProcessEvent) {
+                                if (!project.isDisposed) project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.request()
+                            }
+                        })
+                    }
                 }
                 params.add(if (test) "test" else if (buildOnly) "build" else "run")
                 if (test) params.add("-json")
-                params.addAll(buildFlags); params.addAll(ParametersListUtil.parse(flags)); params.addAll(targets)
+                params.addAll(invocation.packageFlags); params.addAll(invocation.buildFlags); params.addAll(ParametersListUtil.parse(flags)); params.addAll(targets)
                 val programArgs = ParametersListUtil.parse(arguments)
                 if (test && programArgs.isNotEmpty()) params.add("-args")
                 if (!buildOnly || test) params.addAll(programArgs)
-                val commandLine = GeneralCommandLine(params).withWorkDirectory(cwd.toString()).withEnvironment(env)
+                val commandLine = GeneralCommandLine(params).withWorkDirectory(cwd.toString()).withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.NONE).withEnvironment(env)
                 return (if (test) GoTestProcess(commandLine) else ProcessHandlerFactory.getInstance().createColoredProcessHandler(commandLine)).also { ProcessTerminatedListener.attach(it) }
             }
         }

@@ -109,7 +109,7 @@ private fun lspSnapshot(project: Project, file: VirtualFile?, text: String, indi
     val client = clients.singleOrNull { it.state.toString().equals("Running", ignoreCase = true) }
     if (client == null) { appendLine("SKIP: expected exactly one running gopls client"); return@buildString }
     val descriptor = client.descriptor as? GoLspDescriptor
-    val currentSettings = ProbeSettings.configuration(project)
+    val currentSettings = ProbeSettings.configuration(project) + mapOf("buildFlags" to ProbeSettings.projectConfiguration(project).packageFlags)
     fun summary(settings: Map<String, Any>?) = settings?.filterKeys { it in setOf("gofumpt", "semanticTokens", "hints", "vulncheck", "linksInHover", "importShortcut", "codelenses") }
     appendLine("Current saved editor settings (selected fields): ${summary(currentSettings)}")
     appendLine("Settings at initialization (selected fields): ${summary(descriptor?.probeConfiguration)}")

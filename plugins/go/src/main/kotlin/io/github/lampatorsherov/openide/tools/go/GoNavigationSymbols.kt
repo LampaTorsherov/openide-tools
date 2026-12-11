@@ -2,8 +2,6 @@ package io.github.lampatorsherov.openide.tools.go
 
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.roots.OrderRootType
-import com.intellij.openapi.roots.ProjectRootManager
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClient
 import org.eclipse.lsp4j.DocumentSymbol
@@ -30,7 +28,6 @@ internal fun goFunctionSymbolAt(client: LspClient, file: VirtualFile, position: 
  * Go package. Only recognize it under the selected SDK's actual source root. */
 internal fun isGoBuiltinSource(project: Project, file: VirtualFile): Boolean = ReadAction.compute<Boolean, RuntimeException> {
     if (project.isDisposed || file.name != "builtin.go") return@compute false
-    val sdk = ProjectRootManager.getInstance(project).projectSdk ?: return@compute false
-    if (sdk.sdkType !is GoSdkType) return@compute false
-    sdk.rootProvider.getFiles(OrderRootType.SOURCES).any { root -> root.findFileByRelativePath("builtin/builtin.go") == file }
+    project.getServiceIfCreated(GoLibraryProjection::class.java)?.libraries.orEmpty().filter { it.standard }
+        .any { it.root.findFileByRelativePath("builtin/builtin.go") == file }
 }
