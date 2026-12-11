@@ -40,6 +40,11 @@ object GoEditorParityChecks {
         check(!goDeleteImportAction("Delete import:  \"other\"", "fmt"))
         check(!goDeleteImportAction("Organize Imports", "fmt"))
 
+        check(goImportFixDiagnosticMessage("UnusedImport", "compiler", "\"fmt\" imported and not used") == "\"fmt\" imported but not used")
+        check(goImportFixDiagnosticMessage("UnusedImport", "compiler", "\"fmt\" imported as f and not used") == "\"fmt\" imported but not used as f")
+        check(goImportFixDiagnosticMessage("UnusedImport", "compiler", "\"fmt\" imported as _ and not used") == null)
+        check(goImportFixDiagnosticMessage("UnusedVar", "compiler", "\"fmt\" imported and not used") == null)
+
         val state = GoAutoImportState()
         check(!state.accepts(1, 1)) // no mutation on opening a file
         state.userEdit(1, 100, true)

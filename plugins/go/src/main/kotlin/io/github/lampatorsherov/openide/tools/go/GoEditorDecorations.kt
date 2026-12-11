@@ -2,7 +2,6 @@ package io.github.lampatorsherov.openide.tools.go
 
 import com.intellij.codeInsight.codeVision.CodeVisionEntry
 import com.intellij.codeInsight.codeVision.CodeVisionHost
-import com.intellij.codeInsight.hints.declarative.impl.DeclarativeInlayHintsPassFactory
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.AnActionEvent
@@ -112,7 +111,6 @@ class GoEditorDecorations : EditorFactoryListener {
     }
     private class State(private val editor: Editor) : Disposable {
         private val alarm = Alarm(Alarm.ThreadToUse.SWING_THREAD, this)
-        private val inlayAlarm = Alarm(Alarm.ThreadToUse.SWING_THREAD, this)
         private var inlayRefreshPending = false
         private val ctrlHover = GoCtrlHover(editor, this)
         private val autoImports = GoAutoImports(editor, this)
@@ -155,18 +153,18 @@ class GoEditorDecorations : EditorFactoryListener {
                 override fun beforeDocumentChange(event: DocumentEvent) {
                     if (ApplicationManager.getApplication().isDispatchThread && active() && event.oldLength > 0 &&
                         ProbeSettings.hintKeys.any(ProbeSettings::hintEnabled) &&
-                        editor.inlayModel.getInlineElementsInRange(event.offset, event.offset + event.oldLength).isNotEmpty()) {
+                        (event.oldFragment.any { it == '(' || it == ')' } || editor.inlayModel.getInlineElementsInRange(
+                            editor.document.getLineStartOffset(editor.document.getLineNumber(event.offset)),
+                            editor.document.getLineEndOffset(editor.document.getLineNumber(event.offset + event.oldLength))
+                        ).isNotEmpty())) {
                         inlayRefreshPending = true
                     }
                 }
                 override fun documentChanged(event: DocumentEvent) {
-                    if (ApplicationManager.getApplication().isDispatchThread && inlayRefreshPending) {
-                        inlayAlarm.cancelAllRequests()
-                        inlayAlarm.addRequest({
-                            inlayRefreshPending = false
-                            val project = editor.project
-                            if (active() && project != null) DeclarativeInlayHintsPassFactory.scheduleRecompute(editor, project)
-                        }, 700)
+                    if (ApplicationManager.getApplication().isDispatchThread) {
+                        val affected = inlayRefreshPending
+                        inlayRefreshPending = false
+                        editor.project?.getService(GoLspResultRecovery::class.java)?.edited(affected)
                     }
                     autoImports.edited(event)
                     val app = ApplicationManager.getApplication()

@@ -196,3 +196,8 @@ Target upstream `idea/263.7307.200`: `LspDiagnosticsSupport.createAnnotation` an
 ### dev.24 editor refresh / project creation
 
 Target upstream `idea/263.7307.200`: `DeclarativeInlayHintsPassFactory.scheduleRecompute(Editor, Project)` resets that editor's pass stamp and requests daemon recomputation (candidate mitigation for native LSP hints, not a proven runtime fix). `ModuleBuilder.modifySettingsStep(SettingsStep)` provides the validation/update callback; `SettingsStep` exposes native settings fields and `ModuleNameLocationSettings`. Generic `NewModule` action override uses `OverridingAction` and `ActionManagerImpl.getBaseAction`, isolated in optional Java-plugin descriptor. These contracts were source-checked; exact OpenIDE binary compatibility and native wizard wiring need CI/runtime validation.
+
+
+### dev.25 modern wizard and LSP cache recovery
+
+Target upstream `idea/263.7307.200`: `LanguageGeneratorNewProjectWizard` in platform/platform-impl, `NewProjectWizardBaseData`, `UIWizardUtil.setupProjectFromBuilder` (internal/obsolete bridge used by the target Java wizard), and `LspClient.invalidateServerResults` (internal/experimental, session-wide cache invalidation). The SDK docs explicitly distinguish the legacy multi-page ModuleBuilder wizard from the language wizard. Exact OpenIDE compilation/runtime still needs CI/acceptance.

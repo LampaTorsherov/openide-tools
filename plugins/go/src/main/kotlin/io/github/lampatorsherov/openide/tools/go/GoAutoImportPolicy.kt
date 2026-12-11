@@ -11,6 +11,15 @@ internal fun goUnusedImportPath(code: String?, source: String?, message: String)
     return match.groupValues[1].takeIf { it != "C" && "_" !in aliases && aliases.size <= 1 }
 }
 
+/** gopls import fixes in some releases match the older compiler wording.
+ * Only normalize an already compiler-confirmed unused-import diagnostic. */
+internal fun goImportFixDiagnosticMessage(code: String?, source: String?, message: String): String? {
+    val path = goUnusedImportPath(code, source, message) ?: return null
+    val alias = Regex(""" imported as ([\p{L}\p{N}_.]+) (?:and|but) not used$""").find(message)?.groupValues?.get(1)
+        ?: Regex(""" not used as ([\p{L}\p{N}_.]+)$""").find(message)?.groupValues?.get(1)
+    return "\"$path\" imported but not used" + (alias?.let { " as $it" } ?: "")
+}
+
 internal fun goDeleteImportAction(title: String, path: String): Boolean {
     if (path == "C") return false
     val match = Regex("""^Delete import: +(?:([\p{L}\p{N}_.]+) +)?"([^"\\]+)"$""").matchEntire(title) ?: return false

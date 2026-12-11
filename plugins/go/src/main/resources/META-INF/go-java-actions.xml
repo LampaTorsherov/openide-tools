@@ -1,5 +1,9 @@
 <idea-plugin>
+    <extensions defaultExtensionNs="com.intellij">
+        <newProjectWizard.languageGenerator implementation="io.github.lampatorsherov.openide.tools.go.GoNewProjectWizard"/>
+    </extensions>
     <actions>
         <action id="NewModule" class="io.github.lampatorsherov.openide.tools.go.GoNewModuleGuard" overrides="true"/>
+        <action id="NewModuleInGroup" class="io.github.lampatorsherov.openide.tools.go.GoNewModuleGuard" overrides="true"/>
     </actions>
 </idea-plugin>

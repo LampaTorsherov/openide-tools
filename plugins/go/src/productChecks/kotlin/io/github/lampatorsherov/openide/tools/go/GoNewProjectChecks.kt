@@ -14,6 +14,23 @@ object GoNewProjectChecks {
         check(goNewModuleManifest("x\ny", "go1.27.5") == null)
         check(goNewModuleManifest("dbg", "unknown") == null)
         check(GO_PROJECT_SAMPLE.startsWith("package main\n") && "func main()" in GO_PROJECT_SAMPLE)
-        println("Go new project policy checks PASS")
+        val xml = checkNotNull(GoNewProjectChecks::class.java.classLoader.getResourceAsStream("META-INF/go-java-actions.xml")).use {
+            javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+                setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            }.newDocumentBuilder().parse(it)
+        }
+        val generators = xml.getElementsByTagName("newProjectWizard.languageGenerator")
+        check(generators.length == 1)
+        val wizard = generators.item(0) as org.w3c.dom.Element
+        check(wizard.getAttribute("implementation").endsWith(".GoNewProjectWizard"))
+        check((wizard.parentNode as org.w3c.dom.Element).getAttribute("defaultExtensionNs") == "com.intellij")
+        val actions = xml.getElementsByTagName("action")
+        for (id in listOf("NewModule", "NewModuleInGroup")) {
+            check((0 until actions.length).map { actions.item(it) as org.w3c.dom.Element }.count {
+                it.getAttribute("id") == id && it.getAttribute("overrides") == "true" &&
+                    it.getAttribute("class").endsWith(".GoNewModuleGuard")
+            } == 1) { "Missing Go-only action guard: $id" }
+        }
+        println("Go new project policy and registration checks PASS")
     }
 }

@@ -1,3 +1,11 @@
+## 0.2.0-dev.25 — Modern Go language wizard and editor recovery (source candidate)
+
+- dev.24 runtime: unused imports still remained after deleting the call; parameter hints persisted at unrelated positions; Go appeared under Generators with an empty first screen; generic Module remained visible in the Go project context menu.
+- Register the modern language wizard, hide the legacy builder in the wizard, guard NewModule and NewModuleInGroup in dedicated Go projects. Reuse module setup, local SDK discovery and sample generation.
+- Refresh the existing LSP client's cached results once after a destructive edit burst involving hints/call delimiters, instead of only refreshing the declarative drawing pass.
+- Use raw diagnostic wording, retry compatible compiler-confirmed unused-import diagnostics for gopls import fixes, and validate the document version; unrelated project revisions no longer cancel file-local fixes. Add bounded retries and reason-only logging.
+- Platform build and real editor behavior remain to be verified; no claim of fixed runtime root cause for stuck hints/imports.
+
 ## 0.2.0-dev.24 — Import recovery and native Go project creation (source candidate)
 
 - dev.23 user screenshots show an orphan parameter inlay after removing a call and a retained unused `fmt` import even after reopening; SDK is visible in External Libraries. Full dev.21–23 acceptance is not established.

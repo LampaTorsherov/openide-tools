@@ -284,3 +284,13 @@ User-reported 39 PASS, 0 SKIP, 0 FAIL: bodyless/builtin navigation 8/8, hover ap
 - G09: if a deletion overlaps inline inlays, schedule a single debounced native declarative pass recomputation. Exact cause and effectiveness require runtime acceptance; no direct clearing of platform-owned inlays.
 - G02/G03/G11: existing Go module builder gets native project settings for installed Go executable, module path and optional sample. New root receives go.mod using selected installed SDK version; no existing manifest/source overwritten. Generic NewModule is hidden for dedicated Go projects, delegated elsewhere via optional Java-plugin action override. Nested modules and other module-creation entry points remain outside this change.
 - Exact SDK CI and runtime acceptance pending; standalone policy checks passed. Network policy unchanged.
+
+
+### Go 0.2.0-dev.25 — Modern wizard and editor recovery candidate
+
+Dev.24 is not accepted: user reproduced persistent unused `fmt` and displaced parameter inlay after typing and deleting `fmt.Println`; New Module remained in the context menu and Go was an empty legacy Generators screen. SDK is visible in the submitted existing project; fresh-project SDK acceptance is not established by that screenshot.
+
+- G06/G11: modern `newProjectWizard.languageGenerator` with the platform's Name, Location and Git controls, local Go executable, module path and sample. Legacy builder is hidden from the generator list but used for model creation. Both `NewModule` and `NewModuleInGroup` are guarded in dedicated Go projects only.
+- G10: raw diagnostics; compatible unused-import wording retry for gopls import quick fixes; strict single-document versioned edit and Undo policy retained. Remove unrelated project revision gate for file-local imports, retry temporary no-op. On-the-fly imports remain opt-in, not applied merely on opening a file. Runtime defect remains open until reproduced and accepted.
+- G09/G10: use target branch `LspClient.invalidateServerResults` to recover cached native hint results after destructive edit bursts; no additional LSP client and no continuous polling. This is a project-session cache refresh (not a targeted hint-only API). Actual reason for the stuck hints is not yet demonstrated.
+- CI/real IDE acceptance pending. All earlier unresolved parity work remains open.

@@ -235,3 +235,11 @@ Install green CI artifact. Keep earlier dev.21/dev.22 acceptance open. Use an in
 - From Welcome / File > New > Project choose Go. Check executable picker, inherited and explicit SDK, default and custom module path, optional sample, invalid path/SDK rejection, cancellation, and existing file preservation. Newly created project has dedicated Go module, go.mod, chosen SDK in External Libraries and working gopls; sample compiles/runs when selected. With sample disabled no main.go is created.
 - In a dedicated Go project, generic New > Module must not open the JVM module wizard. In a separate JVM project generic New Module and native Java functionality remain available. No nested Go module creation or full project structure policy is claimed by this increment.
 - Recheck dev.22 file templates and dev.23 SDK attach when opening existing fresh directories. Existing navigation, Code Vision and Run/Test regressions remain in their prior checklists.
+
+
+### Go 0.2.0-dev.25 — dev.24 regression scenarios
+
+- Existing dedicated Go project: New → Module absent from context menu, File/New and Alt+Insert; Java/Kotlin projects retain the original actions.
+- File/New Project and Welcome/New Project: Go appears once under New Project, not Generators; Name, Location, Go executable, Module path, sample checkbox and Create on one screen. Invalid SDK/path prevents creation. Create with and without sample; check go.mod, module type, SDK in External Libraries, and working gopls; cancel must not create files. No overwrites of existing source or manifest.
+- With on-the-fly imports enabled and Optimize Imports on Save disabled, type `fmt.Println()` via completion, let the parameter hint appear, delete the entire call, without saving. Import must disappear and the displaced hint must be gone without reopening. Repeat with rapid typing/deletion, Backspace, selection delete, switching editor/window, Undo/Redo, aliases, used and blank imports and cgo. Repeat with auto imports disabled (hint still disappears, import remains).
+- No continuous LSP restart, excessive flicker, or mutation of unrelated files. If reproduction persists, debug categories `#openide.go.imports.auto` and `#openide.go.lsp.recovery` distinguish request admission, returned action count and cache invalidation; no source text/path printed by our new logs.

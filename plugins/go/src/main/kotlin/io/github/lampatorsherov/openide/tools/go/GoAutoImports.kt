@@ -70,6 +70,7 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
         val eligible = active(project) && undo != null && !undo.isUndoInProgress && !undo.isRedoInProgress &&
             CommandProcessor.getInstance().currentCommand != null
         state.userEdit(document.modificationStamp, event.offset, eligible)
+        LOG.debug("Auto import edit armed=$eligible")
     }
 
     fun offer(diagnostic: Diagnostic, message: String, stamp: Long, endOffset: Int) {
@@ -78,12 +79,13 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
         val code = diagnostic.code?.let { if (it.isLeft) it.left else null }
         val path = goUnusedImportPath(code, diagnostic.source, message)
         if (path == null) {
+            LOG.debug("Auto import diagnostic blocked by non-unused error (code present=${code != null})")
             // Avoid automatic edits while another compiler/parser error is known
             // for this document snapshot. Preserve all explicit quick fixes.
             state.block(stamp); alarm.cancelAllRequests(); pending = null
             return
         }
-        if (!state.accepts(stamp, endOffset)) return
+        if (!state.accepts(stamp, endOffset)) { LOG.debug("Auto import diagnostic not armed for this document stamp"); return }
         if (pending == null) {
             pending = Candidate(diagnostic, path, stamp, endOffset)
             schedule()
@@ -99,7 +101,7 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
         // Retry only transient failures of the same edit; a newer diagnostic/edit
         // wins. Never retry an Undo, another compiler error, or a stale document.
         LOG.debug("Auto import deletion deferred: $reason")
-        if (pending != null || candidate.retry >= 2 || document.modificationStamp != candidate.stamp) return
+        if (pending != null || candidate.retry >= 4 || document.modificationStamp != candidate.stamp) return
         if (started && !state.retry(candidate.stamp)) return
         if (!state.accepts(candidate.stamp, candidate.end)) return
         pending = candidate.copy(retry = candidate.retry + 1)
@@ -125,37 +127,51 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
         if (client == null) { retry(candidate, "server not ready", false); return }
         val version = client.getDocumentVersion(document)
         if (!state.begin(candidate.stamp, candidate.end)) return
-        val revision = project.getService(GoVisionRevision::class.java)
-        val epoch = revision.value
         running = true
         app.executeOnPooledThread {
             var intention: LspIntentionAction? = null
             var reason = "request not admitted"
             fun snapshotValid() = !project.isDisposed && !editor.isDisposed && document.modificationStamp == candidate.stamp &&
-                revision.value == epoch && client.state.toString().equals("Running", true) && client.getDocumentVersion(document) == version
+                client.state.toString().equals("Running", true) && client.getDocumentVersion(document) == version
             try {
                 if (permits.tryAcquire()) {
                     try {
                         if (snapshotValid()) {
                             reason = "no matching versioned quick fix"
                             val id = client.getDocumentIdentifier(file)
-                            val context = CodeActionContext(listOf(candidate.diagnostic)).apply { only = listOf("quickfix") }
-                            val params = CodeActionParams(id, candidate.diagnostic.range, context)
-                            val actions = client.sendRequestSync(1500) { it.textDocumentService.codeAction(params) }
-                            val action = actions.orEmpty().filter { it.isRight }.map { it.right }.filter { action ->
-                                action.kind == "quickfix" && action.disabled == null && action.command == null &&
-                                    goDeleteImportAction(action.title, candidate.path) &&
-                                    action.diagnostics.orEmpty().any { it.range == candidate.diagnostic.range && it.message == candidate.diagnostic.message } &&
-                                    action.edit?.let { edit ->
-                                        edit.changes.isNullOrEmpty() && edit.documentChanges?.singleOrNull()?.let { change ->
-                                            change.isLeft && change.left.textDocument.uri == id.uri &&
-                                                change.left.textDocument.version == version && change.left.edits.isNotEmpty()
+                            fun matchingAction(diagnostic: Diagnostic): org.eclipse.lsp4j.CodeAction? {
+                                val context = CodeActionContext(listOf(diagnostic)).apply { only = listOf("quickfix") }
+                                val params = CodeActionParams(id, diagnostic.range, context)
+                                val actions = client.sendRequestSync(3000) { it.textDocumentService.codeAction(params) }
+                                LOG.debug("Auto import code actions received: ${actions?.size ?: -1}")
+                                return actions.orEmpty().filter { it.isRight }.map { it.right }.filter { action ->
+                                    action.kind == "quickfix" && action.disabled == null && action.command == null &&
+                                        goDeleteImportAction(action.title, candidate.path) &&
+                                        action.diagnostics.orEmpty().any { it.range == diagnostic.range && it.message == diagnostic.message } &&
+                                        action.edit?.let { edit ->
+                                            edit.changes.isNullOrEmpty() && edit.documentChanges?.singleOrNull()?.let { change ->
+                                                change.isLeft && change.left.textDocument.uri == id.uri &&
+                                                    change.left.textDocument.version == version && change.left.edits.isNotEmpty()
+                                            } == true
                                         } == true
-                                    } == true
-                            }.singleOrNull()
+                                }.singleOrNull()
+                            }
+                            val original = candidate.diagnostic
+                            val code = original.code?.let { if (it.isLeft) it.left else null }
+                            val normalized = goImportFixDiagnosticMessage(code, original.source, original.message)
+                            val action = matchingAction(original) ?: if (snapshotValid() && normalized != null && normalized != original.message) {
+                                // Older gopls versions match the diagnostic wording in their import-fix provider.
+                                // Still require a targeted, versioned edit computed by the server, not a local deletion.
+                                val compatible = Diagnostic().apply {
+                                    range = original.range; message = normalized; severity = original.severity
+                                    source = original.source; setCode(original.code)
+                                }
+                                matchingAction(compatible)
+                            } else null
                             if (action != null && snapshotValid()) {
                                 val native = LspIntentionAction(client, action)
                                 if (ReadAction.compute<Boolean, RuntimeException> { snapshotValid() && native.isAvailable() }) intention = native
+                                else reason = "native quick fix unavailable"
                             }
                         }
                     } finally { permits.release() }
@@ -177,7 +193,10 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                         CommandProcessor.getInstance().executeCommand(project, Runnable {
                             if (!snapshotValid() || !state.current(candidate.stamp) || !active(project)) return@Runnable
                             applying = true
-                            try { fix.invoke(file) } finally { applying = false }
+                            try {
+                                fix.invoke(file)
+                                if (document.modificationStamp == candidate.stamp) retry(candidate, "native quick fix made no edit", true)
+                            } finally { applying = false }
                         }, "Remove unused Go import", null, document)
                     } else {
                         retry(candidate, if (fix != null) "editor or project changed" else reason, true)

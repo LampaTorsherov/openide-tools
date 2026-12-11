@@ -3,14 +3,7 @@ package io.github.lampatorsherov.openide.tools.go
 import com.intellij.ide.impl.OpenProjectTask
 import com.intellij.ide.impl.toOpenProjectTask
 import com.intellij.ide.util.projectWizard.ModuleBuilder
-import com.intellij.ide.util.projectWizard.ModuleWizardStep
-import com.intellij.ide.util.projectWizard.SettingsStep
 import com.intellij.openapi.options.ConfigurationException
-import com.intellij.openapi.progress.ProgressManager
-import com.intellij.ui.components.JBTextField
-import com.intellij.ui.components.JBCheckBox
-import javax.swing.JComponent
-import javax.swing.JPanel
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.ReadAction
@@ -78,39 +71,12 @@ class GoModuleBuilder : ModuleBuilder() {
 
     override fun getModuleType(): ModuleType<*> = ModuleTypeManager.getInstance().findByID(GO_MODULE)
 
-    override fun modifySettingsStep(settingsStep: SettingsStep): ModuleWizardStep {
-        val executable = JBTextField(32).apply { emptyText.text = "Inherit default Go executable" }
-        val modulePath = JBTextField(32).apply { emptyText.text = "Project name" }
-        val sample = JBCheckBox("Add sample code", true)
-        settingsStep.addSettingsField("Go executable:", executablePicker(executable, settingsStep.context.project))
-        settingsStep.addSettingsField("Module path:", modulePath)
-        settingsStep.addSettingsComponent(sample)
-        return object : ModuleWizardStep() {
-            override fun getComponent(): JComponent = JPanel()
-            override fun updateDataModel() = Unit
-            override fun validate(): Boolean {
-                prepared = null
-                if (!settingsStep.context.isCreatingNewProject) throw ConfigurationException("Create a separate Go project using File | New | Project.")
-                val name = settingsStep.moduleNameLocationSettings?.moduleName ?: settingsStep.context.projectName
-                val path = goNewModulePath(modulePath.text, name.orEmpty())
-                    ?: throw ConfigurationException("Enter a valid Go module path (for example example.org/myapp).")
-                val selection = executable.text.trim()
-                val effective = selection.ifBlank { ProbeSettings.goSelection() }
-                var home: Path? = null
-                var version: String? = null
-                val completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
-                    home = discoverSelectedGoSdkHome(effective)
-                    version = home?.let { SdkType.findInstance(GoSdkType::class.java).getVersionString(it.toString()) }
-                }, "Detect Go SDK", true, settingsStep.context.project)
-                if (!completed) return false
-                val root = home ?: throw ConfigurationException("Select an installed Go executable with a valid GOROOT.")
-                val sdkVersion = version ?: throw ConfigurationException("Cannot determine the installed Go SDK version.")
-                val manifest = goNewModuleManifest(path, sdkVersion)
-                    ?: throw ConfigurationException("Unsupported Go SDK version for module creation.")
-                prepared = Prepared(selection, root, sdkVersion, manifest, sample.isSelected)
-                return true
-            }
-        }
+    // The module type is still needed for imported/created projects, but the
+    // legacy builder must not appear as a second, empty framework generator.
+    override fun isAvailable() = false
+
+    internal fun prepare(selection: String, home: Path, version: String, manifest: String, sample: Boolean) {
+        prepared = Prepared(selection, home, version, manifest, sample)
     }
 
     override fun setupRootModel(model: ModifiableRootModel) {
@@ -161,7 +127,7 @@ private fun selectGoSdk(project: Project, root: Path, preparedVersion: String? =
 
 /** Refresh the SDK directory before committing the model; SdkModificator resolves existing VFS files. */
 internal fun discoverGoSdkHome(project: Project? = null): Path? = discoverSelectedGoSdkHome(ProbeSettings.goSelection(project))
-private fun discoverSelectedGoSdkHome(selection: String): Path? = GoToolchain.goRootForSelection(selection)?.takeIf { home ->
+internal fun discoverSelectedGoSdkHome(selection: String): Path? = GoToolchain.goRootForSelection(selection)?.takeIf { home ->
     LocalFileSystem.getInstance().refreshAndFindFileByNioFile(home.resolve("src"))?.let { it.isValid && it.isDirectory } == true
 }
 
