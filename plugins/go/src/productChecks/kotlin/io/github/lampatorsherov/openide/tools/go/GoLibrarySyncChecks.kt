@@ -1,0 +1,46 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import java.nio.file.Path
+
+object GoLibrarySyncChecks {
+    @JvmStatic fun main(args: Array<String>) {
+        val state = GoLibrarySyncState()
+        check(state.begin() == null)
+        state.request(false)
+        state.request(false)
+        val first = checkNotNull(state.begin())
+        check(!first.explicit && state.current(first) && !state.hasPending)
+        state.request(false)
+        check(!state.current(first) && state.hasPending && state.begin() == null)
+        state.request(true)
+        state.finish(first)
+        val manual = checkNotNull(state.begin())
+        check(manual.explicit && state.current(manual))
+        state.request(false)
+        check(!state.current(manual))
+        state.finish(manual)
+        val superseding = checkNotNull(state.begin())
+        check(superseding.explicit)
+        state.invalidate()
+        check(!state.current(superseding) && !state.hasPending)
+        state.finish(superseding)
+        check(state.begin() == null)
+        state.request(false)
+        val afterFailure = checkNotNull(state.begin())
+        state.finish(afterFailure)
+        check(!state.hasPending && state.begin() == null)
+
+        val root = Path.of("project").toAbsolutePath().normalize()
+        val local = root.resolveSibling("local")
+        val roots = listOf(root, local)
+        for (name in listOf("go.mod", "go.sum", "go.work", "go.work.sum", "nested/go.mod", "vendor/modules.txt")) {
+            check(isGoLibrarySyncPath(root.resolve(name), roots)) { name }
+        }
+        check(isGoLibrarySyncPath(local.resolve("go.mod"), roots))
+        for (name in listOf("main.go", "other.txt", "modules.txt", "vendor/dependency/go.mod", ".git/go.mod", ".idea/go.work")) {
+            check(!isGoLibrarySyncPath(root.resolve(name), roots)) { name }
+        }
+        check(!isGoLibrarySyncPath(root.resolveSibling("project-other").resolve("go.mod"), roots))
+        println("Go library sync scheduling and event filters PASS")
+    }
+}

@@ -3,9 +3,11 @@ package io.github.lampatorsherov.openide.tools.go
 import com.intellij.ide.impl.OpenProjectTask
 import com.intellij.ide.impl.toOpenProjectTask
 import com.intellij.ide.util.projectWizard.ModuleBuilder
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.WriteAction
+import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.module.ModuleType
 import com.intellij.openapi.module.ModuleTypeManager
@@ -15,6 +17,7 @@ import com.intellij.openapi.projectRoots.*
 import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.openapi.roots.ModifiableRootModel
 import com.intellij.openapi.roots.OrderRootType
+import com.intellij.openapi.util.Key
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.roots.ModuleRootManager
@@ -62,7 +65,7 @@ class GoModuleBuilder : ModuleBuilder() {
     override fun setupRootModel(model: ModifiableRootModel) {
         doAddContentEntry(model)
         val project = model.module.project
-        val sdk = GoToolchain.goRoot()?.let { selectGoSdk(project, it) }
+        val sdk = GoToolchain.goRoot(project)?.let { selectGoSdk(project, it) }
         if (sdk != null) {
             ProjectRootManager.getInstance(project).projectSdk = sdk
             model.inheritSdk()
@@ -95,7 +98,8 @@ private fun selectGoSdk(project: Project, root: Path): Sdk {
 }
 
 /** Refresh the SDK directory before committing the model; SdkModificator resolves existing VFS files. */
-internal fun discoverGoSdkHome(): Path? = GoToolchain.goRoot()?.also { home ->
+internal fun discoverGoSdkHome(project: Project? = null): Path? = discoverSelectedGoSdkHome(ProbeSettings.goSelection(project))
+private fun discoverSelectedGoSdkHome(selection: String): Path? = GoToolchain.goRootForSelection(selection)?.also { home ->
     LocalFileSystem.getInstance().refreshAndFindFileByNioFile(home.resolve("src"))
 }
 
@@ -144,17 +148,48 @@ internal fun attachGoSdk(project: Project, home: Path) {
     }
 }
 
-/** One local reconciliation on open (including projects created by earlier Go Tools). */
+private val GO_SDK_GENERATION = Key.create<Long>("openide.go.sdk.generation")
+
+/** Reconcile the selected installed SDK, then restart gopls for this setting change. */
+internal fun refreshGoSdk(project: Project, restart: Boolean) {
+    if (project.isDisposed || !isDedicatedGoProject(project) || !isLocalProject(project)) return
+    val selection = ProbeSettings.goSelection(project)
+    val generation = (project.getUserData(GO_SDK_GENERATION) ?: 0L) + 1L
+    project.putUserData(GO_SDK_GENERATION, generation)
+    val synchronizer = project.getService(GoLibrarySynchronizer::class.java)
+    synchronizer.settingsChanged(scheduleRefresh = false)
+    val app = ApplicationManager.getApplication()
+    app.executeOnPooledThread {
+        val home = discoverSelectedGoSdkHome(selection)
+        app.invokeLater {
+            if (project.isDisposed || !isDedicatedGoProject(project) || ProbeSettings.goSelection(project) != selection ||
+                project.getUserData(GO_SDK_GENERATION) != generation) return@invokeLater
+            WriteAction.run<RuntimeException> {
+                if (home != null) attachGoSdk(project, home)
+                else ProjectRootManager.getInstance(project).projectSdk = null
+            }
+            if (restart) LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
+            else reconcileGoLspRoots(project)
+            synchronizer.request()
+        }
+    }
+}
+
+/** Local SDK reconciliation plus optional automatic module synchronization on open. */
 class GoSdkStartupActivity : ProjectActivity {
     override suspend fun execute(project: Project) {
-        if (!isDedicatedGoProject(project)) return
-        val selection = ProbeSettings.get("go")
-        val home = withContext(Dispatchers.IO) { discoverGoSdkHome() } ?: return
+        if (!isDedicatedGoProject(project) || !isLocalProject(project)) return
+        val selection = ProbeSettings.goSelection(project)
+        val generation = project.getUserData(GO_SDK_GENERATION)
+        val home = withContext(Dispatchers.IO) { discoverSelectedGoSdkHome(selection) }
         withContext(Dispatchers.EDT) {
+            if (project.isDisposed || ProbeSettings.goSelection(project) != selection || project.getUserData(GO_SDK_GENERATION) != generation) return@withContext
             WriteAction.run<RuntimeException> {
-                if (!project.isDisposed && ProbeSettings.get("go") == selection) attachGoSdk(project, home)
+                if (home != null) attachGoSdk(project, home)
+                else if (selection.isNotBlank()) ProjectRootManager.getInstance(project).projectSdk = null
             }
-            if (!project.isDisposed && ProbeSettings.get("go") == selection) reconcileGoLspRoots(project)
+            reconcileGoLspRoots(project)
+            project.getService(GoLibrarySynchronizer::class.java).request()
         }
     }
 }

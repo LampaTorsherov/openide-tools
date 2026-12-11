@@ -4,13 +4,14 @@ import com.google.gson.JsonParser
 import com.google.gson.JsonElement
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.platform.lsp.api.LspClientManager
-import java.awt.BorderLayout
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.HexFormat
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBTextArea
@@ -24,6 +25,18 @@ internal object ProbeSettings {
     fun put(key: String, value: String) = PropertiesComponent.getInstance().setValue(PREFIX + key, value)
     fun projectGet(project: Project, key: String) = PropertiesComponent.getInstance(project).getValue(PREFIX + key).orEmpty()
     fun projectPut(project: Project, key: String, value: String) = PropertiesComponent.getInstance(project).setValue(PREFIX + key, value)
+    // Machine-local choices, not workspace.xml/.idea: a checkout must not opt in to
+    // background tool execution or select an executable on this machine.
+    private fun localProjectKey(project: Project, key: String): String {
+        val path = project.basePath.orEmpty().replace('\\', '/')
+        val normalized = if (com.intellij.openapi.util.SystemInfo.isWindows) path.lowercase(java.util.Locale.ROOT) else path
+        val digest = MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray(StandardCharsets.UTF_8))
+        return PREFIX + "project-local." + HexFormat.of().formatHex(digest) + "." + key
+    }
+    fun localProjectGet(project: Project, key: String) = PropertiesComponent.getInstance().getValue(localProjectKey(project, key)).orEmpty()
+    fun localProjectPut(project: Project, key: String, value: String) = PropertiesComponent.getInstance().setValue(localProjectKey(project, key), value)
+    fun goSelection(project: Project? = null): String = project?.let { localProjectGet(it, "go") }.orEmpty().ifBlank { get("go") }
+    fun autoLibraries(project: Project) = localProjectGet(project, "autoLibraries") == "true"
     val hintKeys = listOf("assignVariableTypes", "compositeLiteralFields", "compositeLiteralTypes", "constantValues",
         "functionTypeParameters", "ignoredError", "parameterNames", "rangeVariableTypes")
     fun hintEnabled(key: String): Boolean = get("hint.$key").ifBlank {
@@ -47,7 +60,8 @@ internal object ProbeSettings {
             "gofumpt" to enabled("gofumpt"), "semanticTokens" to enabled("semanticTokens"),
             "hints" to hintKeys.associateWith(::hintEnabled), "local" to get("local"),
             "vulncheck" to "Off", "linksInHover" to false, "importShortcut" to "Definition",
-            "codelenses" to mapOf("upgrade_dependency" to false, "run_govulncheck" to false, "vulncheck" to false))
+            "codelenses" to mapOf("tidy" to enabled("moduleActions"), "vendor" to enabled("moduleActions"),
+                "upgrade_dependency" to enabled("moduleActions"), "run_govulncheck" to enabled("moduleActions"), "vulncheck" to false))
         // Advanced parameters are explicit user settings. Deep-merge map values to preserve unrelated defaults.
         fun merge(into: MutableMap<String, Any>, other: Map<String, Any>) {
             other.forEach { (key, value) ->
@@ -71,6 +85,7 @@ class GoProbeConfigurable : Configurable {
     private val local = JBTextField(40)
     private val strict = JBCheckBox("Use stricter gofumpt formatting")
     private val tokens = JBCheckBox("Semantic highlighting")
+    private val moduleActions = JBCheckBox("Show module maintenance actions in go.mod")
     private val markers = JBCheckBox("Interface implementation gutter markers")
     private val hintDescriptions = linkedMapOf(
         "assignVariableTypes" to ("Inferred variable types" to "Show inferred types of variables declared with :=."),
@@ -101,6 +116,8 @@ class GoProbeConfigurable : Configurable {
         full(withGoHelp(strict, "Use gopls's gofumpt formatter instead of standard gofmt."))
         field("Local import prefixes", local, "Comma-separated import prefixes grouped separately by organize imports.")
         full(withGoHelp(tokens, "Use semantic token classifications returned by gopls."))
+        full(JSeparator()); full(JLabel("Go Modules"))
+        full(withGoHelp(moduleActions, "Show gopls Tidy, Vendor, Check upgrades and Run govulncheck commands. Commands run on click; automatic vulnerability analysis stays off unless explicitly overridden in advanced settings."))
         full(JSeparator()); full(JLabel("Gutter navigation"))
         full(withGoHelp(markers, "Show Go interface and method relationships, independently of usage counts and inlay hints."))
         full(JSeparator()); full(JLabel("Code Vision"))
@@ -131,12 +148,13 @@ class GoProbeConfigurable : Configurable {
     override fun isModified() = go.text.trim() != ProbeSettings.get("go") || gopls.text.trim() != configuredGopls().orEmpty() ||
         dlv.text.trim() != ProbeSettings.get("dlv") || local.text.trim() != ProbeSettings.get("local") ||
         strict.isSelected != ProbeSettings.enabled("gofumpt") || tokens.isSelected != ProbeSettings.enabled("semanticTokens") ||
-        markers.isSelected != ProbeSettings.enabled("markers") ||
+        markers.isSelected != ProbeSettings.enabled("markers") || moduleActions.isSelected != ProbeSettings.enabled("moduleActions") ||
         hints.any { (key, box) -> box.isSelected != ProbeSettings.hintEnabled(key) } || advanced.text.trim() != ProbeSettings.get("advanced")
     override fun reset() {
         go.text = ProbeSettings.get("go"); gopls.text = configuredGopls().orEmpty(); dlv.text = ProbeSettings.get("dlv")
         local.text = ProbeSettings.get("local"); strict.isSelected = ProbeSettings.enabled("gofumpt")
         tokens.isSelected = ProbeSettings.enabled("semanticTokens"); markers.isSelected = ProbeSettings.enabled("markers")
+        moduleActions.isSelected = ProbeSettings.enabled("moduleActions")
         hints.forEach { (key, box) -> box.isSelected = ProbeSettings.hintEnabled(key) }
         advanced.text = ProbeSettings.get("advanced"); detect(false)
     }
@@ -152,47 +170,57 @@ class GoProbeConfigurable : Configurable {
         ProbeSettings.put("semanticTokens", tokens.isSelected.toString()); ProbeSettings.put("markers", markers.isSelected.toString())
         hints.forEach { (key, box) -> ProbeSettings.put("hint.$key", box.isSelected.toString()) }
         ProbeSettings.put("advanced", advanced.text.trim())
+        ProbeSettings.put("moduleActions", moduleActions.isSelected.toString())
         val pathsChanged = oldPaths != listOf(ProbeSettings.get("go"), configuredGopls().orEmpty(), ProbeSettings.get("dlv"))
-        val serverChanged = oldConfig != ProbeSettings.configuration() || oldPaths.take(2) != listOf(ProbeSettings.get("go"), configuredGopls().orEmpty())
         if (pathsChanged) GoToolchain.clear()
-        // The global tool selection is also the SDK selection for dedicated Go projects.
-        // Resolve once off EDT, then apply only if the selected path has not changed.
-        val selected = ProbeSettings.get("go")
-        if (oldPaths[0] != selected) ApplicationManager.getApplication().executeOnPooledThread {
-            val home = discoverGoSdkHome() ?: return@executeOnPooledThread
-            ApplicationManager.getApplication().invokeLater {
-                if (ProbeSettings.get("go") == selected) {
-                    WriteAction.run<RuntimeException> {
-                        ProjectManager.getInstance().openProjects.forEach { project ->
-                            if (!project.isDisposed) attachGoSdk(project, home)
-                        }
-                    }
-                    ProjectManager.getInstance().openProjects.forEach { project ->
-                        if (!project.isDisposed && isDedicatedGoProject(project)) reconcileGoLspRoots(project)
-                    }
-                }
+        val globalGoChanged = oldPaths[0] != ProbeSettings.get("go")
+        val otherServerChanged = oldConfig != ProbeSettings.configuration() || oldPaths[1] != configuredGopls().orEmpty()
+        ProjectManager.getInstance().openProjects.forEach { project ->
+            if (project.isDisposed || !isGoProject(project)) return@forEach
+            val sdkChanged = globalGoChanged && ProbeSettings.localProjectGet(project, "go").isBlank()
+            if (oldMarkers != markers.isSelected || otherServerChanged || sdkChanged) GoEditorDecorations.refresh(project)
+            if (sdkChanged && isDedicatedGoProject(project)) refreshGoSdk(project, restart = true)
+            else if (otherServerChanged || sdkChanged) LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
+            if (!sdkChanged && otherServerChanged && isDedicatedGoProject(project)) {
+                project.getService(GoLibrarySynchronizer::class.java).settingsChanged()
             }
         }
-        ProjectManager.getInstance().openProjects.forEach { if (!it.isDisposed) {
-            if (oldMarkers != markers.isSelected || serverChanged) GoEditorDecorations.refresh(it)
-            if (serverChanged) LspClientManager.getInstance(it).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
-        } }
     }
     override fun disposeUIResources() { generation++ }
 }
 
 class GoProjectConfigurable(private val project: Project) : Configurable {
-    private val json = JTextArea(12, 50)
-    override fun getDisplayName() = "Project gopls"
-    override fun createComponent(): JComponent = JPanel(BorderLayout(0, 6)).apply {
-        add(JLabel("Project-local gopls JSON: env, buildFlags, analyses, workspace and other settings"), BorderLayout.NORTH)
-        add(JScrollPane(json), BorderLayout.CENTER); reset()
+    private val go = JBTextField(40)
+    private val autoLibraries = JBCheckBox("Automatically refresh Go External Libraries")
+    private val json = JBTextArea(12, 50)
+    override fun getDisplayName() = "Project Go settings"
+    override fun createComponent(): JComponent = GoForm().apply {
+        field("Project Go executable", executablePicker(go), "Leave empty to use the application Go executable. Stored on this machine, not in the project files.")
+        full(withGoHelp(autoLibraries, "Run Go module queries after opening this project and saved/external manifest changes. May use your configured proxy, VCS or toolchain downloads. Disabled by default; manual Refresh remains available."))
+        full(JSeparator())
+        full(JLabel("Project-local gopls JSON: env, buildFlags, analyses, workspace and other settings"))
+        full(JBScrollPane(json)); finish(); reset()
     }
-    override fun isModified() = json.text.trim() != ProbeSettings.projectGet(project, "advanced")
-    override fun reset() { json.text = ProbeSettings.projectGet(project, "advanced") }
+    override fun isModified() = json.text.trim() != ProbeSettings.projectGet(project, "advanced") ||
+        go.text.trim() != ProbeSettings.localProjectGet(project, "go") || autoLibraries.isSelected != ProbeSettings.autoLibraries(project)
+    override fun reset() {
+        json.text = ProbeSettings.projectGet(project, "advanced")
+        go.text = ProbeSettings.localProjectGet(project, "go")
+        autoLibraries.isSelected = ProbeSettings.autoLibraries(project)
+    }
     override fun apply() {
         try { ProbeSettings.parseObject(json.text) } catch (e: Exception) { throw ConfigurationException("Invalid gopls JSON: ${e.message}") }
+        val selection = go.text.trim()
+        if (selection.isNotBlank() && !validLocalToolPath(selection)) throw ConfigurationException("Go executable must be an absolute local path")
+        val sdkChanged = selection != ProbeSettings.localProjectGet(project, "go")
+        val configChanged = json.text.trim() != ProbeSettings.projectGet(project, "advanced")
+        val autoChanged = autoLibraries.isSelected != ProbeSettings.autoLibraries(project)
+        ProbeSettings.localProjectPut(project, "go", selection)
+        ProbeSettings.localProjectPut(project, "autoLibraries", autoLibraries.isSelected.toString())
         ProbeSettings.projectPut(project, "advanced", json.text.trim())
-        LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
+        if (sdkChanged) GoToolchain.clear()
+        if (sdkChanged && isDedicatedGoProject(project)) refreshGoSdk(project, restart = true)
+        else if (sdkChanged || configChanged) LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
+        if (!sdkChanged && (configChanged || autoChanged) && isDedicatedGoProject(project)) project.getService(GoLibrarySynchronizer::class.java).settingsChanged()
     }
 }

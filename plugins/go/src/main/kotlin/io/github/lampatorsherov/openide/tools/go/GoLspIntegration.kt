@@ -36,6 +36,10 @@ import com.intellij.openapi.editor.colors.TextAttributesKey
 import com.intellij.platform.lsp.api.customization.LspInheritanceMarkersSupport
 import com.intellij.platform.lsp.api.customization.LspDiagnosticsSupport
 import com.intellij.codeInspection.ProblemHighlightType
+import com.intellij.codeInsight.intention.IntentionAction
+import com.intellij.lang.annotation.AnnotationHolder
+import com.intellij.openapi.util.TextRange
+import com.intellij.openapi.diagnostic.Logger
 import com.intellij.lang.annotation.HighlightSeverity
 import org.eclipse.lsp4j.Diagnostic
 import org.eclipse.lsp4j.DiagnosticSeverity
@@ -60,7 +64,7 @@ internal fun validLocalToolPath(value: String): Boolean = try {
 } catch (_: InvalidPathException) { false }
 
 // Local roots only. Remote/WSL need an environment-aware implementation.
-private fun isLocalProject(project: Project): Boolean {
+internal fun isLocalProject(project: Project): Boolean {
     val path = project.basePath ?: return false
     return !path.startsWith("//") && !path.startsWith("\\\\")
 }
@@ -68,6 +72,8 @@ private fun isLocalProject(project: Project): Boolean {
 private fun isGoFile(file: VirtualFile): Boolean =
     file.isValid && !file.isDirectory && file.isInLocalFileSystem && (file.extension == "go" || file.name in setOf("go.mod", "go.sum", "go.work", "go.work.sum"))
 
+private val GO_DIAGNOSTIC_LOG = Logger.getInstance("openide.go.diagnostics.range")
+private val MISSING_GO = Key.create<Boolean>("openide.go.missing.selected.go")
 private val MISSING_GOPLS = Key.create<Boolean>("openide.go.missing.gopls")
 internal fun isGoProject(project: Project): Boolean = ReadAction.compute<Boolean, RuntimeException> {
     if (project.isDisposed) return@compute false
@@ -78,6 +84,15 @@ internal fun isGoProject(project: Project): Boolean = ReadAction.compute<Boolean
 class GoLspIntegrationProvider : LspIntegrationProvider {
     override fun fileOpened(project: Project, file: VirtualFile, clientStarter: LspIntegrationProvider.LspClientStarter) {
         if (!isGoFile(file) || !isLocalProject(project) || !TrustedProjects.isProjectTrusted(project) || !isGoProject(project)) return
+        if (ProbeSettings.goSelection(project).isNotBlank() && GoToolchain.go(project) == null) {
+            if (project.getUserData(MISSING_GO) != true) {
+                project.putUserData(MISSING_GO, true)
+                NotificationGroupManager.getInstance().getNotificationGroup("OpenIDE Go Tools")
+                    .createNotification("Selected Go executable not found. Check Settings > Go > Project Go settings or the application Go executable.", NotificationType.WARNING).notify(project)
+            }
+            return
+        }
+        project.putUserData(MISSING_GO, null)
         val executable = GoToolchain.gopls()
         if (executable == null) {
             if (project.getUserData(MISSING_GOPLS) != true) {
@@ -142,6 +157,7 @@ internal class GoLspDescriptor private constructor(project: Project, private val
             super.findLocalFileByPath(path.substring(1))
         } else null
 
+    private val goSelection = ProbeSettings.goSelection(project)
     internal val probeConfiguration = ProbeSettings.configuration(project)
     internal val configurationRequests = AtomicInteger()
 
@@ -161,6 +177,16 @@ internal class GoLspDescriptor private constructor(project: Project, private val
             override fun isClassLikeSymbol(kind: SymbolKind) = kind == SymbolKind.Interface
         }
         override val diagnosticsCustomizer = object : LspDiagnosticsSupport() {
+            override fun createAnnotation(holder: AnnotationHolder, diagnostic: Diagnostic, textRange: TextRange, quickFixes: List<IntentionAction>) {
+                // Diagnostic evidence only when this debug category is explicitly enabled.
+                // No paths, source text, message, arguments or project data in the trace.
+                if (GO_DIAGNOSTIC_LOG.isDebugEnabled && holder.currentAnnotationSession.file.name in setOf("go.mod", "go.work") && diagnostic.severity == DiagnosticSeverity.Error) {
+                    val start = diagnostic.range.start
+                    val end = diagnostic.range.end
+                    GO_DIAGNOSTIC_LOG.debug("Go manifest error LSP range ${start.line}:${start.character}-${end.line}:${end.character}; editor offsets ${textRange.startOffset}-${textRange.endOffset}")
+                }
+                super.createAnnotation(holder, diagnostic, textRange, quickFixes)
+            }
             override fun getHighlightSeverity(diagnostic: Diagnostic): HighlightSeverity? =
                 if (diagnostic.severity == DiagnosticSeverity.Error) HighlightSeverity.ERROR else super.getHighlightSeverity(diagnostic)
             override fun getSpecialHighlightType(diagnostic: Diagnostic): ProblemHighlightType? =
@@ -209,7 +235,7 @@ internal class GoLspDescriptor private constructor(project: Project, private val
     override fun createCommandLine(): GeneralCommandLine =
         GeneralCommandLine(executable, "serve")
             .withWorkDirectory(requireNotNull(project.basePath))
-            .withEnvironment(GoToolchain.environment(probeConfiguration))
+            .withEnvironment(GoToolchain.environment(probeConfiguration, goSelection))
 }
 
 /** Temporary native configuration action for the focused P2a acceptance test. */

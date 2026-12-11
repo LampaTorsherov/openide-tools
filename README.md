@@ -2,7 +2,7 @@
 
 Two independently installable plugins for open-source OpenIDE: Go Tools and Remote Tools. Go Tools targets a GoLand-like native editor, project and execution experience using gopls, the Go toolchain and Delve. Remote Tools targets real Linux projects through SSH and, subsequently, WSL.
 
-**Status: Go 0.2.0-dev.15 passed CI (user report) and received positive functional feedback with open UX defects; it is the working baseline for the GoLand 2026.3 parity pass, not a final release.** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
+**Status: Go 0.2.0-dev.16 is a source candidate for the first parity implementation pass; dev.15 remains the last CI-green baseline (user report).** Target: OpenIDE 2026.3, IC-263.7307.200.5, Windows amd64; Linux amd64 remote. Offline-friendly behavior is mandatory; user toolchain network configuration is preserved.
 
 Read [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [API audit](docs/API_AUDIT.md), [status](docs/STATUS.md) and [acceptance](docs/SMOKE_TEST.md). Development instructions: [AGENTS.md](AGENTS.md).
 
@@ -19,3 +19,8 @@ See [product acceptance](docs/SMOKE_TEST.md#go-020-dev1-feature-candidate), [sta
 ## Go 0.2.0-dev.15 — libraries and manifests
 
 GOROOT sources are SDK roots. Use **Tools > Refresh Go External Libraries** to resolve downloaded dependencies using the configured Go toolchain; this explicit command may contact the configured proxy. Native Project View file nesting pairs `go.mod`/`go.sum` and `go.work`/`go.work.sum`. Configure colors under Editor > Color Scheme > Go and Go Modules and Workspaces. User feedback confirms the general dependency workflow and visible manifest highlighting; Ctrl-hover and diagnostic ranges remain open. See the [parity audit](docs/STATUS.md#go-020-dev15-acceptance-and-goland-20263-parity-audit) and targeted acceptance in SMOKE_TEST. Delve and GUI debugger changes are excluded.
+
+
+## Go 0.2.0-dev.16 — project synchronization and SDK selection
+
+Settings > Go > Project Go settings: choose a project-specific Go executable (empty inherits the application default) and explicitly enable **Automatically refresh Go External Libraries**. Automatic queries may use the configured proxy, VCS or toolchain downloads; disabled by default. Opening a trusted dedicated local project, saved/external manifest changes and settings changes trigger coalesced refresh when enabled. The explicit Tools refresh remains available. Settings > Go > Go Modules enables server-provided module maintenance Code Lenses; executing them requires a click, automatic vulnerability analysis remains off. Actual display and execution require CI/runtime acceptance. See STATUS for partial G01/G03/G07 and open parity items.

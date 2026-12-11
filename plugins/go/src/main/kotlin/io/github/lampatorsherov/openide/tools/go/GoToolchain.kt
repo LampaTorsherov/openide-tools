@@ -1,5 +1,6 @@
 package io.github.lampatorsherov.openide.tools.go
 
+import com.intellij.openapi.project.Project
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -31,17 +32,19 @@ internal object GoToolchain {
             }.toMap()
         } catch (_: Exception) { emptyMap() }
     }
-    fun go() = resolve("go", ProbeSettings.get("go"))
+    fun go(project: Project? = null) = resolve("go", ProbeSettings.goSelection(project))
     fun gopls() = resolve("gopls", configuredGopls().orEmpty())
     fun delve() = resolve("dlv", ProbeSettings.get("dlv"))
     fun clear() = cache.clear()
-    fun environment(settings: Map<String, Any>): MutableMap<String, String> {
+    fun environment(settings: Map<String, Any>, selection: String = ProbeSettings.goSelection()): MutableMap<String, String> {
         val env = (settings["env"] as? Map<*, *>)?.entries?.filter { it.key is String && it.value is String }
             ?.associate { it.key as String to it.value as String }.orEmpty().toMutableMap()
         // A selected executable should be the first go found by gopls. Never change global Go settings.
-        val manual = ProbeSettings.get("go")
-        if (manual.isNotBlank() && env.keys.none { it.equals("PATH", windows) }) {
-            path(go())?.parent?.let { env["PATH"] = it.toString() + File.pathSeparator + System.getenv("PATH").orEmpty() }
+        if (env.keys.none { it.equals("PATH", windows) }) {
+            path(resolve("go", selection))?.parent?.let { bin ->
+                val inherited = System.getenv("PATH").orEmpty()
+                if (selection.isNotBlank() || bin !in dirs(inherited)) env["PATH"] = bin.toString() + File.pathSeparator + inherited
+            }
         }
         return env
     }
@@ -67,9 +70,10 @@ internal object GoToolchain {
         }.getOrElse { "version unavailable" }
         return "$name: $executable — $version"
     }
-    fun goRoot(): Path? {
+    fun goRoot(project: Project? = null): Path? = goRootForSelection(ProbeSettings.goSelection(project))
+    fun goRootForSelection(selection: String): Path? {
         val env = path(System.getenv("GOROOT"))
-        val binary = path(go()) ?: return null
+        val binary = path(resolve("go", selection)) ?: return null
         return resolveGoSdkHome(binary, env, suffix)
     }
     fun resolve(name: String, override: String): String? {

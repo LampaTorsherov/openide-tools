@@ -116,7 +116,7 @@ private class GoExecutionConfiguration(project: Project, factory: ConfigurationF
             }
             override fun startProcess(): ProcessHandler {
                 if (!TrustedProjects.isProjectTrusted(project)) throw ExecutionException("Trust the project first")
-                val go = GoToolchain.go() ?: throw ExecutionException("Go not found. Configure its path in Settings > Go.")
+                val go = GoToolchain.go(project) ?: throw ExecutionException("Go not found. Configure its path in Settings > Go.")
                 val root = project.basePath ?: throw ExecutionException("No local project root")
                 if (root.startsWith("//") || root.startsWith("\\\\")) throw ExecutionException("Remote execution is not implemented")
                 val cwd = try { Path.of(root).resolve(directory.ifBlank { "." }).normalize() } catch (_: Exception) { throw ExecutionException("Invalid working directory") }
@@ -125,7 +125,7 @@ private class GoExecutionConfiguration(project: Project, factory: ConfigurationF
                 if (targets.isEmpty() || (!tool && targets.any { it.startsWith("-") })) throw ExecutionException("Enter package paths or Go files, not flags")
                 val options = ProbeSettings.configuration(project)
                 val buildFlags = (options["buildFlags"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-                val env = GoToolchain.environment(options)
+                val env = GoToolchain.environment(options, ProbeSettings.goSelection(project))
                 for (line in environmentText.lineSequence().filter { it.isNotBlank() }) {
                     val eq = line.indexOf('='); if (eq <= 0 || !line.substring(0, eq).matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) throw ExecutionException("Invalid environment entry")
                     env[line.substring(0, eq)] = line.substring(eq + 1)
