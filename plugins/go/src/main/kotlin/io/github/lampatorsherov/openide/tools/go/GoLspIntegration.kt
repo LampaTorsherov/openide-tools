@@ -260,7 +260,8 @@ internal class GoLspDescriptor private constructor(project: Project, private val
                     val psiFile = holder.currentAnnotationSession.file
                     if (psiFile.virtualFile?.extension == "go") {
                         com.intellij.psi.PsiDocumentManager.getInstance(project).getDocument(psiFile)?.let { document ->
-                            GoEditorDecorations.importDiagnostic(project, document, diagnostic, diagnostic.message, textRange.endOffset, document.modificationStamp)
+                            val message = diagnostic.message?.let { if (it.isLeft) it.left else it.right.value }.orEmpty()
+                            GoEditorDecorations.importDiagnostic(project, document, diagnostic, message, textRange.endOffset, document.modificationStamp)
                         }
                     }
                 }

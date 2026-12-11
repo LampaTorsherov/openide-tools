@@ -294,3 +294,10 @@ Dev.24 is not accepted: user reproduced persistent unused `fmt` and displaced pa
 - G10: raw diagnostics; compatible unused-import wording retry for gopls import quick fixes; strict single-document versioned edit and Undo policy retained. Remove unrelated project revision gate for file-local imports, retry temporary no-op. On-the-fly imports remain opt-in, not applied merely on opening a file. Runtime defect remains open until reproduced and accepted.
 - G09/G10: use target branch `LspClient.invalidateServerResults` to recover cached native hint results after destructive edit bursts; no additional LSP client and no continuous polling. This is a project-session cache refresh (not a targeted hint-only API). Actual reason for the stuck hints is not yet demonstrated.
 - CI/real IDE acceptance pending. All earlier unresolved parity work remains open.
+
+
+### Go 0.2.0-dev.26 — Diagnostic message API hotfix
+
+- CI run 132022605338, dev.25 commit b8a594ea514ff44cadb5342986c68b1eac6e22ed: SDK acquisition and dependency resolution completed; :go-tools:compileKotlin failed with four errors because Diagnostic.message is Either<String, MarkupContent>, not String. No Go product checks or runtime acceptance completed in that run.
+- Adapt both consumers of the message field to the exact reported type. Read the text or markup value for policy classification; normalize only plain-text compiler diagnostics for the compatibility retry, with the replacement encoded as Either.forLeft. Keep the original diagnostic, structural equality, document-version and quick-fix guards.
+- No wizard, module menu, inlay recovery or runtime policy changes in this hotfix. Exact SDK CI and dev.25 regression scenarios remain mandatory.

@@ -243,3 +243,9 @@ Install green CI artifact. Keep earlier dev.21/dev.22 acceptance open. Use an in
 - File/New Project and Welcome/New Project: Go appears once under New Project, not Generators; Name, Location, Go executable, Module path, sample checkbox and Create on one screen. Invalid SDK/path prevents creation. Create with and without sample; check go.mod, module type, SDK in External Libraries, and working gopls; cancel must not create files. No overwrites of existing source or manifest.
 - With on-the-fly imports enabled and Optimize Imports on Save disabled, type `fmt.Println()` via completion, let the parameter hint appear, delete the entire call, without saving. Import must disappear and the displaced hint must be gone without reopening. Repeat with rapid typing/deletion, Backspace, selection delete, switching editor/window, Undo/Redo, aliases, used and blank imports and cgo. Repeat with auto imports disabled (hint still disappears, import remains).
 - No continuous LSP restart, excessive flicker, or mutation of unrelated files. If reproduction persists, debug categories `#openide.go.imports.auto` and `#openide.go.lsp.recovery` distinguish request admission, returned action count and cache invalidation; no source text/path printed by our new logs.
+
+
+### Go 0.2.0-dev.26 — Build hotfix
+
+- CI must compile GoAutoImports and GoLspIntegration with the target SDK and pass goProductChecks. The four Diagnostic.message type errors from dev.25 must be absent.
+- After a successful build, run the dev.25 regression scenarios above unchanged, including unused imports with the opt-in enabled. No separate full acceptance is required for the message adapter.

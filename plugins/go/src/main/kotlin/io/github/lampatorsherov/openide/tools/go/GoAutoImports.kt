@@ -21,6 +21,7 @@ import org.eclipse.lsp4j.CodeActionContext
 import org.eclipse.lsp4j.CodeActionParams
 import org.eclipse.lsp4j.Diagnostic
 import org.eclipse.lsp4j.DiagnosticSeverity
+import org.eclipse.lsp4j.jsonrpc.messages.Either
 import java.util.concurrent.Semaphore
 import java.awt.event.FocusAdapter
 import java.awt.event.FocusEvent
@@ -158,12 +159,14 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                             }
                             val original = candidate.diagnostic
                             val code = original.code?.let { if (it.isLeft) it.left else null }
-                            val normalized = goImportFixDiagnosticMessage(code, original.source, original.message)
-                            val action = matchingAction(original) ?: if (snapshotValid() && normalized != null && normalized != original.message) {
+                            // Only rewrite a plain-text compiler diagnostic. Preserve markup diagnostics unchanged.
+                            val originalText = original.message?.let { if (it.isLeft) it.left else null }
+                            val normalized = originalText?.let { goImportFixDiagnosticMessage(code, original.source, it) }
+                            val action = matchingAction(original) ?: if (snapshotValid() && normalized != null && normalized != originalText) {
                                 // Older gopls versions match the diagnostic wording in their import-fix provider.
                                 // Still require a targeted, versioned edit computed by the server, not a local deletion.
                                 val compatible = Diagnostic().apply {
-                                    range = original.range; message = normalized; severity = original.severity
+                                    range = original.range; message = Either.forLeft(normalized); severity = original.severity
                                     source = original.source; setCode(original.code)
                                 }
                                 matchingAction(compatible)

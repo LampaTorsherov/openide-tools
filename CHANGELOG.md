@@ -1,3 +1,9 @@
+## 0.2.0-dev.26 — Diagnostic message API build hotfix
+
+- dev.25 CI run 132022605338 failed in :go-tools:compileKotlin: OpenIDE's LSP Diagnostic.message is Either<String, MarkupContent>, not String (four compiler errors in GoAutoImports and GoLspIntegration).
+- Extract diagnostic text explicitly for the existing import policy; preserve the original diagnostic for the first request. The compatibility retry only rewrites plain-text messages and wraps the replacement in Either.forLeft. Markup is not rewritten. Existing code-action and version guards are unchanged.
+- Build-only hotfix; exact SDK CI and all dev.25 runtime scenarios still pending.
+
 ## 0.2.0-dev.25 — Modern Go language wizard and editor recovery (source candidate)
 
 - dev.24 runtime: unused imports still remained after deleting the call; parameter hints persisted at unrelated positions; Go appeared under Generators with an empty first screen; generic Module remained visible in the Go project context menu.
