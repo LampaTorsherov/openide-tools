@@ -26,7 +26,7 @@ internal data class GoProjectConfiguration(
         require(environment.keys.all(::goEnvironmentKeyValid)) { "Invalid environment variable name" }
         require(environment.values.none { it?.contains('\u0000') == true }) { "Invalid environment value" }
         require(environment.keys.none { GoHost.current().key(it) == "GOTOOLCHAIN" }) { "Use the toolchain policy, not an environment override for GOTOOLCHAIN" }
-        require(toolchain == null || toolchain.isNotBlank() && '\u0000' !in toolchain) { "Empty toolchain policy" }
+        require(toolchain == null || goToolchainPolicyValid(toolchain)) { "Invalid Go toolchain policy" }
         require((resolutionFlags + buildFlags).none { goFlagName(it) == "mod" }) { "Use dependencyMode for -mod" }
         require(resolutionFlags.map(::goFlagName).distinct().size == resolutionFlags.size) { "Duplicate resolution flag" }
         require(buildFlags.none { goFlagName(it) in resolutionFlags.map(::goFlagName) + "tags" }) { "Resolution flags have a separate owner" }
@@ -48,6 +48,7 @@ internal data class GoConfigurationLayer(
 internal fun resolveGoConfiguration(selection: String, defaults: GoConfigurationLayer, shared: GoConfigurationLayer,
                                     local: GoConfigurationLayer, windows: Boolean = System.getProperty("os.name").startsWith("Windows", true)): GoProjectConfiguration {
     require(shared.environment.isEmpty() && shared.toolchain == null) { "Environment and toolchain policy are machine-local" }
+    require(listOfNotNull(defaults.toolchain, local.toolchain).all { it == "inherit" || goToolchainPolicyValid(it) }) { "Invalid Go toolchain policy" }
     val env = linkedMapOf<String, String?>()
     val inputs = linkedMapOf<String, GoEnvironmentInput>()
     val host = if (windows) GoHost.WINDOWS else GoHost.UNIX

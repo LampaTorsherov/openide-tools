@@ -101,6 +101,7 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
                     plan = goPlanCreation(location, type, path, explicit, memberPaths, addSample, home, version, draft)
                     ProgressManager.checkCanceled()
                 } catch (e: IllegalArgumentException) { failure = e.message ?: "Invalid creation plan" }
+                  catch (_: java.io.IOException) { failure = "Cannot read local Go project or workspace member metadata." }
             }, "Validate Go project", true, project)
             if (!completed) throw com.intellij.openapi.progress.ProcessCanceledException()
             return plan ?: throw ConfigurationException(failure ?: "Cannot validate Go project creation.")

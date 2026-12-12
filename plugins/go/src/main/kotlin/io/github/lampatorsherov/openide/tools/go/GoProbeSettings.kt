@@ -26,37 +26,63 @@ internal object ProbeSettings {
     fun projectPut(project: Project, key: String, value: String) = PropertiesComponent.getInstance(project).setValue(PREFIX + key, value)
     // Machine-local choices, not workspace.xml/.idea: a checkout must not opt in to
     // background tool execution or select an executable on this machine.
-    private fun localProjectKey(project: Project, key: String): String? {
+    private data class LocalBinding(val anchor: com.intellij.openapi.vfs.VirtualFile, val tail: List<String>,
+                                    val path: java.nio.file.Path)
+    private fun localBinding(path: java.nio.file.Path): LocalBinding? {
+        val fs = com.intellij.openapi.vfs.LocalFileSystem.getInstance()
+        val tail = ArrayDeque<String>()
+        var ancestor: java.nio.file.Path? = path.normalize()
+        while (ancestor != null) {
+            val candidate = ancestor
+            val file = fs.findFileByNioFile(candidate)
+            if (file != null && file.isValid && file.isInLocalFileSystem) {
+                val bound = runCatching { file.toNioPath() }.getOrNull() ?: return null
+                return LocalBinding(file, tail.toList(), tail.fold(bound) { parent, name -> parent.resolve(name) })
+            }
+            candidate.fileName?.toString()?.let(tail::addFirst)
+            ancestor = candidate.parent
+        }
+        return null
+    }
+    private val identityLock = Any()
+    private fun localProjectKey(project: Project, key: String, bind: Boolean = false): String? {
         if (project.isDefault || project.isDisposed) return null
         val descriptor = project.projectFile
         if (descriptor != null && !descriptor.isInLocalFileSystem) return null
         val path = descriptor?.let { runCatching { it.toNioPath() }.getOrNull() }
-            ?: goAbsoluteHostPath(project.projectFilePath)?.let { unresolved ->
-                // Prefer native VFS spelling for an existing descriptor or its parent.
-                val fs = com.intellij.openapi.vfs.LocalFileSystem.getInstance()
-                val tail = ArrayDeque<java.nio.file.Path>()
-                var ancestor: java.nio.file.Path? = unresolved
-                var bound: java.nio.file.Path? = null
-                while (ancestor != null) {
-                    val candidate = ancestor
-                    val file = fs.findFileByNioFile(candidate)
-                    if (file != null && file.isValid && file.isInLocalFileSystem) {
-                        bound = runCatching { file.toNioPath() }.getOrNull(); break
-                    }
-                    candidate.fileName?.let(tail::addFirst)
-                    ancestor = candidate.parent
-                }
-                bound?.let { root -> tail.fold(root) { parent, name -> parent.resolve(name) } }
+            ?: goAbsoluteHostPath(project.projectFilePath) ?: return null
+        val current = localBinding(path) ?: return null
+        val identity = goLocalProjectIdentityPath(current.path) ?: return null
+        // The native path hash selects a small candidate bucket, not the identity.
+        // In particular Windows Path equality alone is insufficient on a case-
+        // sensitive directory. Resolve candidates through the native VFS and
+        // compare actual logical bindings. No realpath/global case folding.
+        val bucket = PREFIX + "project-local.alias.v1." + current.path.fileSystem.provider().scheme + "." + current.path.normalize().hashCode()
+        val props = PropertiesComponent.getInstance()
+        val chosen = synchronized(identityLock) {
+            val entries = runCatching {
+                JsonParser.parseString(props.getValue(bucket).orEmpty()).asJsonArray.map { it.asString }
+            }.getOrDefault(emptyList())
+            val existing = entries.firstOrNull { stored ->
+                val candidate = goAbsoluteHostPath(stored)?.let(::localBinding)
+                candidate != null && candidate.anchor == current.anchor && candidate.tail == current.tail
             }
-        val identity = goLocalProjectIdentityPath(path) ?: return null
-        val digest = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(StandardCharsets.UTF_8))
+            if (existing != null) goLocalProjectIdentity(existing) ?: identity
+            else {
+                if (bind && current.path.toString() !in entries) {
+                    props.setValue(bucket, com.google.gson.Gson().toJson(entries + current.path.toString()))
+                }
+                identity
+            }
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(chosen.toByteArray(StandardCharsets.UTF_8))
         return PREFIX + "project-local.v2." + HexFormat.of().formatHex(digest) + "." + key
     }
     fun localProjectGet(project: Project, key: String) = localProjectKey(project, key)?.let {
         PropertiesComponent.getInstance().getValue(it)
     }.orEmpty()
     fun localProjectPut(project: Project, key: String, value: String) {
-        val storageKey = requireNotNull(localProjectKey(project, key)) { "No local project descriptor identity" }
+        val storageKey = requireNotNull(localProjectKey(project, key, bind = true)) { "No local project descriptor identity" }
         PropertiesComponent.getInstance().setValue(storageKey, value)
     }
     fun localProjectRemove(project: Project, key: String, expected: String) {
@@ -304,17 +330,31 @@ class GoProbeConfigurable : Configurable {
         for (field in listOf(go, gopls)) if (field.text.isNotBlank() && !validLocalToolPath(field.text.trim()))
             throw ConfigurationException("Tool paths must be absolute local paths")
         if (delve.selection.isNotBlank() && !validLocalToolPath(delve.selection)) throw ConfigurationException("Delve path must be absolute and local")
-        if (go.text.trim() != ProbeSettings.get("go") && go.text.isNotBlank()) {
-            var valid = false
-            val completed = com.intellij.openapi.progress.ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
-                valid = GoToolchain.validateSelection(go.text.trim()) { com.intellij.openapi.progress.ProgressManager.checkCanceled() }.home != null
-            }, "Validate Go SDK", true, null)
-            if (!completed || !valid) throw ConfigurationException("The configured Go SDK could not be validated.")
-        }
         if (ProbeSettings.applicationCoreLayer() != defaultBaseline) throw ConfigurationException("Application defaults changed; reload settings.")
         val nextDefaults = try {
             defaults.readLocal().also { resolveGoConfiguration(go.text.trim(), it, GoConfigurationLayer(), GoConfigurationLayer()) }
         } catch (_: IllegalArgumentException) { throw ConfigurationException("Invalid application Go defaults.") }
+        val selectedGo = go.text.trim()
+        val selectedGopls = gopls.text.trim()
+        val checkGo = selectedGo.isNotBlank() || nextDefaults.environment.any { (key, value) -> GoHost.current().key(key) == "GOROOT" && value != null }
+        if (checkGo || selectedGopls.isNotBlank()) {
+            var failure: String? = null
+            val completed = com.intellij.openapi.progress.ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
+                try {
+                    val inherited = GoToolchain.parentEnvironment()
+                    val check = { com.intellij.openapi.progress.ProgressManager.checkCanceled() }
+                    if (checkGo && GoToolchain.invocation(resolveGoConfiguration(selectedGo, nextDefaults,
+                            GoConfigurationLayer(), GoConfigurationLayer()), checkCanceled = check) == null)
+                        failure = "The configured Go SDK could not be validated."
+                    else if (selectedGopls.isNotBlank() && validateLocalVersionCommand(requireNotNull(goAbsoluteHostPath(selectedGopls)), inherited, check) {
+                            it.lineSequence().any { line -> line.trimStart().startsWith("golang.org/x/tools/gopls ") || line.trim() == "golang.org/x/tools/gopls" }
+                        } != null) failure = "The configured gopls executable did not pass its local version check."
+                } catch (_: IllegalArgumentException) { failure = "Invalid local Go SDK or conflicting GOROOT." }
+                  catch (_: java.io.IOException) { failure = "Local tool validation failed." }
+            }, "Validate local Go tools", true, null)
+            if (!completed || failure != null) throw ConfigurationException(failure ?: "Local tool validation canceled.")
+        }
+        if (ProbeSettings.applicationCoreLayer() != defaultBaseline) throw ConfigurationException("Application defaults changed; reload settings.")
         val defaultJson = encodeGoConfigurationLayer(nextDefaults)
         val previousProjects = ProjectManager.getInstance().openProjects.filter { !it.isDisposed && isGoProject(it) }
             .associateWith { ProbeSettings.projectConfiguration(it) }

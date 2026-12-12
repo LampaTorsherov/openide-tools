@@ -26,9 +26,52 @@ internal fun goSdkDirective(sdkVersion: String): String? {
 }
 
 internal fun goDirectiveValid(value: String, kind: GoProjectKind): Boolean {
-    val match = Regex("""1\.(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?(?:(?:rc|beta)[1-9][0-9]*)?""").matchEntire(value) ?: return false
+    val match = Regex("""1\.(0|[1-9][0-9]*)(?:(?:\.(0|[1-9][0-9]*))|(?:(?:rc|beta)[1-9][0-9]*))?""").matchEntire(value) ?: return false
     val minor = match.groupValues[1].toIntOrNull() ?: return false
     return minor >= if (kind == GoProjectKind.WORKSPACE) 18 else 11
+}
+
+/** Go version ordering: before 1.21 a missing patch is the initial release;
+ * from 1.21 a language version precedes beta, rc and the first release. */
+internal fun compareGoDirectives(left: String, right: String): Int {
+    fun key(value: String): List<java.math.BigInteger> {
+        val match = requireNotNull(Regex("""1\.([0-9]+)(?:\.([0-9]+))?(?:(beta|rc)([0-9]+))?""").matchEntire(value)) { "Invalid Go directive" }
+        val minor = match.groupValues[1].toBigInteger()
+        val patch = match.groupValues[2]
+        val stage = when (match.groupValues[3]) {
+            "beta" -> 1; "rc" -> 2
+            else -> if (patch.isEmpty() && minor >= java.math.BigInteger.valueOf(21)) 0 else 3
+        }
+        return listOf(minor, patch.ifEmpty { "0" }.toBigInteger(), stage.toBigInteger(), match.groupValues[4].ifEmpty { "0" }.toBigInteger())
+    }
+    val a = key(left); val b = key(right)
+    return a.zip(b).firstNotNullOfOrNull { (x, y) -> x.compareTo(y).takeIf { it != 0 } } ?: 0
+}
+
+/** Read only the top-level go directive of an existing local manifest. Go still
+ * owns full syntax/semantic validation. No dependency query or file modification. */
+internal fun goModuleMinimumVersion(file: Path): String {
+    val text = Files.newInputStream(file).use { it.readNBytes(1024 * 1024 + 1) }
+    require(text.size <= 1024 * 1024) { "Workspace member manifest exceeds local validation limit" }
+    val source = text.toString(Charsets.UTF_8)
+    val directives = mutableListOf<String>()
+    var depth = 0
+    var offset = 0
+    while (offset < source.length) {
+        val token = GoManifestLex.next(source, offset, source.length)
+        val value = source.substring(offset, token.end)
+        if (token.kind == ManifestKind.PUNCTUATION) {
+            if (value == "(") depth++ else if (value == ")") depth--
+        }
+        if (depth == 0 && token.kind == ManifestKind.DIRECTIVE && value == "go") {
+            val line = source.substring(token.end).substringBefore('\n').substringBefore("//").trim()
+            require(goDirectiveValid(line, GoProjectKind.MODULE)) { "Invalid Go directive in workspace member" }
+            directives.add(line)
+        }
+        offset = token.end
+    }
+    require(directives.size <= 1) { "Duplicate Go directive in workspace member" }
+    return directives.singleOrNull() ?: "1.16" // Go's default for a module without a go line
 }
 
 internal fun goNewModuleManifest(path: String, sdkVersion: String): String? =
@@ -102,7 +145,11 @@ internal fun goPlanCreation(location: String, kind: GoProjectKind, modulePath: S
                 val distinct = mutableListOf<Path>()
                 members.forEach { member ->
                     val normalized = member.normalize()
-                    require(distinct.none { it == normalized || Files.isSameFile(it, normalized) }) { "Duplicate workspace member" }
+                    require(distinct.none { goSameHostFile(it, normalized) }) { "Duplicate workspace member" }
+                    val minimum = goModuleMinimumVersion(normalized.resolve("go.mod"))
+                    require(compareGoDirectives(directive, minimum) >= 0) {
+                        "Workspace Go directive is lower than a member's required Go $minimum"
+                    }
                     distinct.add(normalized)
                 }
                 files["go.work"] = goWorkspaceManifest(directive, distinct.map { member ->

@@ -127,13 +127,27 @@ class GoModuleBuilder : ModuleBuilder() {
 }
 
 /** No Java class roots, no download, no process execution during SDK registration. Call under write access. */
+private fun registeredGoSdk(project: Project, root: Path): Sdk? {
+    val fs = LocalFileSystem.getInstance()
+    val bound = fs.findFileByNioFile(root)
+    return ProjectJdkTable.getInstance(project).allJdks.firstOrNull { sdk ->
+        sdk.sdkType is GoSdkType && goAbsoluteHostPath(sdk.homePath)?.let { existing ->
+            // VFS binding distinguishes actual case-sensitive directories. Do not do
+            // Files.isSameFile or resolve symlinks under the write lock.
+            val file = fs.findFileByNioFile(existing)
+            if (bound != null && file != null) bound == file
+            else existing.normalize().toString() == root.normalize().toString()
+        } == true
+    }
+}
+
+/** Only an explicitly validated Create may register here. Ordinary reconciliation
+ * attaches an existing registration or leaves the project SDK unset. */
 private fun selectGoSdk(project: Project, root: Path, preparedVersion: String? = null): Sdk {
     val home = root.toString()
     val type = SdkType.findInstance(GoSdkType::class.java)
     val table = ProjectJdkTable.getInstance(project)
-    val existingSdk = table.allJdks.firstOrNull { it.sdkType == type && it.homePath?.let { existing ->
-        runCatching { Path.of(existing).normalize() == root.normalize() }.getOrDefault(false)
-    } == true }
+    val existingSdk = registeredGoSdk(project, root)
     if (existingSdk != null) {
         clearConfiguredSdkRoots(existingSdk)
         return existingSdk
@@ -147,12 +161,6 @@ private fun selectGoSdk(project: Project, root: Path, preparedVersion: String? =
     mod.commitChanges()
     table.addJdk(sdk)
     return sdk
-}
-
-/** Refresh the SDK directory before committing the model; SdkModificator resolves existing VFS files. */
-internal fun discoverGoSdkHome(project: Project? = null): Path? = discoverSelectedGoSdkHome(ProbeSettings.goSelection(project))
-internal fun discoverSelectedGoSdkHome(selection: String): Path? = GoToolchain.goRootForSelection(selection)?.takeIf { home ->
-    LocalFileSystem.getInstance().refreshAndFindFileByNioFile(home.resolve("src"))?.let { it.isValid && it.isDirectory } == true
 }
 
 /** URL-based roots avoid synchronous VFS refresh while holding the write lock. */
@@ -175,7 +183,10 @@ internal fun isDedicatedGoProject(project: Project): Boolean = ReadAction.comput
 /** Called with write access on EDT, after the module model is committed. */
 internal fun attachGoSdk(project: Project, home: Path) {
     if (!isDedicatedGoProject(project)) return
-    val sdk = selectGoSdk(project, home)
+    val sdk = registeredGoSdk(project, home)
+    // Auto-detected launcher and effective GOROOT are independent of registration.
+    // External Libraries still publishes their sources through the synchronizer.
+    if (sdk != null) clearConfiguredSdkRoots(sdk)
     val projectRoots = ProjectRootManager.getInstance(project)
     if (projectRoots.projectSdk != sdk) projectRoots.projectSdk = sdk
     for (module in ModuleManager.getInstance(project).modules) {
@@ -188,18 +199,18 @@ internal fun attachGoSdk(project: Project, home: Path) {
             model.commit(); committed = true
         } finally { if (!committed) model.dispose() }
     }
-    SDK_LOG.debug("Go SDK reconciled; classes=${sdk.rootProvider.getFiles(OrderRootType.CLASSES).size}, sources=${sdk.rootProvider.getFiles(OrderRootType.SOURCES).size}; inherited modules=${ModuleManager.getInstance(project).modules.count { ModuleRootManager.getInstance(it).sdk == sdk }}")
+    SDK_LOG.debug("Go launcher reconciled; registered=${sdk != null}; inherited modules=${ModuleManager.getInstance(project).modules.count { ModuleRootManager.getInstance(it).sdk == sdk }}")
 }
 
 /** Reconcile the selected installed SDK, then submit the actual state to the lifecycle coordinator. */
-internal fun refreshGoSdk(project: Project, restart: Boolean) {
+internal fun refreshGoSdk(project: Project, restart: Boolean, registryOnly: Boolean = false) {
     if (project.isDisposed || !isDedicatedGoProject(project) || !isLocalProject(project)) return
     val configuration = runCatching { ProbeSettings.projectConfiguration(project) }.getOrNull()
     val selection = configuration?.selection.orEmpty()
     val coordinator = project.getService(GoLifecycleCoordinator::class.java)
     val generation = coordinator.beginSdkChange(restart)
     val synchronizer = project.getService(GoLibrarySynchronizer::class.java)
-    synchronizer.settingsChanged(scheduleRefresh = false)
+    if (!registryOnly) synchronizer.settingsChanged(scheduleRefresh = false)
     if (!com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project)) {
         coordinator.sdkAttached(generation, awaitResolution = false)
         return
@@ -227,7 +238,7 @@ internal fun refreshGoSdk(project: Project, restart: Boolean) {
             synchronizer.configuredSdkChanged(home)
             if (home == null) SDK_LOG.debug("Selected SDK home or source root unavailable during reconciliation")
             coordinator.sdkAttached(generation, awaitResolution = restart && home != null && ProbeSettings.autoLibraries(project))
-            synchronizer.request()
+            if (!registryOnly) synchronizer.request()
         }
     }
 }
@@ -285,7 +296,8 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
         val dir = root(virtualFile) ?: return null
         if (!canOpenProject(dir)) return null
         val path = dir.toNioPath()
-        val goHome = withContext(Dispatchers.IO) { discoverGoSdkHome() }
+        // Open/import is structural only. Startup reconciles local tools after
+        // the platform trust decision; invalid SDK settings cannot block opening.
         val options = original.copy(isNewProject = true, useDefaultProjectAsTemplate = false, projectRootDir = path,
             runConfigurators = false, createModule = false,
             beforeOpenTasks = original.beforeOpenTasks + listOf<suspend (Project) -> Boolean>({ project: Project ->
@@ -304,8 +316,6 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
                                 model.commit(); rootCommitted = true
                             } finally { if (!rootCommitted) model.dispose() }
                         } finally { if (!modulesCommitted) modules.dispose() }
-                        // Assign after module/root commits; startup reconciles the loaded model again.
-                        if (goHome != null) attachGoSdk(project, goHome)
                     }
                 }
                 true

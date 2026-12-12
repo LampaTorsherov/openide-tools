@@ -63,20 +63,22 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
     fun reset() { baseline = current(); entries.clear(); baseline.forEach(entries::addElement) }
     fun isModified() = draft() != baseline
     private fun addSdk() {
-        val file = FileChooser.chooseFile(FileChooserDescriptorFactory.createSingleLocalFileDescriptor().withTitle("Choose Go executable"), project, null) ?: return
-        val launcher = goAbsoluteHostPath(file.path) ?: return
+        val file = FileChooser.chooseFile(FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle("Choose Go SDK directory"), project, null) ?: return
+        val selectedHome = goAbsoluteHostPath(file.path)?.takeIf { file.isInLocalFileSystem } ?: return
+        val launcher = selectedHome.resolve("bin/go${GoHost.current().executableSuffix}")
+        val existingHomes = draft().mapNotNull { goAbsoluteHostPath(it.home) }
         var candidate: Entry? = null
+        var duplicate = false
         val completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
             val home = validateGoSdkLauncher(launcher, GoToolchain.parentEnvironment(), checkCanceled = { ProgressManager.checkCanceled() }).home ?: return@Runnable
+            duplicate = existingHomes.any { goSameHostFile(it, home) }
+            if (duplicate) return@Runnable
             val version = SdkType.findInstance(GoSdkType::class.java).getVersionString(home.toString())
             candidate = Entry(null, "Go ${version ?: home}", home.toString(), version)
         }, "Validate Go SDK", true, project)
         if (!completed) return
-        val entry = candidate ?: run { Messages.showErrorDialog(project, "Invalid installed Go SDK", "Go SDKs"); return }
-        if (draft().any { goAbsoluteHostPath(it.home)?.let { existing ->
-                goAbsoluteHostPath(entry.home)?.let { candidate -> existing == candidate || runCatching { java.nio.file.Files.isSameFile(existing, candidate) }.getOrDefault(false) }
-            } == true }) {
-            Messages.showErrorDialog(project, "This SDK is already in the draft", "Go SDKs"); return
+        val entry = candidate ?: run {
+            Messages.showErrorDialog(project, if (duplicate) "This SDK is already in the draft" else "Invalid installed Go SDK", "Go SDKs"); return
         }
         entries.addElement(entry)
     }
@@ -85,7 +87,12 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
         val sdk = entry.sdk ?: return false
         val home = goAbsoluteHostPath(entry.home)?.normalize() ?: return true
         val launcher = home.resolve("bin/go${GoHost.current().executableSuffix}")
-        fun matches(value: String) = goAbsoluteHostPath(value)?.normalize() == launcher
+        val fs = com.intellij.openapi.vfs.LocalFileSystem.getInstance()
+        val bound = fs.findFileByNioFile(launcher)
+        fun matches(value: String): Boolean = goAbsoluteHostPath(value)?.normalize()?.let { candidate ->
+            val file = fs.findFileByNioFile(candidate)
+            if (bound != null && file != null) bound == file else candidate == launcher
+        } == true
         if (matches(draftSelection) || matches(ProbeSettings.get("go"))) return true
         return ProjectManager.getInstance().openProjects.any { p ->
             !p.isDisposed && (ProjectRootManager.getInstance(p).projectSdk == sdk ||
@@ -97,6 +104,24 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
         if (!isModified()) return
         if (current() != baseline) throw ConfigurationException("SDK registry changed; reload settings before applying.")
         if (removed().any { referenced(it, draftSelection) }) throw ConfigurationException("A removed Go SDK is referenced by an open project or configured launcher. Switch and apply that selection first.")
+        val staged = draft()
+        if (staged.any { it.sdk == null }) {
+            var valid = false
+            val completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
+                val inherited = GoToolchain.parentEnvironment()
+                val homes = staged.filter { it.sdk != null }.mapNotNull { goAbsoluteHostPath(it.home) }.toMutableList()
+                valid = staged.filter { it.sdk == null }.all { entry ->
+                    ProgressManager.checkCanceled()
+                    val home = goAbsoluteHostPath(entry.home) ?: return@all false
+                    val result = validateGoSdkLauncher(home.resolve("bin/go${GoHost.current().executableSuffix}"), inherited) { ProgressManager.checkCanceled() }
+                    if (result.home == null || !goSameHostFile(home, result.home) || homes.any { goSameHostFile(it, home) } ||
+                        SdkType.findInstance(GoSdkType::class.java).getVersionString(home.toString()) != entry.version) false
+                    else { homes.add(home); true }
+                }
+            }, "Revalidate Go SDK additions", true, project)
+            if (!completed || !valid) throw ConfigurationException("A pending Go SDK is unavailable, invalid or duplicates another registration.")
+            if (current() != baseline || draft() != staged) throw ConfigurationException("SDK registry or draft changed; reload settings before applying.")
+        }
         if (removed().isNotEmpty() && Messages.showYesNoDialog(project,
                 "Remove these Go SDK registrations? Closed projects may still refer to them. No SDK files will be deleted.",
                 "Remove Go SDKs", Messages.getQuestionIcon()) != Messages.YES) throw ConfigurationException("SDK removal canceled.")

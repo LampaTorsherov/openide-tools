@@ -71,6 +71,36 @@ object GoLifecycleChecks {
         check(goProjectionChange(mapOf(a to "a"), mapOf(a to "renamed")) == GoProjectionChange.PRESENTATION)
         check(goProjectionChange(mapOf(a to "a"), mapOf(b to "a")) == GoProjectionChange.PHYSICAL)
 
+        val temp = java.nio.file.Files.createTempDirectory("go-lsp-bootstrap-").toRealPath()
+        try {
+            val project = java.nio.file.Files.createDirectory(temp.resolve("project"))
+            val first = java.nio.file.Files.createDirectory(project.resolve("a"))
+            val outside = java.nio.file.Files.createDirectory(temp.resolve("outside space"))
+            val sdkRoot = java.nio.file.Files.createDirectory(temp.resolve("sdk"))
+            java.nio.file.Files.writeString(first.resolve("go.mod"), "module example.org/a\n\ngo 1.23.0\n")
+            java.nio.file.Files.writeString(outside.resolve("go.mod"), "module example.org/outside\n\ngo 1.23.0\n")
+            val work = java.nio.file.Files.writeString(project.resolve("go.work"), "go 1.23.0\nuse (\n ./a\n \"../outside space\"\n)\n")
+            fun seed() = goLocalSessionSeed(setOf(project, first), mapOf("GOENV" to "off"), sdkRoot)
+            val before = checkNotNull(seed())
+            check(before.contexts == setOf(GoFolderContext(work, work, setOf(first, outside))))
+            check(goWorkspaceFolders(setOf(project), before.contexts.toList()) == setOf(project))
+            val observation = GoLspContextState(work, setOf(first, outside), GoEffectiveToolchain("go1.23.2", sdkRoot, "local"),
+                true, false, false, emptySet(), emptySet(), emptyMap(), true)
+            val state = mapOf(work to observation)
+            check(goInitialObservationConfirms(before, seed(), state))
+            check(!goInitialObservationConfirms(before, seed(), mapOf(work to observation.copy(available = false))))
+            check(!goInitialObservationConfirms(before, seed(), mapOf(work to observation.copy(partial = true))))
+            check(!goInitialObservationConfirms(before, seed(), mapOf(work to observation.copy(completeBuildList = false))))
+            check(!goInitialObservationConfirms(before, seed(), mapOf(work to observation.copy(toolchain = GoEffectiveToolchain("go1.23.2", outside, "local")))))
+            java.nio.file.Files.createDirectory(first.resolve("vendor"))
+            check(!goInitialObservationConfirms(before, seed(), state))
+            java.nio.file.Files.delete(first.resolve("vendor"))
+            java.nio.file.Files.writeString(first.resolve("go.mod"), "module example.org/changed\n\ngo 1.23.0\n")
+            check(!goInitialObservationConfirms(before, seed(), state))
+            check(goLocalSessionSeed(setOf(first, outside), mapOf("GOWORK" to "off", "GOENV" to "off"), sdkRoot)?.contexts ==
+                setOf(GoFolderContext(first, null, setOf(first)), GoFolderContext(outside, null, setOf(outside))))
+        } finally { temp.toFile().deleteRecursively() }
+
         val sync = GoLibrarySyncState()
         sync.request(false)
         check(!sync.disableAutomatic() && !sync.hasPending)

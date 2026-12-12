@@ -4,6 +4,8 @@ import com.intellij.ide.TrustedFiles
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.ide.trustedProjects.TrustedProjectsListener
 import com.intellij.openapi.Disposable
+import com.intellij.notification.Notification
+import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
@@ -40,9 +42,13 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
     private var computing = false
     private var queued = false
     private var startJob: Job? = null
+    private var confirmedDescriptor: GoLspDescriptor? = null
+    private var confirmedIntent: GoLspIntent? = null
     private var requestStamp: Long? = null
     private var demandSerial = 0L
     private var lastProblem: GoLspProblem? = null
+    private var currentNotice: Notification? = null
+    private fun expireNotice() { currentNotice?.expire(); currentNotice = null; lastProblem = null }
     @Volatile private var closed = false
 
     init {
@@ -123,9 +129,10 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
             allowStart = false
             sdkTransition.invalidate()
             state.invalidate()
+            confirmedDescriptor = null; confirmedIntent = null
             startJob?.cancel()
             startJob = null
-            lastProblem = null
+            expireNotice()
             // Cancellation plus the native stop stamp fences outstanding requests.
             manager.stopClients(provider)
             return
@@ -138,11 +145,15 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
         val stamp = requestStamp
         allowStart = false
         // No tool discovery or warnings just for opening a project with no editor demand.
-        if (state.pending == null && manager.getClients(provider).isEmpty() && openGoFiles().isEmpty()) return
+        if (state.pending == null && manager.getClients(provider).isEmpty() && openGoFiles().isEmpty()) { expireNotice(); return }
+        val captureBootstrap = manager.getClients(provider).any { client ->
+            val native = client.descriptor as? GoLspDescriptor
+            native != null && native !== confirmedDescriptor && native.intent.contexts.isEmpty()
+        }
         computing = true
         app.executeOnPooledThread {
             val result = try {
-                if (eligible()) desiredGoDescriptor(project) else GoDesiredSession(null)
+                if (eligible()) desiredGoDescriptor(project, captureBootstrap) else GoDesiredSession(null)
             } catch (e: Exception) {
                 // Do not include an exception message: configuration/env can contain credentials.
                 if (!closed && !project.isDisposed) log.warn("Go lifecycle descriptor unavailable (${e.javaClass.simpleName})")
@@ -169,8 +180,9 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
     }
 
     private fun reportProblem(problem: GoLspProblem?, demand: Boolean) {
-        if (problem == null) { lastProblem = null; return }
-        if (!demand || lastProblem == problem) return
+        if (problem == null || !demand) { expireNotice(); return }
+        if (lastProblem == problem) return
+        expireNotice()
         lastProblem = problem
         val message = when (problem) {
             GoLspProblem.GO_UNAVAILABLE -> "Selected Go executable unavailable. Check Settings > Go."
@@ -178,8 +190,17 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
             GoLspProblem.CONFIGURATION -> "Invalid Go project configuration. Check Settings > Go."
             GoLspProblem.GOROOT_CONFLICT -> "GOROOT does not identify the selected SDK. Check Go Project Structure > Environment and SDKs."
         }
-        NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
-            .createNotification(message, NotificationType.WARNING).notify(project)
+        val notice = NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
+            .createNotification(message, NotificationType.WARNING)
+        notice.addAction(NotificationAction.createSimple("Go settings") {
+            if (eligible()) {
+                if (problem == GoLspProblem.GOPLS_UNAVAILABLE)
+                    com.intellij.openapi.options.ShowSettingsUtil.getInstance().showSettingsDialog(project, GoProbeConfigurable::class.java)
+                else showGoProjectStructure(project, if (problem == GoLspProblem.GOROOT_CONFLICT) "Environment" else "Project")
+            }
+        })
+        currentNotice = notice
+        notice.notify(project)
     }
 
     private fun reconcile(result: GoDesiredSession, cause: GoLifecycleReason, mayStart: Boolean, stamp: Long?) {
@@ -187,7 +208,18 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
         val files = openGoFiles()
         reportProblem(result.problem, files.isNotEmpty())
         val clients = manager.getClients(provider)
-        val actual = clients.mapNotNull { (it.descriptor as? GoLspDescriptor)?.intent }
+        val native = clients.mapNotNull { it.descriptor as? GoLspDescriptor }
+        val single = native.singleOrNull()
+        if (single !== confirmedDescriptor) { confirmedDescriptor = null; confirmedIntent = null }
+        if (single != null && confirmedIntent == null && descriptor != null && single.intent.contexts.isEmpty() &&
+            single.intent.copy(contexts = descriptor.intent.contexts) == descriptor.intent &&
+            goInitialObservationConfirms(single.bootstrap, descriptor.bootstrap, descriptor.intent.contexts)) {
+            // Same actual invocation, folders, routing, local inputs and complete
+            // observation. Learn its graph once without restarting that client.
+            confirmedDescriptor = single; confirmedIntent = descriptor.intent
+            log.debug("Go lifecycle: initial observation confirmed existing native descriptor")
+        }
+        val actual = native.map { if (it === confirmedDescriptor) confirmedIntent ?: it.intent else it.intent }
         val demand = descriptor != null && hasDemand(descriptor, files)
         val action = state.decide(descriptor?.intent, actual, demand, mayStart, sdkTransition.deferReplacement)
         log.debug("Go lifecycle: reason=$cause, action=$action, clients=${clients.size}, demand=$demand")
@@ -244,7 +276,7 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
         if (job == null) finished() else job.invokeOnCompletion { finished() }
     }
 
-    override fun dispose() { closed = true; startJob?.cancel() }
+    override fun dispose() { closed = true; startJob?.cancel(); expireNotice() }
 }
 
 /** Both native demand sources feed the same coordinator, never a second owner. */

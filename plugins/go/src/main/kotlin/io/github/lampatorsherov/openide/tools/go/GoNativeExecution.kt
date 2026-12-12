@@ -22,7 +22,7 @@ internal data class GoNativeInvocationPlan(
     val targets: List<String>, val flags: List<String> = emptyList(), val arguments: List<String> = emptyList(),
     val runAfterBuild: Boolean = false, val runtimeCwd: Path = cwd, val runtimeEnvironment: Map<String, String> = invocation.environment,
     val output: String = "", val testOptions: List<String> = emptyList(), val benchmarkMode: Boolean = false,
-    val delveSelection: String = "", val outputKind: GoOutputKind = GoOutputKind.FILE,
+    val delveSelection: String = "", val outputKind: GoOutputKind = GoOutputKind.FILE, val replaceOutput: Boolean = false,
 ) {
     fun command(argv: List<String>, directory: Path = cwd, env: Map<String, String> = invocation.environment) =
         GeneralCommandLine(argv).withWorkDirectory(directory.toString())
@@ -55,12 +55,14 @@ internal class GoNativeExecution(private val project: Project, private val prepa
     private val gate = GoExecutionGate()
     private val active = AtomicReference<ProcessHandler?>()
     private val finished = AtomicBoolean()
+    private val started = AtomicBoolean()
     @Volatile private var artifact: GoBuildArtifact? = null
     @Volatile private var inputAllowed = false
     private fun worker(action: () -> Unit) { app.executeOnPooledThread { action() } }
     private fun allowed() = !gate.isStopped() && !project.isDisposed && TrustedProjects.isProjectTrusted(project)
 
     override fun startNotify() {
+        if (!started.compareAndSet(false, true)) return
         super.startNotify()
         worker {
             attempt {
@@ -101,7 +103,7 @@ internal class GoNativeExecution(private val project: Project, private val prepa
         if (!allowed()) { finish(1); return }
         if (plan.runAfterBuild || plan.output.isNotBlank()) {
             val suffix = if (plan.kind == GoExecutionKind.TEST) ".test${GoHost.current().executableSuffix}" else GoHost.current().executableSuffix
-            artifact = GoBuildArtifact.create(plan.cwd, plan.output, suffix, plan.outputKind)
+            artifact = GoBuildArtifact.create(plan.cwd, plan.output, suffix, plan.outputKind, plan.replaceOutput)
         }
         val owned = artifact
         launch(plan.compile(owned?.file), test = plan.kind == GoExecutionKind.TEST, benchmarkMode = plan.benchmarkMode, input = plan.kind == GoExecutionKind.TEST) { exit ->
@@ -128,22 +130,40 @@ internal class GoNativeExecution(private val project: Project, private val prepa
         } catch (_: Exception) {
             fail("Cannot start Go execution phase. Check executable, host compatibility and working directory."); return
         }
-        inputAllowed = input
-        active.set(child)
         child.addProcessListener(object : ProcessAdapter() {
             override fun onTextAvailable(event: ProcessEvent, outputType: Key<*>) {
                 if (capture == null) notifyTextAvailable(event.text, outputType) else capture(event.text, outputType)
             }
             override fun processTerminated(event: ProcessEvent) {
-                active.compareAndSet(child, null)
+                if (!active.compareAndSet(child, null)) return
                 inputAllowed = false
                 worker { attempt { done(event.exitCode) } }
             }
         })
-        if (!allowed()) child.destroyProcess()
-        child.startNotify()
-        // Stop may have arrived after the first check but before startNotify.
-        if (!allowed() && !child.isProcessTerminated) child.destroyProcess()
+        // Attach the listener before exposing the handler to Stop. The phase
+        // reservation is the linearization point; if Stop wins before it no
+        // child is created. If creation was already reserved, immediately cancel
+        // the created handler, never advance to another phase.
+        inputAllowed = input
+        check(active.compareAndSet(null, child)) { "Concurrent Go phases" }
+        try {
+            child.startNotify()
+            if (!allowed() && !child.isProcessTerminated) child.destroyProcess()
+        } catch (_: Exception) {
+            gate.stop()
+            if (active.compareAndSet(child, null)) {
+                runCatching { child.destroyProcess() }
+                // Native startup failed: do not advance or publish output. Wait
+                // for this owned child before removing its staging directory.
+                if (runCatching { child.waitFor(5000) }.getOrDefault(false)) fail("Go execution phase could not start")
+                else {
+                    notifyTextAvailable("Go execution phase could not start; temporary output retained because termination was not confirmed.\n", ProcessOutputTypes.STDERR)
+                    artifact?.abandonStaging()
+                    artifact = null
+                    finish(1)
+                }
+            }
+        }
     }
 
     private fun attempt(action: () -> Unit) {

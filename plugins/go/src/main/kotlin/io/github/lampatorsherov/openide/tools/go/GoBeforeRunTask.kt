@@ -74,6 +74,7 @@ class GoBeforeRunTaskProvider : BeforeRunTaskProvider<GoBeforeRunTask>() {
         tools(configuration.project, configuration).singleOrNull { it.localId == task.toolId }
             ?.let { runCatching { it.validateFields() }.isSuccess } == true
     override fun executeTask(context: DataContext, configuration: RunConfiguration, env: ExecutionEnvironment, task: GoBeforeRunTask): Boolean {
+        ProgressManager.checkCanceled()
         val parent = configuration as? GoExecutionConfiguration ?: return false
         val tool = tools(parent.project, parent).singleOrNull { it.localId == task.toolId }?.clone() as? GoExecutionConfiguration ?: return false
         val frozenParent = parent.clone() as GoExecutionConfiguration
@@ -106,6 +107,7 @@ class GoBeforeRunTaskProvider : BeforeRunTaskProvider<GoBeforeRunTask>() {
             NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
                 .createNotification("Go Command before launch failed. See its Run console for output.", NotificationType.ERROR).notify(parent.project)
         }
-        return completed && success
+        ProgressManager.checkCanceled()
+        return completed && success && !parent.project.isDisposed && com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(parent.project)
     }
 }

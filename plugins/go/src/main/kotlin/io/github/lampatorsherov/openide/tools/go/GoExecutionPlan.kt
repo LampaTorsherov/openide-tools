@@ -106,8 +106,19 @@ internal fun goTestOptions(mode: GoTestMode, pattern: String, includeTests: Bool
 /** Artifact intent is explicit: native build-only output, a fresh file, or
  * Go-named outputs in an existing directory. Staging is always IDE-owned. */
 internal enum class GoOutputKind { FILE, DIRECTORY }
+/** One compile-side intent shared by a normal run and the detached hammer. */
+internal data class GoBuildIntent(val targetKind: GoTargetKind, val target: String, val directory: String,
+                                  val flags: String, val output: String, val outputKind: GoOutputKind, val replaceOutput: Boolean)
+
+private data class GoOutputStamp(val regular: Boolean, val key: Any?, val size: Long, val modified: java.nio.file.attribute.FileTime)
+private fun goOutputStamp(path: Path): GoOutputStamp? = try {
+    val a = Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+    GoOutputStamp(a.isRegularFile, a.fileKey(), a.size(), a.lastModifiedTime())
+} catch (_: java.nio.file.NoSuchFileException) { null }
+
 internal class GoBuildArtifact private constructor(val directory: Path, val file: Path, val output: Path?,
-                                                  private val kind: GoOutputKind) : AutoCloseable {
+                                                  private val kind: GoOutputKind, private val replace: Boolean,
+                                                  private val original: Map<Path, GoOutputStamp>) : AutoCloseable {
     private fun freshFiles(): List<Path> = if (kind == GoOutputKind.FILE) {
         require(Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) { "Go did not produce a fresh single-file artifact" }
         listOf(file)
@@ -125,18 +136,34 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
         val files = freshFiles()
         val destination = output ?: return files
         val pairs = files.map { it to if (kind == GoOutputKind.DIRECTORY) destination.resolve(it.fileName) else destination }
-        require(pairs.none { (_, target) -> Files.exists(target, LinkOption.NOFOLLOW_LINKS) }) { "Go output already exists; no staged output was published" }
+        fun checkTarget(target: Path): GoOutputStamp? {
+            val actual = goOutputStamp(target)
+            val expected = original[target]
+            require(if (replace) actual == expected && (actual == null || actual.regular) else actual == null) {
+                "Go output exists, is not a regular file, or changed during compilation; no conflicting file was replaced"
+            }
+            return actual
+        }
+        pairs.forEach { (_, target) -> checkTarget(target) }
         val published = mutableListOf<Path>()
         for ((source, target) in pairs) {
-            try { published.add(Files.move(source, target)) }
-            catch (e: java.io.IOException) {
-                // No overwrite, no deletion of outputs that another process might now use.
+            try {
+                val existing = checkTarget(target)
+                // No delete-then-move and no non-atomic fallback for replacing a
+                // user file. Unsupported providers fail and retain the old file.
+                published.add(if (existing == null) Files.move(source, target) else
+                    Files.move(source, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING))
+            }
+            catch (e: Exception) {
+                // No deletion/rollback of outputs that another process might now use.
                 throw IllegalArgumentException(if (published.isEmpty()) "Cannot publish Go output" else
                     "Go output publication was partial (${published.size} files retained); no executable was launched", e)
             }
         }
         return published
     }
+    /** A native child of uncertain lifetime may still write staging, but cannot publish. */
+    fun abandonStaging() { output?.let { synchronized(outputs) { outputs.remove(it) } } }
     override fun close() {
         try {
             // No symlink following. Only the unique staging directory, never the user output directory.
@@ -147,7 +174,8 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
     }
     companion object {
         private val outputs = mutableSetOf<Path>()
-        fun create(cwd: Path, explicit: String, suffix: String, kind: GoOutputKind = GoOutputKind.FILE): GoBuildArtifact {
+        fun create(cwd: Path, explicit: String, suffix: String, kind: GoOutputKind = GoOutputKind.FILE,
+                   replace: Boolean = false): GoBuildArtifact {
             val effectiveKind = if (explicit.isBlank()) GoOutputKind.FILE else kind
             val output = explicit.takeIf(String::isNotBlank)?.let {
                 val path = cwd.resolve(it)
@@ -162,15 +190,28 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
             }
             var staging: Path? = null
             try {
-                require(output == null || effectiveKind == GoOutputKind.DIRECTORY || !Files.exists(output, LinkOption.NOFOLLOW_LINKS)) {
-                    "Output already exists; choose a fresh file"
+                val original = linkedMapOf<Path, GoOutputStamp>()
+                if (output != null) {
+                    if (effectiveKind == GoOutputKind.FILE) {
+                        val existing = goOutputStamp(output)
+                        require(existing == null || replace && existing.regular) {
+                            "Output already exists; choose a fresh file or explicitly allow replacement of a regular file"
+                        }
+                        if (existing != null) original[output] = existing
+                    } else if (replace) {
+                        Files.list(output).use { paths ->
+                            val entries = paths.limit(16385).toList()
+                            require(entries.size <= 16384) { "Select a smaller dedicated output directory for replacement" }
+                            entries.forEach { path -> goOutputStamp(path)?.let { original[path] = it } }
+                        }
+                    }
                 }
                 val directory = if (output == null) Files.createTempDirectory("openide-go-")
                     else Files.createTempDirectory(if (effectiveKind == GoOutputKind.DIRECTORY) output else output.parent, ".openide-go-")
                 staging = directory
                 val file = if (effectiveKind == GoOutputKind.DIRECTORY) Files.createDirectory(directory.resolve("result"))
                     else directory.resolve("program$suffix")
-                return GoBuildArtifact(directory, file, output, effectiveKind)
+                return GoBuildArtifact(directory, file, output, effectiveKind, replace, original.toMap())
             } catch (e: Exception) {
                 staging?.let { runCatching { Files.deleteIfExists(it.resolve("result")); Files.deleteIfExists(it) } }
                 output?.let { synchronized(outputs) { outputs.remove(it) } }

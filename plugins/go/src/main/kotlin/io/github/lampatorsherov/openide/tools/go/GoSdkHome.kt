@@ -25,8 +25,19 @@ internal fun validateGoSdkLauncher(binary: Path, inherited: Map<String, String> 
     val host = GoHost.current()
     val home = resolveGoSdkHome(binary, null, host.executableSuffix)
         ?: return GoSdkValidation(null, GoSdkValidationFailure.INVALID_LAYOUT)
+    val failure = validateLocalVersionCommand(binary, inherited, checkCanceled) { version ->
+        version.startsWith("go version go") || version.startsWith("go version devel ")
+    }
+    return if (failure == null) GoSdkValidation(home) else GoSdkValidation(null, failure)
+}
+
+/** Explicit tool validation; no project cwd, normal invocation policy unchanged. */
+internal fun validateLocalVersionCommand(binary: Path, inherited: Map<String, String>, checkCanceled: () -> Unit = {},
+                                         accept: (String) -> Boolean): GoSdkValidationFailure? {
+    if (!goUsableExecutable(binary)) return GoSdkValidationFailure.INVALID_LAYOUT
+    val host = GoHost.current()
     checkCanceled()
-    val dir = Files.createTempDirectory("go-sdk-validate-")
+    val dir = Files.createTempDirectory("go-tool-validate-")
     val output = dir.resolve("version.txt")
     try {
         val builder = ProcessBuilder(binary.toString(), "version").directory(dir.toFile())
@@ -39,24 +50,21 @@ internal fun validateGoSdkLauncher(binary: Path, inherited: Map<String, String> 
         environment["GOTOOLCHAIN"] = "local"
         environment["GOWORK"] = "off"
         val process = try { builder.start() } catch (_: java.io.IOException) {
-            return GoSdkValidation(null, GoSdkValidationFailure.START_FAILED)
+            return GoSdkValidationFailure.START_FAILED
         }
         try {
             process.outputStream.close()
             val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(4)
             while (!process.waitFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                 checkCanceled()
-                if (Files.size(output) > 8192) return GoSdkValidation(null, GoSdkValidationFailure.OUTPUT_LIMIT)
-                if (System.nanoTime() >= deadline) return GoSdkValidation(null, GoSdkValidationFailure.TIME_LIMIT)
+                if (Files.size(output) > 8192) return GoSdkValidationFailure.OUTPUT_LIMIT
+                if (System.nanoTime() >= deadline) return GoSdkValidationFailure.TIME_LIMIT
             }
             checkCanceled()
-            if (Files.size(output) > 8192) return GoSdkValidation(null, GoSdkValidationFailure.OUTPUT_LIMIT)
-            if (process.exitValue() != 0) return GoSdkValidation(null, GoSdkValidationFailure.NONZERO_EXIT)
+            if (Files.size(output) > 8192) return GoSdkValidationFailure.OUTPUT_LIMIT
+            if (process.exitValue() != 0) return GoSdkValidationFailure.NONZERO_EXIT
             val version = Files.readString(output).trimEnd()
-            // Go development toolchains also report "go version devel ...".
-            if (!version.startsWith("go version go") && !version.startsWith("go version devel "))
-                return GoSdkValidation(null, GoSdkValidationFailure.INVALID_VERSION)
-            return GoSdkValidation(home)
+            return if (accept(version)) null else GoSdkValidationFailure.INVALID_VERSION
         } finally {
             if (process.isAlive) {
                 process.descendants().use { it.forEach { child -> child.destroyForcibly() } }

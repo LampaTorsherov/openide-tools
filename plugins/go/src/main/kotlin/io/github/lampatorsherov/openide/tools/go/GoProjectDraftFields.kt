@@ -111,7 +111,7 @@ internal class GoTypedEnvironmentField(private val key: String, suggestions: Lis
 }
 
 /** Same launcher selection in wizard and project structure. Detection only updates the draft.
- * The native registry is read-only here; registration is performed by explicit Create / SDK reconciliation. */
+ * The native registry is read-only here; registration requires explicit Create or SDKs Add/Apply. */
 internal class GoSdkSelection(private val project: Project?) : JPanel(BorderLayout()) {
     private val selectionField = JBTextField(36).apply { emptyText.text = "Inherit application default" }
     private val status = JBLabel(" ")
@@ -119,8 +119,14 @@ internal class GoSdkSelection(private val project: Project?) : JPanel(BorderLayo
         get() = selectionField.text
         set(value) { selectionField.text = value; status.text = " " }
     init {
-        add(executablePicker(selectionField, project), BorderLayout.CENTER)
+        add(selectionField, BorderLayout.CENTER)
         add(JPanel(FlowLayout(FlowLayout.LEFT)).apply {
+            add(JButton("+").apply { addActionListener {
+                val folder = com.intellij.openapi.fileChooser.FileChooser.chooseFile(
+                    com.intellij.openapi.fileChooser.FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle("Choose Go SDK directory"), project, null)
+                folder?.takeIf { it.isInLocalFileSystem }?.let { goAbsoluteHostPath(it.path) }
+                    ?.resolve("bin/go${GoHost.current().executableSuffix}")?.let { selection = it.toString() }
+            } })
             add(JButton("Registered…").apply { addActionListener {
                 val sdks = ProjectJdkTable.getInstance().allJdks.filter { it.sdkType is GoSdkType && it.homePath != null }
                 choose(sdks.mapNotNull { sdk -> goAbsoluteHostPath(sdk.homePath)?.resolve("bin/go${GoHost.current().executableSuffix}")?.toString() })

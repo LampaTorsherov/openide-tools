@@ -275,3 +275,7 @@ Native content-root mutations use ModuleRootManager.modifiableModel, ModifiableR
 ### dev.36.2 implementation follow-up (comparable upstream source only)
 
 Source review of the comparable JetBrains 263.7307.200 API: `EnvironmentUtil.getEnvironmentMap` and `inlineParentOccurrences`, native `FileEditorManagerListener.FILE_EDITOR_MANAGER` project topic, `RunManagerListener.beginUpdate/endUpdate/stateLoaded` and RunManager model reload behavior, `RunContentManager.showRunContent`, `TextConsoleBuilderFactory`, `ParametersListUtil.join`, native FileChooser/descriptor. Native UI DSL `validationOnApply` is reused for the wizard plan. These are candidate adapters, not evidence that the OpenIDE vendor ABI or actual event order matches. No new dependency on the diagnostic branch. Native fragments with complete unset/inherit/empty semantics, exact registry transaction behavior and native lifecycle submission completion are still open.
+
+## dev.36.2.1 source API check
+
+Upstream IntelliJ `idea/263.7307.200`: `platform/indexing-api/src/com/intellij/psi/search/FilenameIndex.java` exposes `getVirtualFilesByName(String, GlobalSearchScope)`. `platform/execution/src/com/intellij/execution/BeforeRunTask.java` exposes public `clone()`; `platform/execution/src/com/intellij/execution/configurations/RunConfigurationBase.java` exposes get/setBeforeRunTasks. These are source checks, not proof of exact OpenIDE linkage or native execution ordering.

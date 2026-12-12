@@ -96,6 +96,32 @@ object GoExecutionChecks {
             GoBuildArtifact.create(root, outputDir.toString(), "", GoOutputKind.DIRECTORY).use { owned ->
                 check(owned.publishAll().isEmpty()) // library-only native build into directory
             }
+            val permanent = Files.writeString(root.resolve("repeat.bin"), "old binary")
+            fails { GoBuildArtifact.create(root, permanent.toString(), "") }
+            GoBuildArtifact.create(root, permanent.toString(), "", replace = true).use { owned ->
+                Files.writeString(owned.file, "failed compile output")
+                // No successful compile => no publication.
+            }
+            check(Files.readString(permanent) == "old binary")
+            GoBuildArtifact.create(root, permanent.toString(), "", replace = true).use { owned ->
+                Files.writeString(owned.file, "fresh binary")
+                check(owned.publish() == permanent)
+            }
+            check(Files.readString(permanent) == "fresh binary")
+            GoBuildArtifact.create(root, permanent.toString(), "", replace = true).use { owned ->
+                Files.writeString(owned.file, "stale build")
+                Files.writeString(permanent, "externally changed output")
+                fails { owned.publish() }
+            }
+            check(Files.readString(permanent) == "externally changed output")
+            GoBuildArtifact.create(root, outputDir.toString(), "", GoOutputKind.DIRECTORY, replace = true).use { owned ->
+                Files.writeString(owned.file.resolve("a"), "new a")
+                Files.writeString(owned.file.resolve("c"), "new c")
+                check(owned.publishAll().map { it.fileName.toString() } == listOf("a", "c"))
+            }
+            check(Files.readString(outputDir.resolve("a")) == "new a" && Files.readString(keep) == "user file")
+            val intent = GoBuildIntent(GoTargetKind.PACKAGE, "./...", module.toString(), "-tags=dev", outputDir.toString(), GoOutputKind.DIRECTORY, true)
+            check(intent.copy() == intent && intent.outputKind == GoOutputKind.DIRECTORY && intent.replaceOutput)
             val xml = checkNotNull(GoExecutionChecks::class.java.classLoader.getResourceAsStream("META-INF/plugin.xml")).use {
                 javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
                     setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)

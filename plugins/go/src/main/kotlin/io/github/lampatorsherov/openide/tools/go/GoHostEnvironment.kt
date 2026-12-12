@@ -94,3 +94,21 @@ internal fun goEnvironmentEdits(values: Map<String, String>, unset: Collection<S
     validateGoEnvironment(result, host)
     return result
 }
+
+/** Validate only the explicit policy syntax. Availability and version selection
+ * remain the installed Go command's responsibility (no toolchain download here). */
+internal fun goToolchainPolicyValid(value: String): Boolean {
+    if (value == "auto" || value == "path" || value == "local") return true
+    val parts = value.split('+')
+    if (parts.size > 2 || parts.size == 2 && parts[1] !in setOf("auto", "path")) return false
+    val minimum = parts[0]
+    if (minimum == "local") return true
+    if (minimum.any { it.isWhitespace() || it == '/' || it == '\\' || it == '\u0000' }) return false
+    val name = minimum.substringBefore('-')
+    if (!name.startsWith("go") || minimum.endsWith('-')) return false
+    return Regex("""go(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:(?:\.(0|[1-9][0-9]*))|(?:[a-z]+(0|[1-9][0-9]*)))?""").matches(name)
+}
+
+/** For installed SDK/output file validation only, not logical project identity. */
+internal fun goSameHostFile(first: Path, second: Path): Boolean =
+    runCatching { Files.isSameFile(first, second) }.getOrDefault(false)

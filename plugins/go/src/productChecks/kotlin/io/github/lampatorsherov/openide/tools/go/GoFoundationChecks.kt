@@ -7,6 +7,10 @@ import java.nio.file.Path
 object GoFoundationChecks {
     @JvmStatic fun main(args: Array<String>) {
         val host = GoHost.current()
+        for (valid in listOf("auto", "path", "local", "local+auto", "local+path", "go1.27.5", "go1.27rc1+path", "go1.27.5-custom+auto"))
+            check(goToolchainPolicyValid(valid)) { valid }
+        for (invalid in listOf("", "inherit", "go1.027.5", "go1.27.5+wrong", "go1.27.5+auto+path", "../go1.27", "go1.27.5-", "go1.27.5 "))
+            check(!goToolchainPolicyValid(invalid)) { invalid }
         check(goEnvironmentEdits(mapOf("EMPTY" to "", "VALUE" to "secret"), listOf("UNSET"), host) { true } ==
             mapOf("EMPTY" to "", "VALUE" to "secret", "UNSET" to null))
         check(runCatching { goEnvironmentEdits(mapOf("X" to ""), listOf("X"), host) { true } }.isFailure)
@@ -42,6 +46,8 @@ object GoFoundationChecks {
             check(!goSdkRootConflict(a, a.parent.parent.toString(), host.executableSuffix))
             check(goSdkRootConflict(a, b.parent.parent.toString(), host.executableSuffix))
             check(goSdkRootConflict(a, "relative", host.executableSuffix))
+            check(goSameHostFile(a, a.parent.resolve("../bin").resolve(a.fileName)))
+            check(!goSameHostFile(a, b))
             check(goSdkFileStamp(a) != null && goSdkFileStamp(dir.resolve("missing")) == null)
             check(goLocalProjectIdentityPath(dir.resolve("a/../project.ipr")) == goLocalProjectIdentityPath(dir.resolve("project.ipr")))
             check(goSdkLaunchers(mapOf("GOROOT" to b.parent.parent.toString())) == listOf(b))
@@ -143,7 +149,9 @@ object GoFoundationChecks {
             val executable = Path.of(args.single())
             val validation = validateGoSdkLauncher(executable, System.getenv() + mapOf("GOTOOLCHAIN" to "go1.999.999+auto"))
             check(validation.failure == null && validation.home != null) { "Installed local Go validation failed: ${validation.failure}" }
-            println("Go Foundation real local SDK validation PASS")
+            check(validateLocalVersionCommand(executable, System.getenv()) { it.startsWith("go version go") } == null)
+            check(validateLocalVersionCommand(executable, System.getenv()) { it.startsWith("golang.org/x/tools/gopls") } == GoSdkValidationFailure.INVALID_VERSION)
+            println("Go Foundation real local SDK and explicit tool validation PASS")
         }
     }
 }

@@ -119,14 +119,17 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         val draft = try { fields.read() } catch (_: IllegalArgumentException) {
             throw ConfigurationException("Invalid Go configuration. Check environment ownership, flags and semantic options.")
         }
-        if (draft.selection != initial.selection && draft.selection.isNotBlank()) {
+        val effective = try { resolveGoConfiguration(draft.selection.ifBlank { ProbeSettings.get("go") },
+            ProbeSettings.applicationCoreLayer(), draft.shared, draft.local) }
+        catch (_: IllegalArgumentException) { throw ConfigurationException("Invalid Go configuration.") }
+        if (effective.selection.isNotBlank() || effective.environment.any { (key, value) -> GoHost.current().key(key) == "GOROOT" && value != null }) {
             var valid = false
             val completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
-                valid = goAbsoluteHostPath(draft.selection)?.let {
-                    validateGoSdkLauncher(it, GoToolchain.parentEnvironment(), checkCanceled = { ProgressManager.checkCanceled() }).home != null
-                } == true
-            }, "Validate Go SDK", true, project)
-            if (!completed || !valid) throw ConfigurationException("The selected local Go SDK could not be validated.")
+                try { valid = GoToolchain.invocation(effective, checkCanceled = { ProgressManager.checkCanceled() }) != null }
+                catch (_: IllegalArgumentException) { valid = false }
+                catch (_: java.io.IOException) { valid = false }
+            }, "Validate Go SDK and environment", true, project)
+            if (!completed || !valid) throw ConfigurationException("The selected local Go SDK is invalid or conflicts with GOROOT.")
         }
         if (ProbeSettings.coreDraft(project) != initial) throw ConfigurationException("Project configuration changed; reload before applying.")
         try { ProbeSettings.validateProjectCore(project, draft, initial) }
@@ -156,6 +159,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                 throw ConfigurationException("Go settings applied; SDK: ${stagedRegistry.observation()}; ${e.message}")
             }
             ProbeSettings.reconcileProjectCore(project, diff)
+            if (!diff.launcher && registry.isModified()) refreshGoSdk(project, restart = false, registryOnly = true)
         } finally { stagedRoots.dispose(); stagedRegistry.dispose() }
         reset()
     }

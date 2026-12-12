@@ -1,3 +1,11 @@
+## dev.36.2.1 — Corrective integration candidate (unaccepted)
+
+- Separate SDK discovery/use from explicit registration; avoid pre-trust tool execution on import, validate staged SDK additions and explicit local tools; bind project-local aliases through native VFS.
+- Use existing filename index for nested Go manifests, conservative local bootstrap confirmation to avoid unnecessary first LSP replacement, retain genuine graph/vendor invalidation. Expire LSP notices on recovery.
+- Reject workspace Go directives below an existing member’s minimum before creation.
+- Preserve full typed Build intent and Before launch tasks in hammer action; support explicit staged atomic replacement of regular output files; strengthen native phase cancellation and startup-failure cleanup.
+- Expand standalone regression checks and corrective acceptance gates. Exact SDK CI and native acceptance remain pending.
+
 ## dev.36.2 — Implementation closure (unaccepted)
 
 - Stage native SDK registry deltas and restoration copies before publication; observe actual state after partial Apply failures.
