@@ -115,7 +115,8 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                 full(registry); heading("Optional tools"); field("Delve executable:", fields.delve); finish()
             }, sdks, "Observed toolchains (not registrations)")
         )
-        val navigation = com.intellij.ui.components.JBList(pages.keys.toTypedArray()).apply {
+        val navigationModel = DefaultListModel<String>().apply { pages.keys.forEach { addElement(it) } }
+        val navigation = com.intellij.ui.components.JBList<String>(navigationModel).apply {
             selectionMode = ListSelectionModel.SINGLE_SELECTION
             visibleRowCount = pages.size
             fixedCellHeight = JBUI.scale(28)
