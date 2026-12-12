@@ -18,7 +18,8 @@ internal data class GoResolutionContext(val key: Path, val workspace: Path?, val
     val toolchain: GoEffectiveToolchain?, val dependencies: List<GoResolvedDependency>,
     val errors: List<String> = emptyList(), val status: GoResolutionStatus = GoResolutionStatus.RESOLVED,
     val completeBuildList: Boolean = true, val mainModules: List<GoListedModule> = emptyList(),
-    val effectiveEnvironment: Map<String, String> = emptyMap(), val vendorMetadata: List<GoVendorEntry> = emptyList()) {
+    val effectiveEnvironment: Map<String, String> = emptyMap(), val vendorMetadata: List<GoVendorEntry> = emptyList(),
+    val vendorActive: Boolean = false) {
     val editableRoots: Set<Path> get() = members + dependencies.filter { it.source == GoSourceKind.LOCAL }.mapNotNull { it.root }
 }
 internal data class GoProjectSnapshot(val contexts: Map<Path, GoResolutionContext> = emptyMap(),
@@ -28,6 +29,22 @@ internal data class GoProjectSnapshot(val contexts: Map<Path, GoResolutionContex
     val currentContexts get() = contexts.values.filter { it.status != GoResolutionStatus.STALE && it.status != GoResolutionStatus.FAILED }
     fun owner(file: Path): Path? = workspaceRoots.filter { file.startsWith(it) }.maxByOrNull { it.nameCount }
     fun stale() = copy(status = GoResolutionStatus.STALE, contexts = contexts.mapValues { (_, v) -> v.copy(status = GoResolutionStatus.STALE) })
+}
+
+/** Immutable semantic inputs to a session, independent of the platform library tree.
+ * Ignore progress and diagnostic wording. Failed/stale contexts are not active graphs.
+ * No fingerprint is logged: effective environment can contain credentials. */
+internal data class GoLspContextState(
+    val workspace: Path?, val members: Set<Path>, val toolchain: GoEffectiveToolchain?,
+    val available: Boolean, val partial: Boolean, val vendor: Boolean,
+    val dependencies: Set<GoResolvedDependency>, val mainModules: Set<GoListedModule>,
+    val environment: Map<String, String>, val completeBuildList: Boolean,
+)
+internal fun GoProjectSnapshot.lspContextState(): Map<Path, GoLspContextState> = contexts.mapValues { (_, c) ->
+    val available = c.status == GoResolutionStatus.RESOLVED || c.status == GoResolutionStatus.PARTIAL
+    GoLspContextState(c.workspace, c.members, c.toolchain, available, c.status == GoResolutionStatus.PARTIAL,
+        available && c.vendorActive, if (available) c.dependencies.toSet() else emptySet(),
+        if (available) c.mainModules.toSet() else emptySet(), c.effectiveEnvironment, available && c.completeBuildList)
 }
 
 internal fun goPath(path: Path): Path = runCatching { path.toRealPath() }.getOrElse { path.toAbsolutePath().normalize() }
@@ -230,7 +247,7 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
             GoResolvedDependency(module, kind, root, packageDirs.keys, packageDirs)
         }
         val status = if (errors.isEmpty()) GoResolutionStatus.RESOLVED else if (packages.isNotEmpty() || complete || deps.isNotEmpty()) GoResolutionStatus.PARTIAL else GoResolutionStatus.FAILED
-        return GoResolutionContext(key, eff.work, members, eff.toolchain, deps, errors.toList(), status, complete, mainModules.values.toList(), eff.environment, vendorMetadata)
+        return GoResolutionContext(key, eff.work, members, eff.toolchain, deps, errors.toList(), status, complete, mainModules.values.toList(), eff.environment, vendorMetadata, vendor)
     }
 }
 
@@ -290,7 +307,7 @@ internal fun projectedRoots(snapshot: GoProjectSnapshot, configuredHome: Path?):
                 GoSourceKind.LOCAL -> "$name [local]"
                 else -> name + m.replacement?.let { " => ${it.path}@${it.version}" }.orEmpty()
             }
-            roots.add(GoDependencyRoot(label, path))
+            roots.add(GoDependencyRoot(label, path, vendored = kind == GoSourceKind.VENDOR))
         }
         context.members.forEach { roots.add(GoDependencyRoot("Workspace module ${it.fileName}", it)) }
     }

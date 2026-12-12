@@ -318,3 +318,12 @@ After green exact-SDK CI, uninstall the old OpenIDE Go Tools plugin, install the
 6. Repeat dev.35 editor/Code Vision/inlay/import Undo, build/test and Java/mixed project smoke cases. Confirm unchanged branding and UI. Final new UI and SDK selectors belong to dev.36.2.
 
 The `GoWorkspaceChecks` entry point also accepts an installed Go executable as its sole argument to run isolated local fixtures (Go 1.23+). These do not contact the network. The final native IDE acceptance is separate.
+
+
+### dev.36.1.1 targeted Windows acceptance
+
+Use the existing go-dev36-acceptance fixture. Start with two independent modules and a valid local proxy. For each of module and workspace mode, create vendor from CMD while the IDE is open, confirm automatic source switch, vendor entries with `[vendor]` labels and no stale cache entry. Disable and restore vendor by renaming the root to `.vendor-disabled` and back, without manual refresh/restart. Verify Ctrl+B from an application file, not a previously open library tab. Multiple copies of the same version in independent vendor roots must remain distinguishable; workspace vendor should show a single selected copy. Confirm file navigation and no duplicate generated module library entries or excessive native scans.
+
+In the isolated airgap CMD with GOPROXY=off and empty cache, disable A's vendor. B must keep working, A's warning must identify the working context and real cause. Restore vendor, verify no missing-import diagnostic and no manual LSP restart. Repeat manual Refresh twice with unchanged graph; no restart should be requested. Switch strict local SDK 1.26.12 against go.mod requiring 1.27.5: notification should include both versions when reported by Go; lowering the manifest restores work. Test proxy authentication/TLS/timeout with controlled endpoints, and ensure credentials never appear in notifications/logs. Unknown stderr remains withheld rather than leaking it.
+
+For slow synchronization inspect `Go resolution timing` and `Go resolution published` in idea.log. Timings cover discovery, resolution, command counts/time by safe category, VFS root preparation, publication; they do not measure subsequent native indexing/gopls warmup. No fixed latency claim. Repeat W14 editor/import/Undo/inlay/Code Vision and run/test smoke. D04/D07/R18 deferred UI research. Exact CI build and runtime required before declaring the patch accepted.

@@ -32,7 +32,10 @@ internal class GoLibraryProjection(private val project: Project) {
         val content = ModuleManager.getInstance(project).modules.flatMap { ModuleRootManager.getInstance(it).contentRoots.toList() }
         val next = roots.mapNotNull { root ->
             val file = LocalFileSystem.getInstance().findFileByNioFile(root.directory)?.takeIf { it.isValid && it.isDirectory } ?: return@mapNotNull null
-            if (content.any { VfsUtilCore.isAncestor(it, file, false) || VfsUtilCore.isAncestor(file, it, false) }) return@mapNotNull null
+            // Vendor has a dependency identity even when its physical source already belongs to project content.
+            // Reuse the same VirtualFile roots and native index; do not generate copies or module entries.
+            if (content.any { VfsUtilCore.isAncestor(file, it, false) ||
+                    !root.vendored && VfsUtilCore.isAncestor(it, file, false) }) return@mapNotNull null
             GoSyntheticLibrary(root.label, file, root.standard)
         }.distinctBy { it.root.url }
         val old = libraries

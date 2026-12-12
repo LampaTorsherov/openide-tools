@@ -229,3 +229,8 @@ Comparable upstream tag idea/263.7307.200: [connector](https://github.com/JetBra
 ### dev.35 — consistency and diagnostic evidence
 
 No additional platform extension points or internal APIs. Reuse existing CodeVisionHost invalidation, VirtualFile validity, document/project revision, LspClientManager session identity, PsiDocumentManager and Document line offsets. Compare strict UTF-16 offsets only for the existing opt-in diagnostic trace; actual range mapping remains native. User confirms dev.34 integrated adapter works; exact dev.35 SDK ABI and Windows acceptance remain pending.
+
+
+### dev.36.1.1 — workspace reconciliation and vendor projection
+
+Comparable upstream tag idea/263.7307.200: [LspClientManager](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/lsp/src/api/LspClientManager.kt) documents stopAndRestartClientsIfNeeded as stop followed by start for open files. Reuse this accepted API when the semantic session input changes, not as an unconditional Refresh handler. [ExternalLibrariesNode](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/lang-impl/src/com/intellij/ide/projectView/impl/nodes/ExternalLibrariesNode.java) includes ItemPresentation synthetic libraries from AdditionalLibraryRootsProvider independently of the in-content exclusion for ordinary module library entries. Existing provider is reused, not a new EP. VFileCopyEvent is already used by GoVisionRevision. Exact OpenIDE ABI and native overlap/indexing/refresh behavior remain runtime/CI gates.

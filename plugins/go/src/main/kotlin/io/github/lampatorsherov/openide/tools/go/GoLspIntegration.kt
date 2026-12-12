@@ -137,7 +137,8 @@ class GoLspIntegrationProvider : LspIntegrationProvider {
 }
 
 /** IDE routing roots and actual Go workspace roots are distinct. Never add stdlib/deps to workspaceFolders. */
-private data class GoLspRoots(val workspace: List<VirtualFile>, val routing: List<VirtualFile>)
+private data class GoLspRoots(val workspace: List<VirtualFile>, val routing: List<VirtualFile>,
+                              val contexts: Map<java.nio.file.Path, GoLspContextState>)
 private fun goLspRoots(project: Project): GoLspRoots = ReadAction.compute<GoLspRoots, RuntimeException> {
     val base = project.getBaseDirectories().toList()
     val snapshot = if (isDedicatedGoProject(project)) project.getService(GoLibrarySynchronizer::class.java).snapshot else null
@@ -145,7 +146,9 @@ private fun goLspRoots(project: Project): GoLspRoots = ReadAction.compute<GoLspR
     val workspace = (resolved + base.filter { root -> resolved.none { com.intellij.openapi.vfs.VfsUtilCore.isAncestor(root, it, false) } })
         .filter { it.isValid }.distinctBy { it.url }.ifEmpty { base }
     val libraries = if (isDedicatedGoProject(project)) project.getService(GoLibraryProjection::class.java).libraries.map { it.root } else emptyList()
-    GoLspRoots(workspace, (workspace + libraries).filter { it.isValid }.distinctBy { it.url }.sortedBy { it.url })
+    // An in-project vendor root already covered by a workspace folder needs no extra routing root.
+    val external = libraries.filter { library -> workspace.none { com.intellij.openapi.vfs.VfsUtilCore.isAncestor(it, library, false) } }
+    GoLspRoots(workspace, (workspace + external).filter { it.isValid }.distinctBy { it.url }.sortedBy { it.url }, snapshot?.lspContextState().orEmpty())
 }
 
 /** Root changes are explicit model events, not a second language server or periodic restart. */
@@ -156,8 +159,14 @@ internal fun reconcileGoLspRoots(project: Project) {
     if (clients.isEmpty()) return
     val next = goLspRoots(project)
     val roots = next.routing.map { it.url }.toSet()
+    val workspaceUrls = next.workspace.map { it.url }.toSet()
     if (clients.size != 1 || clients.any { it.descriptor.roots.map { root -> root.url }.toSet() != roots ||
-            (it.descriptor as? GoLspDescriptor)?.workspaceUrls != next.workspace.map { root -> root.url }.toSet() }) {
+            (it.descriptor as? GoLspDescriptor)?.let { descriptor ->
+                descriptor.workspaceUrls != workspaceUrls || descriptor.contextState != next.contexts
+            } != false }) {
+        // A changed package graph may need a fresh gopls View even when VFS roots are identical.
+        // The descriptor captures the new graph on restart; an unchanged Refresh cannot restart it again.
+        project.getService(GoVisionRevision::class.java).changed(discardTargets = true)
         manager.stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
     }
 }
@@ -167,6 +176,7 @@ internal class GoLspDescriptor private constructor(project: Project, private val
     constructor(project: Project, executable: String) : this(project, executable, goLspRoots(project))
 
     internal val workspaceUrls = goRoots.workspace.map { it.url }.toSet()
+    internal val contextState = goRoots.contexts
 
     // Internal connector hook in the pinned SDK; isolate the temporary adapter.
     override fun wrapLsp4jServer(lsp4jServer: LanguageServer): LanguageServer = wrapGoInlayServer(lsp4jServer)

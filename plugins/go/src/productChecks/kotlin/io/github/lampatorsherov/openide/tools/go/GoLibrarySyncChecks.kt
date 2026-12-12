@@ -12,6 +12,18 @@ object GoLibrarySyncChecks {
         check(goQueryFailureKind("go: x509: certificate signed by unknown authority") == "TLS certificate error")
         check(goQueryFailureKind("go: errors parsing go.mod") == "invalid module or workspace manifest")
         check(goQueryFailureKind("arbitrary secret") == "module resolution failed")
+        check(goQueryFailureDetail("go: go.mod requires go >= 1.27.5 (running go 1.26.12; GOTOOLCHAIN=local)") ==
+            "Go manifest requires go >= 1.27.5; running Go 1.26.12 (GOTOOLCHAIN=local)")
+        check(goQueryFailureDetail("go: example.test/a imports example.test/dep: no required module provides package example.test/dep; to add it:") ==
+            "no required module provides package example.test/dep")
+        check(goQueryFailureDetail("go: example.test/dep@v1.0.0: module lookup disabled by GOPROXY=off") == "module lookup disabled by GOPROXY=off")
+        val auth = goQueryFailureDetail("Get https://user:secret@example.invalid/a?token=secret: 407 Proxy Authentication Required")
+        check("407" in auth && "secret" !in auth && "example.invalid" !in auth)
+        check("certificate signed by unknown authority" in goQueryFailureDetail("Get https://secret.invalid: x509: certificate signed by unknown authority"))
+        check("i/o timeout" in goQueryFailureDetail("dial tcp 10.1.2.3: i/o timeout"))
+        check(goQueryFailureDetail("arbitrary secret") == "module resolution failed")
+        check(goQueryCommandName(listOf("list", "-deps", "-modfile=/secret/path")) == "list -deps")
+        check(goQueryCommandName(listOf("unknown-secret")) == "query")
         val state = GoLibrarySyncState()
         check(state.begin() == null)
         state.request(false)
@@ -66,6 +78,12 @@ object GoLibrarySyncChecks {
         for (name in listOf("main.go", "other.txt", "modules.txt", "vendor/dependency/go.mod", ".git/go.mod", ".idea/go.work")) {
             check(!isGoLibrarySyncPath(root.resolve(name), roots)) { name }
         }
+        for (name in listOf("vendor", "a/vendor", "a/nested/vendor"))
+            check(isGoVendorDirectoryEvent(root.resolve(name), roots)) { name }
+        for (name in listOf(".vendor-disabled", "vendor/nested/vendor", ".git/vendor", ".idea/vendor", "node_modules/vendor", "a/vendor/modules.txt"))
+            check(!isGoVendorDirectoryEvent(root.resolve(name), roots)) { name }
+        check(isGoVendorDirectoryEvent(local.resolve("vendor"), roots))
+        check(!isGoVendorDirectoryEvent(root.resolveSibling("other").resolve("vendor"), roots))
         check(!isGoLibrarySyncPath(root.resolveSibling("project-other").resolve("go.mod"), roots))
         for (command in listOf("tidy", "vendor", "upgrade_dependency", "add_dependency", "remove_dependency", "go_get_package", "go_get_module", "update_go_sum"))
             check(goCommandChangesLibraries("gopls.$command"))

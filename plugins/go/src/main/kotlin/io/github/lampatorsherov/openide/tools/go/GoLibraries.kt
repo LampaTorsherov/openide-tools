@@ -23,6 +23,7 @@ import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.openapi.roots.ModuleRootListener
 import com.intellij.openapi.roots.ModuleRootEvent
 import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.vfs.newvfs.events.VFileCopyEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileCreateEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileDeleteEvent
 import com.intellij.openapi.vfs.LocalFileSystem
@@ -123,14 +124,23 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     }
     private fun changed(events: List<VFileEvent>) {
         if (closed || project.isDisposed || !ProbeSettings.autoLibraries(project)) return
+        val contextRoots = contentSignature.first + snapshot.workspaceRoots + snapshot.contexts.values.mapNotNull { it.workspace?.parent }
         if (events.any { event -> runCatching {
             val path = Path.of(event.path).toAbsolutePath().normalize()
+            val renamedOrMoved = event is VFileMoveEvent || event is VFilePropertyChangeEvent && event.propertyName == "name"
+            val paths = if (renamedOrMoved) listOfNotNull(path, event.file?.takeIf { it.isValid }?.let { Path.of(it.path).toAbsolutePath().normalize() }).distinct() else listOf(path)
             val directoryEvent = event is VFileCreateEvent && event.isDirectory ||
+                event is VFileCopyEvent && event.file.isDirectory ||
                 event.file?.isDirectory == true && (event is VFileMoveEvent || event is VFileDeleteEvent || event is VFilePropertyChangeEvent && event.propertyName == "name")
             // Exact manifest paths also cover custom GOWORK names. Directory removal/move may
             // remove a complete module without an individual manifest event.
-            path in snapshot.manifests || isGoLibrarySyncPath(path, watch) || directoryEvent && (
-                watch.any { it.startsWith(path) } || event is VFileCreateEvent && contentSignature.first.any { root -> path.startsWith(root) && root.relativize(path).none { it.toString() in setOf(".git", ".idea", "vendor", "node_modules") } })
+            paths.any { candidate ->
+                candidate in snapshot.manifests || isGoLibrarySyncPath(candidate, watch) || directoryEvent && (
+                    isGoVendorDirectoryEvent(candidate, contextRoots) || watch.any { it.startsWith(candidate) } ||
+                    (event is VFileCreateEvent || event is VFileCopyEvent || renamedOrMoved) && contentSignature.first.any { root ->
+                        candidate.startsWith(root) && root.relativize(candidate).none { it.toString() in setOf(".git", ".idea", "vendor", "node_modules") }
+                    })
+            }
         }.getOrDefault(false) }) request(false)
     }
     private fun eligible() = !closed && !project.isDisposed && base != null && isLocalProject(project) &&
@@ -180,6 +190,13 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
             private var failure = "Go project resolution failed."
             override fun run(progress: ProgressIndicator) {
                 indicator = progress
+                val started = System.nanoTime()
+                var discoveryMs = 0L
+                var resolutionMs = 0L
+                var vfsMs = 0L
+                var commandCount = 0
+                var commandMs = 0L
+                val commandTimings = linkedMapOf<String, Long>()
                 try {
                     if (closed || currentTicket != ticket || project.isDisposed || !TrustedProjects.isProjectTrusted(project)) throw ProcessCanceledException()
                     progress.checkCanceled()
@@ -188,16 +205,34 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                     val configuredExcludes = config.excludedRoots.map { dir.resolve(it).normalize() }
                     val cacheExcludes = listOf("GOMODCACHE", "GOCACHE", "GOROOT").mapNotNull { env[it]?.takeIf(String::isNotBlank)?.let { path -> runCatching { Path.of(path) }.getOrNull() } } +
                         env["GOPATH"].orEmpty().split(java.io.File.pathSeparator).filter(String::isNotBlank).mapNotNull { runCatching { Path.of(it).resolve("pkg/mod") }.getOrNull() }
+                    var stage = System.nanoTime()
                     val seeds = discoverGoContexts(content, platformExcludes + configuredExcludes + cacheExcludes, progress::checkCanceled)
-                    val resolver = GoWorkspaceResolver(GoQueryRunner { cwd, args -> runGo(invocation.executable, cwd, env, args, progress) }, invocation.packageFlags, progress::checkCanceled)
+                    discoveryMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - stage)
+                    stage = System.nanoTime()
+                    val resolver = GoWorkspaceResolver(GoQueryRunner { cwd, args ->
+                        val commandStart = System.nanoTime()
+                        commandCount++
+                        try { runGo(invocation.executable, cwd, env, args, progress, dir) }
+                        finally {
+                            val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - commandStart)
+                            commandMs += elapsed
+                            val kind = goQueryCommandName(args)
+                            commandTimings[kind] = (commandTimings[kind] ?: 0L) + elapsed
+                        }
+                    }, invocation.packageFlags, progress::checkCanceled)
                     val result = resolver.resolve(seeds)
+                    resolutionMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - stage)
+                    stage = System.nanoTime()
                     val merged = retainStaleGoContexts(result, previous)
                     val paths = projectedRoots(merged, null).map { it.directory } + merged.workspaceRoots + merged.watchedRoots
                     // Resolve physical VFS roots off EDT and outside the write action.
                     for (path in paths.distinct()) {
                         progress.checkCanceled()
-                        if (Files.isDirectory(path)) LocalFileSystem.getInstance().refreshAndFindFileByNioFile(path)
+                        val fs = LocalFileSystem.getInstance()
+                        if (Files.isDirectory(path) && fs.findFileByNioFile(path)?.let { it.isValid && it.isDirectory } != true)
+                            fs.refreshAndFindFileByNioFile(path)
                     }
+                    vfsMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - stage)
                     resolved = merged
                 } catch (e: ProcessCanceledException) { throw e }
                 catch (e: Exception) {
@@ -205,7 +240,12 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                     if (e is GoQueryFailure) failure = e.message.orEmpty()
                     else failure = "Go project resolution failed (${e.javaClass.simpleName})."
                 }
-                finally { indicator = null }
+                finally {
+                    indicator = null
+                    SYNC_LOG.info("Go resolution timing: total=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)}ms, " +
+                        "discovery=${discoveryMs}ms, resolution=${resolutionMs}ms, commands=$commandCount/${commandMs}ms, " +
+                        "vfs=${vfsMs}ms, candidate=${resolved?.status ?: "none"}, commandMs=$commandTimings")
+                }
             }
             private fun isCurrent() = eligible() && state.current(ticket) &&
                 runCatching { config == ProbeSettings.projectConfiguration(project) }.getOrDefault(false) &&
@@ -217,8 +257,8 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 if (result == null) {
                     snapshot = previous.stale().copy(failure = failure)
                     // Stale observations stay available for diagnostics, not as current routing roots.
-                    WriteAction.run<RuntimeException> { applyGoLibraries(project, projectedRoots(snapshot, configuredHome)) }
-                    reconcileGoLspRoots(project)
+                    val rootsChanged = WriteAction.compute<Boolean, RuntimeException> { applyGoLibraries(project, projectedRoots(snapshot, configuredHome)) }
+                    if (rootsChanged || previous.lspContextState() != snapshot.lspContextState()) reconcileGoLspRoots(project)
                     if (ticket.explicit || lastFailure != failure) notify(project, failure + " Previous project state is stale.", NotificationType.WARNING)
                     lastFailure = failure
                     return
@@ -226,10 +266,12 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 snapshot = result
                 watch = content + result.watchedRoots + setOf(dir)
                 updateWatchers(watch)
-                val changed = WriteAction.compute<Boolean, RuntimeException> {
+                val publicationStarted = System.nanoTime()
+                val rootsChanged = WriteAction.compute<Boolean, RuntimeException> {
                     applyGoLibraries(project, projectedRoots(result, configuredHome))
                 }
-                if (changed || previous.workspaceRoots != result.workspaceRoots) reconcileGoLspRoots(project)
+                if (rootsChanged || previous.lspContextState() != result.lspContextState()) reconcileGoLspRoots(project)
+                SYNC_LOG.info("Go resolution published: contexts=${result.contexts.size}, publication=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - publicationStarted)}ms")
                 val diagnostic = result.contexts.values.flatMap { it.errors }.distinct().joinToString("; ").take(1500)
                 if (diagnostic.isNotBlank()) {
                     if (ticket.explicit || lastFailure != diagnostic) notify(project, "Go dependency resolution ${result.status.name.lowercase()}: $diagnostic", NotificationType.WARNING)
@@ -264,9 +306,15 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
 }
 
 private fun notify(project: Project, text: String, kind: NotificationType) =
-    NotificationGroupManager.getInstance().getNotificationGroup("Go Tools").createNotification(text, kind).notify(project)
+    NotificationGroupManager.getInstance().getNotificationGroup("Go Tools").createNotification(com.intellij.openapi.util.text.StringUtil.escapeXmlEntities(text), kind).notify(project)
 
-private fun runGo(go: String, dir: Path, env: Map<String, String>, args: List<String>, indicator: ProgressIndicator): String {
+private fun runGo(go: String, dir: Path, env: Map<String, String>, args: List<String>, indicator: ProgressIndicator, projectRoot: Path): String {
+    // Context is derived from our invocation, not untrusted stderr or a proxy URL.
+    val context = if (dir.startsWith(projectRoot)) projectRoot.relativize(dir).toString().ifEmpty { "." }
+        else dir.fileName?.toString().orEmpty()
+    val safeContext = context.filterNot(Char::isISOControl).take(160)
+    val command = goQueryCommandName(args)
+    val prefix = "[$safeContext] Go $command"
     val output = Files.createTempFile("openide-go-modules-", ".json")
     try {
         val builder = ProcessBuilder(listOf(go) + args).directory(dir.toFile())
@@ -274,7 +322,7 @@ private fun runGo(go: String, dir: Path, env: Map<String, String>, args: List<St
         builder.environment().clear()
         builder.environment().putAll(env)
         val process = try { builder.start() } catch (_: java.io.IOException) {
-            throw GoQueryFailure("Could not start Go ${args.first()}. Check the selected executable and working directory.")
+            throw GoQueryFailure("$prefix could not start. Check the selected executable and working directory.")
         }
         // Drain stderr concurrently so the Go process cannot block on a full pipe.
         // Keep only a fixed-size sample in memory; never write raw stderr to logs or disk.
@@ -302,19 +350,19 @@ private fun runGo(go: String, dir: Path, env: Map<String, String>, args: List<St
             while (!process.waitFor(100, TimeUnit.MILLISECONDS)) {
                 indicator.checkCanceled()
                 if (System.nanoTime() >= deadline || Files.size(output) > MAX_OUTPUT || errorBytes.get() > MAX_OUTPUT)
-                    throw GoQueryFailure("Go ${args.first()} exceeded the time or output limit.")
+                    throw GoQueryFailure("$prefix exceeded the time or output limit.")
             }
             indicator.checkCanceled()
             drain.join(1000)
             indicator.checkCanceled()
             if (Files.size(output) > MAX_OUTPUT || errorBytes.get() > MAX_OUTPUT)
-                throw GoQueryFailure("Go ${args.first()} exceeded the output limit.")
+                throw GoQueryFailure("$prefix exceeded the output limit.")
             if (process.exitValue() != 0) {
-                // Classify bounded stderr, never display raw paths, credentials, proxy URLs or arguments.
+                // Extract only known diagnostics from bounded stderr; never expose arbitrary raw data.
                 val stderr = synchronized(sample) { sample.toString(Charsets.UTF_8) }
-                val detail = goQueryFailureKind(stderr)
+                val detail = goQueryFailureDetail(stderr)
                 val vendorUnavailable = "can't compute 'all' using the vendor directory" in stderr || "cannot compute 'all' using the vendor directory" in stderr
-                throw GoQueryFailure("Go ${args.take(2).filter { it in setOf("env", "list", "work", "edit", "-m", "-deps") }.joinToString(" ")} exited with code ${process.exitValue()}: $detail. Check the command in the project terminal.", vendorUnavailable)
+                throw GoQueryFailure("$prefix exited with code ${process.exitValue()}: $detail. Check the command in the project terminal.", vendorUnavailable)
             }
             return Files.readString(output)
         } finally {

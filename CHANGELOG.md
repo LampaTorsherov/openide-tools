@@ -1,3 +1,13 @@
+## 0.2.0-dev.36.1.1 — Workspace Core Stabilization
+
+- D01a: recognize vendor directory creation/copy and both sides of rename/move, independently of previously resolved roots. Keep existing single-flight generation and debounce; no polling or fabricated events.
+- D01b: compare the published resolution context (toolchain, members, vendor selection, dependencies, availability, environment) with the running descriptor, not just projected roots. Reconcile only on meaningful publication changes; reuse the native single-client restart path when needed. Invalidate relation targets on that transition. No unchanged-refresh restart.
+- D02: identify failing Go command and working context; reconstruct recognized version, missing package, disabled proxy, HTTP/TLS/connectivity causes from bounded stderr. Unknown errors retain a safe category; never log raw stderr, env, flags or authenticated URLs.
+- D03: reuse known valid VFS roots rather than refreshing each path; record discovery, resolution, per-command, VFS and publication durations without project paths or secrets. Native performance not yet measured.
+- D05: publish resolved vendor library roots through the existing synthetic library provider even inside content roots; preserve distinct physical copies and avoid unnecessary extra LSP routing roots. No persisted generated library entries, custom index or duplicated source files. Native overlap/indexing behavior requires runtime validation.
+- User's dev.36.1 Windows evidence: SDK auto/local, independent and workspace contexts, external/local replacements, airgap failure isolation, and editor/run/test regression checklist passed. Vendor appearance/recovery and diagnostics remain open pending this patch's acceptance. D06 not reproducible after cold restart; no completion/import/inlay/Undo changes. D04/D07/R18 and W15–W17 remain UI work.
+- Local pure scheduling/diagnostic and workspace checks, real Go 1.23.2 fixtures with a test-only JSON adapter, and patch replay passed. Exact OpenIDE SDK/Java 25 build and native runtime acceptance pending.
+
 ## 0.2.0-dev.35 — Go Tools identity and editor consistency
 
 - Rename plugin to Go Tools and change plugin ID to `io.github.lampatorsherov.go.tools`; uninstall the old plugin first. No pre-release compatibility requirement. Remote Tools unchanged.
