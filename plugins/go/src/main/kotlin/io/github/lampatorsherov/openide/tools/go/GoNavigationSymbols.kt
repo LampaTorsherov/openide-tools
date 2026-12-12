@@ -28,6 +28,6 @@ internal fun goFunctionSymbolAt(client: LspClient, file: VirtualFile, position: 
  * Go package. Only recognize it under the selected SDK's actual source root. */
 internal fun isGoBuiltinSource(project: Project, file: VirtualFile): Boolean = ReadAction.compute<Boolean, RuntimeException> {
     if (project.isDisposed || file.name != "builtin.go") return@compute false
-    project.getServiceIfCreated(GoLibraryProjection::class.java)?.libraries.orEmpty().filter { it.standard }
+    project.getServiceIfCreated(GoLibraryProjection::class.java)?.libraries.orEmpty().filter { it.presentation.root.standard }
         .any { it.root.findFileByRelativePath("builtin/builtin.go") == file }
 }

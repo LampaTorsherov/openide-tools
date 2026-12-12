@@ -1,3 +1,57 @@
+## dev.36.2 — Implementation closure (unaccepted)
+
+- Stage native SDK registry deltas and restoration copies before publication; observe actual state after partial Apply failures.
+- Use native Run configuration fragments and native environment value editor with explicit per-key unset; preserve empty values and inheritance.
+- Reconcile native LSP submission Job completion and actual removal separately, fence stale starts using native stop stamps, and avoid automatic retries of unchanged rejected requests.
+- Restrict engineering reports to bounded safe metadata and expand fixed diagnostic grammar. Upstream JetBrains 263 source checked; exact OpenIDE compilation and native acceptance remain pending.
+
+## dev.36.2 — Implementation follow-up (unaccepted)
+
+- Validate automatic SDK candidates off EDT, guard conflicting GOROOT, inherit native GUI environment and parent references. Use typed invocation records, input provenance, application defaults, dedicated build controls and staged native root drafts. Validate wizard plan before setup.
+- Track project-local external editor demand and real vendor structural events. Add native execution path chooser, observed main-package suggestions, Before launch console and guarded local RunManager record cleanup. Paginate dependency details and restrict engineering output. Preserve optional Delve settings and no automatic installation.
+- Exact SDK CI and runtime acceptance pending; native fragments/environment parity and registry transaction/lifecycle risks remain explicit in STATUS.
+
+## dev.36.2 — Final Integration source candidate (not accepted)
+
+- Restore optional Delve configuration at application, project/wizard and run levels. Explicit Detect/check, manual install instructions, no Debug runner or automatic installation. Delve alone does not invalidate LSP or dependency resolution.
+- Native content-root/exclusion drafts and attach-existing-module controls; explicit workspace use/dropuse/replace/dropreplace through Go against a private copy and native guarded publication. Native Apply/Cancel/Undo and races require target proof.
+- Machine-local project identity v2 uses the IDE project descriptor and host provider URI, without global lowercase/backslash conversion. Old machine-local project/run values are not migrated; application/shared settings retain their stores. Native alias/move/copy behavior remains unverified. Best-effort restore of changed core properties/shared intent on write failure; no cross-store ACID claim.
+- Explicit existing output directory mode with Go-named staged artifacts, no overwrite, collision checks and partial-publication reporting. Preserve native build-only defaults and separate Run stage.
+- Set Go plugin version to 0.2.0-dev.36.2. Add independent host-check CI matrix (Linux/Windows/macOS, Java25, Go1.23.2) alongside unchanged exact SDK build and Remote Tools checks. Standalone and local Go fixtures are not IDE acceptance. See STATUS and SMOKE_TEST for remaining gates.
+
+## dev.36.2 — Visual Integration checkpoint (cumulative, unreleased, incomplete)
+
+- W17: install exact approved Proposal A SVG light/dark family (28 resources, attribution); six file roles with association guard; semantic project, SDK and library roles. Preserve native toolbar/gutter icons, manifest nesting and all existing execution/semantic owners.
+- D07: remove per-editor cloned scheme; stable Go-specific keys with Default/Darcula native additional attributes, plain constants/variables and predeclared/numeric categories. Palette is approximate, not measured historical GoLand RGB. Semantic-only preview. Actual scheme switching, user overrides and TextMate interaction still unverified.
+- D04/D08: collection-aware native chooser labels and filtering, original URI/stamp navigation, physical root grouping with logical bindings and semantic presentation. Windows UNC syntax handled by native-path decoder; Windows VFS acceptance pending. No presentation-only roots event. Dependency view shows bounded roots and binding details from the existing snapshot, without new resolution.
+- D09: bounded typed cause grouping, safe allowlisted facts, incomplete-sample/omitted-occurrence markers, exact expected vendor fallback; owned native resolution notification and current detail/settings actions. No raw stderr in automatic diagnostic reports. Normal installation help uses native dialog, no Delve promotion, engineering diagnostics separately grouped, templates/display branding cleaned up.
+- Fresh standalone checks and exact SVG/raster checks passed. Exact SDK compile, full workspace/SM checks, actual native visuals, UI precedence, accessibility and lifecycle remain open. No version bump or Remote Tools changes.
+
+## dev.36.2 — Execution checkpoint (cumulative, unreleased, incomplete)
+
+- W18: retain exactly three native Go types. Typed package/directory/files targets, explicit/unique context, blank Go Tool, Test/Benchmark/Fuzz, per-run local SDK/policy/environment and independent runtime cwd/argv/env. Ordinary Run after build uses a mandatory `go build` phase and a fresh owned binary, not `go run`. Typed conflict validation includes effective GOFLAGS. No forced target architecture or network policy.
+- Native child-handler pipeline, explicit fresh file output policy, unique temporary ownership, stop gate, real exit propagation. Native Go Command Before launch provider references a user-created Go Tool; optional parent compile context/env. No default task. Run XML serialization is read-only; local identity/revision on actual RunManager publication; explicit opt-in for portable intent sharing. Hammer uses a transient build-only configuration.
+- Actual Go 1.23.2 fixture and standalone policy/regression checks passed. Exact native compilation, RunManager persistence/copy/delete, Stop/Rerun and Before launch acceptance remain unproved. Output-directory mode, native target suggestions/chooser fragments, complete macro/environment provenance and template persistence remain open. No version bump or Remote Tools changes.
+
+## dev.36.2 — Project UX checkpoint (cumulative, unreleased, incomplete)
+
+- W15: three creation modes (module, workspace, empty), shared configuration draft, SDK selection and local preflight; planned manifest writes refuse existing files. New Go Module / Go Workspace File actions use the selected project directory.
+- W16: Go Project Structure presents seven pages over one draft and the existing resolution snapshot. Explicit refresh uses saved intent. SDK registry additions/removals are staged with open-reference checks; environment distinguishes inherit, set-empty and unset. Go gopls action opens the existing application settings.
+- Pure creation policy and local Go manifest parsing plus prior standalone checks passed. Native wizard timing, SDK/store atomicity, editable roots, workspace membership/replacement operations, full typed controls, native UI/keymap and exact target compilation remain open. No version bump or Remote Tools changes.
+
+## dev.36.2 — Lifecycle checkpoint (cumulative, unreleased, incomplete)
+
+- W19: project lifecycle coordinator centralizes plugin LSP start/stop and actual descriptor reconciliation, generation-guards async discovery and integrates SDK/resolver/content/trust/native editor demand. Existing-client SDK transition coalescing; no initial network/full-graph barrier. Native manager keeps process lifecycle and manual restart.
+- Separate workspace folders, routing coverage and library presentation diff; no roots event for label-only changes. Preserve manual sync when automatic sync is disabled and reject superseded results. No styling changes.
+- Pure policy and existing standalone checks passed; exact SDK compile and native lifecycle/routing/acceptance still pending. Foundation gaps remain. No version bump or Remote Tools changes.
+
+## dev.36.2 — Foundation checkpoint (unreleased, incomplete)
+
+- W20: restrict SDK candidate discovery to inherited PATH and explicit GOROOT; remove guessed SDK installation directories. Host-specific executable suffix and native path checks; separate bounded, no-toolchain-download SDK version validation for explicit detection and wizard preparation. Correct macOS GOENV location and bound the read for separate tool discovery. Preserve normal Go network/toolchain policy.
+- W16: common environment validation and command-intent flag selection; detached project configuration draft with conflict detection, prevalidation and classified changes. Unchanged and build-only Apply do not restart LSP or refresh libraries; semantic-only changes use existing restart path. Preserve legacy project storage until native identity and cross-store staging are completed.
+- W17/W19 groundwork: retain context-specific projection bindings before physical root deduplication; introduce typed query failure occurrences without raw stderr. Existing presentation and lifecycle remain in place.
+- Not a new release. Exact SDK compile, full workspace integration, native project identity/GUI environment, complete invocation/observation ownership and acceptance remain open. Remote Tools unchanged.
+
 ## 0.2.0-dev.36.1.1 — Workspace Core Stabilization
 
 - D01a: recognize vendor directory creation/copy and both sides of rename/move, independently of previously resolved roots. Keep existing single-flight generation and debounce; no polling or fabricated events.

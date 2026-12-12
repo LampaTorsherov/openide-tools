@@ -2,25 +2,19 @@ package io.github.lampatorsherov.openide.tools.go
 
 import com.intellij.openapi.editor.DefaultLanguageHighlighterColors as D
 import com.intellij.openapi.editor.colors.TextAttributesKey
-import com.intellij.openapi.editor.markup.TextAttributes
 import com.intellij.openapi.options.colors.AttributesDescriptor
 import com.intellij.openapi.options.colors.ColorDescriptor
 import com.intellij.openapi.options.colors.ColorSettingsPage
 import com.intellij.openapi.fileTypes.PlainSyntaxHighlighter
 import com.intellij.openapi.fileTypes.SyntaxHighlighter
-import com.intellij.ui.JBColor
-import java.awt.Color
-import java.awt.Font
 
 /** Plugin-local, configurable defaults; never alter shared language defaults. */
 internal object GoColors {
-    private fun key(name: String, light: Int, dark: Int) = TextAttributesKey.createTextAttributesKey(name,
-        TextAttributes(JBColor(Color(light), Color(dark)), null, null, null, Font.PLAIN))
-    val NUMBER = key("OPENIDE_GO_NUMBER", 0x1750EB, 0x2AACB8)
-    val BUILTIN_TYPE = key("OPENIDE_GO_BUILTIN_TYPE", 0x0033B3, 0xCF8E6D)
-    val BUILTIN_FUNCTION = key("OPENIDE_GO_BUILTIN_FUNCTION", 0x0033B3, 0xCF8E6D)
-    val PREDECLARED_CONSTANT = key("OPENIDE_GO_PREDECLARED_CONSTANT", 0x0033B3, 0xCF8E6D)
     private fun fallback(name: String, key: TextAttributesKey) = TextAttributesKey.createTextAttributesKey("OPENIDE_GO_$name", key)
+    val NUMBER = fallback("NUMBER", D.NUMBER)
+    val BUILTIN_TYPE = fallback("BUILTIN_TYPE", D.KEYWORD)
+    val BUILTIN_FUNCTION = fallback("BUILTIN_FUNCTION", D.KEYWORD)
+    val PREDECLARED_CONSTANT = fallback("PREDECLARED_CONSTANT", D.KEYWORD)
     val semantic = mapOf(
         GoSemanticKind.NUMBER to NUMBER, GoSemanticKind.BUILTIN_TYPE to BUILTIN_TYPE,
         GoSemanticKind.BUILTIN_FUNCTION to BUILTIN_FUNCTION, GoSemanticKind.PREDECLARED_CONSTANT to PREDECLARED_CONSTANT,
@@ -28,8 +22,8 @@ internal object GoColors {
         GoSemanticKind.TYPE to fallback("TYPE", D.CLASS_NAME),
         GoSemanticKind.TYPE_PARAMETER to fallback("TYPE_PARAMETER", D.CLASS_NAME),
         GoSemanticKind.PARAMETER to fallback("PARAMETER", D.PARAMETER),
-        GoSemanticKind.VARIABLE to fallback("VARIABLE", D.LOCAL_VARIABLE),
-        GoSemanticKind.CONSTANT to fallback("CONSTANT", D.CONSTANT),
+        GoSemanticKind.VARIABLE to fallback("VARIABLE", D.IDENTIFIER),
+        GoSemanticKind.CONSTANT to fallback("CONSTANT", D.IDENTIFIER),
         GoSemanticKind.FIELD to fallback("FIELD", D.INSTANCE_FIELD),
         GoSemanticKind.FUNCTION to fallback("FUNCTION", D.FUNCTION_CALL),
         GoSemanticKind.FUNCTION_DECLARATION to fallback("FUNCTION_DECLARATION", D.FUNCTION_DECLARATION),
@@ -45,8 +39,8 @@ internal object GoColors {
 }
 
 class GoColorSettingsPage : ColorSettingsPage {
-    override fun getDisplayName() = "Go"
-    override fun getIcon(): javax.swing.Icon? = null
+    override fun getDisplayName() = "Go (semantic tokens)"
+    override fun getIcon(): javax.swing.Icon = GoIcons.FILE
     override fun getHighlighter() = PlainSyntaxHighlighter()
     override fun getDemoText() = """package <PACKAGE>demo</PACKAGE>
 import "fmt"
@@ -54,7 +48,7 @@ type <TYPE>Box</TYPE>[<TYPE_PARAMETER>T</TYPE> any] struct { <FIELD>Value</FIELD
 const <CONSTANT>Limit</CONSTANT> = <NUMBER>123</NUMBER>
 func <FUNCTION_DECLARATION>printBox</FUNCTION_DECLARATION>(<PARAMETER>b</PARAMETER> Box[<BUILTIN_TYPE>int</BUILTIN_TYPE>]) {
     <VARIABLE>enabled</VARIABLE> := <PREDECLARED_CONSTANT>true</PREDECLARED_CONSTANT>
-    <BUILTIN_FUNCTION>println</BUILTIN_FUNCTION>(enabled)
+    <BUILTIN_FUNCTION>println</BUILTIN_FUNCTION>(<VARIABLE>enabled</VARIABLE>, <CONSTANT>Limit</CONSTANT>)
     <FUNCTION>printBox</FUNCTION>(b)
 }
 func (b Box[T]) <METHOD_DECLARATION>Get</METHOD_DECLARATION>() T { return b.Value }

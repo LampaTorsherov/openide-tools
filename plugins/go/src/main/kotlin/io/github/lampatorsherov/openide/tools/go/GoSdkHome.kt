@@ -2,6 +2,7 @@ package io.github.lampatorsherov.openide.tools.go
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 
 /** Match the selected executable to an installed SDK, not an unrelated environment GOROOT. */
 internal fun resolveGoSdkHome(binary: Path, envRoot: Path?, suffix: String): Path? {
@@ -12,4 +13,87 @@ internal fun resolveGoSdkHome(binary: Path, envRoot: Path?, suffix: String): Pat
         Files.isDirectory(root.resolve("src")) && Files.isRegularFile(goInRoot) && Files.isExecutable(goInRoot) &&
             runCatching { Files.isSameFile(goInRoot, binary) }.getOrDefault(false)
     }
+}
+
+/** A local validation subprocess is distinct from normal Go resolution. It must not
+ * select/download an effective toolchain or read the current project's manifest. */
+internal enum class GoSdkValidationFailure { INVALID_LAYOUT, START_FAILED, TIME_LIMIT, OUTPUT_LIMIT, NONZERO_EXIT, INVALID_VERSION }
+internal data class GoSdkValidation(val home: Path?, val failure: GoSdkValidationFailure? = null)
+
+internal fun validateGoSdkLauncher(binary: Path, inherited: Map<String, String> = System.getenv(),
+                                   checkCanceled: () -> Unit = {}): GoSdkValidation {
+    val host = GoHost.current()
+    val home = resolveGoSdkHome(binary, null, host.executableSuffix)
+        ?: return GoSdkValidation(null, GoSdkValidationFailure.INVALID_LAYOUT)
+    checkCanceled()
+    val dir = Files.createTempDirectory("go-sdk-validate-")
+    val output = dir.resolve("version.txt")
+    try {
+        val builder = ProcessBuilder(binary.toString(), "version").directory(dir.toFile())
+            .redirectOutput(output.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD)
+        val environment = builder.environment()
+        environment.clear()
+        environment.putAll(inherited.filterKeys { host.key(it) !in setOf("GOROOT", "GOENV", "GOTOOLCHAIN", "GOFLAGS", "GOWORK") })
+        // Only this isolated local validation, never normal Go/LSP commands.
+        environment["GOENV"] = "off"
+        environment["GOTOOLCHAIN"] = "local"
+        environment["GOWORK"] = "off"
+        val process = try { builder.start() } catch (_: java.io.IOException) {
+            return GoSdkValidation(null, GoSdkValidationFailure.START_FAILED)
+        }
+        try {
+            process.outputStream.close()
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(4)
+            while (!process.waitFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                checkCanceled()
+                if (Files.size(output) > 8192) return GoSdkValidation(null, GoSdkValidationFailure.OUTPUT_LIMIT)
+                if (System.nanoTime() >= deadline) return GoSdkValidation(null, GoSdkValidationFailure.TIME_LIMIT)
+            }
+            checkCanceled()
+            if (Files.size(output) > 8192) return GoSdkValidation(null, GoSdkValidationFailure.OUTPUT_LIMIT)
+            if (process.exitValue() != 0) return GoSdkValidation(null, GoSdkValidationFailure.NONZERO_EXIT)
+            val version = Files.readString(output).trimEnd()
+            // Go development toolchains also report "go version devel ...".
+            if (!version.startsWith("go version go") && !version.startsWith("go version devel "))
+                return GoSdkValidation(null, GoSdkValidationFailure.INVALID_VERSION)
+            return GoSdkValidation(home)
+        } finally {
+            if (process.isAlive) {
+                process.descendants().use { it.forEach { child -> child.destroyForcibly() } }
+                process.destroyForcibly()
+                process.waitFor(1, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        }
+    } finally {
+        runCatching { Files.deleteIfExists(output); Files.deleteIfExists(dir) }
+    }
+}
+
+internal class GoSdkRootConflictException : IllegalArgumentException(
+    "GOROOT does not identify the selected local Go SDK; select the matching SDK or remove the conflicting override")
+
+/** Ordered local candidates. Validation is injected for regression tests and is
+ * invoked by the background owner, never a native SDK getter on EDT. */
+internal fun chooseValidatedGoLauncher(explicit: String, candidates: List<Path>,
+                                       validate: (Path) -> GoSdkValidation): Path? {
+    if (explicit.isNotEmpty()) return goAbsoluteHostPath(explicit)?.takeIf { validate(it).home != null }
+    return candidates.firstOrNull { validate(it).home != null }
+}
+
+/** A successful check is reusable only for the same observed executable. A
+ * replacement or an explicit Detect/Refresh can invalidate it. No negative cache. */
+internal data class GoSdkFileStamp(val real: Path, val key: Any?, val size: Long, val modified: java.nio.file.attribute.FileTime)
+internal fun goSdkFileStamp(path: Path): GoSdkFileStamp? = runCatching {
+    val real = path.toRealPath()
+    val attrs = Files.readAttributes(real, BasicFileAttributes::class.java)
+    if (!attrs.isRegularFile || !Files.isExecutable(real)) null
+    else GoSdkFileStamp(real, attrs.fileKey(), attrs.size(), attrs.lastModifiedTime())
+}.getOrNull()
+
+internal fun goSdkRootConflict(launcher: Path, configuredRoot: String?, suffix: String): Boolean {
+    if (configuredRoot.isNullOrEmpty()) return false
+    val root = goAbsoluteHostPath(configuredRoot) ?: return true
+    return resolveGoSdkHome(launcher, root, suffix)?.let { home ->
+        !runCatching { Files.isSameFile(home, root) }.getOrDefault(false)
+    } ?: true
 }

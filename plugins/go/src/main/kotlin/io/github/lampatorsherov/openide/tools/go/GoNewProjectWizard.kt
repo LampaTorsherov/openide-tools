@@ -10,69 +10,112 @@ import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.projectRoots.SdkType
+import com.intellij.ui.components.JBCheckBox
+import com.intellij.ui.components.JBTextArea
+import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.Panel
-import com.intellij.ui.dsl.builder.bindSelected
 import java.nio.file.Path
+import javax.swing.JComboBox
+import javax.swing.JTabbedPane
 
-/** Single-screen language wizard. The platform supplies Name, Location and Git. */
+/** Native Name, Location and Git; one language entry, three project kinds. */
 @Suppress("UnstableApiUsage", "INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
 class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
     override val name = "Go"
-    override val icon = GoIcons.MODULE
+    override val icon = GoIcons.PROJECT
     override val ordinal = 100
     override fun isEnabled(context: WizardContext) = context.isCreatingNewProject
     override fun createStep(parent: NewProjectWizardStep): NewProjectWizardStep = Step(parent)
 
     private class Step(parent: NewProjectWizardStep) : AbstractNewProjectWizardStep(parent) {
         private val base = requireNotNull(parent.baseData)
-        private val executable = JBTextField(32).apply { emptyText.text = "Inherit default Go executable" }
+        private val fields = GoProjectDraftFields(context.project)
+        private val kind = JComboBox(GoProjectKind.entries.toTypedArray())
         private val modulePath = JBTextField(32).apply { emptyText.text = "Project name" }
-        private val sample = propertyGraph.property(true)
-
-        override fun setupUI(builder: Panel) {
-            builder.row("Go executable:") {
-                cell(executablePicker(executable, context.project)).align(AlignX.FILL)
-                    .comment("Select an installed Go executable, or inherit the application default.")
-                    .validationOnApply {
-                        if (GoToolchain.goRootForSelection(executable.text.trim().ifBlank { ProbeSettings.goSelection() }) == null)
-                            error("Select an installed Go executable with a valid GOROOT.") else null
-                    }
+        private val directive = JBTextField(20).apply { emptyText.text = "From selected SDK" }
+        private val members = JBTextArea(3, 32)
+        private val sample = JBCheckBox("Add sample main.go", true)
+        private fun selectedKind() = kind.selectedItem as GoProjectKind
+        init {
+            fields.reset(GoProjectCoreDraft("", true, GoConfigurationLayer(), GoConfigurationLayer(), ""))
+            fun update() {
+                modulePath.isEnabled = selectedKind() == GoProjectKind.MODULE
+                sample.isEnabled = modulePath.isEnabled
+                directive.isEnabled = selectedKind() != GoProjectKind.EMPTY
+                members.isEnabled = selectedKind() == GoProjectKind.WORKSPACE
             }
-            builder.row("Module path:") {
-                cell(modulePath).align(AlignX.FILL)
-                    .validationOnApply {
-                        if (goNewModulePath(modulePath.text, base.name) == null)
-                            error("Enter a valid Go module path (for example example.org/myapp).") else null
-                    }
-            }
-            builder.row { checkBox("Add sample code").bindSelected(sample) }
+            kind.addActionListener { update() }; update()
         }
-
-        override fun setupProject(project: Project) {
-            val path = goNewModulePath(modulePath.text, base.name)
-                ?: throw ConfigurationException("Invalid Go module path.")
-            val selection = executable.text.trim()
-            var home: Path? = null
-            var version: String? = null
+        override fun setupUI(builder: Panel) {
+            builder.row("Project type:") { cell(kind).align(AlignX.FILL) }
+            builder.row("Module path:") { cell(modulePath).align(AlignX.FILL).validationOnApply {
+                if (selectedKind() == GoProjectKind.MODULE && goNewModulePath(modulePath.text, base.name) == null)
+                    error("Enter a valid Go module path") else null
+            } }
+            builder.row("Go directive:") { cell(directive).validationOnApply {
+                if (selectedKind() != GoProjectKind.EMPTY && directive.text.isNotBlank() && !goDirectiveValid(directive.text.trim(), selectedKind()))
+                    error("Invalid Go directive for this project type") else null
+            } }
+            builder.row("Workspace members:") { cell(JBScrollPane(members)).align(AlignX.FILL).comment("Optional existing module directories, one absolute path per line.") }
+            builder.row { cell(sample) }
+            builder.row {
+                cell(JTabbedPane().apply {
+                    addTab("Project / SDK", fields.projectPage()); addTab("Workspace", fields.workspacePage())
+                    addTab("Dependencies", fields.dependenciesPage()); addTab("Build", JBScrollPane(fields.buildPage()))
+                    addTab("Environment", fields.environmentPage())
+                }).align(AlignX.FILL).validationOnApply {
+                    try { prepareCreation(context.project); null }
+                    catch (e: ConfigurationException) { error(e.message ?: "Invalid Go creation plan") }
+                }
+            }
+        }
+        private fun prepareCreation(project: Project?): GoCreationPlan {
+            val draft = try { fields.read() } catch (_: IllegalArgumentException) {
+                throw ConfigurationException("Invalid Go project configuration.")
+            }
+            val type = selectedKind()
+            val path = if (type == GoProjectKind.MODULE) goNewModulePath(modulePath.text, base.name)
+                ?: throw ConfigurationException("Invalid Go module path.") else ""
+            val explicit = directive.text.trim()
+            val memberPaths = if (type == GoProjectKind.WORKSPACE) members.text.lineSequence().filter { it.isNotBlank() }.map {
+                goAbsoluteHostPath(it) ?: throw ConfigurationException("Workspace member must be an absolute local path.")
+            }.toList() else emptyList()
+            val addSample = sample.isSelected && type == GoProjectKind.MODULE
+            val location = try { Path.of(base.path).resolve(base.name).toString() } catch (_: Exception) {
+                throw ConfigurationException("Invalid project location.")
+            }
+            val configuration = resolveGoConfiguration(draft.selection.ifBlank { ProbeSettings.goSelection() }, ProbeSettings.applicationCoreLayer(), draft.shared, draft.local)
+            var plan: GoCreationPlan? = null
+            var failure: String? = null
             val completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
-                home = discoverSelectedGoSdkHome(selection.ifBlank { ProbeSettings.goSelection() })
-                version = home?.let { SdkType.findInstance(GoSdkType::class.java).getVersionString(it.toString()) }
-            }, "Detect Go SDK", true, project)
+                try {
+                    // Validate target before even the isolated local SDK check.
+                    goCreationDirectory(location)
+                    val invocation = requireNotNull(GoToolchain.invocation(configuration)) { "Cannot resolve installed Go SDK" }
+                    val home = requireNotNull(validateGoSdkLauncher(Path.of(invocation.executable), invocation.environment) { ProgressManager.checkCanceled() }.home) {
+                        "Cannot validate installed Go SDK"
+                    }
+                    val version = requireNotNull(SdkType.findInstance(GoSdkType::class.java).getVersionString(home.toString())) { "Cannot determine installed Go SDK version" }
+                    plan = goPlanCreation(location, type, path, explicit, memberPaths, addSample, home, version, draft)
+                    ProgressManager.checkCanceled()
+                } catch (e: IllegalArgumentException) { failure = e.message ?: "Invalid creation plan" }
+            }, "Validate Go project", true, project)
             if (!completed) throw com.intellij.openapi.progress.ProcessCanceledException()
-            val root = home ?: throw ConfigurationException("Cannot resolve installed Go SDK.")
-            val sdkVersion = version ?: throw ConfigurationException("Cannot determine Go SDK version.")
-            val manifest = goNewModuleManifest(path, sdkVersion)
-                ?: throw ConfigurationException("Unsupported Go SDK version for module creation.")
-            val dir = Path.of(base.path).resolve(base.name)
+            return plan ?: throw ConfigurationException(failure ?: "Cannot validate Go project creation.")
+        }
+        override fun setupProject(project: Project) {
+            // Native metadata may have changed after validation; check again before publishing.
+            val options = prepareCreation(project)
             val module = GoModuleBuilder().apply {
                 name = base.name
-                contentEntryPath = dir.toString()
-                moduleFilePath = dir.resolve(".idea").resolve("go-tools.iml").toString()
-                prepare(selection, root, sdkVersion, manifest, sample.get())
+                contentEntryPath = options.directory.toString()
+                moduleFilePath = options.directory.resolve(".idea").resolve("go-tools.iml").toString()
+                prepare(options)
             }
             checkNotNull(setupProjectFromBuilder(project, module)) { "Go module creation failed" }
+            fields.dispose()
         }
     }
 }

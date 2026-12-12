@@ -12,6 +12,15 @@ internal class GoLibrarySyncState {
     var active: Ticket? = null
         private set
     val hasPending get() = pending != null
+    val hasExplicit get() = pending == true || active?.explicit == true
+
+    /** Toggling automatic sync is not cancellation of a user's explicit refresh. */
+    fun disableAutomatic(): Boolean {
+        if (hasExplicit) return false
+        val cancel = active != null
+        if (cancel || pending != null) invalidate()
+        return cancel
+    }
 
     fun request(explicit: Boolean) {
         generation++
@@ -71,6 +80,14 @@ internal fun isGoVendorDirectoryEvent(path: Path, roots: Collection<Path>): Bool
         }
     }
 
+/** Vendor restore can populate an existing vendor directory without replacing it.
+ * Only real structural events under an eligible vendor root matter; content edits
+ * are not a second synchronization channel. */
+internal fun isGoVendorStructureEvent(path: Path, roots: Collection<Path>, directory: Boolean): Boolean {
+    if (!directory && path.fileName?.toString()?.endsWith(".go") != true) return false
+    return generateSequence(path) { it.parent }.any { isGoVendorDirectoryEvent(it, roots) }
+}
+
 /** Only public command names, not flag values, paths or inherited environment. */
 internal fun goQueryCommandName(args: List<String>): String = when (args.firstOrNull()) {
     "env" -> "env"
@@ -84,23 +101,58 @@ internal fun goQueryCommandName(args: List<String>): String = when (args.firstOr
 }
 
 /** Fixed categories; stderr can contain authenticated URLs or source paths. */
-internal fun goQueryFailureKind(stderr: String): String {
+internal enum class GoQueryCause(val label: String) {
+    VENDOR("vendor mode or inconsistent vendor metadata"),
+    SUM_ENTRY("missing go.sum entry"),
+    MANIFEST("invalid module or workspace manifest"),
+    TOOLCHAIN("toolchain version or availability"),
+    ACCESS("repository or proxy authentication/access failure"),
+    CHECKSUM("module checksum verification failed"),
+    HTTP("HTTP repository/proxy failure"),
+    DISCOVERY("project discovery failed"),
+    PROTOCOL("invalid Go metadata"),
+    CONFIGURATION("invalid Go configuration"),
+    TLS("TLS certificate error"),
+    CONNECTIVITY("network or proxy connectivity error"),
+    PROXY_OFF("module lookup disabled by GOPROXY=off"),
+    MISSING_PACKAGE("required module does not provide an imported package"),
+    MISSING_MODULE("module not found"),
+    UNKNOWN("module resolution failed"),
+    START("process could not start"), LIMIT("time or output limit"), OUTPUT_LIMIT("output limit")
+}
+internal enum class GoQueryOperation { ENV, WORK_EDIT, MODULE_LIST, PACKAGE_LIST, LIST, OTHER }
+internal fun goQueryOperation(args: List<String>): GoQueryOperation = when (goQueryCommandName(args)) {
+    "env" -> GoQueryOperation.ENV
+    "work edit" -> GoQueryOperation.WORK_EDIT
+    "list -m" -> GoQueryOperation.MODULE_LIST
+    "list -deps" -> GoQueryOperation.PACKAGE_LIST
+    "list" -> GoQueryOperation.LIST
+    else -> GoQueryOperation.OTHER
+}
+/** Local typed occurrence. No raw command, environment or stderr. */
+internal data class GoQueryDiagnostic(val directory: Path, val operation: GoQueryOperation,
+                                      val cause: GoQueryCause, val exitCode: Int? = null,
+                                      val parameters: GoCauseParameters = GoCauseParameters())
+
+internal fun goQueryCause(stderr: String): GoQueryCause {
     val text = stderr.lowercase(java.util.Locale.ROOT)
     return when {
-        "inconsistent vendoring" in text || "can't compute 'all' using the vendor directory" in text || "cannot compute 'all' using the vendor directory" in text -> "vendor mode or inconsistent vendor metadata"
-        "missing go.sum entry" in text -> "missing go.sum entry"
-        "errors parsing go.mod" in text || "errors parsing go.work" in text || "unknown directive" in text -> "invalid module or workspace manifest"
-        "requires go" in text || "toolchain not available" in text -> "toolchain version or availability"
-        "401 unauthorized" in text || "403 forbidden" in text || "407 proxy authentication" in text || "authentication failed" in text -> "repository or proxy authentication/access failure"
-        "checksum mismatch" in text || "security error" in text || "verifying module" in text -> "module checksum verification failed"
-        "certificate" in text || "x509" in text -> "TLS certificate error"
-        "no such host" in text || "connection refused" in text || "connection reset by peer" in text || "i/o timeout" in text || "context deadline exceeded" in text || "proxyconnect" in text -> "network or proxy connectivity error"
-        "module lookup disabled by goproxy=off" in text -> "module lookup disabled by GOPROXY=off"
-        "no required module provides package" in text -> "required module does not provide an imported package"
-        "go.mod file not found" in text || "cannot find main module" in text -> "module not found"
-        else -> "module resolution failed"
+        "inconsistent vendoring" in text || "can't compute 'all' using the vendor directory" in text || "cannot compute 'all' using the vendor directory" in text -> GoQueryCause.VENDOR
+        "missing go.sum entry" in text -> GoQueryCause.SUM_ENTRY
+        "errors parsing go.mod" in text || "errors parsing go.work" in text || "unknown directive" in text -> GoQueryCause.MANIFEST
+        "requires go" in text || "toolchain not available" in text -> GoQueryCause.TOOLCHAIN
+        "401 unauthorized" in text || "403 forbidden" in text || "407 proxy authentication" in text || "authentication failed" in text -> GoQueryCause.ACCESS
+        "checksum mismatch" in text || "security error" in text || "verifying module" in text -> GoQueryCause.CHECKSUM
+        "certificate" in text || "x509" in text -> GoQueryCause.TLS
+        "no such host" in text || "connection refused" in text || "connection reset by peer" in text || "i/o timeout" in text || "context deadline exceeded" in text || "proxyconnect" in text -> GoQueryCause.CONNECTIVITY
+        "module lookup disabled by goproxy=off" in text -> GoQueryCause.PROXY_OFF
+        "no required module provides package" in text -> GoQueryCause.MISSING_PACKAGE
+        "go.mod file not found" in text || "cannot find main module" in text -> GoQueryCause.MISSING_MODULE
+        else -> GoQueryCause.UNKNOWN
     }
 }
+
+internal fun goQueryFailureKind(stderr: String): String = goQueryCause(stderr).label
 
 /** Reconstruct known Go diagnostics from a bounded allowlist, not a best-effort
  * regex redaction of arbitrary stderr (which may contain secrets in paths/headers).

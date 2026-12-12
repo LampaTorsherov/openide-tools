@@ -21,7 +21,7 @@ object GoTemplateRegistrationChecks {
                 parent?.tagName == "extensions" && parent.getAttribute("defaultExtensionNs") == "com.intellij"
             }
         }
-        for (name in listOf("OpenIDE Go Empty", "OpenIDE Go Application", "OpenIDE Go Test")) {
+        for (name in listOf("Go Empty", "Go Application", "Go Test")) {
             check(registered.count { it == name } == 1) { "Missing or duplicate internalFileTemplate: $name" }
             checkNotNull(loader.getResourceAsStream("fileTemplates/internal/$name.go.ft")) {
                 "Missing Go template resource: $name"

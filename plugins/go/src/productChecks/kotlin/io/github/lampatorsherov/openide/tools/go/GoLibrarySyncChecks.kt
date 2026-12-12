@@ -4,6 +4,13 @@ import java.nio.file.Path
 
 object GoLibrarySyncChecks {
     @JvmStatic fun main(args: Array<String>) {
+        val vendorRoot = java.nio.file.Path.of("project").toAbsolutePath()
+        check(isGoVendorStructureEvent(vendorRoot.resolve("vendor/example.org/lib/main.go"), listOf(vendorRoot), false))
+        check(isGoVendorStructureEvent(vendorRoot.resolve("vendor/example.org/lib"), listOf(vendorRoot), true))
+        check(!isGoVendorStructureEvent(vendorRoot.resolve("vendor/example.org/lib/README"), listOf(vendorRoot), false))
+        check(!isGoVendorStructureEvent(vendorRoot.resolve(".git/vendor/lib/main.go"), listOf(vendorRoot), false))
+        check(!isGoVendorStructureEvent(vendorRoot.resolve("src/main.go"), listOf(vendorRoot), false))
+
         check(goAutoLibrariesEnabled(""))
         check(goAutoLibrariesEnabled("true"))
         check(!goAutoLibrariesEnabled("false"))

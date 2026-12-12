@@ -11,11 +11,13 @@
         <integrationProvider implementation="io.github.lampatorsherov.openide.tools.go.GoLspIntegrationProvider"/>
     </extensions>
     <extensions defaultExtensionNs="com.intellij">
-        <internalFileTemplate name="OpenIDE Go Empty"/>
-        <internalFileTemplate name="OpenIDE Go Application"/>
-        <internalFileTemplate name="OpenIDE Go Test"/>
+        <internalFileTemplate name="Go Empty"/>
+        <internalFileTemplate name="Go Application"/>
+        <internalFileTemplate name="Go Test"/>
         <applicationConfigurable groupId="root" id="openide.tools.go" displayName="Go" instance="io.github.lampatorsherov.openide.tools.go.GoProbeConfigurable"/>
-        <projectConfigurable id="openide.tools.go.project" parentId="openide.tools.go" displayName="Project Go settings" instance="io.github.lampatorsherov.openide.tools.go.GoProjectConfigurable"/>
+        <projectConfigurable id="openide.tools.go.project" parentId="openide.tools.go" displayName="Go Project Structure" nonDefaultProject="true" instance="io.github.lampatorsherov.openide.tools.go.GoProjectConfigurable"/>
+        <additionalTextAttributes scheme="Default" file="colorSchemes/GoDefault.xml"/>
+        <additionalTextAttributes scheme="Darcula" file="colorSchemes/GoDarcula.xml"/>
         <colorSettingsPage implementation="io.github.lampatorsherov.openide.tools.go.GoColorSettingsPage"/>
         <colorSettingsPage implementation="io.github.lampatorsherov.openide.tools.go.GoManifestColorSettingsPage"/>
         <fileType name="OpenIDE Go Manifest" language="OpenIDEGoManifest" implementationClass="io.github.lampatorsherov.openide.tools.go.GoManifestFileType" fieldName="INSTANCE" fileNames="go.mod;go.sum;go.work;go.work.sum"/>
@@ -36,15 +38,31 @@
         <config.codeVisionGroupSettingProvider implementation="io.github.lampatorsherov.openide.tools.go.GoCodeVisionGroup"/>
         <codeInsight.codeVisionProvider implementation="io.github.lampatorsherov.openide.tools.go.GoImplementationsVision"/>
         <config.codeVisionGroupSettingProvider implementation="io.github.lampatorsherov.openide.tools.go.GoImplementationsVisionGroup"/>
+        <stepsBeforeRunProvider implementation="io.github.lampatorsherov.openide.tools.go.GoBeforeRunTaskProvider"/>
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoBuildType"/>
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoTestType"/>
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoCommandType"/>
     </extensions>
+    <projectListeners>
+        <listener class="io.github.lampatorsherov.openide.tools.go.GoEditorDemandListener" topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
+        <listener class="io.github.lampatorsherov.openide.tools.go.GoRunLocalListener" topic="com.intellij.execution.RunManagerListener"/>
+    </projectListeners>
     <actions>
-        <action id="OpenIDETools.GoNewFile" class="io.github.lampatorsherov.openide.tools.go.GoNewFileAction" text="Go File" description="Create a Go source file" icon="/icons/goTool.svg">
+        <action id="OpenIDETools.GoProjectStructure" class="io.github.lampatorsherov.openide.tools.go.GoProjectStructureAction" text="Go Project Structure…" icon="/icons/goProject.svg" description="Configure Go project structure">
+            <add-to-group group-id="FileMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift S"/>
+        </action>
+        <action id="OpenIDETools.GoNewModuleManifest" class="io.github.lampatorsherov.openide.tools.go.GoNewModuleManifestAction" text="Go Module" description="Create go.mod in the selected directory" icon="/icons/goModule.svg">
+            <add-to-group group-id="NewGroup" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoNewWorkspaceManifest" class="io.github.lampatorsherov.openide.tools.go.GoNewWorkspaceManifestAction" text="Go Workspace File" description="Create go.work in the selected directory" icon="/icons/goWorkspace.svg">
+            <add-to-group group-id="NewGroup" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoNewFile" class="io.github.lampatorsherov.openide.tools.go.GoNewFileAction" text="Go File" description="Create a Go source file" icon="/icons/goFile.svg">
             <add-to-group group-id="NewGroup" anchor="first"/>
         </action>
-        <action id="OpenIDETools.GoNewTestFile" class="io.github.lampatorsherov.openide.tools.go.GoNewTestFileAction" text="Go Test File" description="Create a Go test source file" icon="/icons/goTest.svg">
+        <action id="OpenIDETools.GoNewTestFile" class="io.github.lampatorsherov.openide.tools.go.GoNewTestFileAction" text="Go Test File" description="Create a Go test source file" icon="/icons/goTestFile.svg">
             <add-to-group group-id="NewGroup" anchor="after" relative-to-action="OpenIDETools.GoNewFile"/>
         </action>
         <action id="GotoDeclaration" class="io.github.lampatorsherov.openide.tools.go.GoDeclarationOrUsages" overrides="true" text="Go to Declaration or Usages"/>
@@ -58,10 +76,11 @@
             <add-to-group group-id="ToolbarRunGroup" anchor="before" relative-to-action="RunConfiguration"/>
             <keyboard-shortcut keymap="$default" first-keystroke="ctrl F9"/>
         </action>
-        <group id="OpenIDETools.GoDiagnostics" text="Go Tools Diagnostics" popup="true">
+        <action id="OpenIDETools.ConfigureGopls" class="io.github.lampatorsherov.openide.tools.go.ConfigureGoplsAction" text="Configure gopls" description="Configure the local gopls executable">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
-        <action id="OpenIDETools.ConfigureGopls" class="io.github.lampatorsherov.openide.tools.go.ConfigureGoplsAction" text="Go Tools: Configure gopls" description="Configure the local gopls executable">
         </action>
+        <group id="OpenIDETools.GoDiagnostics" text="Go Tools Engineering Diagnostics" popup="true">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
         <action id="OpenIDETools.GoBuildUiProbe" class="io.github.lampatorsherov.openide.tools.go.GoBuildUiProbe" text="Go Tools: Build UI Diagnostics" description="Inspect registered build action groups and visible toolbars without changing them"/>
         <action id="OpenIDETools.GoPlatformProbe" class="io.github.lampatorsherov.openide.tools.go.GoPlatformProbe" text="Go Tools: Platform Probe" description="Check platform classes visible to this plugin">
         </action>

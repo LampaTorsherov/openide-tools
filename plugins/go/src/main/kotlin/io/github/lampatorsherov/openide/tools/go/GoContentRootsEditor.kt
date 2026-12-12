@@ -1,0 +1,157 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import com.intellij.openapi.application.WriteAction
+import com.intellij.openapi.fileChooser.FileChooser
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
+import com.intellij.openapi.module.Module
+import com.intellij.openapi.module.ModuleManager
+import com.intellij.openapi.options.ConfigurationException
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ModifiableRootModel
+import com.intellij.openapi.roots.ModuleRootManager
+import com.intellij.openapi.ui.Messages
+import com.intellij.openapi.vfs.VfsUtilCore
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.ui.components.JBList
+import com.intellij.ui.components.JBScrollPane
+import com.intellij.util.ui.JBUI
+import java.awt.BorderLayout
+import java.awt.FlowLayout
+import javax.swing.*
+
+/** A draft of native Go content entries. Go modules are manifests, not new JVM
+ * modules. Attach adds an existing directory to a selected Go content model. */
+internal class GoContentRootsEditor(private val project: Project) : JPanel(BorderLayout()) {
+    private data class Root(val owner: Module, val url: String, val excludes: Set<String>, val sources: Set<String>)
+    private data class Row(val root: Root, val exclude: String? = null) {
+        override fun toString() = if (exclude == null) "${root.owner.name}: ${root.url}" else "    Excluded: $exclude"
+    }
+    private fun owners() = if (isDedicatedGoProject(project)) ModuleManager.getInstance(project).modules.toList() else emptyList()
+    private fun current() = owners().flatMap { module -> ModuleRootManager.getInstance(module).contentEntries.map { entry ->
+        Root(module, entry.url, entry.excludeFolders.map { it.url }.toSet(), entry.sourceFolders.map { it.url }.toSet())
+    } }.toSet()
+    private var baseline = emptySet<Root>()
+    private val draft = linkedSetOf<Root>()
+    private var baselineOwners = emptySet<Module>()
+    private val rows = DefaultListModel<Row>()
+    private val list = JBList(rows).apply { selectionMode = ListSelectionModel.SINGLE_SELECTION }
+    init {
+        add(JBScrollPane(list).apply { preferredSize = JBUI.size(500, 140) }, BorderLayout.CENTER)
+        add(JPanel(FlowLayout(FlowLayout.LEFT)).apply {
+            add(JButton("Add content root…").apply { addActionListener { addRoot(false) } })
+            add(JButton("Exclude directory…").apply { addActionListener { exclude() } })
+            add(JButton("Remove").apply { addActionListener { remove() } })
+        }, BorderLayout.SOUTH)
+    }
+    fun reset() { baselineOwners = owners().toSet(); baseline = current(); draft.clear(); draft.addAll(baseline); render() }
+    fun isModified() = draft != baseline
+    private fun render() {
+        rows.clear()
+        for (root in draft.sortedWith(compareBy({ it.owner.name }, { it.url }))) {
+            rows.addElement(Row(root)); root.excludes.sorted().forEach { rows.addElement(Row(root, it)) }
+        }
+    }
+    private fun chooseDirectory(title: String): VirtualFile? = FileChooser.chooseFile(
+        FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle(title), project, null)
+        ?.takeIf { it.isValid && it.isDirectory && it.isInLocalFileSystem && goAbsoluteHostPath(it.path) != null }
+    private fun report(message: String) = Messages.showErrorDialog(project, message, "Go Content Roots")
+    fun addRoot(requireManifest: Boolean) {
+        val modules = owners()
+        if (modules.isEmpty()) { report("Content roots can be edited only in a dedicated Go project."); return }
+        val owner = modules.singleOrNull() ?: run {
+            val names = modules.map { it.name }
+            val chosen = JOptionPane.showInputDialog(this, "Choose the Go content model", "Go Content Roots",
+                JOptionPane.PLAIN_MESSAGE, null, names.toTypedArray(), null) as? String ?: return
+            modules.singleOrNull { it.name == chosen } ?: return
+        }
+        val directory = chooseDirectory(if (requireManifest) "Attach existing Go module" else "Choose content root") ?: return
+        if (requireManifest && directory.findChild("go.mod")?.isDirectory != false) { report("Select a directory containing go.mod."); return }
+        if (draft.any { it.url == directory.url }) { report("This content root already exists."); return }
+        draft.add(baseline.singleOrNull { it.owner == owner && it.url == directory.url } ?: Root(owner, directory.url, emptySet(), emptySet())); render()
+    }
+    private fun exclude() {
+        val root = list.selectedValue?.root ?: run { report("Select a content root first."); return }
+        val file = VirtualFileManager.getInstance().findFileByUrl(root.url) ?: run { report("The content root is unavailable."); return }
+        val child = chooseDirectory("Choose directory to exclude") ?: return
+        if (!VfsUtilCore.isAncestor(file, child, true)) { report("Choose a directory below the selected content root."); return }
+        draft.remove(root); draft.add(root.copy(excludes = root.excludes + child.url)); render()
+    }
+    private fun remove() {
+        val row = list.selectedValue ?: return
+        if (row.exclude == null && Messages.showYesNoDialog(project, "Remove this content root and its root metadata from the project? No files will be deleted.",
+                "Remove Go Content Root", Messages.getQuestionIcon()) != Messages.YES) return
+        draft.remove(row.root)
+        if (row.exclude != null) draft.add(row.root.copy(excludes = row.root.excludes - row.exclude))
+        render()
+    }
+    fun preflight() {
+        if (!isModified()) return
+        if (owners().toSet() != baselineOwners || current() != baseline) throw ConfigurationException("Native content roots changed; reload settings.")
+        for (root in draft) {
+            val old = baseline.singleOrNull { it.owner == root.owner && it.url == root.url }
+            val file = VirtualFileManager.getInstance().findFileByUrl(root.url)
+            if (old == null && (file == null || !file.isValid || !file.isDirectory || !file.isInLocalFileSystem))
+                throw ConfigurationException("A newly selected content root is unavailable.")
+            for (url in root.excludes - old?.excludes.orEmpty()) {
+                val child = VirtualFileManager.getInstance().findFileByUrl(url)
+                if (file == null || child == null || !child.isValid || !child.isDirectory || !VfsUtilCore.isAncestor(file, child, true))
+                    throw ConfigurationException("A newly selected excluded directory is unavailable or outside its root.")
+            }
+        }
+    }
+    /** Stage all affected native models before committing any. No fake rollback
+     * of a removed native root's metadata after a partial commit. */
+    internal class Staged(private val models: Map<Module, ModifiableRootModel>, private val preflight: () -> Unit, private val observation: () -> String = { "no root changes" }) {
+        private val committed = mutableSetOf<Module>()
+        fun commit() {
+            try {
+                WriteAction.run<RuntimeException> {
+                    preflight()
+                    for ((module, model) in models) { model.commit(); committed.add(module) }
+                }
+            } catch (_: Exception) {
+                throw ConfigurationException("Native content-root commit failed. Models committed: ${committed.size}/${models.size}. " +
+                    "Observed: ${observation()}. Reload actual roots. No source files were deleted.")
+            } finally { dispose() }
+        }
+        fun dispose() {
+            models.filterKeys { it !in committed }.values.forEach { model -> if (!model.isDisposed) runCatching { model.dispose() } }
+        }
+    }
+    fun stage(): Staged {
+        val staged = linkedMapOf<Module, ModifiableRootModel>()
+        if (!isModified()) return Staged(staged, {})
+        try {
+            WriteAction.run<RuntimeException> {
+                preflight()
+                for (module in baselineOwners) {
+                    val old = baseline.filter { it.owner == module }.associateBy { it.url }
+                    val next = draft.filter { it.owner == module }.associateBy { it.url }
+                    if (old == next) continue
+                    val model = ModuleRootManager.getInstance(module).modifiableModel
+                    staged[module] = model
+                    for (entry in model.contentEntries) if (entry.url !in next) model.removeContentEntry(entry)
+                    for ((url, root) in next) {
+                        val entry = model.contentEntries.singleOrNull { it.url == url } ?: model.addContentEntry(url)
+                        entry.excludeFolders.filter { it.url !in root.excludes }.forEach { entry.removeExcludeFolder(it) }
+                        val existing = entry.excludeFolders.map { it.url }.toSet()
+                        (root.excludes - existing).forEach { entry.addExcludeFolder(it) }
+                    }
+                }
+            }
+            return Staged(staged, ::preflight) {
+                val actual = current()
+                staged.keys.mapIndexed { index, module ->
+                    val a = actual.filter { it.owner == module }.toSet()
+                    val b = baseline.filter { it.owner == module }.toSet()
+                    val d = draft.filter { it.owner == module }.toSet()
+                    "model #${index + 1}=${goCommitObservation(b, d, a)}"
+                }.joinToString(", ")
+            }
+        } catch (_: Exception) {
+            Staged(staged, {}).dispose()
+            throw ConfigurationException("Cannot stage native content roots. No root changes were committed.")
+        }
+    }
+}

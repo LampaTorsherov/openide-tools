@@ -6,17 +6,14 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.module.ModuleType
-import com.intellij.openapi.util.Key
 import com.intellij.openapi.vfs.LocalFileSystem
-import com.intellij.notification.NotificationGroupManager
-import com.intellij.notification.NotificationType
+import com.intellij.ide.TrustedFiles
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspIntegrationProvider
 import com.intellij.platform.lsp.api.LspClient
@@ -53,7 +50,6 @@ import org.eclipse.lsp4j.DiagnosticSeverity
 import org.eclipse.lsp4j.SymbolKind
 import org.eclipse.lsp4j.ConfigurationItem
 import java.util.concurrent.atomic.AtomicInteger
-import java.nio.file.InvalidPathException
 import java.nio.file.Path
 
 private const val GOPLS_PATH_KEY = "openide.tools.go.gopls.path"
@@ -66,26 +62,25 @@ internal fun setConfiguredGopls(value: String) {
     val props = PropertiesComponent.getInstance()
     if (value.isBlank()) props.unsetValue(GOPLS_PATH_KEY) else props.setValue(GOPLS_PATH_KEY, value)
 }
-internal fun validLocalToolPath(value: String): Boolean = try {
-    Path.of(value).isAbsolute && !value.startsWith("//") && !value.startsWith("\\\\")
-} catch (_: InvalidPathException) { false }
+internal fun validLocalToolPath(value: String): Boolean = goAbsoluteHostPath(value) != null
 
-// Local roots only. Remote/WSL need an environment-aware implementation.
+// A host-accessible UNC/mount is local. The existing VFS/Go execution checks
+// determine actual availability; a textual prefix is not a remote provider.
 internal fun isLocalProject(project: Project): Boolean {
-    val path = project.basePath ?: return false
-    return !path.startsWith("//") && !path.startsWith("\\\\")
+    if (project.isDisposed || project.isDefault) return false
+    val base = goAbsoluteHostPath(project.basePath) ?: return false
+    if (project.projectFile?.isInLocalFileSystem == false) return false
+    return LocalFileSystem.getInstance().findFileByNioFile(base)?.let { it.isValid && it.isDirectory && it.isInLocalFileSystem } == true
 }
 
-private fun isGoFile(file: VirtualFile): Boolean =
+internal fun isGoFile(file: VirtualFile): Boolean =
     file.isValid && !file.isDirectory && file.isInLocalFileSystem && (file.extension == "go" || file.name in setOf("go.mod", "go.sum", "go.work", "go.work.sum"))
 
 private val GO_DIAGNOSTIC_LOG = Logger.getInstance("openide.go.diagnostics.range")
-private val MISSING_GO = Key.create<Boolean>("openide.go.missing.selected.go")
-private val MISSING_GOPLS = Key.create<Boolean>("openide.go.missing.gopls")
 internal fun isGoProject(project: Project): Boolean = ReadAction.compute<Boolean, RuntimeException> {
     if (project.isDisposed) return@compute false
     if (ModuleManager.getInstance(project).modules.any { ModuleType.get(it).id == GO_MODULE }) return@compute true
-    val root = project.basePath?.let { LocalFileSystem.getInstance().findFileByPath(it.replace('\\', '/')) } ?: return@compute false
+    val root = goAbsoluteHostPath(project.basePath)?.let { LocalFileSystem.getInstance().findFileByNioFile(it) } ?: return@compute false
     root.findChild("go.mod") != null || root.findChild("go.work") != null
 }
 class GoLspIntegrationProvider : LspIntegrationProvider {
@@ -105,78 +100,68 @@ class GoLspIntegrationProvider : LspIntegrationProvider {
 
     override fun fileOpened(project: Project, file: VirtualFile, clientStarter: LspIntegrationProvider.LspClientStarter) {
         if (!isGoFile(file) || !isLocalProject(project) || !TrustedProjects.isProjectTrusted(project) || !isGoProject(project)) return
-        if (GoToolchain.go(project) == null) {
-            if (project.getUserData(MISSING_GO) != true) {
-                project.putUserData(MISSING_GO, true)
-                NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
-                    .createNotification("Selected Go executable not found. Check Settings > Go > Project Go settings or the application Go executable.", NotificationType.WARNING).notify(project)
-            }
-            return
-        }
-        if (runCatching { ProbeSettings.projectConfiguration(project) }.isFailure) {
-            if (project.getUserData(MISSING_GO) != true) {
-                project.putUserData(MISSING_GO, true)
-                NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
-                    .createNotification("Invalid Go project configuration.", NotificationType.WARNING).notify(project)
-            }
-            return
-        }
-        project.putUserData(MISSING_GO, null)
-        val executable = GoToolchain.gopls()
-        if (executable == null) {
-            if (project.getUserData(MISSING_GOPLS) != true) {
-                project.putUserData(MISSING_GOPLS, true)
-                NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
-                    .createNotification("gopls not found. Configure its path in Settings > Go, or install it yourself: go install golang.org/x/tools/gopls@latest", NotificationType.WARNING).notify(project)
-            }
-            return
-        }
-        project.putUserData(MISSING_GOPLS, null)
-        clientStarter.ensureClientStarted(GoLspDescriptor(project, executable))
+        // The native callback is a demand signal. Do not retain clientStarter past this call.
+        project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.DEMAND)
     }
+}
+
+internal enum class GoLspProblem { GO_UNAVAILABLE, GOPLS_UNAVAILABLE, CONFIGURATION, GOROOT_CONFLICT }
+internal data class GoDesiredSession(val descriptor: GoLspDescriptor?, val problem: GoLspProblem? = null)
+
+/** Build one immutable descriptor from a single configuration/observation read.
+ * Do not notify from a background computation that may already be superseded. */
+internal fun desiredGoDescriptor(project: Project): GoDesiredSession {
+    val config = runCatching { ProbeSettings.projectConfiguration(project) }.getOrNull()
+        ?: return GoDesiredSession(null, GoLspProblem.CONFIGURATION)
+    val invocation = try { GoToolchain.invocation(config) } catch (_: GoSdkRootConflictException) {
+        return GoDesiredSession(null, GoLspProblem.GOROOT_CONFLICT)
+    } ?: return GoDesiredSession(null, GoLspProblem.GO_UNAVAILABLE)
+    val executable = GoToolchain.gopls() ?: return GoDesiredSession(null, GoLspProblem.GOPLS_UNAVAILABLE)
+    val semantic = ProbeSettings.configuration(project) + mapOf("buildFlags" to invocation.flags(GoCommandIntent.LSP))
+    val home = resolveGoSdkHome(Path.of(invocation.executable), goAbsoluteHostPath(invocation.environment["GOROOT"]), GoHost.current().executableSuffix)
+    // A configured SDK root already known locally need not wait for the full graph query.
+    val fs = LocalFileSystem.getInstance()
+    home?.resolve("src")?.let { if (fs.findFileByNioFile(it)?.isValid != true) fs.refreshAndFindFileByNioFile(it) }
+    return GoDesiredSession(GoLspDescriptor(project, executable, goLspRoots(project, home), invocation, semantic))
 }
 
 /** IDE routing roots and actual Go workspace roots are distinct. Never add stdlib/deps to workspaceFolders. */
-private data class GoLspRoots(val workspace: List<VirtualFile>, val routing: List<VirtualFile>,
-                              val contexts: Map<java.nio.file.Path, GoLspContextState>)
-private fun goLspRoots(project: Project): GoLspRoots = ReadAction.compute<GoLspRoots, RuntimeException> {
-    val base = project.getBaseDirectories().toList()
-    val snapshot = if (isDedicatedGoProject(project)) project.getService(GoLibrarySynchronizer::class.java).snapshot else null
-    val resolved = snapshot?.workspaceRoots.orEmpty().mapNotNull { LocalFileSystem.getInstance().findFileByNioFile(it) }
-    val workspace = (resolved + base.filter { root -> resolved.none { com.intellij.openapi.vfs.VfsUtilCore.isAncestor(root, it, false) } })
-        .filter { it.isValid }.distinctBy { it.url }.ifEmpty { base }
-    val libraries = if (isDedicatedGoProject(project)) project.getService(GoLibraryProjection::class.java).libraries.map { it.root } else emptyList()
-    // An in-project vendor root already covered by a workspace folder needs no extra routing root.
-    val external = libraries.filter { library -> workspace.none { com.intellij.openapi.vfs.VfsUtilCore.isAncestor(it, library, false) } }
-    GoLspRoots(workspace, (workspace + external).filter { it.isValid }.distinctBy { it.url }.sortedBy { it.url }, snapshot?.lspContextState().orEmpty())
+internal data class GoLspRoots(val workspace: List<VirtualFile>, val routing: List<VirtualFile>,
+                              val contexts: Map<Path, GoLspContextState>)
+private fun goLspRoots(project: Project, configuredHome: Path?): GoLspRoots = ReadAction.compute<GoLspRoots, RuntimeException> {
+    val base = project.getBaseDirectories().filter { it.isValid && it.isInLocalFileSystem }
+    val dedicated = isDedicatedGoProject(project)
+    val snapshot = if (dedicated) project.getService(GoLibrarySynchronizer::class.java).snapshot else null
+    val fs = LocalFileSystem.getInstance()
+    val basePaths = base.mapNotNull { runCatching { it.toNioPath() }.getOrNull() }.toSet()
+    val current = snapshot?.currentContexts.orEmpty()
+    // Failed out-of-use modules still have an independent local folder, but stale external roots do not route.
+    val folders = current.map { GoFolderContext(it.key, it.workspace, it.members) } +
+        snapshot?.contexts.orEmpty().values.filter { it.status == GoResolutionStatus.FAILED && (it.key == it.workspace || basePaths.any { root -> it.key.startsWith(root) || root.startsWith(it.key) }) }
+            .map { GoFolderContext(it.key, it.workspace, it.members) }
+    val workspace = goWorkspaceFolders(basePaths, folders).mapNotNull { fs.findFileByNioFile(it) }
+        .filter { it.isValid && it.isDirectory }.distinctBy { it.url }.sortedBy { it.url }.ifEmpty { base.sortedBy { it.url } }
+    val libraries = if (dedicated) projectedRoots(snapshot ?: GoProjectSnapshot(), configuredHome)
+        .mapNotNull { fs.findFileByNioFile(it.directory) } else emptyList()
+    val candidates = (workspace + base + libraries + current.flatMap { it.editableRoots }.mapNotNull { fs.findFileByNioFile(it) })
+        .filter { it.isValid && it.isDirectory }.toSet()
+    // A contained member/library is already covered by its ancestor routing root.
+    // Workspace folders remain independent of this coverage reduction.
+    val routing = candidates.filter { root -> generateSequence(root.parent) { it.parent }.none { it in candidates } }.sortedBy { it.url }
+    return@compute GoLspRoots(workspace, routing, snapshot?.lspContextState().orEmpty())
 }
 
-/** Root changes are explicit model events, not a second language server or periodic restart. */
-internal fun reconcileGoLspRoots(project: Project) {
-    if (project.isDisposed || project.isDefault) return
-    val manager = LspClientManager.getInstance(project)
-    val clients = manager.getClients(GoLspIntegrationProvider::class.java)
-    if (clients.isEmpty()) return
-    val next = goLspRoots(project)
-    val roots = next.routing.map { it.url }.toSet()
-    val workspaceUrls = next.workspace.map { it.url }.toSet()
-    if (clients.size != 1 || clients.any { it.descriptor.roots.map { root -> root.url }.toSet() != roots ||
-            (it.descriptor as? GoLspDescriptor)?.let { descriptor ->
-                descriptor.workspaceUrls != workspaceUrls || descriptor.contextState != next.contexts
-            } != false }) {
-        // A changed package graph may need a fresh gopls View even when VFS roots are identical.
-        // The descriptor captures the new graph on restart; an unchanged Refresh cannot restart it again.
-        project.getService(GoVisionRevision::class.java).changed(discardTargets = true)
-        manager.stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
-    }
-}
+/** No build-only flags, labels, generation, or process id in this equality. */
+internal data class GoLspIntent(val executable: String, val workingDirectory: String, val goExecutable: String,
+    val environment: Map<String, String>, val semantic: Map<String, Any>, val workspace: Set<VirtualFile>,
+    val routing: Set<VirtualFile>, val contexts: Map<Path, GoLspContextState>)
 
-internal class GoLspDescriptor private constructor(project: Project, private val executable: String, private val goRoots: GoLspRoots) :
+internal class GoLspDescriptor(project: Project, private val executable: String, private val goRoots: GoLspRoots,
+    private val invocation: GoInvocation, internal val probeConfiguration: Map<String, Any>) :
     LspClientDescriptor(project, "gopls", *goRoots.routing.toTypedArray()), Lsp4jServerWrapperCreator {
-    constructor(project: Project, executable: String) : this(project, executable, goLspRoots(project))
-
-    internal val workspaceUrls = goRoots.workspace.map { it.url }.toSet()
-    internal val contextState = goRoots.contexts
+    private val workingDirectory = requireNotNull(project.basePath)
+    internal val intent = GoLspIntent(executable, workingDirectory, invocation.executable, invocation.environment, probeConfiguration,
+        goRoots.workspace.toSet(), goRoots.routing.toSet(), goRoots.contexts)
 
     // Internal connector hook in the pinned SDK; isolate the temporary adapter.
     override fun wrapLsp4jServer(lsp4jServer: LanguageServer): LanguageServer = wrapGoInlayServer(lsp4jServer)
@@ -187,7 +172,9 @@ internal class GoLspDescriptor private constructor(project: Project, private val
         rootUri = goRoots.workspace.singleOrNull()?.let { getFileUri(it) }
         rootPath = goRoots.workspace.singleOrNull()?.path
     }
-    override fun isSupportedFile(file: VirtualFile): Boolean = isGoFile(file)
+    @Suppress("UnstableApiUsage")
+    override fun isSupportedFile(file: VirtualFile): Boolean = isGoFile(file) && TrustedFiles.isTrusted(file, project) &&
+        goRoots.routing.any { root -> root.isValid && com.intellij.openapi.vfs.VfsUtilCore.isAncestor(root, file, true) }
 
     override fun getLanguageId(file: VirtualFile): String = if (file.extension == "go") "go" else file.name
 
@@ -207,8 +194,6 @@ internal class GoLspDescriptor private constructor(project: Project, private val
             super.findLocalFileByPath(path.substring(1))
         } else null
 
-    private val invocation = requireNotNull(GoToolchain.invocation(ProbeSettings.projectConfiguration(project))) { "Go executable unavailable" }
-    internal val probeConfiguration = ProbeSettings.configuration(project) + mapOf("buildFlags" to invocation.packageFlags)
     internal val configurationRequests = AtomicInteger()
 
     override val lspServerListener = object : com.intellij.platform.lsp.api.LspServerListener {
@@ -247,8 +232,8 @@ internal class GoLspDescriptor private constructor(project: Project, private val
                                             if (documents.getFile(document)?.isValid == true && documents.isDocumentUnsaved(document))
                                                 documents.saveDocument(document)
                                         }
+                                        project.getService(GoLibrarySynchronizer::class.java).request(false)
                                     }
-                                    project.getService(GoLibrarySynchronizer::class.java).request(false)
                                 }
                             }
                         }
@@ -339,42 +324,15 @@ internal class GoLspDescriptor private constructor(project: Project, private val
 
     override fun createCommandLine(): GeneralCommandLine =
         GeneralCommandLine(executable, "serve")
-            .withWorkDirectory(requireNotNull(project.basePath))
+            .withWorkDirectory(workingDirectory)
             .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.NONE)
             .withEnvironment(invocation.environment)
 }
 
-/** Temporary native configuration action for the focused P2a acceptance test. */
+/** Same owner and validation as Settings > Go. */
 class ConfigureGoplsAction : AnAction() {
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
-
     override fun actionPerformed(e: AnActionEvent) {
-        val input = Messages.showInputDialog(
-            e.project,
-            "Absolute path to the installed gopls executable. Leave empty to autodetect. " +
-                "This setting applies to trusted local projects. Settings apply to the current session on restart.",
-            "Go Tools: Configure gopls",
-            null,
-            configuredGopls().orEmpty(),
-            null
-        ) ?: return
-        val value = input.trim().removeSurrounding("\"")
-        val properties = PropertiesComponent.getInstance()
-        if (value.isEmpty()) {
-            properties.unsetValue(GOPLS_PATH_KEY)
-        } else {
-            val path = try {
-                Path.of(value)
-            } catch (_: InvalidPathException) {
-                null
-            }
-            if (path == null || !path.isAbsolute || value.startsWith("\\\\") || value.startsWith("//")) {
-                Messages.showErrorDialog(e.project, "Enter an absolute local executable path.", "Go Tools")
-                return
-            }
-            properties.setValue(GOPLS_PATH_KEY, path.normalize().toString())
-        }
-        GoToolchain.clear()
-        e.project?.let { com.intellij.platform.lsp.api.LspClientManager.getInstance(it).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java) }
+        com.intellij.openapi.options.ShowSettingsUtil.getInstance().showSettingsDialog(e.project, GoProbeConfigurable::class.java)
     }
 }

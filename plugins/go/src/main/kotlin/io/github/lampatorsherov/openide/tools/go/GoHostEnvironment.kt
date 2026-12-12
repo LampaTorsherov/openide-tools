@@ -1,0 +1,96 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.Locale
+
+/** Host properties, not the GOOS/GOARCH of a build. No guessed installation locations. */
+internal enum class GoHost(val pathSeparator: String, val executableSuffix: String) {
+    WINDOWS(";", ".exe"), MACOS(":", ""), UNIX(":", "");
+    fun key(name: String): String = if (this == WINDOWS) name.uppercase(Locale.ROOT) else name
+    companion object {
+        fun current(): GoHost = System.getProperty("os.name").let {
+            when {
+                it.startsWith("Windows", true) -> WINDOWS
+                it.startsWith("Mac", true) || it.equals("Darwin", true) -> MACOS
+                else -> UNIX
+            }
+        }
+    }
+}
+
+/** Do not trim real path components, translate POSIX backslashes, or reject UNC by spelling. */
+internal fun goAbsoluteHostPath(value: String?): Path? = runCatching {
+    value?.takeIf { it.isNotEmpty() }?.let(Path::of)?.takeIf(Path::isAbsolute)
+}.getOrNull()
+
+internal fun goHostPathEntries(value: String?, host: GoHost = GoHost.current()): List<Path> =
+    value.orEmpty().split(host.pathSeparator).mapNotNull {
+        goAbsoluteHostPath(if (host == GoHost.WINDOWS) it.removeSurrounding("\"") else it)
+    }
+
+internal fun goEnvironmentKeyValid(key: String): Boolean = key.isNotEmpty() && '=' !in key && '\u0000' !in key
+
+internal fun validateGoEnvironment(overrides: Map<String, String?>, host: GoHost) {
+    require(overrides.keys.all(::goEnvironmentKeyValid)) { "Invalid environment variable name" }
+    require(overrides.values.none { it?.contains('\u0000') == true }) { "Invalid environment value" }
+    require(overrides.keys.map(host::key).distinct().size == overrides.size) { "Duplicate host environment key" }
+}
+
+/** GOENV lookup is for tool configuration, never a source of SDK candidates.
+ * Return the location spelling; only the real host converts it to a Path. */
+internal fun goEnvFileLocation(host: GoHost, env: (String) -> String?): String? {
+    val explicit = env("GOENV")
+    if (explicit == "off") return null
+    if (!explicit.isNullOrEmpty()) return explicit
+    val home = env("HOME")
+    val root = when (host) {
+        GoHost.WINDOWS -> env("APPDATA")?.takeIf(String::isNotEmpty)
+        GoHost.MACOS -> home?.takeIf(String::isNotEmpty)?.let { "$it/Library/Application Support" }
+        GoHost.UNIX -> env("XDG_CONFIG_HOME")?.takeIf(String::isNotEmpty)
+            ?: home?.takeIf(String::isNotEmpty)?.let { "$it/.config" }
+    }
+    return root?.let { "$it/go/env" }
+}
+
+internal fun goUsableExecutable(path: Path?): Boolean = path != null && Files.isRegularFile(path) && Files.isExecutable(path)
+
+/** Candidate enumeration is filesystem-only. Actual execution validation belongs to a
+ * cancellable background operation, not a settings getter or native SDK home validator. */
+internal fun goSdkLaunchers(inherited: Map<String, String>, host: GoHost = GoHost.current()): List<Path> {
+    val env = inherited.entries.associate { host.key(it.key) to it.value }
+    val dirs = goHostPathEntries(env[host.key("PATH")], host) +
+        listOfNotNull(goAbsoluteHostPath(env[host.key("GOROOT")])?.resolve("bin"))
+    val result = mutableListOf<Path>()
+    for (dir in dirs) {
+        val candidate = dir.resolve("go${host.executableSuffix}")
+        if (goUsableExecutable(candidate) && result.none { existing ->
+                existing == candidate || runCatching { Files.isSameFile(existing, candidate) }.getOrDefault(false)
+            }) result.add(candidate)
+    }
+    return result
+}
+
+/** Native descriptor spelling, not a basename, lowercased string or physical realpath.
+ * Native IDE alias/case equivalence still requires target-platform verification. */
+internal fun goLocalProjectIdentity(descriptor: String?): String? = goLocalProjectIdentityPath(goAbsoluteHostPath(descriptor))
+
+internal fun goLocalProjectIdentityPath(path: Path?): String? = runCatching {
+    if (path == null || !path.isAbsolute) return null
+    // Path.toUri() can inspect the filesystem to append a directory slash.
+    // The descriptor spelling comes from the platform; avoid filesystem I/O here.
+    path.fileSystem.provider().scheme + ":" + path.normalize().toString()
+}.getOrNull()
+
+/** Native Set editor plus explicit Unset rows. Absent keys inherit. */
+internal fun goEnvironmentEdits(values: Map<String, String>, unset: Collection<String>, host: GoHost,
+                                accepts: (String) -> Boolean): Map<String, String?> {
+    val result = linkedMapOf<String, String?>()
+    for ((key, value) in values.entries.map { it.key to it.value } + unset.map { it to null }) {
+        require(goEnvironmentKeyValid(key) && accepts(key)) { "Invalid variable or variable owned by another page" }
+        require(result.keys.none { host.key(it) == host.key(key) }) { "Duplicate environment key" }
+        result[key] = value
+    }
+    validateGoEnvironment(result, host)
+    return result
+}

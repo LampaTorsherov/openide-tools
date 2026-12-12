@@ -59,7 +59,6 @@ class GoEditorDecorations : EditorFactoryListener {
             return editor.getUserData(stateKey) ?: State(editor).also { state ->
                 Disposer.register(ApplicationManager.getApplication().getService(GoDecorationLifetime::class.java), state)
                 editor.putUserData(stateKey, state)
-                try { GoEditorColors.install(editor) } catch (e: ProcessCanceledException) { throw e } catch (e: Exception) { log.warn("Cannot apply Go editor color defaults", e) }
                 state.changed(true)
             }
         }
@@ -258,7 +257,7 @@ class GoEditorDecorations : EditorFactoryListener {
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 } catch (e: Exception) {
-                    log.warn("Go Code Vision request failed", e)
+                    log.warn("Go Code Vision request failed (${e.javaClass.simpleName})")
                 } finally {
                     if (acquired) permits.release()
                     ApplicationManager.getApplication().invokeLater {

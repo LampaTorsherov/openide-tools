@@ -20,17 +20,15 @@ internal object LocalToolProbe {
     private data class Tool(val path: Path?, val source: String)
     private data class Result(val exit: Int?, val output: String)
 
-    private fun path(value: String?): Path? = try {
-        value?.takeIf { it.isNotBlank() && !it.startsWith("\\\\") && !it.startsWith("//") }
-            ?.let(Path::of)?.takeIf { it.isAbsolute }?.normalize()
-    } catch (_: Exception) { null }
+    private fun path(value: String?) = goAbsoluteHostPath(value)
     private fun usable(p: Path?): Boolean = p != null && Files.isRegularFile(p) && Files.isExecutable(p)
     private fun discover(name: String, explicit: String?, extra: List<Path>): Tool {
         if (!explicit.isNullOrBlank()) {
             val p = path(explicit)
             return Tool(p?.takeIf(::usable), "manual override${if (usable(p)) "" else " invalid"}")
         }
-        val dirs = System.getenv("PATH").orEmpty().split(java.io.File.pathSeparator).mapNotNull { path(it.trim('"')) }
+        val parent = GoToolchain.parentEnvironment().entries.associate { GoHost.current().key(it.key) to it.value }
+        val dirs = goHostPathEntries(parent["PATH"])
         val found = (dirs + extra).distinct().firstNotNullOfOrNull { dir -> dir.resolve(name + suffix).takeIf(::usable) }
         return Tool(found, if (found != null) "PATH or known tool directory" else "not found")
     }
@@ -43,7 +41,9 @@ internal object LocalToolProbe {
     private fun command(exe: Path, args: List<String>, dir: Path, indicator: ProgressIndicator, timeoutSeconds: Long = 15): Result {
         val output = Files.createTempFile(dir, "tool-", ".txt")
         val process = ProcessBuilder(listOf(exe.toString()) + args).directory(dir.toFile())
-            .redirectErrorStream(true).redirectOutput(output.toFile()).start()
+            .redirectErrorStream(true).redirectOutput(output.toFile()).apply {
+                environment().clear(); environment().putAll(GoToolchain.parentEnvironment())
+            }.start()
         try {
             process.outputStream.close()
             val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
@@ -58,19 +58,18 @@ internal object LocalToolProbe {
     fun run(indicator: ProgressIndicator): String = buildString {
         val dir = Files.createTempDirectory("openide-go-probe-")
         try {
-            val goDirs = listOfNotNull(path(System.getenv("GOROOT"))?.resolve("bin"),
-                path(System.getenv("ProgramFiles"))?.resolve("Go/bin"),
-                path(System.getenv("LOCALAPPDATA"))?.resolve("Programs/Go/bin"),
-                path("C:/Go/bin"), path("/usr/local/go/bin"))
-            val go = discover("go", ProbeSettings.get("go"), goDirs)
+            val explicit = ProbeSettings.get("go")
+            val selected = GoToolchain.resolve("go", explicit)?.let(Path::of)
+            val go = Tool(selected, if (explicit.isNotBlank()) "manual override" else if (selected != null) "PATH or GOROOT" else "not found")
             appendLine("Go: ${go.source}")
             val bins = mutableListOf<Path>()
-            path(System.getenv("GOBIN"))?.let(bins::add)
-            System.getenv("GOPATH").orEmpty().split(java.io.File.pathSeparator).mapNotNull { path(it)?.resolve("bin") }.let(bins::addAll)
+            val parent = GoToolchain.parentEnvironment().entries.associate { GoHost.current().key(it.key) to it.value }
+            path(parent["GOBIN"])?.let(bins::add)
+            goHostPathEntries(parent["GOPATH"]).map { it.resolve("bin") }.let(bins::addAll)
             path(System.getProperty("user.home"))?.resolve("go/bin")?.let(bins::add)
             if (go.path != null) {
                 val version = command(go.path, listOf("version"), dir, indicator)
-                appendLine("Go version: ${version.output.lineSequence().firstOrNull { it.startsWith("go version ") } ?: "unavailable"}; exit=${version.exit}")
+                appendLine("Go version response recognized: ${version.output.lineSequence().any { it.startsWith("go version ") }}; exit=${version.exit}")
                 val env = command(go.path, listOf("env", "GOBIN", "GOPATH"), dir, indicator)
                 if (env.exit == 0) {
                     val lines = env.output.lines()
@@ -81,9 +80,9 @@ internal object LocalToolProbe {
             val gopls = discover("gopls", configuredGopls(), bins)
             val dlv = discover("dlv", ProbeSettings.get("dlv"), bins)
             appendLine("gopls: ${gopls.source}")
-            gopls.path?.let { val r = command(it, listOf("version"), dir, indicator); appendLine("gopls version: ${r.output.lineSequence().firstOrNull { line -> line.contains("gopls") }?.take(200) ?: "unavailable"}; exit=${r.exit}") }
+            gopls.path?.let { val r = command(it, listOf("version"), dir, indicator); appendLine("gopls version response recognized: ${r.output.lineSequence().any { line -> line.contains("gopls") }}; exit=${r.exit}") }
             appendLine("Delve: ${dlv.source}")
-            dlv.path?.let { val r = command(it, listOf("version"), dir, indicator); appendLine("Delve version: ${r.output.lineSequence().firstOrNull { line -> line.startsWith("Version:") } ?: "unavailable"}; exit=${r.exit}") }
+            dlv.path?.let { val r = command(it, listOf("version"), dir, indicator); appendLine("Delve version response recognized: ${r.output.lineSequence().any { line -> line.startsWith("Version:") }}; exit=${r.exit}") }
             if (go.path == null) { appendLine("SKIP build/test/DAP: Go missing"); return@buildString }
             // Fixed file-list build/test: no user source, no module graph/dependency download.
             val source = dir.resolve("main.go")
@@ -117,7 +116,9 @@ internal object LocalToolProbe {
     private fun dap(dlv: Path, dir: Path, exe: Path, source: Path, indicator: ProgressIndicator): String = buildString {
         val log = dir.resolve("dap-output.txt")
         val process = ProcessBuilder(dlv.toString(), "dap", "--listen=127.0.0.1:0").directory(dir.toFile())
-            .redirectErrorStream(true).redirectOutput(log.toFile()).start()
+            .redirectErrorStream(true).redirectOutput(log.toFile()).apply {
+                environment().clear(); environment().putAll(GoToolchain.parentEnvironment())
+            }.start()
         try {
             process.outputStream.close()
             val listening = Regex("DAP server listening at: 127\\.0\\.0\\.1:(\\d+)")
@@ -134,7 +135,7 @@ internal object LocalToolProbe {
                 socket.soTimeout = 1000
                 val peer = DapPeer(socket, indicator)
                 val init = peer.request("initialize", mapOf("adapterID" to "go", "linesStartAt1" to true, "columnsStartAt1" to true, "pathFormat" to "path"))
-                appendLine("Initialize: PASS; capabilities=${init.get("body")}")
+                appendLine("Initialize: PASS; capabilities advertised=${init.has("body")}")
                 val launch = peer.send("launch", mapOf("mode" to "exec", "program" to exe.toString(), "cwd" to dir.toString(), "stopOnEntry" to false))
                 peer.awaitEvent("initialized", launch)
                 val bp = peer.request("setBreakpoints", mapOf("source" to mapOf("path" to source.toString()), "breakpoints" to listOf(mapOf("line" to 5))))
@@ -143,7 +144,7 @@ internal object LocalToolProbe {
                 peer.request("configurationDone", emptyMap())
                 peer.response(launch)
                 val stopped = peer.awaitEvent("stopped").getAsJsonObject("body")
-                appendLine("Stopped: ${stopped.get("reason")?.asString}")
+                appendLine("Stopped event received; breakpoint=${stopped.get("reason")?.asString == "breakpoint"}")
                 val tid = stopped.get("threadId").asInt
                 val threads = peer.request("threads", emptyMap()).getAsJsonObject("body").getAsJsonArray("threads")
                 val frames = peer.request("stackTrace", mapOf("threadId" to tid, "levels" to 10)).getAsJsonObject("body").getAsJsonArray("stackFrames")
@@ -152,7 +153,7 @@ internal object LocalToolProbe {
                 val ref = scopes.get(0).asJsonObject.get("variablesReference").asInt
                 val vars = peer.request("variables", mapOf("variablesReference" to ref)).getAsJsonObject("body").getAsJsonArray("variables")
                 val evaluated = peer.request("evaluate", mapOf("expression" to "x", "frameId" to frame, "context" to "watch")).getAsJsonObject("body").get("result").asString
-                appendLine("threads=${threads.size()}; frames=${frames.size()}; scopes=${scopes.size()}; variables=${vars.size()}; x=$evaluated (expected 41)")
+                appendLine("threads=${threads.size()}; frames=${frames.size()}; scopes=${scopes.size()}; variables=${vars.size()}; x equals expected fixture value=${evaluated == "41"}")
                 peer.request("next", mapOf("threadId" to tid)); peer.awaitEvent("stopped")
                 appendLine("Step over: PASS")
                 peer.request("disconnect", mapOf("terminateDebuggee" to true))

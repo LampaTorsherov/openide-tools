@@ -9,14 +9,15 @@ object GoWorkspaceChecks {
     @JvmStatic fun main(args: Array<String>) {
         val temp = Files.createTempDirectory("go-workspace-check-")
         try {
-            val config = resolveGoConfiguration("/sdk/bin/go", GoConfigurationLayer(mapOf("GOPROXY" to "https://proxy.invalid", "DROP" to "x"), "auto"),
+            val sdk = temp.resolve("sdk/bin/go${GoHost.current().executableSuffix}")
+            val config = resolveGoConfiguration(sdk.toString(), GoConfigurationLayer(mapOf("GOPROXY" to "https://proxy.invalid", "DROP" to "x"), "auto"),
                 GoConfigurationLayer(dependencyMode = GoDependencyMode.READONLY, resolutionFlags = listOf("-tags=integration")),
                 GoConfigurationLayer(mapOf("DROP" to null, "EMPTY" to ""), "inherit", GoDependencyMode.VENDOR, buildFlags = listOf("-ldflags=-s")))
             check(config.toolchain == null && config.packageFlags == listOf("-tags=integration", "-mod=vendor"))
             check(config.buildFlags == listOf("-ldflags=-s"))
-            val env = goProcessEnvironment(config, "/sdk/bin/go", mapOf("GOPROXY" to "file:///proxy"), mapOf("PATH" to "/old/bin", "GOTOOLCHAIN" to "local", "DROP" to "parent"), false)
+            val env = goProcessEnvironment(config, sdk.toString(), mapOf("GOPROXY" to "file:///proxy"), mapOf("PATH" to "/old/bin", "GOTOOLCHAIN" to "local", "DROP" to "parent"), false)
             check(env["GOTOOLCHAIN"] == "local" && env["GOPROXY"] == "file:///proxy" && "DROP" !in env && env["EMPTY"] == "")
-            check(env["PATH"] == "/sdk/bin${java.io.File.pathSeparator}/old/bin")
+            check(env["PATH"] == "${sdk.parent}${java.io.File.pathSeparator}/old/bin")
             check(runCatching { GoProjectConfiguration(environment = mapOf("GOTOOLCHAIN" to "auto")) }.isFailure)
             check(runCatching { GoProjectConfiguration(resolutionFlags = listOf("-ldflags=-s")) }.isFailure)
             check(runCatching { resolveGoConfiguration("", GoConfigurationLayer(), GoConfigurationLayer(mapOf("SECRET" to "x")), GoConfigurationLayer()) }.isFailure)
@@ -136,6 +137,8 @@ object GoWorkspaceChecks {
             val workspace = resolve(active)
             check(workspace.status == GoResolutionStatus.RESOLVED) { workspace.contexts.toString() }
             check(workspace.contexts.size == 1 && workspace.contexts[workFile]?.members == setOf(a,b))
+            check(workspace.contexts.getValue(workFile).workspaceUses.map { it.root }.toSet() == setOf(a,b))
+            check(workspace.contexts.getValue(workFile).workspaceUses.all { it.diskPath.isNotEmpty() })
             check(workspace.contexts[workFile]?.dependencies?.single()?.module?.version == "v1.1.0")
             command(project, listOf("work", "vendor"), active)
             val workspaceVendor = resolve(active)

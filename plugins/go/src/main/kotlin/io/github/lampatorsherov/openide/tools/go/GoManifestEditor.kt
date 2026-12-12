@@ -27,6 +27,7 @@ import com.intellij.psi.tree.TokenSet
 object GoManifestLanguage : Language("OpenIDEGoManifest")
 object GoManifestFileType : LanguageFileType(GoManifestLanguage) {
     override fun getName() = "OpenIDE Go Manifest"
+    override fun getDisplayName() = "Go Manifest"
     override fun getDescription() = "Go module, workspace and checksum files"
     override fun getDefaultExtension() = ""
     override fun getIcon() = GoIcons.MODULE

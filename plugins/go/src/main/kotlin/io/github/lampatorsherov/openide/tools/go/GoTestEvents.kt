@@ -3,7 +3,7 @@ package io.github.lampatorsherov.openide.tools.go
 import com.google.gson.JsonParser
 
 /** Translates complete go test -json records to TeamCity service messages; no source heuristics. */
-internal class GoTestEvents(private val emit: (String) -> Unit) {
+internal class GoTestEvents(private val emit: (String) -> Unit, private val benchmarkMode: Boolean = false) {
     private val suites = HashSet<String>()
     private data class Node(val id: String, val label: String)
     private val tests = HashMap<String, Node>()
@@ -71,6 +71,13 @@ internal class GoTestEvents(private val emit: (String) -> Unit) {
                     if (suites.remove(id)) message("testSuiteFinished", "name" to pkg, "nodeId" to id)
                 }
             }
+            return
+        }
+        // Go 1.23 emits run/output for benchmarks but no per-benchmark pass.
+        // Keep measured output and the actual package status; do not invent a
+        // successful terminal event or leave a fictitious running test node.
+        if (benchmarkMode && name.startsWith("Benchmark") && name.getOrNull(9)?.isLowerCase() != true && action in setOf("run", "output")) {
+            if (output.isNotEmpty()) message("message", "text" to output, "status" to "NORMAL")
             return
         }
         when (action) {

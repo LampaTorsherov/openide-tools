@@ -23,3 +23,17 @@ internal fun selectGoDependencyRoots(modules: List<GoListedModule>, cache: Path,
         GoDependencyRoot(label, dir)
     }.distinctBy { it.directory }.sortedBy { it.label }
 }
+
+/** Keep all context-specific identities even when several share a single native root.
+ * Path equality is the provider's identity; callers supply observed physical paths. */
+internal enum class GoSourceKind { CACHE, VENDOR, LOCAL, WORKSPACE, STANDARD }
+internal data class GoProjectionBinding(val context: Path?, val source: GoSourceKind,
+                                        val module: GoListedModule?, val root: GoDependencyRoot, val workspace: Path? = null)
+internal data class GoProjectionIdentity(val bindings: Map<Path, Set<GoProjectionBinding>>) {
+    val physicalRoots: Set<Path> get() = bindings.keys
+    fun samePhysicalRoots(other: GoProjectionIdentity): Boolean = physicalRoots == other.physicalRoots
+    companion object {
+        fun of(bindings: List<GoProjectionBinding>) = GoProjectionIdentity(
+            bindings.groupBy { it.root.directory }.mapValues { (_, entries) -> entries.toSet() })
+    }
+}

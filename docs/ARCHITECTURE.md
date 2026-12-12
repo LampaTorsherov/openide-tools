@@ -46,3 +46,63 @@ The Go descriptor uses the pinned platform's internal Lsp4jServerWrapperCreator 
 ### Workspace stabilization (dev.36.1.1)
 
 Configuration remains distinct from observed state. In addition to physical routing and workspace roots, each LSP descriptor captures the semantic resolution state: member set, toolchain, active vendor mode, resolved dependencies and package paths, availability and effective environment. Compare only published changes, not progress or diagnostic wording. Reconcile through the existing native restart path on a changed session input, including recovery from a failed graph with identical routing roots. The original single-flight resolver owns publication and cancellation. Vendor root creation/copy and old/new rename/move paths use the existing VFS debounce. Synthetic library projection includes vendored dependencies inside content without new persistent module roots or custom indexes; exact native indexing/Reader Mode behavior is a runtime gate. Stage timings contain only numeric durations and fixed command categories; errors expose allowlisted facts, not raw stderr or environment.
+
+
+## dev.36.2 Foundation checkpoint
+
+`GoHostEnvironment` owns host path spelling, environment-key comparison, bounded SDK candidate sources and GOENV location. `GoSdkHome` separates filesystem shape from actual local `go version` validation. The validation-only environment prevents implicit toolchain download and does not change ordinary command policy. `GoProjectConfiguration`/`GoConfigurationLayer` remain persisted intent; `GoProjectCoreDraft` and `GoConfigurationDiff` stage existing project Settings changes separately from observations. `GoCommandIntent` selects flags for current consumers without yet representing the complete context/cwd/argv plan. `GoProjectionBinding` retains context/module/source associations before native root deduplication; `GoQueryDiagnostic` records typed process failure occurrences while preserving current safe display. These are incremental contracts, not completion of W16/W20. Native environment/provider identity, transactional staging, observation subscription and lifecycle coordination remain open; see STATUS.
+
+### dev.36.2 lifecycle candidate
+
+`GoLifecycleCoordinator` (project service, EDT state) is the sole product caller of native start/stop. Native editor callbacks are demand signals, never retained starters. SDK attachment, configuration diffs, terminal sync observations and content/trust changes reconcile the same immutable session intent; pooled discovery results are generation-checked. `GoLifecycleState` owns desired/pending/applied intent. Native manager still owns client/process/document lifetime and native manual controls; `clientAdded` acknowledges actual descriptor registration, not server initialization. Explicit existing-client SDK replacement waits for attachment and first terminal resolver observation when automatic sync is enabled; first demand starts with known local roots. The manager has no cancellable start receipt; silent drop/dedup and manual-control races need exact native acceptance. No polling or fabricated events.
+
+Actual workspace contexts select initialize folders; routing additionally includes base, current editable and projected roots, collapsing contained coverage. `GoLibrarySynchronizer` retains separate settled vs in-flight observation, and owns resolution task cancellation, not LSP processes. Physical library diff emits native roots change; presentation-only redraws ProjectView; session intent excludes labels/build-only flags. Exact IDE behavior, initial/SDK start counts, external-only editor demand, trust and provider identity are pending.
+
+### dev.36.2 Project UX checkpoint
+
+`GoNewProjectPolicy` builds a write-free creation plan, consumed by the existing optional Java wizard/builder. `GoProjectDraftFields` is shared with `GoProjectConfigurable`; the latter presents one baseline/draft and observes the existing synchronizer on EDT. Observations cannot overwrite the draft. Explicit Refresh reads saved settings. `GoSdkRegistryEditor` stages table changes and preflights open project references, then attempts compensating rollback if core Apply fails; this is not an ACID cross-store commit. The builder attempts cleanup of only newly created, unchanged VFS files on failure; platform metadata is outside its ownership. `GoNewManifestAction` creates one manifest in the chosen directory without changing workspace membership. Existing lifecycle owner stays responsible for LSP reconciliation. Editable native roots, manifest mutations beyond creation, identity/provenance and complete typed controls remain future work under approved W15/W16.
+
+
+### dev.36.2 Execution checkpoint
+
+`GoExecutionPlan` is the pure target/flag/artifact/phase contract; `GoNativeInvocationPlan` binds it to the existing Go invocation and JetBrains command line. The RunManager owns run configs/console/ordinary before tasks. `GoNativeExecution` owns one launch lifecycle with a worker, native active child, stop gate, and fresh artifact. A normal Build first validates effective GOFLAGS, then compiles and only starts a successfully produced runnable artifact. Runtime env/cwd/argv do not alter project intent. Tool runs the explicitly entered Go command; known mutation completion requests the existing synchronizer, not LSP restart. Test retains native JSON + SM; benchmark output without individual terminal events stays package-level output. Explicit output is a fresh single file staged in an owned temp directory in its parent; existing output and concurrent same-path ownership are rejected. No broad deletion or implicit overwrite. Exact native race and platform behavior remains a gate.
+
+Run editor drafts hold immutable local state; `GoRunLocalListener` commits on RunManager publication, not `writeExternal`. Non-secret UUID/revision and owner bind local data; share opt-in controls text intent. `onConfigurationCopied` creates a new logical identity while ordinary clone retains draft identity. `GoBeforeRunTaskProvider` references a Go Tool by ID with optional inherited parent compile environment/context and a native cancellable progress gate. No hidden compilation task or automatic install; output integration, local identity/deletion and cross-store/native lifecycle gaps remain open.
+
+
+### Visual Integration checkpoint: presentation and diagnostics
+
+`GoPresentation` is a pure presentation adapter: input physical targets and context anchors -> row labels/details/filter text, never the inverse. The existing native chooser receives `TargetRow` carrying the original target; session and document stamps remain the navigation gate. Native provider path spelling retained for location, control/bidi and POSIX backslash escaped for display. Windows file URI decoding recognizes share syntax, not arbitrary POSIX URI authorities. No new semantic authority. `GoProjectionBinding` keeps context and workspace identities, module/source/physical root; `GoLibraryPresentation` groups by physical identity. VFS dedup retains the union of bindings. Native SyntheticLibrary and `ProjectView.refresh()` remain publication owner; compare physical membership independently of labels/bindings.
+
+`GoDiagnosticCollector` keys typed command-cause observations by context, code and safe parameters. Unknown/unqualified facts keep member/operation/exit identity. Budgets: 256 groups, 1024 retained command-cause occurrences, omitted count, first two groups/500 characters in summary. Stderr sample is bounded and explicitly incomplete when truncated; no raw output or arbitrary extracted package names in automatic report. Existing synchronizer is sole publication owner, current notification has structural repeat/expiry policy; detail and settings actions read current observations, do not launch a new query. No automated fixes.
+
+R27 disposition (implementation scope, not runtime acceptance):
+
+| Surface | Disposition |
+|---|---|
+| New project wizard and module type | W15 three modes preserved; Go project icon; native callbacks unchanged |
+| Global settings / Project Structure | W16 shared draft preserved; Go settings/SDKs, normal Configure gopls separated from engineering menu; observed dependency details expanded |
+| New file/test/module/workspace actions and templates | Native chooser and actions retained, role icons; Go template display names; no new associations |
+| Tree, nesting, tabs, Recent Files | Existing manifest nesting, file icon provider guarded by observed actual type, native precedence not tested |
+| SDKs and libraries | SDK icon and registry renderer; native provider and ItemPresentation, grouped logical bindings, physical roots separate |
+| Run configurations, Before launch, hammer/toolbar | W18 types and native execution unchanged, semantic config icons; native Compile hammer/Run/Stop preserved, no new gutter run actions |
+| Code Vision, relations and navigation | Existing one-owner/same-session gopls queries, collection-wide chooser presentation; native gutter icons remain |
+| Inlay hints | Native support and successful-null adapter unchanged |
+| Colors, hover, completion | Native Go-specific scheme keys/resources, semantic-only preview; existing Ctrl-hover/native LSP hover/completion unchanged |
+| Formatting, imports, Undo, diagnostics/quick fixes | Existing native LSP and opt-in unused-import path unchanged |
+| Manifest code lenses/commands | Existing gopls commands and network/trust policy unchanged |
+| Build/test console and test tree | Native Run console/SM, W18 preserved |
+| LSP widget, help/dialogs | Existing widget, normal configure path; native installation help with copy only, Go/gopls not Delve |
+| Progress/errors/engineering diagnostics | Existing tasks; typed resolution observations and owned notification, engineering actions segregated; remaining explicit report audit open |
+| Reader mode, Java action delegation, unrelated platform UI | No changes; existing native policy and Java guards preserved |
+
+No new runtime dependency, no probe base or research action introduced. The actual native UI acceptance remains a separate gate.
+
+### dev.36.2 integration additions
+
+Delve is optional configured intent at application/project/run layers, not a component of LSP identity or an automatic install action. Its explicit local version check is separate from debugger integration. Project-local identity v2 uses the native project descriptor plus host filesystem URI; alias/case equivalence remains a target gate. Project Structure content roots use native staged root models; explicit workspace operations run Go against a private copy and publish guarded native file edits. Native store commits are not ACID. Execution output directory mode retains Go-produced filenames in a unique staging area and publishes only absent destinations, reporting partial publication without deleting user artifacts.
+
+
+### dev.36.2 implementation follow-up
+
+`GoToolchain` obtains native GUI parent environment off EDT and validates SDK launchers before automatic selection; `GoInvocation.command` produces one command record consumed by resolution and native execution. Input provenance is separate from effective Go observations; it is not guessed from value equality. Application defaults, project draft and run override retain separate owners. Local project identity uses bound local VFS plus provider path, not arbitrary path rewriting. Root models are staged before writes; native stores are not ACID. `GoLifecycleCoordinator` consumes native project editor events and real vendor structural changes; no new polling/semantic engine. `GoRunLocalListener` guards delayed deletion by active ID and exact persisted revision; Before launch uses an ordinary native console. Dependencies use bounded pages over the existing observation rather than silently dropping later rows.

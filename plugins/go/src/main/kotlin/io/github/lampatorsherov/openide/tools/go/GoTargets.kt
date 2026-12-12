@@ -70,12 +70,12 @@ internal class GoTargetResolver(private val client: LspClient) {
 }
 
 /** Pooled callers only. Resolve against the editor's VirtualFile, not two
- * serialized URI strings. Local drive/POSIX files only, no authority rewriting. */
+ * serialized URI strings. Local provider paths including Windows UNC, no POSIX authority rewriting. */
 internal fun goUriNamesFile(client: LspClient, uri: String?, file: VirtualFile): Boolean {
     if (uri == null || !file.isValid || !file.isInLocalFileSystem || file.isDirectory) return false
     val windows = SystemInfo.isWindows
     val log = Logger.getInstance("openide.go.lsp.paths")
-    val target = goLocalTargetPath(uri, windows) ?: run {
+    if (goLocalTargetPath(uri, windows) == null) {
         log.debug("Go local identity: rejected non-local or malformed document URI")
         return false
     }
@@ -84,8 +84,7 @@ internal fun goUriNamesFile(client: LspClient, uri: String?, file: VirtualFile):
         val resolved = client.descriptor.findFileByUri(uri)
         resolved == file || runCatching { Files.isSameFile(Path.of(left), Path.of(right)) }.getOrDefault(false)
     }
-    // Explicit, separate opt-in category. Local paths only, no content or credentials.
-    if (log.isDebugEnabled) log.debug("Go local identity: same=$same uri=$uri decoded=$target editor=$actual")
+    if (log.isDebugEnabled) log.debug("Go local identity: same=$same")
     return same
 }
 

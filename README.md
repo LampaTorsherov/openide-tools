@@ -1,8 +1,8 @@
 # OpenIDE Tools
 
-Two independently installable plugins for open-source OpenIDE: Go Tools and Remote Tools. Go Tools targets a GoLand-like native editor, project and execution experience using gopls, the Go toolchain and Delve. Remote Tools targets real Linux projects through SSH and, subsequently, WSL.
+Two independently installable plugins for open-source OpenIDE: Go Tools and Remote Tools. Go Tools targets a GoLand-like native editor, project and execution experience using gopls and the Go toolchain. GUI debugging with Delve is not implemented. Remote Tools targets real Linux projects through SSH and, subsequently, WSL.
 
-**Status: Go Tools 0.2.0-dev.36.1.1 is the workspace core stabilization candidate. Dev.36.1 compiled on CI and passed initial Windows acceptance with vendor synchronization and error reporting defects. The stabilization patch must pass exact SDK CI and targeted runtime acceptance. Project Structure, wizard and icon revision remain dev.36.2.** Target: OpenIDE 2026.3, IC-263.7307.200.5. Network-neutral: Go toolchain networking and user proxy configuration are preserved.
+**Status: Go Tools 0.2.0-dev.36.2 is an integration source candidate, not an accepted release.** It contains the cumulative I–VI work: project structure/wizard, lifecycle, execution and visual integration. Exact SDK CI and runtime acceptance are pending; remaining source gaps are recorded in STATUS. Delve stays optional and configurable, but GUI debugging is planned for later releases. Target: OpenIDE 2026.3, IC-263.7307.200.5. Network-neutral: Go toolchain networking and user proxy configuration are preserved.
 
 Read [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [API audit](docs/API_AUDIT.md), [status](docs/STATUS.md) and [acceptance](docs/SMOKE_TEST.md). Development instructions: [AGENTS.md](AGENTS.md).
 
@@ -22,7 +22,7 @@ See [product acceptance](docs/SMOKE_TEST.md#go-020-dev1-feature-candidate), [sta
 
 ## Go 0.2.0-dev.15 — libraries and manifests
 
-GOROOT sources are SDK roots. Use **Tools > Refresh Go External Libraries** to resolve downloaded dependencies using the configured Go toolchain; this explicit command may contact the configured proxy. Native Project View file nesting pairs `go.mod`/`go.sum` and `go.work`/`go.work.sum`. Configure colors under Editor > Color Scheme > Go and Go Modules and Workspaces. User feedback confirms the general dependency workflow and visible manifest highlighting; Ctrl-hover and diagnostic ranges remain open. See the [parity audit](docs/STATUS.md#go-020-dev15-acceptance-and-goland-20263-parity-audit) and targeted acceptance in SMOKE_TEST. Delve and GUI debugger changes are excluded.
+GOROOT sources are SDK roots. Use **Tools > Refresh Go External Libraries** to resolve downloaded dependencies using the configured Go toolchain; this explicit command may contact the configured proxy. Native Project View file nesting pairs `go.mod`/`go.sum` and `go.work`/`go.work.sum`. Configure colors under Editor > Color Scheme > Go (semantic tokens) and Go Modules and Workspaces. User feedback confirms the general dependency workflow and visible manifest highlighting; Ctrl-hover and diagnostic ranges remain open. See the [parity audit](docs/STATUS.md#go-020-dev15-acceptance-and-goland-20263-parity-audit) and targeted acceptance in SMOKE_TEST. Delve and GUI debugger changes are excluded.
 
 
 ## Go 0.2.0-dev.16 — project synchronization and SDK selection

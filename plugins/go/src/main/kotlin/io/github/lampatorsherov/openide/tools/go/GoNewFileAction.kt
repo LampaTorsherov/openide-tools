@@ -21,9 +21,9 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 
-private const val EMPTY_TEMPLATE = "OpenIDE Go Empty"
-private const val APPLICATION_TEMPLATE = "OpenIDE Go Application"
-private const val TEST_TEMPLATE = "OpenIDE Go Test"
+private const val EMPTY_TEMPLATE = "Go Empty"
+private const val APPLICATION_TEMPLATE = "Go Application"
+private const val TEST_TEMPLATE = "Go Test"
 
 /** Native New File dialog and bundled templates; only local writable
  * project directories. Package hint discovery is bounded and off the EDT. */
@@ -80,10 +80,10 @@ open class GoNewFileAction(private val test: Boolean = false) : DumbAwareAction(
                         override fun canClose(inputString: String) = checkInput(inputString)
                         override fun getErrorText(inputString: String): String? = if (checkInput(inputString)) null else "Enter a valid Go file name"
                     })
-                if (test) builder.addKind("Empty test file", GoIcons.TEST, TEST_TEMPLATE)
+                if (test) builder.addKind("Empty test file", GoIcons.TEST_FILE, TEST_TEMPLATE)
                 else {
-                    builder.addKind("Empty file", GoIcons.TOOL, EMPTY_TEMPLATE)
-                    builder.addKind("Simple application", GoIcons.BUILD, APPLICATION_TEMPLATE)
+                    builder.addKind("Empty file", GoIcons.FILE, EMPTY_TEMPLATE)
+                    builder.addKind("Simple application", GoIcons.FILE, APPLICATION_TEMPLATE)
                 }
                 builder.show("Cannot create Go file", if (test) TEST_TEMPLATE else EMPTY_TEMPLATE,
                     object : CreateFileFromTemplateDialog.FileCreator<PsiFile> {

@@ -66,6 +66,7 @@ internal object GoVisionQueries {
     data class Target(val uri: String, val line: Int, val column: Int, val source: GoTargetSource? = null) {
         override fun toString() = "${source?.file?.name ?: uri.substringAfterLast('/')}:${line + 1}:${column + 1}"
     }
+    private data class TargetRow(val target: Target, val display: GoTargetPresentation)
     data class Hit(val offset: Int, val line: Int, val forward: Boolean, val targets: List<Target>)
     data class Result(val view: GoCodeVision.View, val client: LspClient?, val hits: List<Hit>,
                       val remaining: List<Declaration> = emptyList())
@@ -76,8 +77,32 @@ internal object GoVisionQueries {
         if (!current() || !goSessionCurrent(project, client) || targets.any { it.source?.current() != true }) {
             goTargetsOutdated(project, editor); return
         }
-        val popup = JBPopupFactory.getInstance().createPopupChooserBuilder(targets).setTitle(title)
-            .setItemChosenCallback { target -> goNavigateTarget(project, editor, client, target, current) }.createPopup()
+        val anchors = com.intellij.openapi.application.ReadAction.compute<List<GoPresentationAnchor>, RuntimeException> {
+            val base = project.basePath?.let(::goAbsoluteHostPath)
+            val content = com.intellij.openapi.roots.ProjectRootManager.getInstance(project).contentRoots
+                .mapNotNull { root -> runCatching { root.toNioPath() }.getOrNull() }
+            val internal = content.map { root -> GoPresentationAnchor(root,
+                if (base == root) "" else if (base != null && root.startsWith(base)) base.relativize(root).joinToString("/")
+                else root.fileName?.toString().orEmpty(), false) }
+            val external = project.getServiceIfCreated(GoLibraryProjection::class.java)?.libraries.orEmpty().mapNotNull { library ->
+                runCatching { GoPresentationAnchor(library.root.toNioPath(), library.presentation.label, true) }.getOrNull()
+            }
+            internal + external
+        }
+        val inputs = targets.map { target -> GoTargetPresentationInput(target.source?.url ?: target.uri,
+            runCatching { target.source?.file?.toNioPath() }.getOrNull(), target.line, target.column) }
+        val rows = targets.zip(goTargetPresentations(inputs, anchors)) { target, display -> TargetRow(target, display) }
+        val popup = JBPopupFactory.getInstance().createPopupChooserBuilder(rows).setTitle(title)
+            .setRenderer(object : com.intellij.ui.ColoredListCellRenderer<TargetRow>() {
+                override fun customizeCellRenderer(list: javax.swing.JList<out TargetRow>, value: TargetRow?, index: Int, selected: Boolean, hasFocus: Boolean) {
+                    if (value == null) return
+                    icon = if (value.target.source?.file?.name?.endsWith("_test.go") == true) GoIcons.TEST_FILE else GoIcons.FILE
+                    append(value.display.label, com.intellij.ui.SimpleTextAttributes.REGULAR_ATTRIBUTES)
+                    append("  —  ${value.display.detail}", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                }
+            })
+            .setNamerForFiltering { it.display.filter }
+            .setItemChosenCallback { row -> goNavigateTarget(project, editor, client, row.target, current) }.createPopup()
         if (mouse != null) popup.show(RelativePoint(mouse))
         else popup.show(RelativePoint(editor.contentComponent, editor.offsetToXY(offset.coerceIn(0, editor.document.textLength))))
     }

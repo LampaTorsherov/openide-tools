@@ -1,0 +1,38 @@
+<list>
+    <option name="OPENIDE_GO_NUMBER">
+        <value>
+            <option name="FOREGROUND" value="1750EB"/>
+            <option name="FONT_TYPE" value="0"/>
+        </value>
+    </option>
+    <option name="OPENIDE_GO_BUILTIN_TYPE">
+        <value>
+            <option name="FOREGROUND" value="0033B3"/>
+            <option name="FONT_TYPE" value="0"/>
+        </value>
+    </option>
+    <option name="OPENIDE_GO_BUILTIN_FUNCTION">
+        <value>
+            <option name="FOREGROUND" value="0033B3"/>
+            <option name="FONT_TYPE" value="0"/>
+        </value>
+    </option>
+    <option name="OPENIDE_GO_PREDECLARED_CONSTANT">
+        <value>
+            <option name="FOREGROUND" value="0033B3"/>
+            <option name="FONT_TYPE" value="0"/>
+        </value>
+    </option>
+    <option name="OPENIDE_GO_VARIABLE">
+        <value>
+            <option name="FOREGROUND" value="080808"/>
+            <option name="FONT_TYPE" value="0"/>
+        </value>
+    </option>
+    <option name="OPENIDE_GO_CONSTANT">
+        <value>
+            <option name="FOREGROUND" value="871094"/>
+            <option name="FONT_TYPE" value="0"/>
+        </value>
+    </option>
+</list>

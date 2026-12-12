@@ -72,3 +72,7 @@ Usages and implementation counts must be separately configurable in native Inlay
 
 
 Pre-release compatibility decision: user explicitly permits breaking persisted configuration, settings, IDs and internal API compatibility before production adoption. No migration obligation for experimental dev builds; document any required reset. Accepted functional behavior must not regress. This does not relax the exact SDK target or offline/security constraints.
+
+### dev.36.2 integration clarification (user decision)
+
+Optional Delve remains configured in application/project/wizard/run structures and can be manually selected, detected and explicitly checked. Missing/unusable Delve never blocks ordinary Run or LSP. Installation help suggests the user-run command; no auto-install. Debug/XDebugger implementation remains later scope; future Debug availability depends on usable Delve. Integration candidate is not accepted until W21 gate is met.

@@ -1,6 +1,8 @@
 package io.github.lampatorsherov.openide.tools.go
 
 import com.intellij.navigation.ItemPresentation
+import com.intellij.ide.projectView.ProjectView
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.project.Project
@@ -14,12 +16,18 @@ import com.intellij.openapi.vfs.VirtualFile
 import javax.swing.Icon
 
 /** An in-memory project projection, not persisted module entries containing machine-specific cache paths. */
-internal data class GoSyntheticLibrary(val label: String, val root: VirtualFile, val standard: Boolean) :
+internal data class GoSyntheticLibrary(val presentation: GoLibraryPresentation, val root: VirtualFile) :
     SyntheticLibrary(root.url, null), ItemPresentation {
     override fun getSourceRoots(): Collection<VirtualFile> = listOf(root)
-    override fun getPresentableText(): String = label
-    override fun getLocationString(): String? = null
-    override fun getIcon(unused: Boolean): Icon = GoIcons.MODULE
+    override fun getPresentableText(): String = presentation.label
+    override fun getLocationString(): String = goDisplayNativePath(presentation.root.directory)
+    override fun getIcon(unused: Boolean): Icon = when (presentation.source) {
+        GoSourceKind.STANDARD -> GoIcons.SDK
+        GoSourceKind.WORKSPACE -> GoIcons.WORK
+        GoSourceKind.VENDOR -> GoIcons.VENDOR
+        GoSourceKind.LOCAL -> GoIcons.LOCAL
+        GoSourceKind.CACHE -> GoIcons.DEPENDENCY
+    }
 }
 
 @Service(Service.Level.PROJECT)
@@ -28,20 +36,33 @@ internal class GoLibraryProjection(private val project: Project) {
         private set
 
     /** EDT/write access; all actual filesystem discovery/refresh happened before publication. */
-    fun publish(roots: List<GoDependencyRoot>): Boolean {
+    fun publish(roots: List<GoLibraryPresentation>): Boolean {
         val content = ModuleManager.getInstance(project).modules.flatMap { ModuleRootManager.getInstance(it).contentRoots.toList() }
-        val next = roots.mapNotNull { root ->
+        val next = roots.mapNotNull { presentation ->
+            val root = presentation.root
             val file = LocalFileSystem.getInstance().findFileByNioFile(root.directory)?.takeIf { it.isValid && it.isDirectory } ?: return@mapNotNull null
             // Vendor has a dependency identity even when its physical source already belongs to project content.
             // Reuse the same VirtualFile roots and native index; do not generate copies or module entries.
             if (content.any { VfsUtilCore.isAncestor(file, it, false) ||
                     !root.vendored && VfsUtilCore.isAncestor(it, file, false) }) return@mapNotNull null
-            GoSyntheticLibrary(root.label, file, root.standard)
-        }.distinctBy { it.root.url }
+            GoSyntheticLibrary(presentation, file)
+        }.groupBy { it.root.url }.values.map { aliases ->
+            val primary = aliases.first()
+            if (aliases.size == 1) primary else primary.copy(presentation = primary.presentation.copy(
+                bindings = aliases.flatMap { it.presentation.bindings }.toSet()))
+        }
         val old = libraries
-        if (old == next) return false
+        val change = goProjectionChange(old.associate { it.root to it.presentation },
+            next.associate { it.root to it.presentation })
+        if (change == GoProjectionChange.NONE) return false
         libraries = next
-        // The single logical Go project projection changed. Publish the entire root diff once.
+        if (change == GoProjectionChange.PRESENTATION) {
+            // No indexing event for a label/order change. Redraw after the write action.
+            ApplicationManager.getApplication().invokeLater {
+                if (!project.isDisposed) ProjectView.getInstance(project).refresh()
+            }
+            return false
+        }
         AdditionalLibraryRootsListener.fireAdditionalLibraryChanged(project, "Go External Libraries",
             old.map { it.root }, next.map { it.root }, "Go Tools project resolution")
         return true

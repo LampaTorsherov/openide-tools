@@ -1,0 +1,177 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import com.intellij.openapi.application.WriteAction
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.fileChooser.FileChooser
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
+import com.intellij.openapi.module.ModuleManager
+import com.intellij.openapi.options.ConfigurationException
+import com.intellij.openapi.progress.ProgressManager
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.project.ProjectManager
+import com.intellij.openapi.projectRoots.ProjectJdkTable
+import com.intellij.openapi.projectRoots.Sdk
+import com.intellij.openapi.projectRoots.SdkType
+import com.intellij.openapi.roots.ModuleRootManager
+import com.intellij.openapi.roots.ProjectRootManager
+import com.intellij.openapi.ui.Messages
+import com.intellij.ui.components.JBList
+import com.intellij.ui.components.JBScrollPane
+import com.intellij.ui.components.JBLabel
+import com.intellij.util.ui.JBUI
+import java.awt.BorderLayout
+import java.awt.FlowLayout
+import java.nio.file.Path
+import javax.swing.*
+
+/** A narrow Go-only delta, never a clone or apply of the global SDK model. */
+internal class GoSdkRegistryEditor(private val project: Project, private val selection: GoSdkSelection) : JPanel(BorderLayout()) {
+    private data class Entry(val sdk: Sdk?, val name: String, val home: String, val version: String?) {
+        override fun toString() = "$name — $home" + if (sdk == null) " (pending Add)" else ""
+    }
+    private val table get() = ProjectJdkTable.getInstance(project)
+    private fun current() = table.allJdks.filter { it.sdkType is GoSdkType }.map { Entry(it, it.name, it.homePath.orEmpty(), it.versionString) }
+    private var baseline = emptyList<Entry>()
+    private val entries = DefaultListModel<Entry>()
+    private val list = JBList(entries)
+    init {
+        list.cellRenderer = object : com.intellij.ui.ColoredListCellRenderer<Entry>() {
+            override fun customizeCellRenderer(list: JList<out Entry>, value: Entry?, index: Int, selected: Boolean, hasFocus: Boolean) {
+                if (value == null) return
+                icon = GoIcons.SDK
+                append(goDisplayText(value.name), com.intellij.ui.SimpleTextAttributes.REGULAR_ATTRIBUTES)
+                append(" — ${goDisplayText(value.home)}", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                if (value.sdk == null) append(" (pending Add)", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
+            }
+        }
+        add(JBScrollPane(list).apply { preferredSize = JBUI.size(500, 140) }, BorderLayout.CENTER)
+        add(JBLabel("Changes are staged until Apply. Removing a registration never deletes files."), BorderLayout.NORTH)
+        add(JPanel(FlowLayout(FlowLayout.LEFT)).apply {
+            add(JButton("+").apply { addActionListener { addSdk() } })
+            add(JButton("−").apply { addActionListener {
+                list.selectedIndices.sortedDescending().forEach { entries.remove(it) }
+            } })
+            add(JButton("Use selected").apply { addActionListener {
+                list.selectedValue?.let { entry ->
+                    goAbsoluteHostPath(entry.home)?.resolve("bin/go${GoHost.current().executableSuffix}")?.let { selection.selection = it.toString() }
+                }
+            } })
+        }, BorderLayout.SOUTH)
+    }
+    private fun draft() = (0 until entries.size()).map(entries::getElementAt)
+    fun reset() { baseline = current(); entries.clear(); baseline.forEach(entries::addElement) }
+    fun isModified() = draft() != baseline
+    private fun addSdk() {
+        val file = FileChooser.chooseFile(FileChooserDescriptorFactory.createSingleLocalFileDescriptor().withTitle("Choose Go executable"), project, null) ?: return
+        val launcher = goAbsoluteHostPath(file.path) ?: return
+        var candidate: Entry? = null
+        val completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
+            val home = validateGoSdkLauncher(launcher, GoToolchain.parentEnvironment(), checkCanceled = { ProgressManager.checkCanceled() }).home ?: return@Runnable
+            val version = SdkType.findInstance(GoSdkType::class.java).getVersionString(home.toString())
+            candidate = Entry(null, "Go ${version ?: home}", home.toString(), version)
+        }, "Validate Go SDK", true, project)
+        if (!completed) return
+        val entry = candidate ?: run { Messages.showErrorDialog(project, "Invalid installed Go SDK", "Go SDKs"); return }
+        if (draft().any { goAbsoluteHostPath(it.home)?.let { existing ->
+                goAbsoluteHostPath(entry.home)?.let { candidate -> existing == candidate || runCatching { java.nio.file.Files.isSameFile(existing, candidate) }.getOrDefault(false) }
+            } == true }) {
+            Messages.showErrorDialog(project, "This SDK is already in the draft", "Go SDKs"); return
+        }
+        entries.addElement(entry)
+    }
+    private fun removed() = baseline.filter { it !in draft() }
+    private fun referenced(entry: Entry, draftSelection: String): Boolean {
+        val sdk = entry.sdk ?: return false
+        val home = goAbsoluteHostPath(entry.home)?.normalize() ?: return true
+        val launcher = home.resolve("bin/go${GoHost.current().executableSuffix}")
+        fun matches(value: String) = goAbsoluteHostPath(value)?.normalize() == launcher
+        if (matches(draftSelection) || matches(ProbeSettings.get("go"))) return true
+        return ProjectManager.getInstance().openProjects.any { p ->
+            !p.isDisposed && (ProjectRootManager.getInstance(p).projectSdk == sdk ||
+                ModuleManager.getInstance(p).modules.any { ModuleRootManager.getInstance(it).sdk == sdk } ||
+                matches(ProbeSettings.localProjectGet(p, "go")))
+        }
+    }
+    fun preflight(draftSelection: String) {
+        if (!isModified()) return
+        if (current() != baseline) throw ConfigurationException("SDK registry changed; reload settings before applying.")
+        if (removed().any { referenced(it, draftSelection) }) throw ConfigurationException("A removed Go SDK is referenced by an open project or configured launcher. Switch and apply that selection first.")
+        if (removed().isNotEmpty() && Messages.showYesNoDialog(project,
+                "Remove these Go SDK registrations? Closed projects may still refer to them. No SDK files will be deleted.",
+                "Remove Go SDKs", Messages.getQuestionIcon()) != Messages.YES) throw ConfigurationException("SDK removal canceled.")
+    }
+    /** Prepare detached native SDK instances before modifying any registry/store. */
+    fun stage(draftSelection: String): Staged {
+        val expected = baseline.toList()
+        val removals = removed().map { requireNotNull(it.sdk) }
+        val additions = mutableListOf<Sdk>()
+        val backups = linkedMapOf<Sdk, Sdk>()
+        try {
+            WriteAction.run<RuntimeException> {
+                require(current() == expected && removed().none { referenced(it, draftSelection) })
+                removals.forEach { backups[it] = it.clone() }
+                val reserved = table.allJdks.mapTo(mutableSetOf()) { it.name }
+                for (entry in draft().filter { it.sdk == null }) {
+                    val name = generateSequence(1) { it + 1 }.map { if (it == 1) entry.name else "${entry.name} ($it)" }.first(reserved::add)
+                    val sdk = table.createSdk(name, SdkType.findInstance(GoSdkType::class.java))
+                    additions.add(sdk)
+                    sdk.sdkModificator.apply { homePath = entry.home; versionString = entry.version; commitChanges() }
+                }
+            }
+        } catch (_: Exception) {
+            (additions + backups.values).forEach(::disposeDetached)
+            throw ConfigurationException("Cannot stage Go SDK registrations. No registry changes were requested.")
+        }
+        return Staged(additions, removals, backups) {
+            current() == expected && removed().none { referenced(it, draftSelection) } && additions.none { table.findJdk(it.name) != null }
+        }
+    }
+    private fun disposeDetached(sdk: Sdk) {
+        if (sdk is Disposable && !Disposer.isDisposed(sdk)) runCatching { Disposer.dispose(sdk) }
+    }
+    internal inner class Staged(private val additions: List<Sdk>, private val removals: List<Sdk>,
+                                private val backups: Map<Sdk, Sdk>, private val unchanged: () -> Boolean) {
+        private val attemptedAdds = mutableListOf<Sdk>()
+        private val attemptedRemovals = mutableListOf<Sdk>()
+        private val attemptedRestores = mutableListOf<Sdk>()
+        private fun contains(sdk: Sdk) = table.allJdks.any { it === sdk }
+        private fun registration(sdk: Sdk): String = when {
+            contains(sdk) -> "registered"
+            table.findJdk(sdk.name) != null -> "other registration"
+            else -> "absent"
+        }
+        fun observation(): String = (additions.mapIndexed { i, sdk -> "add #${i + 1}=${registration(sdk)}" } +
+            removals.mapIndexed { i, sdk -> "remove #${i + 1}=${if (contains(backups.getValue(sdk))) "restored from staged copy" else registration(sdk)}" }).joinToString(", ").ifEmpty { "no SDK delta" }
+        fun restore() {
+            WriteAction.run<RuntimeException> {
+                attemptedAdds.asReversed().forEach { if (contains(it)) runCatching { table.removeJdk(it) } }
+                attemptedRemovals.forEach { if (!contains(it) && table.findJdk(it.name) == null) {
+                    val backup = backups.getValue(it)
+                    attemptedRestores.add(backup)
+                    runCatching { table.addJdk(backup) }
+                } }
+            }
+        }
+        fun dispose() {
+            // Dispose unsubmitted objects and failed/rolled-back submissions only
+            // when no native registration can still own them. A different
+            // wrapper of the same name may own the underlying native SDK.
+            (additions + backups.values).filterNot { sdk ->
+                contains(sdk) || ((sdk in attemptedAdds || sdk in attemptedRestores) && table.findJdk(sdk.name) != null)
+            }.forEach(::disposeDetached)
+        }
+        fun commit() {
+            try {
+                WriteAction.run<RuntimeException> {
+                    require(unchanged()) { "SDK registry changed" }
+                    additions.forEach { attemptedAdds.add(it); table.addJdk(it) }
+                    removals.forEach { attemptedRemovals.add(it); table.removeJdk(it) }
+                }
+            } catch (_: Exception) {
+                runCatching { restore() }
+                throw ConfigurationException("Go SDK registry update failed. Observed delta: ${observation()}. Reload actual values.")
+            }
+        }
+    }
+}

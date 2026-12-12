@@ -1,0 +1,174 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import com.intellij.execution.configurations.GeneralCommandLine
+import com.intellij.execution.process.ProcessAdapter
+import com.intellij.execution.process.ProcessEvent
+import com.intellij.execution.process.ProcessHandler
+import com.intellij.execution.process.ProcessHandlerFactory
+import com.intellij.execution.process.ProcessOutputTypes
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Key
+import com.intellij.ide.trustedProjects.TrustedProjects
+import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+/** A fully resolved launch, constructed only for an explicit execution. */
+internal data class GoNativeInvocationPlan(
+    val kind: GoExecutionKind, val invocation: GoInvocation, val cwd: Path,
+    val targets: List<String>, val flags: List<String> = emptyList(), val arguments: List<String> = emptyList(),
+    val runAfterBuild: Boolean = false, val runtimeCwd: Path = cwd, val runtimeEnvironment: Map<String, String> = invocation.environment,
+    val output: String = "", val testOptions: List<String> = emptyList(), val benchmarkMode: Boolean = false,
+    val delveSelection: String = "", val outputKind: GoOutputKind = GoOutputKind.FILE,
+) {
+    fun command(argv: List<String>, directory: Path = cwd, env: Map<String, String> = invocation.environment) =
+        GeneralCommandLine(argv).withWorkDirectory(directory.toString())
+            .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.NONE).withEnvironment(env)
+    fun go(args: List<String>): GeneralCommandLine {
+        val intent = if (kind == GoExecutionKind.TOOL) GoCommandIntent.TOOL else when (args.firstOrNull()) {
+            "env" -> GoCommandIntent.ENV
+            "test" -> GoCommandIntent.TEST
+            "build" -> GoCommandIntent.BUILD
+            else -> GoCommandIntent.TOOL
+        }
+        val resolved = invocation.command(intent, cwd, args)
+        return command(resolved.argv, resolved.cwd, resolved.environment)
+    }
+    fun compile(artifact: Path?): GeneralCommandLine = go(buildList {
+        add(if (kind == GoExecutionKind.TEST) "test" else "build")
+        if (kind == GoExecutionKind.TEST) add("-json")
+        addAll(flags); addAll(testOptions)
+        if (artifact != null) { add("-o"); add(artifact.toString()) }
+        addAll(targets)
+        if (kind == GoExecutionKind.TEST && arguments.isNotEmpty()) { add("-args"); addAll(arguments) }
+    })
+}
+
+/** One console/Stop/Rerun lifecycle with native child handlers. No process wrapper,
+ * no shell, and no user-removable compile task. Only the worker creates processes.
+ * Cancellation closes the phase gate and kills an active or concurrently installed child. */
+internal class GoNativeExecution(private val project: Project, private val prepare: (() -> Unit) -> GoNativeInvocationPlan) : ProcessHandler() {
+    private val app = ApplicationManager.getApplication()
+    private val gate = GoExecutionGate()
+    private val active = AtomicReference<ProcessHandler?>()
+    private val finished = AtomicBoolean()
+    @Volatile private var artifact: GoBuildArtifact? = null
+    @Volatile private var inputAllowed = false
+    private fun worker(action: () -> Unit) { app.executeOnPooledThread { action() } }
+    private fun allowed() = !gate.isStopped() && !project.isDisposed && TrustedProjects.isProjectTrusted(project)
+
+    override fun startNotify() {
+        super.startNotify()
+        worker {
+            attempt {
+                if (!allowed()) { finish(1); return@attempt }
+                val plan = prepare { if (!allowed()) throw java.util.concurrent.CancellationException("Go execution canceled") }
+                if (plan.kind == GoExecutionKind.TOOL) {
+                    launch(plan.go(plan.targets), input = true) { exit ->
+                        if (goToolMayMutate(plan.targets) && !project.isDisposed)
+                            project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.request()
+                        finish(exit)
+                    }
+                } else preflight(plan)
+            }
+        }
+    }
+
+    /** Query the actual effective GOFLAGS (including GOENV). Never publish its
+     * potentially sensitive value to console/logs. Normal Go policy remains intact. */
+    private fun preflight(plan: GoNativeInvocationPlan) {
+        val flags = StringBuilder()
+        var overflow = false
+        launch(plan.go(listOf("env", "GOFLAGS")), capture = { text, type ->
+            if (type == ProcessOutputTypes.STDOUT) synchronized(flags) {
+                if (text.length > 65536 - flags.length) overflow = true else flags.append(text)
+            }
+        }) { exit ->
+            if (exit != 0 || !allowed()) { fail("Go environment preflight failed or was canceled", if (exit == 0) 1 else exit); return@launch }
+            val effective = synchronized(flags) {
+                require(!overflow) { "GOFLAGS exceeds validation limit" }
+                goEffectiveFlagList(flags.toString())
+            }
+            validateGoCompileFlags(plan.kind, effective + plan.flags)
+            compile(plan)
+        }
+    }
+
+    private fun compile(plan: GoNativeInvocationPlan) {
+        if (!allowed()) { finish(1); return }
+        if (plan.runAfterBuild || plan.output.isNotBlank()) {
+            val suffix = if (plan.kind == GoExecutionKind.TEST) ".test${GoHost.current().executableSuffix}" else GoHost.current().executableSuffix
+            artifact = GoBuildArtifact.create(plan.cwd, plan.output, suffix, plan.outputKind)
+        }
+        val owned = artifact
+        launch(plan.compile(owned?.file), test = plan.kind == GoExecutionKind.TEST, benchmarkMode = plan.benchmarkMode, input = plan.kind == GoExecutionKind.TEST) { exit ->
+            if (exit != 0 || !allowed()) { finish(if (exit == 0) 1 else exit); return@launch }
+            if (plan.runAfterBuild) {
+                val binary = owned?.fresh()
+                require(binary != null && Files.isExecutable(binary)) { "Go did not build a runnable executable; select a main package or use build-only" }
+            }
+            val published = owned?.publishAll()
+            if (plan.runAfterBuild) {
+                if (!allowed()) { finish(1); return@launch }
+                val executable = requireNotNull(published).single()
+                launch(plan.command(listOf(executable.toString()) + plan.arguments, plan.runtimeCwd, plan.runtimeEnvironment),
+                    input = true, done = ::finish)
+            } else finish(exit)
+        }
+    }
+
+    private fun launch(command: GeneralCommandLine, test: Boolean = false, benchmarkMode: Boolean = false, input: Boolean = false,
+                       capture: ((String, Key<*>) -> Unit)? = null, done: (Int) -> Unit) {
+        if (!allowed() || !gate.reserve()) { finish(1); return }
+        val child = try {
+            if (test) GoTestProcess(command, benchmarkMode) else ProcessHandlerFactory.getInstance().createColoredProcessHandler(command)
+        } catch (_: Exception) {
+            fail("Cannot start Go execution phase. Check executable, host compatibility and working directory."); return
+        }
+        inputAllowed = input
+        active.set(child)
+        child.addProcessListener(object : ProcessAdapter() {
+            override fun onTextAvailable(event: ProcessEvent, outputType: Key<*>) {
+                if (capture == null) notifyTextAvailable(event.text, outputType) else capture(event.text, outputType)
+            }
+            override fun processTerminated(event: ProcessEvent) {
+                active.compareAndSet(child, null)
+                inputAllowed = false
+                worker { attempt { done(event.exitCode) } }
+            }
+        })
+        if (!allowed()) child.destroyProcess()
+        child.startNotify()
+        // Stop may have arrived after the first check but before startNotify.
+        if (!allowed() && !child.isProcessTerminated) child.destroyProcess()
+    }
+
+    private fun attempt(action: () -> Unit) {
+        if (finished.get()) return
+        try { action() }
+        catch (_: java.nio.file.InvalidPathException) { fail("Invalid local execution path") }
+        catch (e: IllegalArgumentException) { fail(e.message ?: "Invalid Go execution configuration") }
+        catch (_: Exception) { fail("Go execution failed while preparing a local phase") }
+    }
+    private fun fail(message: String, code: Int = 1) {
+        notifyTextAvailable("$message\n", ProcessOutputTypes.STDERR)
+        finish(code)
+    }
+    private fun finish(code: Int) {
+        if (!finished.compareAndSet(false, true)) return
+        inputAllowed = false
+        try { artifact?.close() }
+        catch (_: Exception) { notifyTextAvailable("Could not completely remove the IDE-owned Go temporary artifact.\n", ProcessOutputTypes.STDERR) }
+        finally { notifyProcessTerminated(code) }
+    }
+    override fun destroyProcessImpl() {
+        gate.stop()
+        active.get()?.let { child -> worker { child.destroyProcess() } }
+    }
+    override fun detachProcessImpl() = destroyProcessImpl()
+    override fun detachIsDefault() = false
+    override fun getProcessInput(): OutputStream? = if (inputAllowed) active.get()?.processInput else null
+}

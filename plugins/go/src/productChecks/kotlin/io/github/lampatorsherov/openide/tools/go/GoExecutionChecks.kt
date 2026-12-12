@@ -1,0 +1,187 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.TimeUnit
+
+/** Pure execution policy plus opt-in actual Go CLI fixtures, not a native IDE test. */
+object GoExecutionChecks {
+    @JvmStatic fun main(args: Array<String>) {
+        val root = Files.createTempDirectory("go-execution-check-")
+        try {
+            val module = Files.createDirectories(root.resolve("module space"))
+            val other = Files.createDirectories(root.resolve("other"))
+            Files.writeString(module.resolve("go.mod"), "module example.test/execution\n\ngo 1.18\n")
+            val a = Files.writeString(module.resolve("a.go"), "package main\n")
+            val b = Files.writeString(module.resolve("b.go"), "package main\n")
+            val test = Files.writeString(module.resolve("a_test.go"), "package main\n")
+            val otherFile = Files.writeString(other.resolve("x.go"), "package main\n")
+            fun fails(action: () -> Unit) = check(runCatching(action).isFailure)
+            check(goRunDirectory(root, "", listOf(module, module)) == module.toRealPath())
+            fails { goRunDirectory(root, "", emptyList()) }
+            fails { goRunDirectory(root, "", listOf(module, other)) }
+            check(goRunDirectory(root, module.toString(), listOf(module, other)) == module)
+            check(goRunDirectory(module, "", emptyList()) == module)
+            check(goRunTarget(root, "", emptyList(), GoTargetKind.DIRECTORY, listOf(module.toString()), false, false).arguments == listOf("."))
+            check(goRunTarget(root, "", emptyList(), GoTargetKind.DIRECTORY, listOf(module.toString()), true, false).arguments == listOf("./..."))
+            check(goRunTarget(root, "", listOf(module), GoTargetKind.PACKAGE, listOf("./..."), false, true).arguments == listOf("./..."))
+            fails { goRunTarget(root, "", listOf(module), GoTargetKind.PACKAGE, listOf("./..."), false, false) }
+            fails { goRunTarget(root, "", listOf(module), GoTargetKind.PACKAGE, listOf("a", "b"), false, false) }
+            check(goRunTarget(root, "", listOf(module), GoTargetKind.FILES, listOf(a.toString(), b.toString()), false, false).cwd == module.toRealPath())
+            fails { goRunTarget(root, "", listOf(module), GoTargetKind.FILES, listOf(a.toString(), otherFile.toString()), false, false) }
+            fails { goRunTarget(root, "", listOf(module), GoTargetKind.FILES, listOf(a.toString(), a.toString()), false, false) }
+            fails { goRunTarget(root, "", listOf(module), GoTargetKind.FILES, listOf(test.toString()), true, false) }
+            validateGoTargetArguments(GoExecutionKind.TOOL, listOf("env", "-w", "NAME=value"))
+            validateGoTargetArguments(GoExecutionKind.TOOL, listOf("run", ".", ""))
+            fails { validateGoTargetArguments(GoExecutionKind.TOOL, listOf("-C", ".", "version")) }
+            fails { validateGoTargetArguments(GoExecutionKind.BUILD, listOf(".", "-v")) }
+            check(goTestOptions(GoTestMode.TEST, "", false, "").isEmpty())
+            check(goTestOptions(GoTestMode.BENCHMARK, "Bench", false, "") == listOf("-bench=Bench", "-run=^$"))
+            check(goTestOptions(GoTestMode.BENCHMARK, "Bench", true, "") == listOf("-bench=Bench"))
+            check(goTestOptions(GoTestMode.FUZZ, "FuzzX", false, "1x") == listOf("-fuzz=FuzzX", "-fuzztime=1x"))
+            fails { goTestOptions(GoTestMode.FUZZ, "", false, "") }
+            for (flag in listOf("-o", "--o=x", "-C=x", "--", "package")) fails { validateGoCompileFlags(GoExecutionKind.BUILD, listOf(flag)) }
+            for (flag in listOf("-run=X", "-bench=X", "-test.run=X", "-args", "-json", "-c", "-exec=x")) fails { validateGoCompileFlags(GoExecutionKind.TEST, listOf(flag)) }
+            validateGoCompileFlags(GoExecutionKind.TEST, listOf("-count=1", "-tags=dev"))
+            check(goEffectiveFlagList("-tags=foo '-ldflags=-X main.x=y'\n") == listOf("-tags=foo", "-ldflags=-X main.x=y"))
+            fails { validateGoCompileFlags(GoExecutionKind.TEST, goEffectiveFlagList("'-run=Foo Bar'")) }
+            fails { goEffectiveFlagList("'unclosed") }
+            check(mergeGoRunEnvironment(mapOf("Path" to "old", "X" to "x"), mapOf("PATH" to "", "x" to null), GoHost.WINDOWS) == mapOf("PATH" to ""))
+            check(mergeGoRunEnvironment(mapOf("x" to "x"), mapOf("X" to ""), GoHost.UNIX) == mapOf("x" to "x", "X" to ""))
+            check(goToolMayMutate(listOf("mod", "tidy")) && goToolMayMutate(listOf("env", "-w", "X=y")))
+            check(!goToolMayMutate(listOf("version")) && !goToolMayMutate(listOf("mod", "graph")))
+            val gate = GoExecutionGate()
+            check(gate.reserve()); gate.stop(); check(!gate.reserve() && gate.isStopped())
+            val retained = root.resolve("retained")
+            val stale = Files.writeString(root.resolve("stale"), "must not change")
+            fails { GoBuildArtifact.create(root, stale.toString(), "") }
+            check(Files.readString(stale) == "must not change")
+            GoBuildArtifact.create(root, retained.toString(), "").use { owned ->
+                fails { GoBuildArtifact.create(root, retained.toString(), "") }
+                fails { owned.fresh() }
+                Files.writeString(owned.file, "fresh")
+                check(owned.publish() == retained.toRealPath())
+            }
+            check(Files.readString(retained) == "fresh")
+            val first = GoBuildArtifact.create(root, "", "")
+            val second = GoBuildArtifact.create(root, "", "")
+            check(first.directory != second.directory)
+            first.close(); second.close()
+            check(!Files.exists(first.directory) && !Files.exists(second.directory))
+            val race = root.resolve("race")
+            GoBuildArtifact.create(root, race.toString(), "").use { owned ->
+                Files.writeString(owned.file, "fresh")
+                Files.writeString(race, "external")
+                fails { owned.publish() }
+                check(Files.readString(race) == "external")
+            }
+            val outputDir = Files.createDirectory(root.resolve("output directory"))
+            val keep = Files.writeString(outputDir.resolve("keep"), "user file")
+            GoBuildArtifact.create(root, outputDir.toString(), "", GoOutputKind.DIRECTORY).use { owned ->
+                fails { GoBuildArtifact.create(root, outputDir.toString(), "", GoOutputKind.DIRECTORY) }
+                fails { GoBuildArtifact.create(root, outputDir.resolve("child").toString(), "") }
+                Files.writeString(owned.file.resolve("a"), "first")
+                Files.writeString(owned.file.resolve("b"), "second")
+                fails { owned.fresh() }
+                check(owned.publishAll().map { it.fileName.toString() } == listOf("a", "b"))
+            }
+            check(Files.readString(keep) == "user file" && Files.readString(outputDir.resolve("a")) == "first")
+            GoBuildArtifact.create(root, outputDir.toString(), "", GoOutputKind.DIRECTORY).use { owned ->
+                Files.writeString(owned.file.resolve("a"), "overwrite forbidden")
+                Files.writeString(owned.file.resolve("c"), "must not publish")
+                fails { owned.publishAll() }
+                check(!Files.exists(outputDir.resolve("c")))
+            }
+            check(Files.readString(outputDir.resolve("a")) == "first")
+            GoBuildArtifact.create(root, outputDir.toString(), "", GoOutputKind.DIRECTORY).use { owned ->
+                check(owned.publishAll().isEmpty()) // library-only native build into directory
+            }
+            val xml = checkNotNull(GoExecutionChecks::class.java.classLoader.getResourceAsStream("META-INF/plugin.xml")).use {
+                javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+                    setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+                }.newDocumentBuilder().parse(it)
+            }
+            fun elements(tag: String) = xml.getElementsByTagName(tag).let { nodes -> (0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element } }
+            check(elements("configurationType").map { it.getAttribute("implementation").substringAfterLast('.') }.toSet() == setOf("GoBuildType", "GoTestType", "GoCommandType"))
+            check(elements("stepsBeforeRunProvider").count { it.getAttribute("implementation").endsWith(".GoBeforeRunTaskProvider") } == 1)
+            check(elements("listener").count { it.getAttribute("class").endsWith(".GoRunLocalListener") && it.getAttribute("topic") == "com.intellij.execution.RunManagerListener" } == 1)
+            println("Go execution targets, flags, environment, phase gate, owned output and registration checks PASS")
+            System.getenv("GO_EXECUTION_CHECK_GO")?.takeIf(String::isNotBlank)?.let { actualGo(it, module, root) }
+        } finally { root.toFile().deleteRecursively() }
+    }
+
+    private fun actualGo(go: String, module: Path, root: Path) {
+        Files.writeString(module.resolve("a.go"), """package main
+import ("fmt"; "os")
+func main(){ dir,_:=os.Getwd(); v,ok:=os.LookupEnv("CHECK_EMPTY"); _,gone:=os.LookupEnv("CHECK_UNSET"); fmt.Printf("%s|%q|%q:%t|%t",dir,os.Args[1:],v,ok,gone); os.Exit(7) }
+""")
+        Files.writeString(module.resolve("a_test.go"), """package main
+import "testing"
+func TestValue(t *testing.T) {}
+func BenchmarkValue(b *testing.B) { for i:=0;i<b.N;i++ {} }
+func FuzzValue(f *testing.F) { f.Add("seed"); f.Fuzz(func(t *testing.T,s string){}) }
+""")
+        fun command(argv: List<String>, cwd: Path = module, extra: Map<String, String?> = emptyMap()): Pair<Int, String> {
+            val log = Files.createTempFile(root, "command-", ".log")
+            val p = ProcessBuilder(argv).directory(cwd.toFile()).redirectErrorStream(true).redirectOutput(log.toFile())
+            p.environment().putAll(mapOf("GOTOOLCHAIN" to "local", "GOENV" to "off", "GOWORK" to "off", "GOPROXY" to "off", "GOSUMDB" to "off", "GOFLAGS" to ""))
+            extra.forEach { (k, v) -> if (v == null) p.environment().remove(k) else p.environment()[k] = v }
+            val process = p.start()
+            try {
+                check(process.waitFor(120, TimeUnit.SECONDS)) { "fixture command timed out" }
+                return process.exitValue() to Files.readString(log)
+            } finally { if (process.isAlive) process.destroyForcibly(); Files.deleteIfExists(log) }
+        }
+        val suffix = GoHost.current().executableSuffix
+        GoBuildArtifact.create(module, "", suffix).use { owned ->
+            check(command(listOf(go, "build", "-o", owned.file.toString(), ".")).first == 0)
+            val binary = owned.publish()
+            val (code, text) = command(listOf(binary.toString(), "with space", ""), root, mapOf("CHECK_EMPTY" to "", "CHECK_UNSET" to null))
+            check(code == 7 && text.contains("[\"with space\" \"\"]|\"\":true|false")) { "runtime argv/environment/exit fixture failed" }
+            check(text.startsWith(root.toRealPath().toString()))
+        }
+        println("Real Go build + owned executable, separate cwd, quoted/empty argv, env, exit status PASS")
+        val (testExit, testOutput) = command(listOf(go, "test", "-json", "-run=TestValue", "."))
+        check(testExit == 0 && "\"Test\":\"TestValue\"" in testOutput)
+        val (benchExit, benchOutput) = command(listOf(go, "test", "-json", "-run=^$", "-bench=BenchmarkValue", "-benchtime=1x", "."))
+        check(benchExit == 0 && "BenchmarkValue" in benchOutput && "\"Test\":\"TestValue\"" !in benchOutput)
+        val (fuzzExit, fuzzOutput) = command(listOf(go, "test", "-json", "-fuzz=FuzzValue", "-fuzztime=1x", "-parallel=1", "."))
+        check(fuzzExit == 0 && "FuzzValue" in fuzzOutput)
+        GoBuildArtifact.create(module, root.resolve("retained-test$suffix").toString(), ".test$suffix").use { owned ->
+            check(command(listOf(go, "test", "-json", "-run=TestValue", "-o", owned.file.toString(), ".")).first == 0)
+            check(Files.isRegularFile(owned.publish()))
+        }
+        println("Real Go test JSON, benchmark exclusion, bounded fuzz, retained test binary PASS")
+        val library = Files.createDirectories(module.resolve("library"))
+        Files.writeString(library.resolve("library.go"), "package library\nfunc Value() int { return 1 }\n")
+        check(command(listOf(go, "build", "./...")).first == 0)
+        println("Real Go native build-only package pattern (main and library) PASS")
+        val secondMain = Files.createDirectories(module.resolve("worker"))
+        Files.writeString(secondMain.resolve("main.go"), "package main\nfunc main(){}\n")
+        val outputs = Files.createDirectory(root.resolve("multi output"))
+        GoBuildArtifact.create(module, outputs.toString(), suffix, GoOutputKind.DIRECTORY).use { owned ->
+            check(command(listOf(go, "build", "-o", owned.file.toString(), "./...")).first == 0)
+            val published = owned.publishAll()
+            check(published.map { it.fileName.toString() }.toSet() == setOf("execution$suffix", "worker$suffix"))
+        }
+        val retainedTests = Files.createDirectory(root.resolve("test output"))
+        GoBuildArtifact.create(module, retainedTests.toString(), suffix, GoOutputKind.DIRECTORY).use { owned ->
+            check(command(listOf(go, "test", "-json", "-run=TestValue", "-o", owned.file.toString(), ".")).first == 0)
+            check(Files.isRegularFile(owned.publish()))
+        }
+        println("Real Go directory output for multi-package build and retained test binary PASS")
+        val cross = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "amd64" else "arm64"
+        GoBuildArtifact.create(module, root.resolve("cross.a").toString(), ".a").use { owned ->
+            check(command(listOf(go, "build", "-o", owned.file.toString(), "./library"), extra = mapOf("GOOS" to "linux", "GOARCH" to cross, "CGO_ENABLED" to "0")).first == 0)
+            check(Files.isRegularFile(owned.publish()))
+        }
+        println("Real Go build-only cross target library artifact PASS")
+        val broken = Files.writeString(module.resolve("broken.go"), "package main\nINVALID!\n")
+        GoBuildArtifact.create(module, root.resolve("failed$suffix").toString(), suffix).use { owned ->
+            check(command(listOf(go, "build", "-o", owned.file.toString(), ".")).first != 0)
+            check(!Files.exists(owned.file) && !Files.exists(owned.output))
+        }
+        Files.delete(broken)
+        println("Real Go failed compile publishes no persistent artifact PASS")
+    }
+}

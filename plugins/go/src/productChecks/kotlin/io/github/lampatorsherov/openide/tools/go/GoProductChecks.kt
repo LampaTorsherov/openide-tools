@@ -6,6 +6,11 @@ object GoProductChecks {
         GoIndentChecks.main(emptyArray())
         GoDecorationChecks.main(emptyArray())
         GoSdkHomeChecks.main(emptyArray())
+        GoFoundationChecks.main(emptyArray())
+        GoDelveChecks.main(emptyArray())
+        GoVisualChecks.main(emptyArray())
+        GoExecutionChecks.main(emptyArray())
+        GoLifecycleChecks.main(emptyArray())
         GoLibraryManifestChecks.main(emptyArray())
         GoLibrarySyncChecks.main(emptyArray())
         GoWorkspaceChecks.main(emptyArray())
@@ -59,6 +64,15 @@ object GoProductChecks {
         listOf("TestSlash/a/b", "TestSlash").forEach { slashEvents.accept("{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"$it\"}\n") }
         check(slash.any { "name='a/b' nodeId='test:2' parentNodeId='test:1'" in it })
         check(slash.count { it.startsWith("##teamcity[testStarted ") } == 2)
+        val benchmark = mutableListOf<String>()
+        val benchEvents = GoTestEvents(benchmark::add, benchmarkMode = true)
+        listOf("{\"Action\":\"start\",\"Package\":\"p\"}",
+            "{\"Action\":\"run\",\"Package\":\"p\",\"Test\":\"BenchmarkValue\"}",
+            "{\"Action\":\"output\",\"Package\":\"p\",\"Test\":\"BenchmarkValue\",\"Output\":\"BenchmarkValue-5  1  350 ns/op\\n\"}",
+            "{\"Action\":\"pass\",\"Package\":\"p\"}").forEach { benchEvents.accept(it + "\n") }
+        check(benchmark.none { it.startsWith("##teamcity[testStarted ") || it.startsWith("##teamcity[testFinished ") })
+        check(benchmark.any { "350 ns/op" in it })
+        check(benchmark.count { it.startsWith("##teamcity[testSuiteFinished ") } == 1)
         println("Go product adapter checks PASS")
     }
 }

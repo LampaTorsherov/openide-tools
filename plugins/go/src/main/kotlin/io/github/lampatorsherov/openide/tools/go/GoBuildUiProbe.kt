@@ -21,7 +21,9 @@ class GoBuildUiProbe : DumbAwareAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val manager = ActionManager.getInstance()
-        fun id(action: AnAction): String = manager.getId(action) ?: action.javaClass.name
+        val known = setOf("OpenIDETools.GoBuild", "CompileProject", "CompileDirty", "Compile", "BuildMenu", "Run", "Debug", "Stop", "RunMenu",
+            "RunToolbarMainActionGroup", "RunToolbarMainActionsGroup", "ToolbarRunGroup", "MainToolbarRight", "MainToolbarLeft", "MainToolbarCenter")
+        fun id(action: AnAction): String = manager.getId(action)?.takeIf { it in known } ?: "other"
         val report = buildString {
             appendLine("Build: ${ApplicationInfo.getInstance().build.asString()}")
             appendLine("Dedicated Go project: ${isDedicatedGoProject(project)}")
@@ -38,7 +40,7 @@ class GoBuildUiProbe : DumbAwareAction() {
                     when (group) {
                         null -> "absent"
                         is DefaultActionGroup -> group.getChildren(null).joinToString(", ", transform = ::id)
-                        else -> group.javaClass.name + " (dynamic group; not expanded)"
+                        else -> "dynamic group; not expanded"
                     }
                 }
             }
@@ -52,10 +54,10 @@ class GoBuildUiProbe : DumbAwareAction() {
                 if (!component.isShowing) return
                 if (component is ActionToolbar) {
                     val toolbar = component
-                    section(this@buildString, toolbar.javaClass.name) {
+                    section(this@buildString, "Toolbar") {
                         val list = actions?.invoke(toolbar) as? Iterable<*>
                         val ids = list?.filterIsInstance<AnAction>()?.joinToString(", ", transform = ::id)
-                        "place=${place?.invoke(toolbar) ?: "unavailable"}; actions=${ids ?: "accessor unavailable"}"
+                        "place=${place?.invoke(toolbar)?.let { (it as? String)?.takeIf { value -> value in known } ?: "other" } ?: "unavailable"}; actions=${ids ?: "accessor unavailable"}"
                     }
                 }
                 if (component is Container) component.components.forEach(::visit)

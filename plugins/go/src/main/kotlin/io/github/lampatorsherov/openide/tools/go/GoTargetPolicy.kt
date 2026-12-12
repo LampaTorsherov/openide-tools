@@ -2,15 +2,33 @@ package io.github.lampatorsherov.openide.tools.go
 
 import java.net.URI
 
-/** Decode local file URIs only; never reinterpret an authority as a local path. */
+/** Local provider file URI. A Windows share is a native path, not a POSIX
+ * authority rewrite; reject userinfo, ports, devices and drive-as-share. */
 internal fun goLocalTargetPath(raw: String, windows: Boolean): String? {
     val uri = try { URI(raw) } catch (_: java.net.URISyntaxException) { return null }
-    if (!uri.scheme.equals("file", true) || uri.query != null || uri.fragment != null ||
-        (!uri.authority.isNullOrEmpty() && !uri.authority.equals("localhost", true))) return null
+    if (!uri.scheme.equals("file", true) || uri.query != null || uri.fragment != null || uri.userInfo != null || uri.port != -1) return null
     val path = uri.path ?: return null
-    if (!path.startsWith('/') || path.startsWith("//") || '\u0000' in path) return null
-    if (!windows) return path
-    return path.takeIf { it.length >= 4 && it[1].isLetter() && it[2] == ':' && it[3] == '/' }?.substring(1)
+    if (!path.startsWith('/') || '\u0000' in path) return null
+    val authority = uri.authority.orEmpty()
+    if (!windows) return path.takeIf { !it.startsWith("//") && (authority.isEmpty() || authority.equals("localhost", true)) }
+    if ('\\' in path) return null
+    val drive = path.length >= 4 && (path[1] in 'A'..'Z' || path[1] in 'a'..'z')
+    if (drive && path[2] == ':' && path[3] == '/')
+        return path.substring(1).takeIf { authority.isEmpty() || authority.equals("localhost", true) }
+    val unc = if (authority.isNotEmpty()) {
+        if (uri.host == null || path.startsWith("//")) return null
+        "//$authority$path"
+    } else path.takeIf { it.startsWith("//") } ?: return null
+    return unc.takeIf(::goWindowsSharePath)
+}
+
+private fun goWindowsSharePath(path: String): Boolean {
+    if (!path.startsWith("//")) return false
+    val parts = path.substring(2).split('/')
+    if (parts.size < 3) return false
+    val host = parts[0]; val share = parts[1]
+    return host.isNotBlank() && share.isNotBlank() && host !in setOf(".", "..", "?") && share !in setOf(".", "..") &&
+        (host + share).none { it in ":\\?*<>|\"" || it.isISOControl() }
 }
 
 internal fun goTargetPositionValid(line: Int, column: Int, lineCount: Int, lineLength: (Int) -> Int): Boolean =
@@ -56,8 +74,8 @@ internal fun goSameLocalTargetPath(uri: String, editorPath: String, windows: Boo
                                    sameFile: (String, String) -> Boolean = { _, _ -> false }): Boolean {
     val target = goLocalTargetPath(uri, windows) ?: return false
     val local = if (windows) editorPath.replace('\\', '/') else editorPath
-    if (windows && !(local.length >= 3 && local[0].isLetter() && local[1] == ':' && local[2] == '/')) return false
+    if (windows && !(local.length >= 3 && local[0].isLetter() && local[1] == ':' && local[2] == '/') && !goWindowsSharePath(local)) return false
     if (!windows && !local.startsWith('/')) return false
-    fun drive(path: String) = if (windows) path[0].uppercaseChar() + path.substring(1) else path
+    fun drive(path: String) = if (windows && path.length >= 2 && path[1] == ':') path[0].uppercaseChar() + path.substring(1) else path
     return drive(target) == drive(local) || sameFile(target, local)
 }

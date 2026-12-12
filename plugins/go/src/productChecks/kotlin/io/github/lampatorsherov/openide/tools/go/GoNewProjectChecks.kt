@@ -1,5 +1,8 @@
 package io.github.lampatorsherov.openide.tools.go
 
+import java.nio.file.Files
+import java.nio.file.Path
+
 object GoNewProjectChecks {
     @JvmStatic fun main(args: Array<String>) {
         check(goNewModulePath("", "dbg") == "dbg")
@@ -14,6 +17,80 @@ object GoNewProjectChecks {
         check(goNewModuleManifest("x\ny", "go1.27.5") == null)
         check(goNewModuleManifest("dbg", "unknown") == null)
         check(GO_PROJECT_SAMPLE.startsWith("package main\n") && "func main()" in GO_PROJECT_SAMPLE)
+        check(goDirectiveValid("1.127.3", GoProjectKind.MODULE))
+        check(goDirectiveValid("1.27rc1", GoProjectKind.WORKSPACE))
+        check(!goDirectiveValid("1.17", GoProjectKind.WORKSPACE))
+        check(!goDirectiveValid("1.027", GoProjectKind.MODULE))
+        check(!goDirectiveValid("1.27\nuse ./other", GoProjectKind.WORKSPACE))
+        check(goManifestQuote("a\\b \"c\"") == "\"a\\\\b \\\"c\\\"\"")
+        check(GoWorkspaceEdit(GoWorkspaceEditKind.DROP_USE, "../module with spaces").arguments(Path.of("go.work")) ==
+            listOf("work", "edit", "-dropuse=../module with spaces", "go.work"))
+        check(runCatching { GoWorkspaceEdit(GoWorkspaceEditKind.REPLACE, "a=b", "c").arguments(Path.of("go.work")) }.isFailure)
+        val temp = Files.createTempDirectory("go-creation-")
+        try {
+            val draft = GoProjectCoreDraft("", false, GoConfigurationLayer(mapOf("EMPTY" to "", "UNSET" to null), "local", GoDependencyMode.READONLY), GoConfigurationLayer(), "")
+            val sdk = temp.resolve("sdk")
+            fun plan(dir: Path, kind: GoProjectKind, members: List<Path> = emptyList(), sample: Boolean = false, directive: String = "") =
+                goPlanCreation(dir.toString(), kind, "example.org/app", directive, members, sample, sdk, "go1.27.5", draft)
+            val empty = temp.resolve("empty с пробелами")
+            check(plan(empty, GoProjectKind.EMPTY).files.isEmpty() && !Files.exists(empty))
+            val module = plan(empty, GoProjectKind.MODULE, sample = true, directive = "1.25")
+            check(module.configuration == draft && module.files == mapOf("go.mod" to "module example.org/app\n\ngo 1.25\n", "main.go" to GO_PROJECT_SAMPLE))
+            check(!Files.exists(empty))
+            val ws = plan(empty, GoProjectKind.WORKSPACE)
+            check(ws.files == mapOf("go.work" to "go 1.27.5\n"))
+            val member = Files.createDirectories(temp.resolve("member with spaces"))
+            Files.writeString(member.resolve("go.mod"), "module example.org/member\n\ngo 1.23\n")
+            val withMember = plan(empty, GoProjectKind.WORKSPACE, listOf(member), directive = "1.23")
+            check(withMember.files.getValue("go.work").contains(goManifestQuote(empty.relativize(member).toString())))
+            check(runCatching { plan(empty, GoProjectKind.WORKSPACE, listOf(member, member)) }.isFailure)
+            check(runCatching { plan(empty, GoProjectKind.WORKSPACE, listOf(temp.resolve("missing"))) }.isFailure)
+            check(runCatching { goCreationDirectory("%PROBE%/project") }.isFailure)
+            check(runCatching { goCreationDirectory(temp.resolve("%PROBE%").toString()) }.isFailure)
+            check(runCatching { goCreationDirectory("relative") }.isFailure)
+            Files.createDirectories(empty)
+            Files.writeString(empty.resolve("main.go"), "existing")
+            check(runCatching { plan(empty, GoProjectKind.MODULE, sample = true) }.isFailure)
+            check(plan(empty, GoProjectKind.MODULE, sample = false).files.keys == setOf("go.mod"))
+            Files.writeString(empty.resolve("go.mod"), "existing")
+            for (kind in GoProjectKind.entries) check(runCatching { plan(empty, kind) }.isFailure)
+            check(Files.readString(empty.resolve("go.mod")) == "existing")
+            check(Files.readString(empty.resolve("main.go")) == "existing")
+            if (args.isNotEmpty()) {
+                val go = args.single()
+                val generated = Files.createDirectories(temp.resolve("generated workspace"))
+                val actual = plan(generated, GoProjectKind.WORKSPACE, listOf(member), directive = "1.23")
+                Files.writeString(generated.resolve("go.work"), actual.files.getValue("go.work"))
+                val process = ProcessBuilder(go, "work", "edit", "-json", generated.resolve("go.work").toString())
+                    .directory(generated.toFile()).redirectErrorStream(true).apply {
+                        environment().putAll(mapOf("GOTOOLCHAIN" to "local", "GOENV" to "off", "GOPROXY" to "off", "GOSUMDB" to "off"))
+                    }.start()
+                val output = process.inputStream.bufferedReader().readText()
+                check(process.waitFor() == 0 && "DiskPath" in output && "member with spaces" in output) { "Generated workspace did not parse with real Go" }
+                println("Go generated workspace parsed by real local Go PASS")
+                val staged = temp.resolve("staged.work")
+                val before = Files.readString(generated.resolve("go.work"))
+                Files.writeString(staged, before)
+                val use = generated.relativize(member).toString()
+                fun edit(operation: GoWorkspaceEdit) {
+                    val child = ProcessBuilder(listOf(go) + operation.arguments(staged)).directory(generated.toFile()).redirectErrorStream(true).apply {
+                        environment().putAll(mapOf("GOTOOLCHAIN" to "local", "GOENV" to "off", "GOPROXY" to "off", "GOSUMDB" to "off"))
+                    }.start()
+                    val result = child.inputStream.bufferedReader().readText()
+                    check(child.waitFor() == 0) { result }
+                }
+                edit(GoWorkspaceEdit(GoWorkspaceEditKind.DROP_USE, use))
+                check("member with spaces" !in Files.readString(staged))
+                edit(GoWorkspaceEdit(GoWorkspaceEditKind.USE, use))
+                check("member with spaces" in Files.readString(staged))
+                edit(GoWorkspaceEdit(GoWorkspaceEditKind.REPLACE, "example.org/lib", use))
+                check("replace example.org/lib" in Files.readString(staged))
+                edit(GoWorkspaceEdit(GoWorkspaceEditKind.DROP_REPLACE, "example.org/lib"))
+                check("replace example.org/lib" !in Files.readString(staged))
+                check(Files.readString(generated.resolve("go.work")) == before)
+                println("Real Go workspace use/dropuse/replace/dropreplace on private copy PASS")
+            }
+        } finally { temp.toFile().deleteRecursively() }
         val xml = checkNotNull(GoNewProjectChecks::class.java.classLoader.getResourceAsStream("META-INF/go-java-actions.xml")).use {
             javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
                 setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
@@ -41,6 +118,11 @@ object GoNewProjectChecks {
         val notifications = pluginXml.getElementsByTagName("notificationGroup")
         check(notifications.length == 1 && (notifications.item(0) as org.w3c.dom.Element).getAttribute("id") == "Go Tools")
         val buildActions = pluginXml.getElementsByTagName("action")
+        val actionElements = (0 until buildActions.length).map { buildActions.item(it) as org.w3c.dom.Element }
+        for (id in listOf("OpenIDETools.GoProjectStructure", "OpenIDETools.GoNewModuleManifest", "OpenIDETools.GoNewWorkspaceManifest"))
+            check(actionElements.count { it.getAttribute("id") == id } == 1)
+        val structure = actionElements.single { it.getAttribute("id") == "OpenIDETools.GoProjectStructure" }
+        check(structure.getElementsByTagName("keyboard-shortcut").length == 1)
         val build = (0 until buildActions.length).map { buildActions.item(it) as org.w3c.dom.Element }.single { it.getAttribute("id") == "OpenIDETools.GoBuild" }
         val groups = build.getElementsByTagName("add-to-group")
         val groupIds = (0 until groups.length).map { (groups.item(it) as org.w3c.dom.Element).getAttribute("group-id") }
