@@ -10,7 +10,7 @@ val goPlugin = layout.projectDirectory.dir("../../plugins/go")
 kotlin.sourceSets.named("main") {
     kotlin.srcDirs(goPlugin.dir("src/main/kotlin"), goPlugin.dir("src/productChecks/kotlin"))
     // Explicit pure source boundary; a native import cannot silently turn this into an IDE test.
-    val pure = listOf("GoAutoImportPolicy", "GoDecorationAnchor", "GoDependencyRoots", "GoDiagnostics",
+    val pure = listOf("GoAutoImportPolicy", "GoChoiceFields", "GoDecorationAnchor", "GoDependencyRoots", "GoDiagnostics",
         "GoDelve", "GoExecutionPlan", "GoHostEnvironment", "GoHoverSpan", "GoIndent", "GoInlayResponse",
         "GoLibrarySyncState", "GoLifecycleState", "GoLocalBootstrap", "GoManifestLex", "GoNavigationLogic", "GoNewFilePolicy",
         "GoNewProjectPolicy", "GoPresentation", "GoProjectConfiguration", "GoSdkHome", "GoSemanticKind",

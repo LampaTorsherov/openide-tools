@@ -1,0 +1,63 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import java.awt.Component
+import java.awt.Container
+import javax.swing.JComboBox
+import javax.swing.JPanel
+import javax.swing.JTextField
+import javax.swing.SwingUtilities
+
+/** Tests the actual shared Swing fields without loading the IDE. Native
+ * Darcula/Light dialog opening remains a separate runtime acceptance check. */
+object GoChoiceFieldChecks {
+    @JvmStatic fun main(args: Array<String>) {
+        SwingUtilities.invokeAndWait {
+            val policy = GoToolchainField()
+            val env = GoTypedEnvironmentField("GOWORK", listOf("auto", "off"))
+            val panel = JPanel(java.awt.GridBagLayout()).apply { add(policy); add(env) }
+            fun children(root: Component): Sequence<Component> = sequence {
+                yield(root)
+                if (root is Container) for (child in root.components) yieldAll(children(child))
+            }
+            fun layout() {
+                val size = panel.preferredSize
+                check(size.width > 0 && size.height > 0)
+                panel.size = size
+                children(panel).filterIsInstance<Container>().forEach { it.doLayout() }
+                check(children(panel).filterIsInstance<JComboBox<*>>().none { it.isEditable })
+            }
+            for (value in listOf("", "inherit", "local", "auto", "path", "go1.27.5+auto", "go1.28rc1")) {
+                policy.text = value
+                layout()
+                check(policy.text == value)
+            }
+            val policyMode = children(policy).filterIsInstance<JComboBox<*>>().single()
+            val custom = children(policy).filterIsInstance<JTextField>().single()
+            policyMode.selectedIndex = policyMode.itemCount - 1
+            check(custom.isVisible && custom.isEnabled)
+            custom.text = "go1.27.5+path"
+            layout()
+            check(policy.text == "go1.27.5+path")
+            policyMode.selectedIndex = 0
+            check(policy.text == "" && !custom.isVisible && !custom.isEnabled)
+            val edits = listOf(emptyMap(), mapOf("GOWORK" to null), mapOf("GOWORK" to ""),
+                mapOf("GOWORK" to "off"), mapOf("GOWORK" to "  path with spaces  "))
+            for (edit in edits) {
+                env.reset(edit)
+                layout()
+                check(env.read() == edit)
+            }
+            val envMode = children(env).filterIsInstance<JComboBox<*>>().single()
+            val value = children(env).filterIsInstance<JTextField>().single()
+            envMode.selectedIndex = 1
+            value.text = ""
+            check(value.isEnabled && env.read() == mapOf("GOWORK" to ""))
+            envMode.selectedIndex = 2
+            check(!value.isEnabled && env.read() == mapOf("GOWORK" to null))
+            envMode.selectedIndex = 0
+            check(env.read().isEmpty())
+            layout()
+        }
+        println("Go choice field checks PASS")
+    }
+}

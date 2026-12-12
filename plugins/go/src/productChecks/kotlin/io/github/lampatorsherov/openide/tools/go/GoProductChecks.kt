@@ -7,6 +7,7 @@ object GoProductChecks {
         GoDecorationChecks.main(emptyArray())
         GoSdkHomeChecks.main(emptyArray())
         GoFoundationChecks.main(emptyArray())
+        GoChoiceFieldChecks.main(emptyArray())
         GoDelveChecks.main(emptyArray())
         GoVisualChecks.main(emptyArray())
         GoExecutionChecks.main(emptyArray())

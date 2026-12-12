@@ -3,6 +3,7 @@
 ## dev.36.2.2 corrective gate
 
 - [ ] File menu: Go Project Structure immediately after Settings, not below Exit; keyboard shortcut, one action, unrelated Java project unaffected.
+- [ ] After CI fix 2, open Project Structure by File and Settings, visit all seven pages, open wizard Advanced and each Run editor SDK fragment in Darcula and IntelliJ Light. No editable ComboBox layout exception. Switch toolchain presets/custom and environment Inherit/Value(empty or arbitrary text)/Unset; verify reset, Apply and Cancel.
 - [ ] Seven sidebar pages, normal sizing, legible paths/headers, no raw global diagnostic dump; page switching preserves edits, Cancel and Apply work. Switch light/dark and inspect DPI. Check wizard primary fields, advanced dialog cancel, SDK manager, application Go settings and native Run fragments.
 - [ ] In an already resolved fixture, open main.go and let resolution settle, then cold restart with tab restored. Count real gopls starts and compare lifecycle reason/routingHint/replace difference categories. A first run without a valid hint may require correction. Two unchanged explicit Refresh operations must not restart. Modify manifest/vendor and prove hint invalidation plus actual recovery; external-only editor remains a separate W19 test.
 - [ ] Enter in nested Go blocks, paired-brace split, raw strings/comments, smart Backspace; inspect idea.log for TextMate regex exception. Non-Go TextMate Enter/Backspace remains native. Recheck formatting, imports/Undo and inlay regression.

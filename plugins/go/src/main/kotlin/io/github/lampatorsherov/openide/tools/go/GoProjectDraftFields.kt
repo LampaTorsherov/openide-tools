@@ -85,31 +85,6 @@ internal class GoEnvironmentEditor(private val accepts: (String) -> Boolean) : J
     }
 }
 
-/** One variable owner. An empty value is not inheritance. Suggested values are
- * editable, so new Go targets/experiments need no plugin whitelist. */
-internal class GoTypedEnvironmentField(private val key: String, suggestions: List<String> = emptyList()) : JPanel(BorderLayout(6, 0)) {
-    private var originalKey = key
-    private val mode = JComboBox(arrayOf("Inherit", "Value", "Unset"))
-    private val value = JComboBox(suggestions.toTypedArray()).apply { isEditable = true }
-    init {
-        add(mode, BorderLayout.WEST); add(value, BorderLayout.CENTER)
-        mode.addActionListener { value.isEnabled = mode.selectedIndex == 1 }
-        value.isEnabled = false
-    }
-    fun reset(env: Map<String, String?>) {
-        val entry = env.entries.firstOrNull { GoHost.current().key(it.key) == key }
-        originalKey = entry?.key ?: key
-        mode.selectedIndex = if (entry == null) 0 else if (entry.value == null) 2 else 1
-        value.selectedItem = entry?.value.orEmpty()
-        value.isEnabled = mode.selectedIndex == 1
-    }
-    fun read(): Map<String, String?> = when (mode.selectedIndex) {
-        0 -> emptyMap()
-        2 -> mapOf(originalKey to null)
-        else -> mapOf(originalKey to value.editor.item?.toString().orEmpty())
-    }
-}
-
 /** Same launcher selection in wizard and project structure. Detection only updates the draft.
  * The native registry is read-only here; registration requires explicit Create or SDKs Add/Apply. */
 internal class GoSdkSelection(private val project: Project?, private val inheritLabel: String = "Inherit application default") : JPanel(BorderLayout()) {
@@ -180,17 +155,6 @@ internal class GoSdkSelection(private val project: Project?, private val inherit
 }
 
 /** Shared project draft controls. They never start resolution or save on editing. */
-internal const val GO_TOOLCHAIN_HELP = "Inherit lower layer, reset to Go default, or select a Go toolchain policy. Custom versions are editable."
-internal class GoToolchainField : JComboBox<String>(arrayOf("Inherit lower layer", "Go default", "local", "auto", "path")) {
-    init { isEditable = true; prototypeDisplayValue = "go1.27.5+auto"; toolTipText = GO_TOOLCHAIN_HELP }
-    var text: String
-        get() = when (val input = editor.item?.toString()?.trim().orEmpty()) {
-            "Inherit lower layer" -> ""
-            "Go default" -> "inherit"
-            else -> input
-        }
-        set(value) { selectedItem = when (value) { "" -> "Inherit lower layer"; "inherit" -> "Go default"; else -> value } }
-}
 internal class GoProjectDraftFields(project: Project?) {
     val sdk = GoSdkSelection(project)
     val delve = GoDelveEditor(project) { ProbeSettings.delveSelection() }
