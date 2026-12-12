@@ -1,5 +1,11 @@
 # Status
 
+## dev.36.2 — CI fix 1 (run 132447530498)
+
+- CI checkout `eda489070fdd9efe263da00eddcaea551aca0c16`: exact OpenIDE SDK acquisition succeeded, Remote Tools compiled and built; Go compilation failed with six diagnostics in two accessors (`GoDelveEditor.selection`, `GoSdkSelection.selection`). Kotlin reserves `field` in accessors for the property backing field. Renamed both component fields; no API or behavior change.
+- Independent Ubuntu host checks passed completely, including full Gson-backed Workspace/SM adapter checks and real Go fixtures. Windows amd64 and macOS arm64 compiled the standalone sources and passed Foundation/NewProject CLI checks, then failed at the same `GoWorkspaceChecks.kt:29` set equality. The fixture compared lexical temporary paths against canonical discovery results. Canonicalize both fixture roots, keep exact expected sets and add useful mismatch diagnostics plus a real alias test when symbolic links are supported. Execution fixtures also compare physical cwd rather than its spelling. No product discovery policy changed. The actual path values were absent from the failed logs, so the precise Windows/macOS cause remains to be confirmed on the rerun.
+- Version unchanged. Rerun the same full CI; target compilation after the fix, other host results and all 92 runtime acceptance entries remain pending.
+
 ## dev.36.2 — Implementation closure against JetBrains Platform 263
 
 Cumulative source follow-up; supersedes the five remaining source-gap entries in the preceding section. User authorized upstream JetBrains Platform 2026.3 as API evidence; the target remains OpenIDE IC-263.7307.200.5 / Java 25. This is not a native compile or acceptance result.

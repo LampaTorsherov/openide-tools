@@ -5,6 +5,11 @@
 - Reconcile native LSP submission Job completion and actual removal separately, fence stale starts using native stop stamps, and avoid automatic retries of unchanged rejected requests.
 - Restrict engineering reports to bounded safe metadata and expand fixed diagnostic grammar. Upstream JetBrains 263 source checked; exact OpenIDE compilation and native acceptance remain pending.
 
+## dev.36.2 — CI fix 1 (unaccepted)
+
+- Correct Kotlin backing-field name collisions in the Delve and SDK UI accessors.
+- Use canonical workspace/execution fixture paths and physical cwd equality; add discovery alias regression and actionable mismatch diagnostics. Linux independent checks passed in CI 132447530498; target compile and Windows/macOS rerun required. No runtime scope or version change.
+
 ## dev.36.2 — Implementation follow-up (unaccepted)
 
 - Validate automatic SDK candidates off EDT, guard conflicting GOROOT, inherit native GUI environment and parent references. Use typed invocation records, input provenance, application defaults, dedicated build controls and staged native root drafts. Validate wizard plan before setup.

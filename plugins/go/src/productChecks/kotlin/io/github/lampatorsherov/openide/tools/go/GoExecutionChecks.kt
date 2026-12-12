@@ -7,7 +7,7 @@ import java.util.concurrent.TimeUnit
 /** Pure execution policy plus opt-in actual Go CLI fixtures, not a native IDE test. */
 object GoExecutionChecks {
     @JvmStatic fun main(args: Array<String>) {
-        val root = Files.createTempDirectory("go-execution-check-")
+        val root = Files.createTempDirectory("go-execution-check-").toRealPath()
         try {
             val module = Files.createDirectories(root.resolve("module space"))
             val other = Files.createDirectories(root.resolve("other"))
@@ -138,7 +138,7 @@ func FuzzValue(f *testing.F) { f.Add("seed"); f.Fuzz(func(t *testing.T,s string)
             val binary = owned.publish()
             val (code, text) = command(listOf(binary.toString(), "with space", ""), root, mapOf("CHECK_EMPTY" to "", "CHECK_UNSET" to null))
             check(code == 7 && text.contains("[\"with space\" \"\"]|\"\":true|false")) { "runtime argv/environment/exit fixture failed" }
-            check(text.startsWith(root.toRealPath().toString()))
+            check(Files.isSameFile(Path.of(text.substringBefore('|')), root)) { "Runtime working directory mismatch" }
         }
         println("Real Go build + owned executable, separate cwd, quoted/empty argv, env, exit status PASS")
         val (testExit, testOutput) = command(listOf(go, "test", "-json", "-run=TestValue", "."))

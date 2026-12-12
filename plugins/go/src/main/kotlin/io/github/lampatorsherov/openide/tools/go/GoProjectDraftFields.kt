@@ -113,13 +113,13 @@ internal class GoTypedEnvironmentField(private val key: String, suggestions: Lis
 /** Same launcher selection in wizard and project structure. Detection only updates the draft.
  * The native registry is read-only here; registration is performed by explicit Create / SDK reconciliation. */
 internal class GoSdkSelection(private val project: Project?) : JPanel(BorderLayout()) {
-    private val field = JBTextField(36).apply { emptyText.text = "Inherit application default" }
+    private val selectionField = JBTextField(36).apply { emptyText.text = "Inherit application default" }
     private val status = JBLabel(" ")
     var selection: String
-        get() = field.text
-        set(value) { field.text = value; status.text = " " }
+        get() = selectionField.text
+        set(value) { selectionField.text = value; status.text = " " }
     init {
-        add(executablePicker(field, project), BorderLayout.CENTER)
+        add(executablePicker(selectionField, project), BorderLayout.CENTER)
         add(JPanel(FlowLayout(FlowLayout.LEFT)).apply {
             add(JButton("Registered…").apply { addActionListener {
                 val sdks = ProjectJdkTable.getInstance().allJdks.filter { it.sdkType is GoSdkType && it.homePath != null }

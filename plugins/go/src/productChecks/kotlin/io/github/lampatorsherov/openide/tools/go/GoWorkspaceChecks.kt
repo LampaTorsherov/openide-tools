@@ -7,7 +7,9 @@ import java.util.concurrent.TimeUnit
 /** Pure checks always run; real Go fixtures are opt-in, use only a local Go installation. */
 object GoWorkspaceChecks {
     @JvmStatic fun main(args: Array<String>) {
-        val temp = Files.createTempDirectory("go-workspace-check-")
+        // Discovery deliberately uses real filesystem identities. The host temp path may be an alias
+        // (e.g. /var on macOS, a junction or short spelling on Windows).
+        val temp = Files.createTempDirectory("go-workspace-check-").toRealPath()
         try {
             val sdk = temp.resolve("sdk/bin/go${GoHost.current().executableSuffix}")
             val config = resolveGoConfiguration(sdk.toString(), GoConfigurationLayer(mapOf("GOPROXY" to "https://proxy.invalid", "DROP" to "x"), "auto"),
@@ -26,9 +28,24 @@ object GoWorkspaceChecks {
             val vendor = Files.createDirectories(a.resolve("vendor/example.com/b")); val skip = Files.createDirectories(root.resolve(".git/other"))
             val outside = Files.createDirectories(temp.resolve("external module"))
             for (p in listOf(a,b,nested,vendor,skip,outside)) Files.writeString(p.resolve("go.mod"), "module example.com/${p.fileName}\ngo 1.23.0\n")
-            check(discoverGoContexts(setOf(root), emptyList()) {} == setOf(a,b,nested))
-            check(discoverGoContexts(setOf(a.resolve("nested")), emptyList()) {} == setOf(nested))
-            check(discoverGoContexts(setOf(root), setOf(b)) {} == setOf(a,nested))
+            fun checkDiscovery(roots: Set<Path>, excluded: Set<Path>, expected: Set<Path>) {
+                val actual = discoverGoContexts(roots, excluded) {}
+                check(actual == expected) { "Discovery mismatch: expected=$expected, actual=$actual" }
+            }
+            checkDiscovery(setOf(root), emptySet(), setOf(a,b,nested))
+            checkDiscovery(setOf(nested), emptySet(), setOf(nested))
+            checkDiscovery(setOf(root), setOf(b), setOf(a,nested))
+            // Exercise a different spelling of the same physical root where the host permits links.
+            val alias = temp.resolve("project alias")
+            if (runCatching { Files.createSymbolicLink(alias, root) }.isSuccess) {
+                try {
+                    checkDiscovery(setOf(alias), emptySet(), setOf(a,b,nested))
+                    checkDiscovery(setOf(root, alias), setOf(alias.resolve("b")), setOf(a,nested))
+                    println("Go workspace discovery through filesystem alias PASS")
+                } finally { Files.delete(alias) }
+            } else {
+                println("Go workspace alias fixture NOT_RUN (symbolic link unavailable)")
+            }
             Files.writeString(a.resolve("vendor/modules.txt"), "# example.com/lib v1.2.3 => ../external module\n## explicit; go 1.23.0\nexample.com/lib\n# example.com/lib => ../external module\n")
             val listed = readGoVendorMetadata(a.resolve("vendor/modules.txt")).single().module
             check(listed.path == "example.com/lib" && listed.version == "v1.2.3" && listed.replacement?.path == "../external module")
@@ -71,7 +88,7 @@ object GoWorkspaceChecks {
     }
 
     private fun realGo(executable: String) {
-        val temp = Files.createTempDirectory("go-local-fixtures-")
+        val temp = Files.createTempDirectory("go-local-fixtures-").toRealPath()
         val env = System.getenv().toMutableMap().apply {
             put("GOTOOLCHAIN", "local"); put("GOPROXY", "off"); put("GOSUMDB", "off"); put("GOENV", "off"); put("GOWORK", "off")
             put("GOMODCACHE", temp.resolve("cache").toString()); put("GOFLAGS", "")

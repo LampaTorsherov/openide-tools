@@ -14,19 +14,19 @@ import javax.swing.event.DocumentListener
 /** Shared optional tool editor. Detect/check is explicit, never saves intent and
  * never enables a debugger in a release with no Debug runner. */
 internal class GoDelveEditor(private val project: Project?, private val inherited: () -> String) : JPanel(BorderLayout()) {
-    private val field = JBTextField(34).apply { emptyText.text = "Inherit / detect installed Delve" }
+    private val selectionField = JBTextField(34).apply { emptyText.text = "Inherit / detect installed Delve" }
     private val status = JBLabel("Not checked; IDE debugging is not implemented yet.")
     var selection: String
-        get() = field.text
-        set(value) { field.text = value; resetStatus() }
+        get() = selectionField.text
+        set(value) { selectionField.text = value; resetStatus() }
     private fun resetStatus() { status.text = "Not checked; IDE debugging is not implemented yet." }
     init {
-        field.document.addDocumentListener(object : DocumentListener {
+        selectionField.document.addDocumentListener(object : DocumentListener {
             override fun insertUpdate(e: DocumentEvent) = resetStatus()
             override fun removeUpdate(e: DocumentEvent) = resetStatus()
             override fun changedUpdate(e: DocumentEvent) = resetStatus()
         })
-        add(executablePicker(field, project), BorderLayout.CENTER)
+        add(executablePicker(selectionField, project), BorderLayout.CENTER)
         add(status, BorderLayout.NORTH)
         add(JPanel(FlowLayout(FlowLayout.LEFT)).apply {
             add(JButton("Detect / check").apply { addActionListener { checkTool() } })
