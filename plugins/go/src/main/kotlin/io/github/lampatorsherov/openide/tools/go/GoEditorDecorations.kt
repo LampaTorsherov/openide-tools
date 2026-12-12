@@ -39,11 +39,13 @@ import java.util.concurrent.TimeUnit
  * snapshots. One worker per visible editor, two globally, no polling or EDT RPC. */
 class GoEditorDecorations : EditorFactoryListener {
     override fun editorCreated(event: EditorFactoryEvent) {
+        GoResearchTrace.event(event.editor.project, "editor.created", "editor=${GoResearchTrace.objectId(event.editor)}")
         ApplicationManager.getApplication().invokeLater {
             if (!event.editor.isDisposed) install(event.editor)
         }
     }
     override fun editorReleased(event: EditorFactoryEvent) {
+        GoResearchTrace.event(event.editor.project, "editor.released", "editor=${GoResearchTrace.objectId(event.editor)}")
         event.editor.getUserData(stateKey)?.let { Disposer.dispose(it) }
         event.editor.putUserData(stateKey, null)
     }
@@ -59,6 +61,7 @@ class GoEditorDecorations : EditorFactoryListener {
             return editor.getUserData(stateKey) ?: State(editor).also { state ->
                 Disposer.register(ApplicationManager.getApplication().getService(GoDecorationLifetime::class.java), state)
                 editor.putUserData(stateKey, state)
+                GoResearchAttributes.observe(editor, state)
                 try { GoEditorColors.install(editor) } catch (e: ProcessCanceledException) { throw e } catch (e: Exception) { log.warn("Cannot apply Go editor color defaults", e) }
                 state.changed(true)
             }

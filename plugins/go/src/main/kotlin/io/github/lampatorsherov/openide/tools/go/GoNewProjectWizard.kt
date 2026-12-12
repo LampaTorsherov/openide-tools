@@ -51,6 +51,7 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
         }
 
         override fun setupProject(project: Project) {
+            GoResearchTrace.event(project, "wizard.setup.enter")
             val path = goNewModulePath(modulePath.text, base.name)
                 ?: throw ConfigurationException("Invalid Go module path.")
             val selection = executable.text.trim()
@@ -73,6 +74,7 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
                 prepare(selection, root, sdkVersion, manifest, sample.get())
             }
             checkNotNull(setupProjectFromBuilder(project, module)) { "Go module creation failed" }
+            GoResearchTrace.event(project, "wizard.setup.exit")
         }
     }
 }

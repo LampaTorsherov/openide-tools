@@ -104,6 +104,7 @@ class GoLspIntegrationProvider : LspIntegrationProvider {
         }
 
     override fun fileOpened(project: Project, file: VirtualFile, clientStarter: LspIntegrationProvider.LspClientStarter) {
+        if (GoResearchTrace.enabled(project)) GoResearchTrace.event(project, "lsp.fileOpened", "file=${GoResearchTrace.mark(project, file)} go=${isGoFile(file)}")
         if (!isGoFile(file) || !isLocalProject(project) || !TrustedProjects.isProjectTrusted(project) || !isGoProject(project)) return
         if (GoToolchain.go(project) == null) {
             if (project.getUserData(MISSING_GO) != true) {
@@ -132,7 +133,9 @@ class GoLspIntegrationProvider : LspIntegrationProvider {
             return
         }
         project.putUserData(MISSING_GOPLS, null)
-        clientStarter.ensureClientStarted(GoLspDescriptor(project, executable))
+        val descriptor = GoLspDescriptor(project, executable)
+        GoResearchTrace.event(project, "lsp.start.request", "descriptor=${descriptor.researchId}")
+        clientStarter.ensureClientStarted(descriptor)
     }
 }
 
@@ -152,14 +155,21 @@ private fun goLspRoots(project: Project): GoLspRoots = ReadAction.compute<GoLspR
 }
 
 /** Root changes are explicit model events, not a second language server or periodic restart. */
-internal fun reconcileGoLspRoots(project: Project) {
+internal fun reconcileGoLspRoots(project: Project, researchReason: String = "unspecified") {
     if (project.isDisposed || project.isDefault) return
     val manager = LspClientManager.getInstance(project)
     val clients = manager.getClients(GoLspIntegrationProvider::class.java)
-    if (clients.isEmpty()) return
+    if (clients.isEmpty()) { GoResearchTrace.event(project, "lsp.reconcile.empty", "reason=$researchReason"); return }
     val next = goLspRoots(project)
     val roots = next.routing.map { it.url }.toSet()
     val workspaceUrls = next.workspace.map { it.url }.toSet()
+    if (GoResearchTrace.enabled(project)) {
+        clients.forEach { client ->
+            val descriptor = client.descriptor as? GoLspDescriptor
+            GoResearchTrace.event(project, "lsp.reconcile", "reason=$researchReason clients=${clients.size} descriptor=${descriptor?.researchId} " +
+                "routingChanged=${client.descriptor.roots.map { it.url }.toSet() != roots} workspaceChanged=${descriptor?.workspaceUrls != workspaceUrls} contextChanged=${descriptor?.contextState != next.contexts}")
+        }
+    }
     if (clients.size != 1 || clients.any { it.descriptor.roots.map { root -> root.url }.toSet() != roots ||
             (it.descriptor as? GoLspDescriptor)?.let { descriptor ->
                 descriptor.workspaceUrls != workspaceUrls || descriptor.contextState != next.contexts
@@ -167,6 +177,7 @@ internal fun reconcileGoLspRoots(project: Project) {
         // A changed package graph may need a fresh gopls View even when VFS roots are identical.
         // The descriptor captures the new graph on restart; an unchanged Refresh cannot restart it again.
         project.getService(GoVisionRevision::class.java).changed(discardTargets = true)
+        GoResearchTrace.event(project, "lsp.restart.request", "reason=$researchReason")
         manager.stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
     }
 }
@@ -175,6 +186,12 @@ internal class GoLspDescriptor private constructor(project: Project, private val
     LspClientDescriptor(project, "gopls", *goRoots.routing.toTypedArray()), Lsp4jServerWrapperCreator {
     constructor(project: Project, executable: String) : this(project, executable, goLspRoots(project))
 
+    internal val researchId = GoResearchTrace.id()
+    private val researchAttempts = AtomicInteger()
+    private val researchMappings = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    init {
+        if (GoResearchTrace.enabled(project)) GoResearchTrace.event(project, "lsp.descriptor", "descriptor=$researchId workspace=${goRoots.workspace.joinToString(",") { GoResearchTrace.path(it.path) }} routing=${goRoots.routing.joinToString(",") { GoResearchTrace.path(it.path) }} contexts=${goRoots.contexts.size}")
+    }
     internal val workspaceUrls = goRoots.workspace.map { it.url }.toSet()
     internal val contextState = goRoots.contexts
 
@@ -183,9 +200,11 @@ internal class GoLspDescriptor private constructor(project: Project, private val
 
     @Suppress("DEPRECATION")
     override fun createInitializeParams(): InitializeParams = super.createInitializeParams().apply {
-        workspaceFolders = goRoots.workspace.map { WorkspaceFolder(getFileUri(it), it.name) }
+        val folders = goRoots.workspace.map { WorkspaceFolder(getFileUri(it), it.name) }
+        workspaceFolders = folders
         rootUri = goRoots.workspace.singleOrNull()?.let { getFileUri(it) }
         rootPath = goRoots.workspace.singleOrNull()?.path
+        if (GoResearchTrace.enabled(project)) GoResearchTrace.event(project, "lsp.initialize.params", "descriptor=$researchId folders=${folders.joinToString(",") { GoResearchTrace.uri(it.uri) }} rootUri=${GoResearchTrace.uri(rootUri)} rootPath=${GoResearchTrace.path(rootPath)}")
     }
     override fun isSupportedFile(file: VirtualFile): Boolean = isGoFile(file)
 
@@ -213,9 +232,11 @@ internal class GoLspDescriptor private constructor(project: Project, private val
 
     override val lspServerListener = object : com.intellij.platform.lsp.api.LspServerListener {
         override fun serverInitialized(params: org.eclipse.lsp4j.InitializeResult) {
+            GoResearchTrace.event(project, "lsp.initialized", "descriptor=$researchId lastCommandAttempt=${researchAttempts.get()}")
             GoEditorDecorations.refresh(project)
         }
         override fun serverStopped(shutdownNormally: Boolean) {
+            GoResearchTrace.event(project, "lsp.stopped", "descriptor=$researchId lastCommandAttempt=${researchAttempts.get()} normal=$shutdownNormally")
             GoEditorDecorations.refresh(project)
         }
     }
@@ -304,9 +325,15 @@ internal class GoLspDescriptor private constructor(project: Project, private val
         }
         override val semanticTokensCustomizer: LspSemanticTokensSupport = object : LspSemanticTokensSupport() {
             @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
-            override fun getTextAttributesKey(tokenType: String, tokenModifiers: List<String>): TextAttributesKey? =
-                goSemanticKind(tokenType, tokenModifiers)?.let(GoColors.semantic::get)
+            override fun getTextAttributesKey(tokenType: String, tokenModifiers: List<String>): TextAttributesKey? {
+                val key = goSemanticKind(tokenType, tokenModifiers)?.let(GoColors.semantic::get)
                     ?: super.getTextAttributesKey(tokenType, tokenModifiers)
+                if (GoResearchTrace.enabled(project)) {
+                    val mapping = "type=${GoResearchTrace.token(tokenType)} modifiers=${tokenModifiers.map(GoResearchTrace::token).sorted()} key=${GoResearchTrace.key(key?.externalName)}"
+                    if (researchMappings.size < 128 && researchMappings.add(mapping)) GoResearchTrace.event(project, "semantic.mapping", "descriptor=$researchId $mapping")
+                }
+                return key
+            }
             override fun shouldAskServerForSemanticTokens(file: PsiFile): Boolean =
                 probeConfiguration["semanticTokens"] == true && file.virtualFile?.let { isGoFile(it) && it.extension == "go" } == true
         }
@@ -337,11 +364,13 @@ internal class GoLspDescriptor private constructor(project: Project, private val
         }
     }
 
-    override fun createCommandLine(): GeneralCommandLine =
-        GeneralCommandLine(executable, "serve")
+    override fun createCommandLine(): GeneralCommandLine {
+        if (GoResearchTrace.enabled(project)) GoResearchTrace.event(project, "lsp.commandLine", "descriptor=$researchId attempt=${researchAttempts.incrementAndGet()} cwd=${GoResearchTrace.path(project.basePath)} gowork=${when (invocation.environment["GOWORK"]) { null -> "unset"; "off" -> "off"; "" -> "empty"; else -> "explicit" }}")
+        return GeneralCommandLine(executable, "serve")
             .withWorkDirectory(requireNotNull(project.basePath))
             .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.NONE)
             .withEnvironment(invocation.environment)
+    }
 }
 
 /** Temporary native configuration action for the focused P2a acceptance test. */
@@ -375,6 +404,6 @@ class ConfigureGoplsAction : AnAction() {
             properties.setValue(GOPLS_PATH_KEY, path.normalize().toString())
         }
         GoToolchain.clear()
-        e.project?.let { com.intellij.platform.lsp.api.LspClientManager.getInstance(it).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java) }
+        e.project?.let { GoResearchTrace.configuration(it, "configure_gopls"); GoResearchTrace.event(it, "lsp.restart.request", "reason=configure_gopls"); com.intellij.platform.lsp.api.LspClientManager.getInstance(it).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java) }
     }
 }

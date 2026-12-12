@@ -36,6 +36,7 @@
         <config.codeVisionGroupSettingProvider implementation="io.github.lampatorsherov.openide.tools.go.GoCodeVisionGroup"/>
         <codeInsight.codeVisionProvider implementation="io.github.lampatorsherov.openide.tools.go.GoImplementationsVision"/>
         <config.codeVisionGroupSettingProvider implementation="io.github.lampatorsherov.openide.tools.go.GoImplementationsVisionGroup"/>
+        <stepsBeforeRunProvider implementation="io.github.lampatorsherov.openide.tools.go.GoResearchBeforeRunProvider"/>
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoBuildType"/>
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoTestType"/>
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoCommandType"/>
@@ -69,6 +70,8 @@
         </action>
         <action id="OpenIDETools.GoRelationsProbe" class="io.github.lampatorsherov.openide.tools.go.GoRelationsProbe" text="Go Tools: Relations Probe" description="Show same-session references and implementations for the caret">
         </action>
+        <action id="OpenIDETools.GoResearchCapture" class="io.github.lampatorsherov.openide.tools.go.GoResearchCaptureAction" text="Research Probe: Capture Editor and Context"/>
+        <action id="OpenIDETools.GoResearchNative" class="io.github.lampatorsherov.openide.tools.go.GoResearchNativeAction" text="Research Probe: Native API Experiments"/>
         </group>
     </actions>
 </idea-plugin>

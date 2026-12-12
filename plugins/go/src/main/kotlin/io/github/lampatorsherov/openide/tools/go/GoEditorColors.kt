@@ -17,6 +17,7 @@ internal object GoEditorColors {
         val ex = editor as? EditorEx ?: return
         val file = FileDocumentManager.getInstance().getFile(editor.document) ?: return
         if (file.extension != "go") return
+        GoResearchAttributes.capture(editor, "before_install")
         val base = EditorColorsManager.getInstance().globalScheme
         val keys = linkedSetOf(DefaultLanguageHighlighterColors.NUMBER, DefaultLanguageHighlighterColors.CONSTANT)
         // A file type can have no registered syntax highlighter. Still normalize
@@ -44,5 +45,6 @@ internal object GoEditorColors {
             copy.setAttributes(key, normal)
         }
         ex.setColorsScheme(ex.createBoundColorSchemeDelegate(copy))
+        GoResearchAttributes.capture(editor, "after_install")
     }
 }

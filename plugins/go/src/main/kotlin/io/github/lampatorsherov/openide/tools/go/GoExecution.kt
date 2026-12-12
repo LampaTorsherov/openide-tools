@@ -66,6 +66,7 @@ private class GoExecutionConfiguration(project: Project, factory: ConfigurationF
     var arguments = ""
     private var environmentId = java.util.UUID.randomUUID().toString()
     var environmentText = ""
+    fun researchEnvironmentId() = environmentId
     var buildOnly = false
     override fun readExternal(element: Element) {
         super.readExternal(element)
@@ -142,6 +143,16 @@ private class GoExecutionConfiguration(project: Project, factory: ConfigurationF
                 val invocation = try { GoToolchain.invocation(ProbeSettings.projectConfiguration(project), overrides) }
                     catch (_: IllegalArgumentException) { throw ExecutionException("Invalid Go project configuration") }
                     ?: throw ExecutionException("Go not found. Configure its path in Settings > Go.")
+                val researchProcess = if (GoResearchTrace.enabled(project)) GoResearchTrace.id() else 0L
+                fun observe(handler: ProcessHandler): ProcessHandler {
+                    if (researchProcess != 0L) handler.addProcessListener(object : ProcessAdapter() {
+                        override fun startNotified(event: ProcessEvent) { GoResearchTrace.event(project, "execution.started", "process=$researchProcess") }
+                        override fun processWillTerminate(event: ProcessEvent, willBeDestroyed: Boolean) { GoResearchTrace.event(project, "execution.willTerminate", "process=$researchProcess destroy=$willBeDestroyed") }
+                        override fun processTerminated(event: ProcessEvent) { GoResearchTrace.event(project, "execution.terminated", "process=$researchProcess exit=${event.exitCode}") }
+                    })
+                    return handler
+                }
+                if (researchProcess != 0L) GoResearchTrace.event(project, "execution.plan", "process=$researchProcess tool=$tool test=$test buildOnly=$buildOnly cwd=${GoResearchTrace.path(cwd.toString())}")
                 val go = invocation.executable
                 val env = invocation.environment
                 val params = mutableListOf(go)
@@ -150,7 +161,7 @@ private class GoExecutionConfiguration(project: Project, factory: ConfigurationF
                         throw ExecutionException("Unsupported Go Tool command")
                     params.addAll(targets)
                     val commandLine = GeneralCommandLine(params).withWorkDirectory(cwd.toString()).withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.NONE).withEnvironment(env)
-                    return ProcessHandlerFactory.getInstance().createColoredProcessHandler(commandLine).also { handler ->
+                    return observe(ProcessHandlerFactory.getInstance().createColoredProcessHandler(commandLine)).also { handler ->
                         ProcessTerminatedListener.attach(handler)
                         if (targets.first() in setOf("mod", "work", "get")) handler.addProcessListener(object : ProcessAdapter() {
                             override fun processTerminated(event: ProcessEvent) {
@@ -166,7 +177,7 @@ private class GoExecutionConfiguration(project: Project, factory: ConfigurationF
                 if (test && programArgs.isNotEmpty()) params.add("-args")
                 if (!buildOnly || test) params.addAll(programArgs)
                 val commandLine = GeneralCommandLine(params).withWorkDirectory(cwd.toString()).withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.NONE).withEnvironment(env)
-                return (if (test) GoTestProcess(commandLine) else ProcessHandlerFactory.getInstance().createColoredProcessHandler(commandLine)).also { ProcessTerminatedListener.attach(it) }
+                return observe(if (test) GoTestProcess(commandLine) else ProcessHandlerFactory.getInstance().createColoredProcessHandler(commandLine)).also { ProcessTerminatedListener.attach(it) }
             }
         }
     }
@@ -219,4 +230,51 @@ class GoBuildAction : DumbAwareAction() {
         configuration.buildOnly = true
         ProgramRunnerUtil.executeConfiguration(settings, DefaultRunExecutor.getRunExecutorInstance())
     }
+}
+
+/** Scratch instances only. Never clone or serialize an existing user/template configuration. */
+internal fun researchRunConfiguration(project: Project) {
+    if (!GoResearchTrace.enabled(project)) return
+    val factory = ConfigurationTypeUtil.findConfigurationType(GoBuildType::class.java).configurationFactories.first()
+    val dummy = GoExecutionConfiguration(project, factory, "Research dummy", false, false)
+    val ids = linkedSetOf(dummy.researchEnvironmentId())
+    try {
+        dummy.environmentText = "GO_PROBE_DUMMY=one"
+        val cloned = dummy.clone() as GoExecutionConfiguration
+        ids.add(cloned.researchEnvironmentId())
+        GoResearchTrace.event(project, "native.run.clone", "sameLocalId=${dummy.researchEnvironmentId() == cloned.researchEnvironmentId()} copiedEnv=${cloned.environmentText == dummy.environmentText}")
+        val xml = Element("configuration")
+        dummy.writeExternal(xml)
+        GoResearchTrace.event(project, "native.run.serialize", "localWrite=${ProbeSettings.localProjectGet(project, "run.env.${dummy.researchEnvironmentId()}") == dummy.environmentText} xmlEnv=${xml.getAttribute("goEnvironment") != null}")
+        @Suppress("UNCHECKED_CAST")
+        val editor = dummy.getConfigurationEditor() as SettingsEditor<GoExecutionConfiguration>
+        try {
+            editor.component
+            editor.resetFrom(dummy)
+            editor.applyTo(cloned)
+            GoResearchTrace.event(project, "native.run.editor", "resetApply=${cloned.environmentText == dummy.environmentText}")
+        } finally { com.intellij.openapi.util.Disposer.dispose(editor) }
+        val expected = mapOf("GO_PROBE_EMPTY" to "", "GO_PROBE_VALUE" to "one;two")
+        val nativeEnv = com.intellij.execution.configuration.EnvironmentVariablesComponent(project)
+        nativeEnv.setEnvs(expected)
+        nativeEnv.setPassParentEnvs(false)
+        GoResearchTrace.event(project, "native.env", "exact=${nativeEnv.getEnvs() == expected} passParent=${nativeEnv.isPassParentEnvs()}")
+        val fragmented = object : com.intellij.execution.ui.RunConfigurationFragmentedEditor<GoExecutionConfiguration>(dummy) {
+            override fun createRunFragments(): List<com.intellij.execution.ui.SettingsEditorFragment<GoExecutionConfiguration, *>> = listOf(
+                com.intellij.execution.ui.SettingsEditorFragment<GoExecutionConfiguration, JBTextField>(
+                    "go.research.target", "Dummy target", "Research", JBTextField(20),
+                    { config, field -> field.text = config.target }, { config, field -> config.target = field.text }, { true })
+            )
+        }
+        try {
+            dummy.target = "./..."
+            fragmented.component
+            fragmented.resetFrom(dummy)
+            cloned.target = "."
+            fragmented.applyTo(cloned)
+            GoResearchTrace.event(project, "native.run.fragments", "resetApply=${cloned.target == dummy.target}")
+        } finally { com.intellij.openapi.util.Disposer.dispose(fragmented) }
+    } catch (e: com.intellij.openapi.progress.ProcessCanceledException) { throw e }
+    catch (e: Exception) { GoResearchTrace.event(project, "native.run.failure", "type=${e.javaClass.name}") }
+    finally { ids.forEach { ProbeSettings.researchUnsetRunEnvironment(project, it) } }
 }

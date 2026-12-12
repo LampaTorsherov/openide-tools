@@ -82,6 +82,7 @@ class GoModuleBuilder : ModuleBuilder() {
     override fun setupRootModel(model: ModifiableRootModel) {
         val options = prepared ?: throw ConfigurationException("Go project settings have not been validated.")
         val project = model.module.project
+        GoResearchTrace.event(project, "builder.enter")
         if (ModuleManager.getInstance(project).modules.any { ModuleType.get(it).id != GO_MODULE }) {
             throw ConfigurationException("Go Tools does not create mixed JVM/Go projects.")
         }
@@ -90,6 +91,7 @@ class GoModuleBuilder : ModuleBuilder() {
         ProjectRootManager.getInstance(project).projectSdk = sdk
         model.inheritSdk()
         ProbeSettings.localProjectPut(project, "go", options.selection)
+        GoResearchTrace.configuration(project, "builder_selection")
         // Never overwrite an existing manifest or source. File creation uses
         // the wizard's native write command; no Go process runs under the lock.
         if (root.findChild("go.mod") == null && root.findChild("go.work") == null) {
@@ -98,6 +100,7 @@ class GoModuleBuilder : ModuleBuilder() {
                 root.createChildData(this, "main.go").setBinaryContent(GO_PROJECT_SAMPLE.toByteArray(Charsets.UTF_8))
             }
         }
+        GoResearchTrace.event(project, "builder.exit", "mod=${root.findChild("go.mod") != null} work=${root.findChild("go.work") != null} sample=${root.findChild("main.go") != null}")
     }
 }
 
@@ -175,6 +178,7 @@ internal fun refreshGoSdk(project: Project, restart: Boolean) {
     val selection = configuration?.selection.orEmpty()
     val generation = (project.getUserData(GO_SDK_GENERATION) ?: 0L) + 1L
     project.putUserData(GO_SDK_GENERATION, generation)
+    GoResearchTrace.event(project, "sdk.refresh.request", "sdkGeneration=$generation restart=$restart")
     val synchronizer = project.getService(GoLibrarySynchronizer::class.java)
     synchronizer.settingsChanged(scheduleRefresh = false)
     val app = ApplicationManager.getApplication()
@@ -187,12 +191,14 @@ internal fun refreshGoSdk(project: Project, restart: Boolean) {
                 if (home != null) attachGoSdk(project, home)
                 else if (selection.isNotBlank() || restart) ProjectRootManager.getInstance(project).projectSdk = null
             }
+            GoResearchTrace.event(project, "sdk.commit", "sdkGeneration=$generation available=${home != null}")
             synchronizer.configuredSdkChanged(home)
             if (home == null) SDK_LOG.debug("Selected SDK home or source root unavailable during reconciliation")
             if (restart) {
                 project.getService(GoVisionRevision::class.java).changed(discardTargets = true)
+                GoResearchTrace.event(project, "lsp.restart.request", "reason=sdk_explicit sdkGeneration=$generation")
                 LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
-            } else reconcileGoLspRoots(project)
+            } else reconcileGoLspRoots(project, "provisional_sdk")
             synchronizer.request()
         }
     }
@@ -201,6 +207,7 @@ internal fun refreshGoSdk(project: Project, restart: Boolean) {
 /** Local SDK reconciliation plus optional automatic module synchronization on open. */
 class GoSdkStartupActivity : ProjectActivity {
     override suspend fun execute(project: Project) {
+        GoResearchTrace.event(project, "startup.activity")
         if (!isLocalProject(project)) return
         withContext(Dispatchers.EDT) {
             if (project.isDisposed) return@withContext
@@ -256,6 +263,7 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
             runConfigurators = false, createModule = false,
             beforeOpenTasks = original.beforeOpenTasks + listOf<suspend (Project) -> Boolean>({ project: Project ->
                 withContext(Dispatchers.EDT) {
+                    GoResearchTrace.event(project, "import.beforeOpen.enter")
                     WriteAction.run<RuntimeException> {
                         val modules = ModuleManager.getInstance(project).getModifiableModel()
                         var modulesCommitted = false
@@ -272,6 +280,7 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
                         } finally { if (!modulesCommitted) modules.dispose() }
                         // Assign after module/root commits; startup reconciles the loaded model again.
                         if (goHome != null) attachGoSdk(project, goHome)
+                        GoResearchTrace.event(project, "import.beforeOpen.committed")
                     }
                 }
                 true

@@ -39,6 +39,7 @@ internal class GoLibraryProjection(private val project: Project) {
             GoSyntheticLibrary(root.label, file, root.standard)
         }.distinctBy { it.root.url }
         val old = libraries
+        if (GoResearchTrace.enabled(project)) GoResearchTrace.event(project, "projection.diff", "old=${old.size} new=${next.size} physicalChanged=${old.map { it.root.url }.toSet() != next.map { it.root.url }.toSet()} presentationOrOrderChanged=${old != next}")
         if (old == next) return false
         libraries = next
         // The single logical Go project projection changed. Publish the entire root diff once.

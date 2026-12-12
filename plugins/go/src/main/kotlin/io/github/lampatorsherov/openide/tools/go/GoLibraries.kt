@@ -81,6 +81,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
 
     /** Project settings and future Project Structure consume the snapshot, never change the launcher from it. */
     fun configuredSdkChanged(home: Path?) {
+        GoResearchTrace.event(project, "sync.provisional", "sdkAvailable=${home != null}")
         configuredHome = home
         if (closed || project.isDisposed) return
         // Show the configured SDK provisionally until the first effective toolchain query.
@@ -141,7 +142,10 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                         candidate.startsWith(root) && root.relativize(candidate).none { it.toString() in setOf(".git", ".idea", "vendor", "node_modules") }
                     })
             }
-        }.getOrDefault(false) }) request(false)
+        }.getOrDefault(false) }) {
+            GoResearchTrace.event(project, "sync.vfs", "events=${events.size}")
+            request(false)
+        }
     }
     private fun eligible() = !closed && !project.isDisposed && base != null && isLocalProject(project) &&
         isDedicatedGoProject(project) && TrustedProjects.isProjectTrusted(project)
@@ -150,6 +154,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         if (!app.isDispatchThread) { app.invokeLater { request(explicit) }; return }
         if (!eligible() || (!explicit && !ProbeSettings.autoLibraries(project))) return
         state.request(explicit)
+        GoResearchTrace.event(project, "sync.request", "ticket=${state.researchGeneration} explicit=$explicit")
         SYNC_LOG.debug("Library refresh queued")
         currentTicket = null
         indicator?.cancel()
@@ -160,6 +165,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         if (!app.isDispatchThread) { app.invokeLater { settingsChanged(scheduleRefresh) }; return }
         if (closed || project.isDisposed) return
         state.invalidate()
+        GoResearchTrace.event(project, "sync.invalidate", "ticket=${state.researchGeneration} schedule=$scheduleRefresh")
         snapshot = snapshot.stale()
         currentTicket = null
         indicator?.cancel()
@@ -173,6 +179,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     private fun start() {
         if (!eligible()) { state.invalidate(); return }
         val ticket = state.begin() ?: return
+        GoResearchTrace.event(project, "sync.begin", "ticket=${ticket.generation} explicit=${ticket.explicit}")
         if (!ticket.explicit && !ProbeSettings.autoLibraries(project)) { state.finish(ticket); return }
         val dir = requireNotNull(base)
         val config = runCatching { ProbeSettings.projectConfiguration(project) }.getOrElse {
@@ -252,13 +259,15 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 contentRoots() == (content to platformExcludes) && (ticket.explicit || ProbeSettings.autoLibraries(project))
 
             override fun onSuccess() {
-                if (!isCurrent()) return
+                if (!isCurrent()) { GoResearchTrace.event(project, "sync.superseded", "ticket=${ticket.generation}"); return }
                 val result = resolved
                 if (result == null) {
                     snapshot = previous.stale().copy(failure = failure)
                     // Stale observations stay available for diagnostics, not as current routing roots.
                     val rootsChanged = WriteAction.compute<Boolean, RuntimeException> { applyGoLibraries(project, projectedRoots(snapshot, configuredHome)) }
-                    if (rootsChanged || previous.lspContextState() != snapshot.lspContextState()) reconcileGoLspRoots(project)
+                    GoResearchTrace.published(project, ticket.generation)
+                    if (GoResearchTrace.enabled(project)) GoResearchTrace.event(project, "sync.published", "ticket=${ticket.generation} status=${snapshot.status} physicalOrLabelChanged=$rootsChanged semanticChanged=${previous.lspContextState() != snapshot.lspContextState()}")
+                    if (rootsChanged || previous.lspContextState() != snapshot.lspContextState()) reconcileGoLspRoots(project, "failed_snapshot")
                     if (ticket.explicit || lastFailure != failure) notify(project, failure + " Previous project state is stale.", NotificationType.WARNING)
                     lastFailure = failure
                     return
@@ -270,7 +279,12 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 val rootsChanged = WriteAction.compute<Boolean, RuntimeException> {
                     applyGoLibraries(project, projectedRoots(result, configuredHome))
                 }
-                if (rootsChanged || previous.lspContextState() != result.lspContextState()) reconcileGoLspRoots(project)
+                GoResearchTrace.published(project, ticket.generation)
+                if (GoResearchTrace.enabled(project)) {
+                    GoResearchTrace.event(project, "sync.published", "ticket=${ticket.generation} status=${result.status} physicalOrLabelChanged=$rootsChanged semanticChanged=${previous.lspContextState() != result.lspContextState()} contexts=${result.contexts.size}")
+                    result.contexts.values.forEach { c -> GoResearchTrace.event(project, "sync.context", "ticket=${ticket.generation} root=${GoResearchTrace.path(c.key.toString())} workspace=${GoResearchTrace.path(c.workspace?.toString())} members=${c.members.joinToString(",") { GoResearchTrace.path(it.toString()) }} version=${GoResearchTrace.version(c.toolchain?.version)} vendor=${c.vendorActive} deps=${c.dependencies.size} status=${c.status}") }
+                }
+                if (rootsChanged || previous.lspContextState() != result.lspContextState()) reconcileGoLspRoots(project, "resolved_snapshot")
                 SYNC_LOG.info("Go resolution published: contexts=${result.contexts.size}, publication=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - publicationStarted)}ms")
                 val diagnostic = result.contexts.values.flatMap { it.errors }.distinct().joinToString("; ").take(1500)
                 if (diagnostic.isNotBlank()) {
@@ -282,9 +296,11 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 }
             }
             override fun onCancel() {
+                GoResearchTrace.event(project, "sync.cancel", "ticket=${ticket.generation}")
                 if (state.current(ticket) && !closed) snapshot = previous.stale()
             }
             override fun onFinished() {
+                GoResearchTrace.event(project, "sync.finished", "ticket=${ticket.generation}")
                 state.finish(ticket)
                 if (currentTicket == ticket) currentTicket = null
                 if (!closed && !project.isDisposed) schedule()

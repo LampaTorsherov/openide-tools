@@ -8,6 +8,7 @@ internal fun goAutoLibrariesEnabled(saved: String): Boolean = saved != "false"
 internal class GoLibrarySyncState {
     data class Ticket(val generation: Long, val explicit: Boolean)
     private var generation = 0L
+    val researchGeneration get() = generation
     private var pending: Boolean? = null
     var active: Ticket? = null
         private set

@@ -34,7 +34,11 @@ internal object ProbeSettings {
         return PREFIX + "project-local." + HexFormat.of().formatHex(digest) + "." + key
     }
     fun localProjectGet(project: Project, key: String) = PropertiesComponent.getInstance().getValue(localProjectKey(project, key)).orEmpty()
-    fun localProjectPut(project: Project, key: String, value: String) = PropertiesComponent.getInstance().setValue(localProjectKey(project, key), value)
+    fun localProjectPut(project: Project, key: String, value: String) {
+        PropertiesComponent.getInstance().setValue(localProjectKey(project, key), value)
+        if (key in setOf("go", "core.local", "autoLibraries", "advanced")) GoResearchTrace.configuration(project, "write_$key")
+    }
+    fun researchUnsetRunEnvironment(project: Project, id: String) = PropertiesComponent.getInstance().unsetValue(localProjectKey(project, "run.env.$id"))
     fun goSelection(project: Project? = null): String = project?.let { localProjectGet(it, "go") }.orEmpty().ifBlank { get("go") }
     fun autoUnusedImports() = get("autoUnusedImports") == "true"
     fun autoLibraries(project: Project) = goAutoLibrariesEnabled(localProjectGet(project, "autoLibraries"))
@@ -78,9 +82,9 @@ internal object ProbeSettings {
         if (old.selection != next.selection || old.environment != next.environment || old.toolchain != next.toolchain) {
             GoToolchain.clear()
             if (isDedicatedGoProject(project)) refreshGoSdk(project, restart = true)
-            else LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
+            else run { GoResearchTrace.configuration(project, "core_invocation"); GoResearchTrace.event(project, "lsp.restart.request", "reason=core_invocation"); LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java) }
         } else if (old != next || oldAuto != auto) {
-            if (old.packageFlags != next.packageFlags) LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
+            if (old.packageFlags != next.packageFlags) run { GoResearchTrace.configuration(project, "core_package_flags"); GoResearchTrace.event(project, "lsp.restart.request", "reason=core_package_flags"); LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java) }
             if (isDedicatedGoProject(project)) project.getService(GoLibrarySynchronizer::class.java).settingsChanged()
         }
     }
@@ -220,7 +224,7 @@ class GoProbeConfigurable : Configurable {
             if (oldAutoUnusedImports != autoUnusedImports.isSelected) GoEditorDecorations.resetAutoImports(project)
             if (oldMarkers != markers.isSelected || otherServerChanged || sdkChanged) GoEditorDecorations.refresh(project)
             if (sdkChanged && isDedicatedGoProject(project)) refreshGoSdk(project, restart = true)
-            else if (otherServerChanged || sdkChanged) LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
+            else if (otherServerChanged || sdkChanged) run { GoResearchTrace.configuration(project, "global_settings"); GoResearchTrace.event(project, "lsp.restart.request", "reason=global_settings"); LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java) }
             if (!sdkChanged && otherServerChanged && isDedicatedGoProject(project)) {
                 project.getService(GoLibrarySynchronizer::class.java).settingsChanged()
             }
@@ -260,7 +264,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         ProbeSettings.localProjectPut(project, "advanced", json.text.trim())
         if (sdkChanged) GoToolchain.clear()
         if (sdkChanged && isDedicatedGoProject(project)) refreshGoSdk(project, restart = true)
-        else if (sdkChanged || configChanged) LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java)
+        else if (sdkChanged || configChanged) run { GoResearchTrace.configuration(project, "project_settings"); GoResearchTrace.event(project, "lsp.restart.request", "reason=project_settings"); LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(GoLspIntegrationProvider::class.java) }
         if (!sdkChanged && (configChanged || autoChanged) && isDedicatedGoProject(project)) project.getService(GoLibrarySynchronizer::class.java).settingsChanged()
     }
 }
