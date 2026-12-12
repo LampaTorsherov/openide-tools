@@ -32,6 +32,7 @@
         <moduleType id="OPENIDE_GO_MODULE" implementationClass="io.github.lampatorsherov.openide.tools.go.GoModuleType"/>
         <projectOpenProcessor implementation="io.github.lampatorsherov.openide.tools.go.GoProjectOpenProcessor" order="first"/>
         <multiLangCommenter implementation="io.github.lampatorsherov.openide.tools.go.GoCommentProvider" order="first"/>
+        <lineIndentProvider implementation="io.github.lampatorsherov.openide.tools.go.GoTextMateIndentProvider" order="first"/>
         <enterHandlerDelegate implementation="io.github.lampatorsherov.openide.tools.go.GoEnterHandler" order="last"/>
         <editorFactoryListener implementation="io.github.lampatorsherov.openide.tools.go.GoEditorDecorations"/>
         <codeInsight.codeVisionProvider implementation="io.github.lampatorsherov.openide.tools.go.GoCodeVision"/>
@@ -49,7 +50,7 @@
     </projectListeners>
     <actions>
         <action id="OpenIDETools.GoProjectStructure" class="io.github.lampatorsherov.openide.tools.go.GoProjectStructureAction" text="Go Project Structure…" icon="/icons/goProject.svg" description="Configure Go project structure">
-            <add-to-group group-id="FileMenu" anchor="last"/>
+            <add-to-group group-id="FileMainSettingsGroup" anchor="after" relative-to-action="ShowSettings"/>
             <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
             <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift S"/>
         </action>

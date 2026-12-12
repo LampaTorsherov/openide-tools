@@ -1,3 +1,10 @@
+
+## dev.36.2.2 — UI and startup corrective candidate (unaccepted)
+
+- Place Go Project Structure beside Settings; replace the seven horizontal tabs and diagnostic dumps with sidebar navigation, structured read-only observations, compact SDK selection and native help. Group secondary wizard settings in a private Cancel-safe dialog; improve Settings and Run editor shared controls.
+- Reuse the last confirmed physical routing roots as a bounded, machine-local startup hint, validated against local topology, metadata and structural invocation inputs. The authoritative resolver still reconciles every real difference; no graph cache, no extra Go command, no timed retry.
+- Route Go TextMate indentation through the existing conservative Go lexical rules; delegate other TextMate files to the next native provider. No TextMate bundle mutation. Native paint, menu placement, restart counts, Enter/Backspace and exact SDK CI still require proof.
+
 ## dev.36.2.1 — Corrective integration candidate (unaccepted)
 
 - Separate SDK discovery/use from explicit registration; avoid pre-trust tool execution on import, validate staged SDK additions and explicit local tools; bind project-local aliases through native VFS.

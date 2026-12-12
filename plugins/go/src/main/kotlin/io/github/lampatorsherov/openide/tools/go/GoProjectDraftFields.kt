@@ -112,55 +112,89 @@ internal class GoTypedEnvironmentField(private val key: String, suggestions: Lis
 
 /** Same launcher selection in wizard and project structure. Detection only updates the draft.
  * The native registry is read-only here; registration requires explicit Create or SDKs Add/Apply. */
-internal class GoSdkSelection(private val project: Project?) : JPanel(BorderLayout()) {
-    private val selectionField = JBTextField(36).apply { emptyText.text = "Inherit application default" }
-    private val status = JBLabel(" ")
-    var selection: String
-        get() = selectionField.text
-        set(value) { selectionField.text = value; status.text = " " }
-    init {
-        add(selectionField, BorderLayout.CENTER)
-        add(JPanel(FlowLayout(FlowLayout.LEFT)).apply {
-            add(JButton("+").apply { addActionListener {
-                val folder = com.intellij.openapi.fileChooser.FileChooser.chooseFile(
-                    com.intellij.openapi.fileChooser.FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle("Choose Go SDK directory"), project, null)
-                folder?.takeIf { it.isInLocalFileSystem }?.let { goAbsoluteHostPath(it.path) }
-                    ?.resolve("bin/go${GoHost.current().executableSuffix}")?.let { selection = it.toString() }
-            } })
-            add(JButton("Registered…").apply { addActionListener {
-                val sdks = ProjectJdkTable.getInstance().allJdks.filter { it.sdkType is GoSdkType && it.homePath != null }
-                choose(sdks.mapNotNull { sdk -> goAbsoluteHostPath(sdk.homePath)?.resolve("bin/go${GoHost.current().executableSuffix}")?.toString() })
-            } })
-            add(JButton("Detect…").apply { addActionListener { detect() } })
-            add(JButton("Inherit").apply { addActionListener { selection = "" } })
-        }, BorderLayout.SOUTH)
-        add(status, BorderLayout.NORTH)
+internal class GoSdkSelection(private val project: Project?, private val inheritLabel: String = "Inherit application default") : JPanel(BorderLayout()) {
+    private data class Choice(val launcher: String, val label: String) { override fun toString() = label }
+    private val selector = JComboBox<Choice>().apply {
+        maximumRowCount = 12
+        prototypeDisplayValue = Choice("", "Go SDK 1.27.5 (configured)")
+        renderer = object : com.intellij.ui.ColoredListCellRenderer<Choice>() {
+            override fun customizeCellRenderer(list: JList<out Choice>, value: Choice?, index: Int, selected: Boolean, hasFocus: Boolean) {
+                if (value == null) return
+                if (value.launcher.isNotEmpty()) icon = GoIcons.SDK
+                append(value.label, com.intellij.ui.SimpleTextAttributes.REGULAR_ATTRIBUTES)
+                if (index >= 0 && value.launcher.isNotEmpty()) append("  ${goDisplayText(value.launcher, escapeBackslash = false)}", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
+            }
+        }
     }
-    private fun choose(paths: List<String>) {
-        if (paths.isEmpty()) { status.text = "No installed Go SDK candidates"; return }
-        val selected = JOptionPane.showInputDialog(this, "Choose an installed Go launcher", "Go SDK",
-            JOptionPane.PLAIN_MESSAGE, null, paths.toTypedArray(), paths.first()) as? String ?: return
-        selection = selected
+    private var discovered = emptyList<String>()
+    var selection: String
+        get() = (selector.selectedItem as? Choice)?.launcher.orEmpty()
+        set(value) { reload(value) }
+    private fun reload(value: String) {
+        val choices = linkedMapOf("" to Choice("", inheritLabel))
+        ProjectJdkTable.getInstance().allJdks.filter { it.sdkType is GoSdkType }.forEach { sdk ->
+            goAbsoluteHostPath(sdk.homePath)?.resolve("bin/go${GoHost.current().executableSuffix}")?.toString()?.let { launcher ->
+                choices[launcher] = Choice(launcher, sdk.name)
+            }
+        }
+        for (launcher in discovered) choices.putIfAbsent(launcher, Choice(launcher, "Detected SDK"))
+        if (value.isNotEmpty()) choices.putIfAbsent(value, Choice(value, "Local SDK"))
+        selector.model = DefaultComboBoxModel(choices.values.toTypedArray())
+        selector.selectedItem = choices.getValue(value)
+        selector.toolTipText = value.ifEmpty { inheritLabel }
+    }
+    init {
+        selector.addActionListener { selector.toolTipText = selection.ifEmpty { inheritLabel } }
+        add(selector, BorderLayout.CENTER)
+        add(JPanel(FlowLayout(FlowLayout.LEFT, com.intellij.util.ui.JBUI.scale(4), 0)).apply {
+            add(JButton("+").apply {
+                toolTipText = "Select installed Go SDK directory"
+                addActionListener {
+                    val folder = com.intellij.openapi.fileChooser.FileChooser.chooseFile(
+                        com.intellij.openapi.fileChooser.FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle("Choose Go SDK directory"), project, null)
+                    folder?.takeIf { it.isInLocalFileSystem }?.let { goAbsoluteHostPath(it.path) }
+                        ?.resolve("bin/go${GoHost.current().executableSuffix}")?.let { selection = it.toString() }
+                }
+            })
+            add(JButton("Detect…").apply { addActionListener { detect() } })
+        }, BorderLayout.EAST)
+        reload("")
     }
     private fun detect() {
         var paths = emptyList<String>()
+        val initial = selection
         val completed = com.intellij.openapi.progress.ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
-            paths = goSdkLaunchers(GoToolchain.parentEnvironment()).filter {
+            val env = GoToolchain.parentEnvironment()
+            paths = goSdkLaunchers(env).filter {
                 com.intellij.openapi.progress.ProgressManager.checkCanceled()
-                validateGoSdkLauncher(it, GoToolchain.parentEnvironment(), checkCanceled = { com.intellij.openapi.progress.ProgressManager.checkCanceled() }).home != null
+                validateGoSdkLauncher(it, env, checkCanceled = { com.intellij.openapi.progress.ProgressManager.checkCanceled() }).home != null
             }.map(Path::toString)
         }, "Detect installed Go SDKs", true, project)
-        if (completed) choose(paths) else status.text = "Detection canceled"
+        if (!completed) return
+        if (paths.isEmpty()) { com.intellij.openapi.ui.Messages.showInfoMessage(project, "No valid Go SDK found through PATH or GOROOT.", "Go SDKs"); return }
+        discovered = paths
+        reload(initial)
+        selector.showPopup()
     }
-
     fun dispose() = Unit
 }
 
 /** Shared project draft controls. They never start resolution or save on editing. */
+internal const val GO_TOOLCHAIN_HELP = "Inherit lower layer, reset to Go default, or select a Go toolchain policy. Custom versions are editable."
+internal class GoToolchainField : JComboBox<String>(arrayOf("Inherit lower layer", "Go default", "local", "auto", "path")) {
+    init { isEditable = true; prototypeDisplayValue = "go1.27.5+auto"; toolTipText = GO_TOOLCHAIN_HELP }
+    var text: String
+        get() = when (val input = editor.item?.toString()?.trim().orEmpty()) {
+            "Inherit lower layer" -> ""
+            "Go default" -> "inherit"
+            else -> input
+        }
+        set(value) { selectedItem = when (value) { "" -> "Inherit lower layer"; "inherit" -> "Go default"; else -> value } }
+}
 internal class GoProjectDraftFields(project: Project?) {
     val sdk = GoSdkSelection(project)
     val delve = GoDelveEditor(project) { ProbeSettings.delveSelection() }
-    val toolchain = JBTextField(32).apply { emptyText.text = "Inherit lower layer; use inherit to reset to Go default" }
+    val toolchain = GoToolchainField()
     val autoSync = JBCheckBox("Automatically refresh Go dependencies")
     val dependencyMode = JComboBox(arrayOf("Inherit", "Auto", "Vendor", "Readonly", "Mod"))
     val sharedDependencyMode = JComboBox(arrayOf("Inherit", "Auto", "Vendor", "Readonly", "Mod"))
@@ -238,7 +272,7 @@ internal class GoProjectDraftFields(project: Project?) {
         ProbeSettings.semanticObject(draft.advanced)
         return draft
     }
-    fun projectPage() = GoForm().apply { field("Go SDK / launcher", sdk); field("Toolchain policy", toolchain); field("Delve executable (optional)", delve, "Empty inherits application settings. Missing Delve does not prevent Run."); finish() }
+    fun projectPage() = GoForm().apply { field("Go SDK:", sdk); field("Toolchain policy:", toolchain); field("Delve (optional):", delve, "Empty inherits application settings. Missing Delve does not prevent Run."); finish() }
     fun workspacePage() = GoForm().apply { field("GOWORK", workEnv, "Inherit, unset, auto/off, or explicit local workspace path."); finish() }
     fun dependenciesPage() = GoForm().apply {
         field("Local dependency mode", dependencyMode)
@@ -247,7 +281,7 @@ internal class GoProjectDraftFields(project: Project?) {
     }
     fun buildPage() = GoForm().apply {
         typedBuild.forEach { (key, control) -> field(key, control) }
-        full(JBLabel("Additional target tuning and CGO flags")); full(buildEnv)
+        heading("Additional target tuning and CGO flags"); full(buildEnv)
         full(overrideResolutionFlags); full(overrideTags); field("Build tags", tags, "Applied only when overriding resolution flags.")
         full(JBScrollPane(resolutionFlags)); full(overrideBuildFlags); full(JBScrollPane(buildFlags))
         full(JBLabel("Go applies GOFLAGS first; explicit command flags take precedence. Target values are not host restrictions.")); finish()
@@ -259,8 +293,8 @@ internal class GoProjectDraftFields(project: Project?) {
     fun applicationPage() = GoForm().apply {
         field("Default toolchain policy", toolchain)
         field("Default dependency mode", dependencyMode)
-        full(JLabel("Default GOWORK override")); full(workEnv)
-        full(JLabel("Default build environment and flags")); full(buildPage())
+        field("GOWORK", workEnv)
+        heading("Build defaults"); full(buildPage())
         full(environmentPage()); finish()
     }
     fun dispose() = sdk.dispose()

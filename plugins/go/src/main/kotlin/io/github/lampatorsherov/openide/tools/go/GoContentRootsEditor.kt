@@ -25,7 +25,10 @@ import javax.swing.*
 internal class GoContentRootsEditor(private val project: Project) : JPanel(BorderLayout()) {
     private data class Root(val owner: Module, val url: String, val excludes: Set<String>, val sources: Set<String>)
     private data class Row(val root: Root, val exclude: String? = null) {
-        override fun toString() = if (exclude == null) "${root.owner.name}: ${root.url}" else "    Excluded: $exclude"
+        private fun display(url: String): String = VirtualFileManager.getInstance().findFileByUrl(url)?.let { file ->
+            runCatching { goDisplayNativePath(file.toNioPath()) }.getOrNull()
+        } ?: goDisplayText(VfsUtilCore.urlToPath(url), escapeBackslash = false)
+        override fun toString() = if (exclude == null) "${root.owner.name}: ${display(root.url)}" else "    Excluded: ${display(exclude)}"
     }
     private fun owners() = if (isDedicatedGoProject(project)) ModuleManager.getInstance(project).modules.toList() else emptyList()
     private fun current() = owners().flatMap { module -> ModuleRootManager.getInstance(module).contentEntries.map { entry ->
@@ -35,11 +38,20 @@ internal class GoContentRootsEditor(private val project: Project) : JPanel(Borde
     private val draft = linkedSetOf<Root>()
     private var baselineOwners = emptySet<Module>()
     private val rows = DefaultListModel<Row>()
-    private val list = JBList(rows).apply { selectionMode = ListSelectionModel.SINGLE_SELECTION }
+    private val list = JBList(rows).apply {
+        selectionMode = ListSelectionModel.SINGLE_SELECTION
+        cellRenderer = object : com.intellij.ui.ColoredListCellRenderer<Row>() {
+            override fun customizeCellRenderer(list: JList<out Row>, value: Row?, index: Int, selected: Boolean, hasFocus: Boolean) {
+                if (value == null) return
+                icon = if (value.exclude == null) GoIcons.MODULE else null
+                append(value.toString(), if (value.exclude == null) com.intellij.ui.SimpleTextAttributes.REGULAR_ATTRIBUTES else com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
+            }
+        }
+    }
     init {
-        add(JBScrollPane(list).apply { preferredSize = JBUI.size(500, 140) }, BorderLayout.CENTER)
+        add(JBScrollPane(list).apply { preferredSize = JBUI.size(480, 92) }, BorderLayout.CENTER)
         add(JPanel(FlowLayout(FlowLayout.LEFT)).apply {
-            add(JButton("Add content root…").apply { addActionListener { addRoot(false) } })
+            add(JButton("Add root…").apply { addActionListener { addRoot(false) } })
             add(JButton("Exclude directory…").apply { addActionListener { exclude() } })
             add(JButton("Remove").apply { addActionListener { remove() } })
         }, BorderLayout.SOUTH)

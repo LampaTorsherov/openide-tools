@@ -20,7 +20,7 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(FlowLayo
     private var contexts = emptyList<GoResolutionContext>()
     private var busy = false
     init {
-        add(JLabel("Saved workspace:"))
+        add(JLabel("Edit saved go.work:"))
         for ((label, kind) in listOf("Add use…" to GoWorkspaceEditKind.USE, "Drop use…" to GoWorkspaceEditKind.DROP_USE,
             "Add replace…" to GoWorkspaceEditKind.REPLACE, "Drop replace…" to GoWorkspaceEditKind.DROP_REPLACE)) {
             add(JButton(label).apply { addActionListener { edit(kind) } })

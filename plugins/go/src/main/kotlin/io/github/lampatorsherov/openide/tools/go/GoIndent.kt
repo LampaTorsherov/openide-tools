@@ -35,6 +35,13 @@ internal object GoIndent {
         val base = previous.takeWhile { it == ' ' || it == '\t' }
         return (base + '\t') to base
     }
+    /** Native Enter/Backspace query: no PSI, no document mutation. */
+    fun nativeLineIndent(text: CharSequence, previousStart: Int, previousEnd: Int, lineStart: Int, offset: Int, lineEnd: Int): String? {
+        if (previousStart < 0 || previousStart > previousEnd || previousEnd >= lineStart ||
+            lineStart > offset || offset > lineEnd || lineEnd > text.length) return null
+        if (text.subSequence(lineStart, offset).any { it != ' ' && it != '\t' } || inRawOrComment(text, previousEnd)) return null
+        return afterEnter(text.subSequence(previousStart, previousEnd).toString(), text.subSequence(offset, lineEnd).toString())
+    }
     fun afterEnter(previous: String, suffix: String): String {
         val base = previous.takeWhile { it == ' ' || it == '\t' }
         val code = previous.trimEnd()

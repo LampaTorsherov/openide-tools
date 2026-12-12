@@ -150,10 +150,11 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
             val native = client.descriptor as? GoLspDescriptor
             native != null && native !== confirmedDescriptor && native.intent.contexts.isEmpty()
         }
+        val captureHint = captureBootstrap || cause == GoLifecycleReason.SNAPSHOT || manager.getClients(provider).isEmpty()
         computing = true
         app.executeOnPooledThread {
             val result = try {
-                if (eligible()) desiredGoDescriptor(project, captureBootstrap) else GoDesiredSession(null)
+                if (eligible()) desiredGoDescriptor(project, captureBootstrap, captureHint) else GoDesiredSession(null)
             } catch (e: Exception) {
                 // Do not include an exception message: configuration/env can contain credentials.
                 if (!closed && !project.isDisposed) log.warn("Go lifecycle descriptor unavailable (${e.javaClass.simpleName})")
@@ -205,6 +206,18 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
 
     private fun reconcile(result: GoDesiredSession, cause: GoLifecycleReason, mayStart: Boolean, stamp: Long?) {
         val descriptor = result.descriptor
+        // The local hint is an optimization, not user configuration. A stale
+        // asynchronous computation cannot write it; an unavailable store is harmless.
+        result.routingHintUpdate?.let { value ->
+            runCatching {
+                val old = ProbeSettings.localProjectGet(project, GO_ROUTING_HINT_KEY)
+                if (old != value) {
+                    if (value.isEmpty()) ProbeSettings.localProjectRemove(project, GO_ROUTING_HINT_KEY, old)
+                    else ProbeSettings.localProjectPut(project, GO_ROUTING_HINT_KEY, value)
+                    log.debug("Go lifecycle: local routing hint ${if (value.isEmpty()) "cleared" else "stored"}")
+                }
+            }.onFailure { log.debug("Go lifecycle: local routing hint store unavailable") }
+        }
         val files = openGoFiles()
         reportProblem(result.problem, files.isNotEmpty())
         val clients = manager.getClients(provider)
@@ -222,7 +235,14 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
         val actual = native.map { if (it === confirmedDescriptor) confirmedIntent ?: it.intent else it.intent }
         val demand = descriptor != null && hasDemand(descriptor, files)
         val action = state.decide(descriptor?.intent, actual, demand, mayStart, sdkTransition.deferReplacement)
-        log.debug("Go lifecycle: reason=$cause, action=$action, clients=${clients.size}, demand=$demand")
+        log.debug("Go lifecycle: reason=$cause, action=$action, clients=${clients.size}, demand=$demand, routingHint=${result.usedRoutingHint}")
+        if (action == GoLifecycleState.Action.REPLACE && actual.size == 1 && descriptor != null) {
+            val old = actual.single(); val next = descriptor.intent
+            log.debug("Go lifecycle replacement: launcher=${old.executable != next.executable || old.goExecutable != next.goExecutable || old.workingDirectory != next.workingDirectory}, " +
+                "environment=${old.environment != next.environment}, semantic=${old.semantic != next.semantic}, " +
+                "workspace=${old.workspace != next.workspace}, routingAdded=${(next.routing - old.routing).size}, routingRemoved=${(old.routing - next.routing).size}, " +
+                "contexts=${old.contexts != next.contexts}, initial=${old.contexts.isEmpty()}, bootstrapMatches=${single?.bootstrap?.let { it == descriptor.bootstrap } == true}")
+        }
         if (action == GoLifecycleState.Action.REPLACE || action == GoLifecycleState.Action.STOP) {
             project.getService(GoVisionRevision::class.java).changed(discardTargets = true)
             state.stopSubmitted(action == GoLifecycleState.Action.REPLACE)

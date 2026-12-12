@@ -8,12 +8,8 @@ import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.projectRoots.ProjectJdkTable
-import com.intellij.openapi.module.ModuleManager
-import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
-import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.JBUI
 import javax.swing.*
 import java.awt.BorderLayout
@@ -43,21 +39,25 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
     private val workspaceEditor = GoWorkspaceEditor(project)
     private var baseline: GoProjectCoreDraft? = null
     private var unsubscribe: (() -> Unit)? = null
-    private val projectInfo = observationArea()
-    private val modules = observationArea()
-    private val workspace = observationArea()
-    private val dependencies = observationArea()
-    private var observedSnapshot = GoProjectSnapshot()
+    private val projectInfo = GoObservationTable("Context", "Version", "Status", "GOROOT")
+    private val modules = GoObservationTable("Module", "Go", "Context", "Status", details = true)
+    private val workspace = GoObservationTable("Kind", "Entry", "Location / replacement", details = true)
+    private val dependencies = GoObservationTable("Kind", "Module / item", "Version", "Context", details = true)
+    private val effectiveBuild = GoObservationTable("Context", "Variable", "Effective", "Input")
+    private val effectiveEnv = GoObservationTable("Context", "Variable", "Effective", "Input")
+    private val sdks = GoObservationTable("Context", "Version", "GOROOT", "Status")
+    private val status = JBLabel(" ")
     private var dependencyPage = 0
-    private var dependencyRows = emptyList<String>()
+    private var dependencyRows = emptyList<GoObservationRow>()
     private val dependencyPageLabel = JBLabel(" ")
     private val previousDependencies = JButton("Previous")
     private val nextDependencies = JButton("Next")
-    private fun dependencyNavigation(): JComponent = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT)).apply {
+    private fun dependencyNavigation(): JComponent = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, JBUI.scale(6), 0)).apply {
         previousDependencies.addActionListener { if (dependencyPage > 0) { dependencyPage--; renderDependencyPage() } }
         nextDependencies.addActionListener { if ((dependencyPage + 1) * 100 < dependencyRows.size) { dependencyPage++; renderDependencyPage() } }
         add(previousDependencies); add(dependencyPageLabel); add(nextDependencies)
-        add(JButton("Refresh saved configuration").apply {
+        add(JButton("Refresh").apply {
+            toolTipText = "Resolve dependencies using saved configuration"
             isEnabled = isDedicatedGoProject(project)
             addActionListener { if (!project.isDisposed) project.getService(GoLibrarySynchronizer::class.java).request(explicit = true) }
         })
@@ -65,46 +65,90 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
     private fun renderDependencyPage() {
         val page = goObservationPage(dependencyRows, dependencyPage, 100)
         dependencyPage = page.index
-        val value = "Resolution: ${observedSnapshot.status}\n" + page.items.joinToString("\n\n")
-        if (dependencies.text != value) { dependencies.text = value; dependencies.caretPosition = 0 }
-        dependencyPageLabel.text = "Page ${page.index + 1} / ${page.count} (${dependencyRows.size} entries)"
+        dependencies.replace(page.items)
+        dependencyPageLabel.text = "${page.index + 1} / ${page.count} (${dependencyRows.size} entries)"
         previousDependencies.isEnabled = page.index > 0
         nextDependencies.isEnabled = page.index + 1 < page.count
     }
-    private val effectiveBuild = observationArea()
-    private val effectiveEnv = observationArea()
-    private val sdks = observationArea()
-    private fun observationArea() = JBTextArea(10, 52).apply { isEditable = false; lineWrap = false }
     override fun getDisplayName() = "Go Project Structure"
-    private fun page(form: JComponent, observed: JTextArea, extra: JComponent? = null): JComponent = JPanel(BorderLayout(JBUI.scale(4), JBUI.scale(4))).apply {
-        val top = JPanel(BorderLayout()).apply {
-            add(form, BorderLayout.CENTER)
-            if (extra != null) add(extra, BorderLayout.SOUTH)
-        }
-        add(top, BorderLayout.NORTH)
-        add(JBScrollPane(observed), BorderLayout.CENTER)
+    private fun section(name: String, component: JComponent): JComponent = JPanel(BorderLayout(0, JBUI.scale(6))).apply {
+        add(JBLabel(name).apply { font = font.deriveFont(java.awt.Font.BOLD) }, BorderLayout.NORTH)
+        add(component, BorderLayout.CENTER)
+    }
+    private fun page(form: JComponent, observed: JComponent, caption: String, extra: JComponent? = null): JComponent = JPanel(BorderLayout(0, JBUI.scale(12))).apply {
+        border = JBUI.Borders.empty(12)
+        add(form, BorderLayout.NORTH)
+        add(section(caption, observed), BorderLayout.CENTER)
+        if (extra != null) add(extra, BorderLayout.SOUTH)
+    }
+    private fun longPage(form: JComponent, observed: JComponent, caption: String): JComponent = JPanel(BorderLayout()).apply {
+        border = JBUI.Borders.empty(12)
+        val scroll = JBScrollPane(form).apply { border = JBUI.Borders.empty(); horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER }
+        add(JSplitPane(JSplitPane.VERTICAL_SPLIT, scroll, section(caption, observed)).apply {
+            border = JBUI.Borders.empty(); resizeWeight = 0.62; isContinuousLayout = true
+        }, BorderLayout.CENTER)
     }
     override fun createComponent(): JComponent {
         reset()
-        val tabs = JTabbedPane().apply {
-            addTab("Project", page(fields.projectPage(), projectInfo, roots))
-            addTab("Modules", page(JBLabel("Observed modules; create manifests using New in Project View."), modules, JButton("Attach existing Go module…").apply {
-                isEnabled = isDedicatedGoProject(project)
-                addActionListener { roots.addRoot(requireManifest = true) }
-            }))
-            addTab("Workspace", page(fields.workspacePage(), workspace, workspaceEditor))
-            addTab("Dependencies", page(fields.dependenciesPage(), dependencies, dependencyNavigation()))
-            addTab("Build", page(JBScrollPane(fields.buildPage()).apply { preferredSize = JBUI.size(650, 330) }, effectiveBuild))
-            addTab("Environment", page(fields.environmentPage(), effectiveEnv, GoForm().apply {
-                full(JBLabel("Additional project semantic options (gopls JSON)")); full(JBScrollPane(fields.advanced)); finish()
-            }))
-            addTab("SDKs", page(registry, sdks))
-            (0 until tabCount).firstOrNull { getTitleAt(it) == initialPage }?.let { selectedIndex = it }
-            preferredSize = JBUI.size(800, 620)
+        val pages = linkedMapOf(
+            "Project" to page(GoForm().apply {
+                field("Name:", JBLabel(goDisplayText(project.name)).apply { putClientProperty("html.disable", true) })
+                field("Project SDK:", fields.sdk)
+                field("Toolchain policy:", fields.toolchain, GO_TOOLCHAIN_HELP)
+                full(JBLabel("Manage content and excluded roots in Modules.")); finish()
+            }, projectInfo, "Effective toolchains"),
+            "Modules" to page(GoForm().apply {
+                full(JBLabel("Content roots and exclusions")); full(roots)
+                action(JButton("Attach existing Go module…").apply {
+                    isEnabled = isDedicatedGoProject(project)
+                    addActionListener { roots.addRoot(requireManifest = true) }
+                }); finish()
+            }, modules, "Discovered modules"),
+            "Workspace" to page(GoForm().apply { full(fields.workspacePage()); full(workspaceEditor); finish() }, workspace, "Saved workspace"),
+            "Dependencies" to page(fields.dependenciesPage(), dependencies, "Selected modules, library roots and diagnostics", dependencyNavigation()),
+            "Build" to longPage(fields.buildPage(), effectiveBuild, "Effective build environment"),
+            "Environment" to longPage(GoForm().apply {
+                full(fields.environmentPage()); heading("Additional gopls semantic options (JSON)")
+                full(JBScrollPane(fields.advanced)); finish()
+            }, effectiveEnv, "Effective environment (masked)"),
+            "SDKs" to page(GoForm().apply {
+                full(registry); heading("Optional tools"); field("Delve executable:", fields.delve); finish()
+            }, sdks, "Observed toolchains (not registrations)")
+        )
+        val navigation = com.intellij.ui.components.JBList(pages.keys.toTypedArray()).apply {
+            selectionMode = ListSelectionModel.SINGLE_SELECTION
+            visibleRowCount = pages.size
+            fixedCellHeight = JBUI.scale(28)
+            cellRenderer = object : com.intellij.ui.ColoredListCellRenderer<String>() {
+                override fun customizeCellRenderer(list: JList<out String>, value: String?, index: Int, selected: Boolean, hasFocus: Boolean) {
+                    if (value == null) return
+                    icon = when (value) {
+                        "Project" -> GoIcons.PROJECT; "Modules" -> GoIcons.MODULE; "Workspace" -> GoIcons.WORK
+                        "Dependencies" -> GoIcons.DEPENDENCY; "Build" -> GoIcons.BUILD; "SDKs" -> GoIcons.SDK
+                        else -> GoIcons.TOOL
+                    }
+                    append(value, com.intellij.ui.SimpleTextAttributes.REGULAR_ATTRIBUTES)
+                }
+            }
         }
+        val layout = java.awt.CardLayout()
+        val cards = JPanel(layout).apply { pages.forEach { (name, component) -> add(component, name) } }
+        val heading = JBLabel().apply { font = font.deriveFont(java.awt.Font.BOLD, font.size2D + 2f) }
+        navigation.addListSelectionListener { if (!it.valueIsAdjusting) navigation.selectedValue?.let { name -> heading.text = name; layout.show(cards, name) } }
+        navigation.setSelectedValue(initialPage.takeIf(pages::containsKey) ?: "Project", true)
         unsubscribe?.invoke()
         unsubscribe = project.getService(GoLibrarySynchronizer::class.java).observe(::render)
-        return tabs
+        return JPanel(BorderLayout()).apply {
+            add(JBScrollPane(navigation).apply { preferredSize = JBUI.size(160, 360) }, BorderLayout.WEST)
+            add(JPanel(BorderLayout()).apply {
+                add(JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
+                    border = JBUI.Borders.empty(10, 12, 4, 12)
+                    add(heading, BorderLayout.WEST); add(status, BorderLayout.EAST)
+                }, BorderLayout.NORTH)
+                add(cards, BorderLayout.CENTER)
+            }, BorderLayout.CENTER)
+            preferredSize = JBUI.size(850, 560)
+        }
     }
     override fun isModified(): Boolean = baseline?.let { initial ->
         registry.isModified() || roots.isModified() || fields.editing() || runCatching { fields.read() != initial }.getOrDefault(true)
@@ -171,89 +215,63 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         if (project.isDisposed) return
         workspaceEditor.observe(snapshot)
         val contexts = snapshot.contexts.values
-        fun text(area: JTextArea, value: String) { if (area.text != value) { area.text = value; area.caretPosition = 0 } }
-        val status = "Resolution: ${snapshot.status}\n"
-        text(projectInfo, buildString {
-            appendLine(status); appendLine("Project: ${project.name}")
-            for (module in ModuleManager.getInstance(project).modules) {
-                val roots = ModuleRootManager.getInstance(module)
-                appendLine("Content roots: ${module.name}")
-                roots.contentRoots.forEach { appendLine("  ${it.path}") }
-                roots.excludeRoots.forEach { appendLine("  Excluded: ${it.path}") }
-            }
-            contexts.forEach { c -> appendLine("${c.key}: ${c.status} / ${c.toolchain?.version ?: "unknown"} / ${c.toolchain?.root ?: "unknown GOROOT"}") }
+        status.text = "Resolution: ${snapshot.status}"
+        fun path(value: java.nio.file.Path?) = value?.let(::goDisplayNativePath) ?: "Unknown"
+        fun row(vararg cells: String, detail: String = "") = GoObservationRow(cells.toList(), detail)
+        val toolchains = contexts.map { c -> row(path(c.key), c.toolchain?.version ?: "Unknown", c.status.name, path(c.toolchain?.root)) }
+        projectInfo.replace(toolchains)
+        sdks.replace(contexts.map { c -> row(path(c.key), c.toolchain?.version ?: "Unknown", path(c.toolchain?.root), c.status.name) })
+        modules.replace(contexts.flatMap { c ->
+            val observed = c.mainModules.map { m -> row(goDisplayText(m.path), m.goVersion.ifBlank { "Unknown" }, path(c.key), c.status.name,
+                detail = "Directory: ${goDisplayText(m.dir)}\nContext: ${path(c.key)}\nDependencies: ${c.dependencies.size}") }
+            val observedDirs = c.mainModules.mapNotNull { goAbsoluteHostPath(it.dir) }.toSet()
+            observed + c.members.filterNot { it in observedDirs }.map { root -> row(path(root), "Unknown", path(c.key), c.status.name) }
         })
-        text(modules, buildString {
-            appendLine(status)
-            contexts.forEach { c ->
-                appendLine("${c.key} — ${c.status}")
-                c.members.forEach { appendLine("  Root: $it") }
-                c.mainModules.forEach { m -> appendLine("  ${m.path}  go ${m.goVersion.ifBlank { "unknown" }}  ${m.dir}") }
-            }
+        workspace.replace(contexts.flatMap { c ->
+            listOf(row("Context", path(c.key), c.workspace?.let(::path) ?: "No observed workspace", detail = c.status.name)) +
+                c.workspaceUses.map { use -> row("Use", goDisplayText(use.diskPath), path(use.root), detail = "Workspace: ${path(c.workspace)}\nOriginal use: ${goDisplayText(use.diskPath)}\nRoot: ${path(use.root)}") } +
+                c.workspaceReplacements.map { r -> row("Replace", goDisplayText("${r.oldPath} ${r.oldVersion}"), goDisplayText("${r.newPath} ${r.newVersion}"), detail = "Workspace: ${path(c.workspace)}") }
         })
-        text(workspace, buildString {
-            appendLine(status)
-            contexts.forEach { c ->
-                appendLine("${c.key}: ${c.workspace ?: "no observed workspace"}")
-                c.workspaceUses.forEach { use -> appendLine("  use ${use.diskPath} → ${use.root}") }
-                c.workspaceReplacements.forEach { r -> appendLine("  replace ${r.oldPath} ${r.oldVersion} → ${r.newPath} ${r.newVersion}") }
-            }
-        })
-        observedSnapshot = snapshot
         dependencyRows = buildList {
             for (c in contexts) {
-                add("${goDisplayNativePath(c.key)} — ${c.status}; selected build list ${if (c.completeBuildList) "complete" else "incomplete"}; vendor=${c.vendorActive}")
-                for (d in c.dependencies) add(buildString {
+                add(row("Context", if (c.completeBuildList) "Complete selected build list" else "Incomplete selected build list", "", path(c.key),
+                    detail = "${c.status}; vendor=${c.vendorActive}"))
+                for (d in c.dependencies) {
                     val m = d.module
-                    appendLine("${goDisplayNativePath(c.key)}: ${goDisplayText(m.path)}@${goDisplayText(m.version)} ${if (m.indirect) "indirect" else "directness not asserted"} ${d.source ?: "unknown source"}")
-                    m.replacement?.let { appendLine("  → ${goDisplayText(it.path)}@${goDisplayText(it.version)}") }
-                    appendLine("  ${d.root?.let(::goDisplayNativePath) ?: "unresolved root"}")
-                })
+                    add(row(d.source?.name ?: "Unknown source", goDisplayText(m.path), goDisplayText(m.version), path(c.key), detail = buildString {
+                        appendLine("Status: ${c.status}; ${if (m.indirect) "indirect" else "directness not asserted"}")
+                        m.replacement?.let { appendLine("Replacement: ${goDisplayText(it.path)} ${goDisplayText(it.version)}") }
+                        appendLine("Root: ${path(d.root)}")
+                    }))
+                }
             }
-            if (snapshot.failure != null) add("Previous observation is stale or unavailable.")
-            add("Current diagnostic facts (bounded stderr sample, not a complete command transcript):")
-            for (group in snapshot.diagnosticReport.groups) add(buildString {
-                appendLine("${group.description} — ${group.key.context?.let(::goDisplayNativePath) ?: "project"}")
-                group.occurrences.forEach { occurrence ->
-                    appendLine("  ${occurrence.operation}: ${goDisplayNativePath(occurrence.directory)} (exit=${occurrence.exitCode ?: "not available"})")
-                }
-            })
-            if (snapshot.diagnosticReport.omitted > 0) add("${snapshot.diagnosticReport.omitted} additional occurrences omitted from the bounded diagnostic report.")
-            add("Current physical roots and logical bindings:")
+            if (snapshot.failure != null) add(row("Status", "Previous observation is stale or unavailable", "", "Project"))
+            for (group in snapshot.diagnosticReport.groups) add(row("Diagnostic", group.description, "", group.key.context?.let(::path) ?: "Project", detail = buildString {
+                appendLine("Bounded diagnostic facts, not a complete command transcript.")
+                group.occurrences.forEach { occurrence -> appendLine("${occurrence.operation}: ${path(occurrence.directory)} (exit=${occurrence.exitCode ?: "not available"})") }
+            }))
+            if (snapshot.diagnosticReport.omitted > 0) add(row("Diagnostic", "${snapshot.diagnosticReport.omitted} additional occurrences omitted", "", "Project"))
             val grouped = project.getService(GoLibrarySynchronizer::class.java).observedPresentations(snapshot)
-            for (entry in grouped) add(buildString {
-                appendLine("${goDisplayText(entry.label)} — ${goDisplayNativePath(entry.root.directory)}")
-                entry.bindings.sortedWith(compareBy({ it.context?.toString() }, { it.source.ordinal }, { it.module?.path }, { it.module?.version })).forEach { binding ->
-                    appendLine("  ${binding.source}: ${goDisplayText(binding.root.label)}; context=${binding.context?.let(::goDisplayNativePath) ?: "configured SDK"}")
-                    binding.module?.let { appendLine("    module: ${goDisplayText(it.path)} ${goDisplayText(it.version)}") }
-                    binding.module?.replacement?.let { appendLine("    replacement: ${goDisplayText(it.path)} ${goDisplayText(it.version)} ${goDisplayText(it.dir)}") }
+            for (entry in grouped) add(row("Library root", goDisplayText(entry.label), "", path(entry.root.directory), detail = buildString {
+                appendLine("Physical root: ${path(entry.root.directory)}")
+                for (binding in entry.bindings.sortedWith(compareBy({ it.context?.toString() }, { it.source.ordinal }, { it.module?.path }, { it.module?.version }))) {
+                    appendLine("${binding.source}: ${goDisplayText(binding.root.label)}; context=${binding.context?.let(::path) ?: "configured SDK"}")
+                    binding.module?.let { appendLine("Module: ${goDisplayText(it.path)} ${goDisplayText(it.version)}") }
+                    binding.module?.replacement?.let { appendLine("Replacement: ${goDisplayText(it.path)} ${goDisplayText(it.version)} ${goDisplayText(it.dir)}") }
                 }
-            })
+            }))
         }
         renderDependencyPage()
-        text(effectiveBuild, buildString {
-            appendLine(status)
-            contexts.forEach { c ->
-                appendLine(c.key)
-                GO_BUILD_ENV.forEach { key ->
-                    // Arbitrary flag/CC/CXX values can carry secrets; do not dump them here.
-                    val value = c.effectiveEnvironment[key]
-                    val safe = key in setOf("GOOS", "GOARCH", "CGO_ENABLED") && value?.matches(Regex("[A-Za-z0-9_]+")) == true
-                    val input = c.environmentInputs[key]
-                    appendLine("  $key: ${if (value == null) "unknown" else if (safe) value else "observed (masked)"}; input: ${input?.origin?.label ?: GoEnvironmentOrigin.UNKNOWN.label}${if (input?.unset == true) " (unset)" else ""}")
-                }
+        fun environmentRows(build: Boolean) = contexts.flatMap { c ->
+            val keys = if (build) GO_BUILD_ENV else c.effectiveEnvironment.keys.filterNot { it in GO_BUILD_ENV }.toSet()
+            keys.sorted().map { key ->
+                val value = c.effectiveEnvironment[key]
+                val safe = key in setOf("GOOS", "GOARCH", "CGO_ENABLED") && value?.matches(Regex("[A-Za-z0-9_]+")) == true
+                val input = c.environmentInputs[key]
+                row(path(c.key), key, if (value == null) "Unknown" else if (safe) value else "Observed (masked)",
+                    (input?.origin?.label ?: GoEnvironmentOrigin.UNKNOWN.label) + if (input?.unset == true) " (unset)" else "")
             }
-        })
-        text(effectiveEnv, buildString {
-            appendLine(status); appendLine("Go env observations (masked). Input provenance is recorded at invocation; Go may transform it or use GOENV/defaults.")
-            contexts.forEach { c ->
-                appendLine(c.key)
-                c.effectiveEnvironment.keys.filterNot { it in GO_BUILD_ENV }.sorted().forEach { key ->
-                    val input = c.environmentInputs[key]
-                    appendLine("  $key: observed (masked); input: ${input?.origin?.label ?: GoEnvironmentOrigin.UNKNOWN.label}${if (input?.unset == true) " (unset)" else ""}")
-                }
-            }
-        })
-        text(sdks, ProjectJdkTable.getInstance(project).allJdks.filter { it.sdkType is GoSdkType }.joinToString("\n") { "${it.name}: ${it.homePath ?: "unknown home"}" }.ifBlank { "No registered Go SDKs" })
+        }
+        effectiveBuild.replace(environmentRows(true)); effectiveEnv.replace(environmentRows(false))
     }
 }

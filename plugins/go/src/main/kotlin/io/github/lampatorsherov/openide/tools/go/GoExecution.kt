@@ -302,9 +302,9 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
     private val replaceOutput = JBCheckBox("Allow replacement of existing regular output files")
     private val run = JBCheckBox("Run after build", true)
     private val runtimeDirectory = TextFieldWithBrowseButton()
-    private val sdk = GoSdkSelection(runProject)
+    private val sdk = GoSdkSelection(runProject, "Inherit project SDK")
     private val delve = GoDelveEditor(runProject) { ProbeSettings.delveSelection(runProject) }
-    private val policy = JBTextField(34).apply { emptyText.text = "Inherit project policy" }
+    private val policy = GoToolchainField()
     private val environment = GoEnvironmentEditor { GoHost.current().key(it) != "GOTOOLCHAIN" }
     private val runtimeEnvironment = GoEnvironmentEditor { true }
     private val testMode = JComboBox(GoTestMode.entries.toTypedArray())

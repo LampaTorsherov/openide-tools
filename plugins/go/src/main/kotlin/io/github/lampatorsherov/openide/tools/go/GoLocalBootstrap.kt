@@ -137,3 +137,75 @@ internal fun goInitialObservationConfirms(before: GoLocalSessionSeed?, after: Go
     val actual = contexts.map { (key, value) -> GoFolderContext(key, value.workspace, value.members) }.toSet()
     return actual == before.contexts
 }
+
+/** Last successful physical routing roots are a local startup hint, never a graph.
+ * The next authoritative observation still decides routing and context equality.
+ * Persist no environment values, credentials, semantic options or dependency graph.
+ * A bounded fingerprint covers only structural Go inputs and local metadata;
+ * arbitrary flags are not eligible. No directory walks or extra Go commands. */
+private const val GO_ROUTING_HINT_LIMIT = 262144
+private const val GO_ROUTING_ROOT_LIMIT = 2048
+private val GO_ROUTING_ENV = listOf("GOENV", "GOROOT", "GOWORK", "GOPATH", "GOMODCACHE", "GOTOOLCHAIN",
+    "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOAMD64", "GOARM", "GOARM64", "GO386", "GOMIPS",
+    "GOMIPS64", "GOPPC64", "GORISCV64", "GOWASM", "HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME")
+
+private fun goRoutingFingerprint(seed: GoLocalSessionSeed, invocation: GoInvocation, roots: Set<Path>, checkCanceled: () -> Unit): String? {
+    if (seed.sdk == null || seed.contexts.isEmpty() || roots.isEmpty() || roots.size > GO_ROUTING_ROOT_LIMIT) return null
+    val flags = runCatching { invocation.packageFlags + goEffectiveFlagList(invocation.environment["GOFLAGS"].orEmpty()) }.getOrNull() ?: return null
+    // Unknown flags may reference overlays, alternate manifests or arbitrary data.
+    if (flags.any { !it.matches(Regex("-(?:mod=(?:mod|readonly|vendor)|tags=[A-Za-z0-9_., +\\-]*)")) }) return null
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    fun field(value: String) {
+        val bytes = value.toByteArray(Charsets.UTF_8)
+        digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array()); digest.update(bytes)
+    }
+    fun stamp(path: Path, value: GoLocalStamp) {
+        field(path.toString()); field(value.exists.toString()); field(value.key?.toString().orEmpty())
+        field(value.size.toString()); field(value.time?.toString().orEmpty())
+    }
+    fun liveStamp(path: Path): GoLocalStamp = try {
+        val a = Files.readAttributes(path, BasicFileAttributes::class.java)
+        GoLocalStamp(true, a.fileKey(), a.size(), a.lastModifiedTime())
+    } catch (_: java.nio.file.NoSuchFileException) { GoLocalStamp(false, null, 0, null) }
+    return try {
+        field("go-routing-hint-v1"); field(invocation.executable); field(seed.sdk.toString())
+        for (key in GO_ROUTING_ENV) { field(key); field(invocation.environment[key].orEmpty()) }
+        field(flags.size.toString()); flags.forEach(::field)
+        stamp(Path.of(invocation.executable), liveStamp(Path.of(invocation.executable)))
+        for (context in seed.contexts.sortedBy { it.key.toString() }) {
+            field(context.key.toString()); field(context.workspace?.toString().orEmpty())
+            field(context.members.size.toString()); context.members.sortedBy(Path::toString).forEach { field(it.toString()) }
+        }
+        field(seed.stamps.size.toString())
+        seed.stamps.entries.sortedBy { it.key.toString() }.forEach { (path, value) -> checkCanceled(); stamp(path, value) }
+        field(roots.size.toString())
+        for (root in roots.sortedBy(Path::toString)) {
+            checkCanceled()
+            if (!root.isAbsolute || !Files.isDirectory(root) || goPath(root) != root) return null
+            stamp(root, liveStamp(root))
+            for (name in listOf("go.mod", "go.sum", "go.work", "go.work.sum", "vendor/modules.txt")) {
+                val path = root.resolve(name); stamp(path, liveStamp(path))
+            }
+        }
+        java.util.HexFormat.of().formatHex(digest.digest())
+    } catch (_: java.io.IOException) { null } catch (_: IllegalArgumentException) { null }
+}
+
+internal fun goEncodeRoutingHint(seed: GoLocalSessionSeed?, invocation: GoInvocation, roots: Set<Path>, checkCanceled: () -> Unit = {}): String? {
+    val key = goRoutingFingerprint(seed ?: return null, invocation, roots, checkCanceled) ?: return null
+    val encoder = java.util.Base64.getUrlEncoder().withoutPadding()
+    return (listOf("v1", key) + roots.sortedBy(Path::toString).map { encoder.encodeToString(it.toString().toByteArray(Charsets.UTF_8)) })
+        .joinToString("\n").takeIf { it.length <= GO_ROUTING_HINT_LIMIT }
+}
+
+internal fun goDecodeRoutingHint(raw: String, seed: GoLocalSessionSeed?, invocation: GoInvocation, checkCanceled: () -> Unit = {}): Set<Path>? {
+    if (seed == null || raw.isEmpty() || raw.length > GO_ROUTING_HINT_LIMIT) return null
+    val lines = raw.split('\n')
+    if (lines.size !in 3..(GO_ROUTING_ROOT_LIMIT + 2) || lines[0] != "v1" || !lines[1].matches(Regex("[0-9a-f]{64}"))) return null
+    val roots = try {
+        val decoder = java.util.Base64.getUrlDecoder()
+        lines.drop(2).map { goAbsoluteHostPath(String(decoder.decode(it), Charsets.UTF_8)) ?: return null }.toSet()
+    } catch (_: IllegalArgumentException) { return null }
+    if (roots.size != lines.size - 2) return null
+    return roots.takeIf { goRoutingFingerprint(seed, invocation, it, checkCanceled) == lines[1] }
+}

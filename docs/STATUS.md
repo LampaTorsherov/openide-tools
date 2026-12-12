@@ -1,5 +1,14 @@
 # Status
 
+## dev.36.2.2 — corrective candidate
+
+- dev.36.2.1 CI passed according to user. T01 screenshots confirmed menu placement below Exit and inadequate Project Structure UI. T01 log showed an extra cold-start replacement after first snapshot and unchanged refreshes without replacement, plus TextMate indentation regex errors. Full acceptance is not established.
+- D11/D12/D13: menu anchored beside Settings; seven sidebar pages with typed observations, selected entry detail, paginated dependency data, SDK and policy combos, compact form controls. Wizard secondary options use a separate draft and Cancel; application and execution editors share improved controls. No change to project Apply ordering or execution pipeline. Native visual checks required.
+- D10: fixed native descriptor roots cannot be changed in place. Persist only last verified physical routing roots and a bounded local structural fingerprint, not a dependency graph. Use only for initial empty/auto-resolution state; check metadata and existing VFS roots, invalidate on terminal failure, let authoritative resolution decide actual replacement. First run without a valid hint or changed roots may require replacement. Actual cold start and vendor recovery NOT_RUN. Debug logging now reports difference categories/counts without raw inputs.
+- D14: pinned TextMate uses one Language and compiles bundle patterns with Java Regex. A scoped first LineIndentProvider handles Go TextMate files using existing conservative Go indentation logic, delegates non-Go to next applicable native provider, retains post-enter block splitting. Native extension ordering, Enter, Backspace, unrelated TextMate language regression NOT_RUN.
+- Local checks are standalone Kotlin with unchanged workspace declarations extracted for dependency isolation; exact OpenIDE SDK, native UI and full Gson-based suite require CI. No Remote Tools, debugger, or later milestone changes.
+
+
 ## dev.36.2.1 — Corrective integration candidate (F01–F06)
 
 Base `7adcad4`; dev.36.2 CI passed per user report. All 92 native acceptance scenarios remain NOT_RUN for this revision. Earlier checkpoints are historical; their limitations are superseded only where explicitly addressed below.

@@ -60,16 +60,43 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
             } }
             builder.row("Workspace members:") { cell(JBScrollPane(members)).align(AlignX.FILL).comment("Optional existing module directories, one absolute path per line.") }
             builder.row { cell(sample) }
+            builder.row("Go SDK:") { cell(fields.sdk).align(AlignX.FILL) }
+            builder.row("Toolchain policy:") { cell(fields.toolchain).align(AlignX.FILL).comment(GO_TOOLCHAIN_HELP) }
             builder.row {
-                cell(JTabbedPane().apply {
-                    addTab("Project / SDK", fields.projectPage()); addTab("Workspace", fields.workspacePage())
-                    addTab("Dependencies", fields.dependenciesPage()); addTab("Build", JBScrollPane(fields.buildPage()))
-                    addTab("Environment", fields.environmentPage())
-                }).align(AlignX.FILL).validationOnApply {
+                cell(javax.swing.JButton("Advanced Go settings…").apply { addActionListener { editAdvanced() } }).validationOnApply {
                     try { prepareCreation(context.project); null }
                     catch (e: ConfigurationException) { error(e.message ?: "Invalid Go creation plan") }
                 }
             }
+        }
+        /** A private secondary draft. Cancel cannot mutate the wizard's choices. */
+        private fun editAdvanced() {
+            val initial = try { fields.read() } catch (_: IllegalArgumentException) {
+                com.intellij.openapi.ui.Messages.showErrorDialog(context.project, "Check SDK and toolchain values first.", "Go Project"); return
+            }
+            val secondary = GoProjectDraftFields(context.project)
+            secondary.reset(initial)
+            try {
+                val dialog = object : com.intellij.openapi.ui.DialogWrapper(context.project) {
+                    var draftResult: GoProjectCoreDraft? = null
+                    init { title = "Advanced Go Project Settings"; init() }
+                    override fun createCenterPanel(): javax.swing.JComponent = JTabbedPane().apply {
+                        addTab("Workspace", secondary.workspacePage())
+                        addTab("Dependencies", secondary.dependenciesPage())
+                        addTab("Build", JBScrollPane(secondary.buildPage()))
+                        addTab("Environment", secondary.environmentPage())
+                        addTab("Tools", GoForm().apply { field("Delve (optional):", secondary.delve); finish() })
+                        preferredSize = com.intellij.util.ui.JBUI.size(620, 420)
+                    }
+                    override fun doOKAction() {
+                        draftResult = try { secondary.read() } catch (_: IllegalArgumentException) {
+                            setErrorText("Invalid advanced Go project settings."); return
+                        }
+                        super.doOKAction()
+                    }
+                }
+                if (dialog.showAndGet()) fields.reset(requireNotNull(dialog.draftResult))
+            } finally { secondary.dispose() }
         }
         private fun prepareCreation(project: Project?): GoCreationPlan {
             val draft = try { fields.read() } catch (_: IllegalArgumentException) {

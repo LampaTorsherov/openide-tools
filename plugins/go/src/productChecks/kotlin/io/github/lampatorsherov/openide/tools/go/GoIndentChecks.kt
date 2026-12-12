@@ -21,6 +21,16 @@ object GoIndentChecks {
         check(!GoIndent.inRawOrComment(code, code.length))
         val lineComment = "package p\n// comment"
         check(!GoIndent.inRawOrComment(lineComment, lineComment.length))
+        fun native(previous: String, current: String, offset: Int = 0): String? {
+            val text = previous + "\n" + current
+            return GoIndent.nativeLineIndent(text, 0, previous.length, previous.length + 1, previous.length + 1 + offset, text.length)
+        }
+        check(native("func f() {", "") == "\t")
+        check(native("\tif ok {", "\t\t}", 2) == "\t")
+        check(native("\tprintln(x)", "    ", 4) == "\t")
+        check(native("var x = `abc", "") == null)
+        check(native("/* open", "") == null)
+        check(native("func f() {", "x", 1) == null)
         println("Go indentation checks PASS")
     }
 }

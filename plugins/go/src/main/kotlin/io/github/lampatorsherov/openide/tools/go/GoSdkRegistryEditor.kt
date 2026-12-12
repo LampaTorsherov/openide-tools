@@ -41,12 +41,12 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
                 if (value == null) return
                 icon = GoIcons.SDK
                 append(goDisplayText(value.name), com.intellij.ui.SimpleTextAttributes.REGULAR_ATTRIBUTES)
-                append(" — ${goDisplayText(value.home)}", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                append(" — ${goDisplayText(value.home, escapeBackslash = false)}", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
                 if (value.sdk == null) append(" (pending Add)", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
             }
         }
-        add(JBScrollPane(list).apply { preferredSize = JBUI.size(500, 140) }, BorderLayout.CENTER)
-        add(JBLabel("Changes are staged until Apply. Removing a registration never deletes files."), BorderLayout.NORTH)
+        add(JBScrollPane(list).apply { preferredSize = JBUI.size(480, 108) }, BorderLayout.CENTER)
+        add(JBLabel("Registered Go SDKs (changes apply on OK / Apply)"), BorderLayout.NORTH)
         add(JPanel(FlowLayout(FlowLayout.LEFT)).apply {
             add(JButton("+").apply { addActionListener { addSdk() } })
             add(JButton("−").apply { addActionListener {

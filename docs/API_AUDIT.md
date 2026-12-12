@@ -1,5 +1,11 @@
 # OpenIDE Go / Remote SSH — P0 research
 
+## dev.36.2.2 — corrective UI and TextMate
+
+- Native FileMainSettingsGroup after ShowSettings follows platform Project Structure action placement (upstream action lists and earlier IntelliJ source confirm anchor; actual OpenIDE menu must be inspected). ContextHelpLabel.create(String) is present in pinned 263.
+- Pinned 263 [LineIndentProvider](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/code-style-api/src/com/intellij/psi/codeStyle/lineIndent/LineIndentProvider.java), [provider selection](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/code-style-api/src/com/intellij/psi/codeStyle/lineIndent/LineIndentProviderEP.java), and [TextMate provider](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/plugins/textmate/src/org/jetbrains/plugins/textmate/editor/TextMateLineIndentProvider.kt) show first suitable language provider and Java regex evaluation. Since TextMate shares a single Language, delegate non-Go calls to next applicable extension, including joined-line spacing if supported. Exact binary link and provider ordering are native gates.
+
+
 ## dev.36.2 closure — upstream 2026.3 source evidence
 
 Source inspected at JetBrains tag `idea/263.7307.200` (user-authorized upstream reference, not a change to the OpenIDE target). The following contracts guide the implementation; no exact binary linking or runtime result is inferred.

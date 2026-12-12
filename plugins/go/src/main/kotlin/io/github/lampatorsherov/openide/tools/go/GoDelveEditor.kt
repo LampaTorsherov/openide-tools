@@ -27,12 +27,12 @@ internal class GoDelveEditor(private val project: Project?, private val inherite
             override fun changedUpdate(e: DocumentEvent) = resetStatus()
         })
         add(executablePicker(selectionField, project), BorderLayout.CENTER)
-        add(status, BorderLayout.NORTH)
-        add(JPanel(FlowLayout(FlowLayout.LEFT)).apply {
-            add(JButton("Detect / check").apply { addActionListener { checkTool() } })
+        add(status, BorderLayout.SOUTH)
+        add(JPanel(FlowLayout(FlowLayout.LEFT, com.intellij.util.ui.JBUI.scale(4), 0)).apply {
+            add(JButton("Check").apply { addActionListener { checkTool() } })
             add(JButton("Inherit").apply { addActionListener { selection = "" } })
-            add(JButton("Installation help").apply { addActionListener { installationHelp() } })
-        }, BorderLayout.SOUTH)
+            add(JButton("Help…").apply { addActionListener { installationHelp() } })
+        }, BorderLayout.EAST)
     }
     private fun checkTool() {
         val initial = selection

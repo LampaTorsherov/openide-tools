@@ -1,5 +1,10 @@
 # Architecture
 
+## dev.36.2.2 — corrective boundaries
+
+Project Structure keeps one Configurable and one draft across seven native-style navigation pages. Observations are typed rows; selected detail is read-only. Wizard advanced settings operate on a separate draft. The last confirmed routing-root hint is machine-local, size bounded and tied to local topology/metadata and structural inputs; it is not an authoritative resolver or semantic index. Fixed native descriptor roots still require replacement for a genuine routing change. Go TextMate indent queries reuse the existing lexical GoIndent rule with no PSI mutation; other TextMate files retain their native provider.
+
+
 Exact target OpenIDE 263.7307.200.5, Kotlin/JVM 25, Gradle monorepo. Plugin IDs `io.github.lampatorsherov.go.tools` (Go Tools, dev.35 onward) and `io.github.lampatorsherov.openide.tools.remote`; independent install and versions. Accepted engineering baseline: Go 0.1.0-dev.6 (scoped runtime evidence), Remote 0.1.0-dev.2 (not installed for engineering acceptance). P2a dev.4 formatting and semantic acceptance confirmed by user.
 
 ## Go Tools

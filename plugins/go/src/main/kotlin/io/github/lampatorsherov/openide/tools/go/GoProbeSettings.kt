@@ -260,8 +260,8 @@ class GoProbeConfigurable : Configurable {
     private val status = JLabel(" ")
     private var generation = 0
     override fun getDisplayName() = "Go"
-    override fun createComponent(): JComponent = GoForm().apply {
-        full(JLabel("Toolchain"))
+    override fun createComponent(): JComponent = JBScrollPane(GoForm().apply {
+        heading("Local tools")
         field("Go executable", executablePicker(go))
         field("gopls executable", executablePicker(gopls))
         field("Delve executable (optional)", delve, "Configure the installed debugger tool. Debug integration is planned, not implemented in this release.")
@@ -270,26 +270,26 @@ class GoProbeConfigurable : Configurable {
             add(JButton("Installation help").apply { addActionListener { installationHelp() } })
         })
         full(status)
-        full(JSeparator()); full(JLabel("Application defaults (project overrides take precedence)"))
+        heading("Application defaults (project overrides take precedence)")
         full(defaults.applicationPage())
-        full(JSeparator()); full(JLabel("Editor and formatting"))
+        heading("Editor and formatting")
         full(withGoHelp(strict, "Use gopls's gofumpt formatter instead of standard gofmt."))
         full(withGoHelp(tokens, "Use semantic token classifications returned by gopls."))
-        full(JSeparator()); full(JLabel("Imports"))
+        heading("Imports")
         field("Local import prefixes", local, "Comma-separated import prefixes grouped separately by organize imports.")
         full(withGoHelp(autoUnusedImports, "Opt in to remove compiler-confirmed unused imports after editing code. Uses a validated versioned gopls organize-imports edit; skips other known errors and Undo/Redo."))
-        full(JSeparator()); full(JLabel("Go Modules"))
+        heading("Go Modules")
         full(withGoHelp(moduleActions, "Show gopls Tidy, Vendor and Check upgrades commands. Commands run on click. Vulnerability actions and automatic scans are disabled by default."))
-        full(JSeparator()); full(JLabel("Gutter navigation"))
+        heading("Gutter navigation")
         full(withGoHelp(markers, "Show Go interface and method relationships, independently of usage counts and inlay hints."))
-        full(JSeparator()); full(JLabel("Code Vision"))
+        heading("Code Vision")
         full(JLabel("Configure Go usages and implementations in Editor > Inlay Hints > Code Vision."))
-        full(JSeparator()); full(JLabel("Inlay hints"))
+        heading("Inlay hints")
         hints.forEach { (key, box) -> full(withGoHelp(box, hintDescriptions.getValue(key).second)) }
-        full(JSeparator()); full(JLabel("Advanced gopls settings (JSON)"))
+        heading("Advanced gopls settings (JSON)")
         full(JBScrollPane(advanced)); full(JLabel("Additional semantic options only; settings owned by visible controls are rejected."))
         finish(); reset()
-    }
+    }).apply { border = com.intellij.util.ui.JBUI.Borders.empty(); horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER }
     private fun detect(explicit: Boolean) {
         val ticket = ++generation
         val fields = listOf(go, gopls)

@@ -91,7 +91,12 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         listener(snapshot)
         return { observers.remove(listener) }
     }
-    private fun publishObservation(next: GoProjectSnapshot) { settled = next; snapshot = next }
+    private fun publishObservation(next: GoProjectSnapshot) {
+        if (next.status in setOf(GoResolutionStatus.FAILED, GoResolutionStatus.STALE, GoResolutionStatus.PARTIAL)) {
+            runCatching { ProbeSettings.localProjectRemove(project, GO_ROUTING_HINT_KEY, ProbeSettings.localProjectGet(project, GO_ROUTING_HINT_KEY)) }
+        }
+        settled = next; snapshot = next
+    }
     private var configuredHome: Path? = null
     fun observedPresentations(observation: GoProjectSnapshot) = goLibraryPresentations(goProjectionBindings(observation, configuredHome))
     private var requests = emptySet<LocalFileSystem.WatchRequest>()

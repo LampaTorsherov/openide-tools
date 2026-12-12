@@ -138,11 +138,13 @@ class GoLspIntegrationProvider : LspIntegrationProvider {
 }
 
 internal enum class GoLspProblem { GO_UNAVAILABLE, GOPLS_UNAVAILABLE, CONFIGURATION, GOROOT_CONFLICT }
-internal data class GoDesiredSession(val descriptor: GoLspDescriptor?, val problem: GoLspProblem? = null)
+internal const val GO_ROUTING_HINT_KEY = "routingHint.v1"
+internal data class GoDesiredSession(val descriptor: GoLspDescriptor?, val problem: GoLspProblem? = null,
+                                     val routingHintUpdate: String? = null, val usedRoutingHint: Boolean = false)
 
 /** Build one immutable descriptor from a single configuration/observation read.
  * Do not notify from a background computation that may already be superseded. */
-internal fun desiredGoDescriptor(project: Project, captureBootstrap: Boolean = false): GoDesiredSession {
+internal fun desiredGoDescriptor(project: Project, captureBootstrap: Boolean = false, captureHint: Boolean = false): GoDesiredSession {
     val config = runCatching { ProbeSettings.projectConfiguration(project) }.getOrNull()
         ?: return GoDesiredSession(null, GoLspProblem.CONFIGURATION)
     val invocation = try { GoToolchain.invocation(config) } catch (_: GoSdkRootConflictException) {
@@ -155,7 +157,7 @@ internal fun desiredGoDescriptor(project: Project, captureBootstrap: Boolean = f
     val fs = LocalFileSystem.getInstance()
     home?.resolve("src")?.let { if (fs.findFileByNioFile(it)?.isValid != true) fs.refreshAndFindFileByNioFile(it) }
     val snapshot = if (isDedicatedGoProject(project)) project.getService(GoLibrarySynchronizer::class.java).snapshot else null
-    val seed = if (snapshot?.contexts.orEmpty().isEmpty() || captureBootstrap) {
+    val seed = if (snapshot?.contexts.orEmpty().isEmpty() || captureBootstrap || captureHint) {
         // Index + opened-file ancestry, never a second recursive discovery pass.
         val (directories, excludes) = ReadAction.compute<Pair<Set<Path>, Set<Path>>, RuntimeException> {
             val roots = project.getBaseDirectories().filter { it.isValid && it.isInLocalFileSystem }
@@ -178,13 +180,32 @@ internal fun desiredGoDescriptor(project: Project, captureBootstrap: Boolean = f
     // Refresh only known local topology, not a recursive project or dependency scan.
     seed?.members?.forEach { path -> if (fs.findFileByNioFile(path)?.isValid != true) fs.refreshAndFindFileByNioFile(path) }
     seed?.contexts?.mapNotNull { it.workspace?.parent }?.forEach { path -> if (fs.findFileByNioFile(path)?.isValid != true) fs.refreshAndFindFileByNioFile(path) }
-    return GoDesiredSession(GoLspDescriptor(project, executable, goLspRoots(project, home, snapshot, seed), invocation, semantic, seed))
+    val checkCanceled = {
+        if (project.isDisposed || !TrustedProjects.isProjectTrusted(project)) throw com.intellij.openapi.progress.ProcessCanceledException()
+    }
+    val canUseHint = snapshot != null && snapshot.contexts.isEmpty() &&
+        snapshot.status in setOf(GoResolutionStatus.NOT_RESOLVED, GoResolutionStatus.RESOLVING) && ProbeSettings.autoLibraries(project)
+    val hinted = if (canUseHint) goDecodeRoutingHint(ProbeSettings.localProjectGet(project, GO_ROUTING_HINT_KEY), seed, invocation, checkCanceled).orEmpty() else emptySet()
+    // Only roots from the last successful observation, after local validation. A
+    // missed/invalid VFS root invalidates the entire hint, not part of the graph.
+    val hintFiles = hinted.mapNotNull { path ->
+        checkCanceled()
+        (fs.findFileByNioFile(path) ?: fs.refreshAndFindFileByNioFile(path))?.takeIf { it.isValid && it.isDirectory }
+    }.takeIf { it.size == hinted.size }.orEmpty()
+    val roots = goLspRoots(project, home, snapshot, seed, hintFiles)
+    val hintUpdate = if (captureHint && snapshot != null && snapshot.status == GoResolutionStatus.RESOLVED) {
+        if (goInitialObservationConfirms(seed, seed, roots.contexts)) {
+            val paths = roots.routing.mapNotNull { runCatching { goPath(it.toNioPath()) }.getOrNull() }.toSet()
+            if (paths.size == roots.routing.size) goEncodeRoutingHint(seed, invocation, paths, checkCanceled).orEmpty() else ""
+        } else ""
+    } else if (captureHint && snapshot?.status in setOf(GoResolutionStatus.FAILED, GoResolutionStatus.STALE, GoResolutionStatus.PARTIAL)) "" else null
+    return GoDesiredSession(GoLspDescriptor(project, executable, roots, invocation, semantic, seed), routingHintUpdate = hintUpdate, usedRoutingHint = hintFiles.isNotEmpty())
 }
 
 /** IDE routing roots and actual Go workspace roots are distinct. Never add stdlib/deps to workspaceFolders. */
 internal data class GoLspRoots(val workspace: List<VirtualFile>, val routing: List<VirtualFile>,
                               val contexts: Map<Path, GoLspContextState>)
-private fun goLspRoots(project: Project, configuredHome: Path?, snapshot: GoProjectSnapshot?, seed: GoLocalSessionSeed?): GoLspRoots = ReadAction.compute<GoLspRoots, RuntimeException> {
+private fun goLspRoots(project: Project, configuredHome: Path?, snapshot: GoProjectSnapshot?, seed: GoLocalSessionSeed?, hinted: List<VirtualFile> = emptyList()): GoLspRoots = ReadAction.compute<GoLspRoots, RuntimeException> {
     val base = project.getBaseDirectories().filter { it.isValid && it.isInLocalFileSystem }
     val dedicated = isDedicatedGoProject(project)
     val fs = LocalFileSystem.getInstance()
@@ -199,7 +220,7 @@ private fun goLspRoots(project: Project, configuredHome: Path?, snapshot: GoProj
         .filter { it.isValid && it.isDirectory }.distinctBy { it.url }.sortedBy { it.url }.ifEmpty { base.sortedBy { it.url } }
     val libraries = if (dedicated) projectedRoots(snapshot ?: GoProjectSnapshot(), configuredHome)
         .mapNotNull { fs.findFileByNioFile(it.directory) } else emptyList()
-    val candidates = (workspace + base + libraries + current.flatMap { it.editableRoots }.mapNotNull { fs.findFileByNioFile(it) } +
+    val candidates = (workspace + base + libraries + hinted + current.flatMap { it.editableRoots }.mapNotNull { fs.findFileByNioFile(it) } +
         bootstrap?.members.orEmpty().mapNotNull { fs.findFileByNioFile(it) })
         .filter { it.isValid && it.isDirectory }.toSet()
     // A contained member/library is already covered by its ancestor routing root.
