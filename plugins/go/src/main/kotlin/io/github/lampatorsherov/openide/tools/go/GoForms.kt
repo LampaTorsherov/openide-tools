@@ -74,7 +74,7 @@ internal class GoComment(text: String = "") : com.intellij.ui.components.JBTextA
     }
     override fun getPreferredSize(): Dimension {
         val available = width.takeIf { it > 0 } ?: JBUI.scale(360)
-        val root = ui?.getRootView(this) ?: return super.getPreferredSize()
+        val root = (ui as? javax.swing.plaf.TextUI)?.getRootView(this) ?: return super.getPreferredSize()
         root.setSize(available.toFloat(), Float.MAX_VALUE)
         return Dimension(available, maxOf(getFontMetrics(font).height, kotlin.math.ceil(root.getPreferredSpan(javax.swing.text.View.Y_AXIS).toDouble()).toInt()))
     }
