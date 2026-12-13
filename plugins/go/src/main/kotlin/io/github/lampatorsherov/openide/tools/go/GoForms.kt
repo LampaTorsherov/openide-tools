@@ -14,11 +14,9 @@ import javax.swing.*
 
 /** FlowLayout measures the same wrapping it performs; a narrow row must not
  * clip its later buttons. Revalidate on actual width changes, not a timer. */
-internal class GoActionPanel : JPanel(object : FlowLayout(FlowLayout.LEFT, JBUI.scale(4), JBUI.scale(2)) {
-    override fun preferredLayoutSize(target: Container): Dimension = synchronized(target.treeLock) {
+private fun goActionSize(target: Container, requestedWidth: Int, hgap: Int, vgap: Int): Dimension = synchronized(target.treeLock) {
         val insets = target.insets
-        val available = (target.width - insets.left - insets.right - 2 * hgap).takeIf { it > 0 }
-            ?: return@synchronized super.preferredLayoutSize(target)
+        val available = (requestedWidth - insets.left - insets.right - 2 * hgap).coerceAtLeast(1)
         var width = 0; var height = 0; var lineWidth = 0; var lineHeight = 0
         for (c in target.components.filter { it.isVisible }) {
             val size = c.preferredSize
@@ -32,11 +30,17 @@ internal class GoActionPanel : JPanel(object : FlowLayout(FlowLayout.LEFT, JBUI.
         Dimension(maxOf(width, lineWidth) + insets.left + insets.right + 2 * hgap,
             height + lineHeight + insets.top + insets.bottom + 2 * vgap)
     }
+internal class GoActionPanel : JPanel(object : FlowLayout(FlowLayout.LEFT, JBUI.scale(4), JBUI.scale(2)) {
+    override fun preferredLayoutSize(target: Container): Dimension = if (target.width > 0) goActionSize(target, target.width, hgap, vgap) else super.preferredLayoutSize(target)
     override fun minimumLayoutSize(target: Container): Dimension {
         val preferred = preferredLayoutSize(target)
-        return Dimension((target.components.filter { it.isVisible }.maxOfOrNull { it.minimumSize.width } ?: 0) + 2 * hgap, preferred.height)
+        return Dimension((target.components.filter { it.isVisible }.maxOfOrNull { it.preferredSize.width } ?: 0) + 2 * hgap + target.insets.left + target.insets.right, preferred.height)
     }
-}) {
+}), GoWidthAware {
+    override fun preferredAtWidth(width: Int): Dimension {
+        val flow = layout as FlowLayout
+        return goActionSize(this, width, flow.hgap, flow.vgap)
+    }
     override fun updateUI() {
         super.updateUI()
         (layout as? FlowLayout)?.let { it.hgap = JBUI.scale(4); it.vgap = JBUI.scale(2) }
@@ -64,7 +68,7 @@ internal fun goFormScroll(form: JComponent): JComponent = com.intellij.ui.compon
 }
 
 /** Plain-text wrapping comments. No HTML interpretation of paths or diagnostics. */
-internal class GoComment(text: String = "") : com.intellij.ui.components.JBTextArea(text) {
+internal class GoComment(text: String = "") : com.intellij.ui.components.JBTextArea(text), GoWidthAware {
     init {
         isEditable = false; isFocusable = false; isOpaque = false
         lineWrap = true; wrapStyleWord = true; border = JBUI.Borders.empty()
@@ -86,8 +90,9 @@ internal class GoComment(text: String = "") : com.intellij.ui.components.JBTextA
         updateCommentStyle()
         revalidate()
     }
-    override fun getPreferredSize(): Dimension {
-        val available = width.takeIf { it > 0 } ?: JBUI.scale(360)
+    override fun getPreferredSize(): Dimension = preferredAtWidth(width.takeIf { it > 0 } ?: JBUI.scale(360))
+    override fun preferredAtWidth(width: Int): Dimension {
+        val available = width.coerceAtLeast(1)
         val root = (ui as? javax.swing.plaf.TextUI)?.getRootView(this) ?: return super.getPreferredSize()
         root.setSize(available.toFloat(), Float.MAX_VALUE)
         return Dimension(available, maxOf(getFontMetrics(font).height, kotlin.math.ceil(root.getPreferredSpan(javax.swing.text.View.Y_AXIS).toDouble()).toInt()))
@@ -96,34 +101,79 @@ internal class GoComment(text: String = "") : com.intellij.ui.components.JBTextA
 }
 
 /** Natural-height controls; let the enclosing IDE settings dialog own scrolling. */
-internal class GoForm : JPanel(GridBagLayout()), Scrollable {
+internal class GoForm : JPanel(), Scrollable, GoWidthAware {
+    private fun rows() = components.filter { it.isVisible }
+    private fun naturalWidth() = (rows().maxOfOrNull { it.preferredSize.width } ?: 0) + insets.left + insets.right
+    private fun minimumWidth() = (rows().maxOfOrNull { it.minimumSize.width } ?: 0) + insets.left + insets.right
+    override fun preferredAtWidth(width: Int): Dimension {
+        val inner = (width - insets.left - insets.right).coerceAtLeast(0)
+        return Dimension(width, insets.top + insets.bottom + rows().sumOf { goPreferredAtWidth(it, inner).height + JBUI.scale(6) })
+    }
+    override fun getPreferredSize(): Dimension {
+        val available = (parent as? JViewport)?.width?.takeIf { it > 0 } ?: width.takeIf { it > 0 } ?: naturalWidth()
+        return preferredAtWidth(maxOf(available, minimumWidth()))
+    }
+    override fun getMinimumSize(): Dimension = preferredAtWidth(minimumWidth())
     override fun getPreferredScrollableViewportSize(): Dimension = preferredSize
-    override fun getScrollableTracksViewportWidth() = (parent as? JViewport)?.width?.let { it >= minimumSize.width } ?: true
+    override fun getScrollableTracksViewportWidth() = (parent as? JViewport)?.width?.let { it >= minimumWidth() } ?: true
     override fun getScrollableTracksViewportHeight() = false
     override fun getScrollableUnitIncrement(visibleRect: Rectangle, orientation: Int, direction: Int) = JBUI.scale(16)
     override fun getScrollableBlockIncrement(visibleRect: Rectangle, orientation: Int, direction: Int) =
         (if (orientation == SwingConstants.VERTICAL) visibleRect.height else visibleRect.width).coerceAtLeast(JBUI.scale(16))
-    private var row = 0
-    init { border = JBUI.Borders.empty(8) }
+    init {
+        border = JBUI.Borders.empty(8)
+        layout = object : LayoutManager {
+            override fun addLayoutComponent(name: String?, comp: Component?) = Unit
+            override fun removeLayoutComponent(comp: Component?) = Unit
+            override fun preferredLayoutSize(parent: Container) = this@GoForm.preferredSize
+            override fun minimumLayoutSize(parent: Container) = this@GoForm.minimumSize
+            override fun layoutContainer(parent: Container) {
+                val inner = (parent.width - insets.left - insets.right).coerceAtLeast(0)
+                var y = insets.top + JBUI.scale(3)
+                for (component in rows()) {
+                    val height = goPreferredAtWidth(component, inner).height
+                    component.setBounds(insets.left, y, inner, height)
+                    y += height + JBUI.scale(6)
+                }
+            }
+        }
+        addComponentListener(object : java.awt.event.ComponentAdapter() {
+            private var lastWidth = -1
+            override fun componentResized(e: java.awt.event.ComponentEvent) {
+                if (width != lastWidth) { lastWidth = width; revalidate() }
+            }
+        })
+    }
     fun field(label: String, control: JComponent, help: String? = null) {
-        fun focusTarget(component: Component): JComponent? = when (component) {
+        fun focusTarget(component: Component): JComponent? {
+            if (!component.isVisible || !component.isEnabled) return null
+            return when (component) {
             is JTextField, is JTextArea, is JComboBox<*> -> component as JComponent
             is Container -> component.components.filter { it.isVisible && it.isEnabled }.firstNotNullOfOrNull(::focusTarget)
             else -> null
+            }
         }
         val caption = JBLabel(label).apply { toolTipText = help }
         fun updateTarget() {
-            val target = focusTarget(control) ?: control
-            if (target.accessibleContext?.accessibleName.isNullOrBlank()) target.accessibleContext?.accessibleName = label
+            val target = focusTarget(control)
+            if (target != null && target.accessibleContext?.accessibleName.isNullOrBlank()) target.accessibleContext?.accessibleName = label
             caption.labelFor = target
         }
+        val watched = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Component, Boolean>())
         fun watch(component: Component) {
+            if (!watched.add(component)) return
             component.addComponentListener(object : java.awt.event.ComponentAdapter() {
                 override fun componentShown(e: java.awt.event.ComponentEvent) = updateTarget()
                 override fun componentHidden(e: java.awt.event.ComponentEvent) = updateTarget()
             })
             component.addPropertyChangeListener("enabled") { updateTarget() }
-            if (component is Container) component.components.forEach(::watch)
+            if (component is Container) {
+                component.components.forEach(::watch)
+                component.addContainerListener(object : java.awt.event.ContainerAdapter() {
+                    override fun componentAdded(e: java.awt.event.ContainerEvent) { watch(e.child); updateTarget() }
+                    override fun componentRemoved(e: java.awt.event.ContainerEvent) = updateTarget()
+                })
+            }
         }
         watch(control); updateTarget()
         val labelControl = if (help == null) caption else withGoHelp(caption, help)
@@ -131,17 +181,12 @@ internal class GoForm : JPanel(GridBagLayout()), Scrollable {
             firstColumn = { JBUI.scale(160) }, alwaysStack = { control is GoSdkSelection || caption.preferredSize.width > JBUI.scale(160) }))
         if (help != null) control.toolTipText = help
     }
-    fun full(control: JComponent) {
-        add(control, GridBagConstraints().apply {
-            gridx = 0; gridy = row++; gridwidth = 2; weightx = 1.0; fill = GridBagConstraints.HORIZONTAL
-            anchor = GridBagConstraints.NORTHWEST; insets = JBUI.insets(3, 0)
-        })
-    }
+    fun full(control: JComponent) { add(control) }
     fun heading(text: String) {
         full(JBLabel(text).apply { font = font.deriveFont(Font.BOLD); border = JBUI.Borders.empty(8, 0, 0, 0) })
     }
     fun action(control: JComponent) = full(GoActionPanel().apply { add(control) })
-    fun finish() { add(JPanel().apply { isOpaque = false }, GridBagConstraints().apply { gridx = 0; gridy = row; gridwidth = 2; weighty = 1.0; fill = GridBagConstraints.VERTICAL }) }
+    fun finish() { /* Rows are naturally aligned to the top by the form layout. */ }
 }
 
 /** Keep each help affordance attached to its own control. */
@@ -181,7 +226,7 @@ internal fun installationHelp(owner: JComponent) {
 
 /** Read-only observation view. Paths and diagnostic values remain data, never HTML.
  * Selection is preserved when the observation is unchanged or the row survives. */
-internal data class GoObservationRow(val cells: List<String>, val detail: String = "", val fullCells: Map<Int, String> = emptyMap(), val identity: GoObservationKey, val lazyDetail: (() -> String)? = null, val rawPaths: Map<Int, String> = emptyMap())
+internal data class GoObservationRow(val cells: List<String>, val detail: String = "", val fullCells: Map<Int, String> = emptyMap(), val identity: GoObservationKey, val lazyDetail: (() -> String)? = null, val rawPaths: Map<Int, String> = emptyMap(), val detailPaths: Map<String, String> = emptyMap())
 internal class GoObservationTable(vararg columns: String, details: Boolean = false) : JPanel(BorderLayout(0, JBUI.scale(6))) {
     private var rows = emptyList<GoObservationRow>()
     private val model = object : javax.swing.table.AbstractTableModel() {
@@ -218,7 +263,11 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
     }
     private val copyPath = JButton("Copy path").apply { isEnabled = false }
     private fun selectedPath(): String? = table.selectedColumn.takeIf { it >= 0 }?.let { selected()?.rawPaths?.get(table.convertColumnIndexToModel(it)) }
-    private fun updateCopy() { copyPath.isEnabled = selectedPath() != null }
+    private val copyDetailPath = JButton("Copy detail path…").apply { isEnabled = false }
+    private fun updateCopy() {
+        copyPath.isEnabled = selectedPath() != null
+        copyDetailPath.isEnabled = selected()?.detailPaths?.isNotEmpty() == true
+    }
     private val detail = com.intellij.ui.components.JBTextArea(4, 40).apply {
         isEditable = false; lineWrap = true; wrapStyleWord = true
     }
@@ -227,7 +276,13 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
         table.selectionModel.addListSelectionListener { updateCopy() }
         table.columnModel.selectionModel.addListSelectionListener { updateCopy() }
         copyPath.addActionListener { selectedPath()?.let { CopyPasteManager.getInstance().setContents(StringSelection(it)) } }
-        add(GoActionPanel().apply { add(copyPath) }, BorderLayout.SOUTH)
+        copyDetailPath.addActionListener {
+            val paths = selected()?.detailPaths.orEmpty()
+            val key = if (paths.size == 1) paths.keys.single() else JOptionPane.showInputDialog(this,
+                "Select path to copy", "Go observation", JOptionPane.PLAIN_MESSAGE, null, paths.keys.toTypedArray(), null) as? String
+            paths[key]?.let { CopyPasteManager.getInstance().setContents(StringSelection(it)) }
+        }
+        add(GoActionPanel().apply { add(copyPath); if (details) add(copyDetailPath) }, BorderLayout.SOUTH)
         if (details) {
             add(JTabbedPane().apply {
                 addTab("Entries", scroll)

@@ -61,6 +61,23 @@ internal object GoIndent {
  * to the host; subsequent requests can continue from retained checkpoints. */
 internal class GoIndentPrefix {
     private val checkpoints = java.util.TreeMap<Int, GoIndent.State>().apply { put(0, GoIndent.State.CODE) }
+    /** Warm a bounded prefix off the UI thread, then merge only for the same document revision. */
+    fun warm(text: CharSequence, end: Int, canceled: () -> Boolean = { false }) {
+        val limit = end.coerceIn(0, text.length)
+        var cursor = 0
+        while (cursor < limit && !canceled()) {
+            cursor += minOf(262144, limit - cursor)
+            stateAt(text, cursor)
+        }
+    }
+    @Synchronized fun fork(): GoIndentPrefix = GoIndentPrefix().also { it.checkpoints.putAll(checkpoints) }
+    fun mergeFrom(other: GoIndentPrefix) {
+        val copy = synchronized(other) { java.util.TreeMap(other.checkpoints) }
+        synchronized(this) {
+            checkpoints.putAll(copy)
+            while (checkpoints.size > 4096) checkpoints.remove(checkpoints.higherKey(0))
+        }
+    }
     @Synchronized fun invalidate(offset: Int) { checkpoints.tailMap(offset.coerceAtLeast(0), false).clear() }
     @Synchronized fun stateAt(text: CharSequence, end: Int): GoIndent.State? {
         if (end !in 0..text.length) return null

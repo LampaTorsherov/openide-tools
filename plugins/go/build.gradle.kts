@@ -72,3 +72,37 @@ val goProductChecks = tasks.register<JavaExec>("goProductChecks") {
     mainClass.set("io.github.lampatorsherov.openide.tools.go.GoProductChecks")
 }
 tasks.check { dependsOn(goProductChecks) }
+
+// A separate, opt-in IDE-side test plugin. The production plugin ZIP is untouched.
+// Friend paths let the harness assert actual Go services without adding test APIs
+// or a network server to the product. The companion declares a plugin dependency.
+if (providers.gradleProperty("goAcceptanceChecks").map(String::toBoolean).orElse(false).get()) {
+    val acceptanceChecks = kotlin.target.compilations.create("acceptanceChecks") {
+        associateWith(kotlin.target.compilations.getByName("main"))
+    }
+    dependencies {
+        add(acceptanceChecks.defaultSourceSet.implementationConfigurationName, kotlin("stdlib"))
+        add(acceptanceChecks.defaultSourceSet.implementationConfigurationName,
+            files(sourceSets.main.get().compileClasspath))
+        add(acceptanceChecks.defaultSourceSet.implementationConfigurationName,
+            files(sdk.resolve("lib/intellij.libraries.gson.jar")))
+    }
+    tasks.register<JavaExec>("goAcceptanceGeometryChecks") {
+        dependsOn(acceptanceChecks.compileTaskProvider)
+        classpath = files(acceptanceChecks.output.allOutputs,
+            acceptanceChecks.runtimeDependencyFiles)
+        mainClass.set("io.github.lampatorsherov.openide.tools.go.GoAcceptanceGeometryChecks")
+    }
+    val acceptanceJar = tasks.register<Jar>("goAcceptanceJar") {
+        dependsOn(acceptanceChecks.compileTaskProvider)
+        archiveFileName.set("go-acceptance.jar")
+        from(acceptanceChecks.output.classesDirs)
+        from("src/acceptanceChecks/resources")
+    }
+    tasks.register<Zip>("goAcceptancePlugin") {
+        dependsOn(acceptanceJar)
+        archiveFileName.set("go-acceptance.zip")
+        destinationDirectory.set(layout.buildDirectory.dir("acceptance"))
+        into("go-acceptance/lib") { from(acceptanceJar.flatMap { it.archiveFile }) }
+    }
+}

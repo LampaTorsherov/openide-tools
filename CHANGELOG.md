@@ -1,3 +1,16 @@
+## Go Tools — TA corrective source checkpoint (unaccepted)
+
+## Go Tools — automated acceptance bootstrap (unaccepted)
+
+- Add independent native and actual IDE integration/UI CI lanes, preserving the existing build and host checks.
+- Build a disposable test-only companion, exercise real Go/gopls and native execution, capture geometry, screenshots, logs and JUnit/HTML/JSON evidence. Fail on missing evidence rather than treating unexecuted tests as passed.
+- Initial scope and remaining automated coverage are documented in `tools/acceptance/README.md`. Exact-SDK compilation and execution await CI; no production API or dependency changes in the acceptance infrastructure.
+
+- Bind output replacement approval to existing file identity and content, renew only for verified owned publications, validate staging directories, and preview actual Go-generated workspace changes before commit. Old v2 approvals require reconfirmation.
+- Recheck settings after validation and expose separate graph, package and native-library projection states; unify failure handling and preserve causes.
+- Improve Run preflight diagnostics, executable intent and preparatory cwd; make form measurement width-aware, restore scroll fallback, improve accessible controls and raw path copy, prepare observation tables off EDT.
+- Track observed process descendants across parent exit, prewarm lexical prefix checkpoints locally, and accept supplementary Unicode file names. Extend existing regressions; see STATUS for unresolved native and filesystem limits.
+
 ## Go Tools — RA Windows host-check correction
 
 - Use portable manifest path spelling in the real Go workspace edit fixture; preserve the exact DiskPath contract and add failure diagnostics. No runtime change.

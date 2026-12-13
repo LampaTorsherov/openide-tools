@@ -143,6 +143,7 @@ internal object ProbeSettings {
                 reconcileProjectCore(p, GoConfigurationDiff(true, true, true, true, false, true))
             } catch (_: Exception) {
                 failed++
+                markReconciliationPending(p)
                 // The reset is already committed. No raw settings or exception text in diagnostics.
                 com.intellij.openapi.diagnostic.Logger.getInstance(ProbeSettings::class.java).warn("Go settings recovery: project reconciliation failed")
             }
@@ -246,6 +247,12 @@ internal object ProbeSettings {
         }
         if (publish) reconcileProjectCore(project, diff)
         return diff
+    }
+    /** Same fail-closed routing policy for recovery and regular application Apply.
+     * Do not launch an automatic retry from the error handler. */
+    fun markReconciliationPending(project: Project) {
+        runCatching { project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.settingsChanged(scheduleRefresh = false) }
+        runCatching { project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION) }
     }
     fun reconcileProjectCore(project: Project, diff: GoConfigurationDiff) {
         if (diff.provenance && !diff.launcher) project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.refreshInputOrigins()
@@ -521,8 +528,7 @@ class GoProbeConfigurable : Configurable {
             } catch (_: Exception) {
                 reconciliationFailures.add(goDisplayText(project.name))
                 // Fail closed on stale routing and continue with other projects.
-                runCatching { project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.settingsChanged(scheduleRefresh = false) }
-                runCatching { project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION) }
+                ProbeSettings.markReconciliationPending(project)
             }
         }
         reset()

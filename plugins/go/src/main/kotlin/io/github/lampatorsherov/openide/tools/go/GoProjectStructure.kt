@@ -61,7 +61,8 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
     private val effectiveEnv = GoObservationTable("Context", "Variable", "Effective", "Input")
     private val sdks = GoObservationTable("Context", "Version", "GOROOT", "Status")
     private val status = GoComment(" ")
-    private var dependencyRevision = 0L
+    private var lastRenderedObservation: GoProjectSnapshot? = null
+    @Volatile private var dependencyRevision = 0L
     private val pendingDependencies = java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>(null)
     private val dependencyWorker = java.util.concurrent.atomic.AtomicBoolean(false)
     private fun queueDependencies(task: () -> Unit) {
@@ -110,7 +111,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
     }
     private fun longPage(form: JComponent, observed: JComponent, caption: String): JComponent = JPanel(BorderLayout()).apply {
         border = JBUI.Borders.empty(12)
-        val scroll = JBScrollPane(form).apply { border = JBUI.Borders.empty(); horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER }
+        val scroll = JBScrollPane(form).apply { border = JBUI.Borders.empty(); horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED }
         // Editing and inspection each get the full available height. Do not nest
         // independently scrolling views in an unthemed Swing splitter.
         add(JTabbedPane().apply {
@@ -225,8 +226,10 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         } catch (e: IllegalArgumentException) {
             throw ConfigurationException(e.message ?: "Invalid Go configuration. Check Build and Environment settings.")
         }
-        val effective = try { resolveGoConfiguration(draft.selection.ifBlank { ProbeSettings.get("go") },
-            ProbeSettings.applicationCoreLayer(), draft.shared, draft.local) }
+        val applicationSelection = ProbeSettings.get("go")
+        val applicationLayer = ProbeSettings.applicationCoreLayer()
+        val effective = try { resolveGoConfiguration(draft.selection.ifBlank { applicationSelection },
+            applicationLayer, draft.shared, draft.local) }
         catch (e: GoConfigurationValidation) {
             val error = fields.validation(e); revealError?.invoke(error)
             throw ConfigurationException("${error.page}: ${error.message}")
@@ -244,6 +247,9 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                 revealError?.invoke(error); throw ConfigurationException("${error.page}: ${error.message}")
             }
         }
+        if (ProbeSettings.get("go") != applicationSelection || ProbeSettings.applicationCoreLayer() != applicationLayer)
+            throw ConfigurationException("Application Go settings changed during validation; Apply again to validate the current settings.")
+        if (runCatching { fields.read() }.getOrNull() != draft) throw ConfigurationException("Go settings draft changed during validation; Apply again.")
         if (ProbeSettings.coreDraft(project) != initial) throw ConfigurationException("Project configuration changed; reload before applying.")
         try { ProbeSettings.validateProjectCore(project, draft, initial) }
         catch (e: GoConfigurationValidation) {
@@ -268,15 +274,15 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
             }
             val diff = try {
                 ProbeSettings.applyProjectCore(project, draft, initial, publish = false)
-            } catch (_: Exception) {
-                runCatching { stagedRegistry.restore() }
+            } catch (e: Exception) {
+                runCatching { stagedRegistry.restore() }.onFailure { e.addSuppressed(it) }
                 val actual = runCatching { ProbeSettings.coreDraft(project) }.getOrNull()
                 val fields = actual?.let { goProjectCommitObservation(initial, draft, it) } ?: "configuration unavailable"
-                runCatching { project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION) }
+                runCatching { project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION) }.onFailure { e.addSuppressed(it) }
                 val registryState = stagedRegistry.observation()
                 val recovery = runCatching { reloadSettings() }.isSuccess
                 throw ConfigurationException("Go Apply failed. SDK: $registryState; project: $fields. " +
-                    if (recovery) "The draft was reloaded from actual values." else "Reload actual values before editing.")
+                    if (recovery) "The draft was reloaded from actual values." else "Reload actual values before editing.").apply { addSuppressed(e) }
             }
             try { stagedRoots.commit() } catch (e: GoContentRootsEditor.CommitFailure) {
                 runCatching { ProbeSettings.reconcileProjectCore(project, diff) }.onFailure { e.addSuppressed(it) }
@@ -305,98 +311,102 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
 
     override fun disposeUIResources() {
         unsubscribe?.invoke(); unsubscribe = null; fields.dispose(); baseline = null; revealError = null; settingsRoot = null; recovery.clear()
-        dependencyRevision++; pendingDependencies.set(null)
+        lastRenderedObservation = null; dependencyRevision++; pendingDependencies.set(null)
     }
     private fun render(snapshot: GoProjectSnapshot) {
         if (project.isDisposed) return
-        workspaceEditor.observe(snapshot)
-        val contexts = snapshot.contexts.values
-        status.text = "Resolution: ${snapshot.status}" + (snapshot.diagnosticReport.groups.firstOrNull()?.let { " — ${it.description}" } ?: if (snapshot.failure != null) " — previous observation unavailable" else "")
-        fun path(value: java.nio.file.Path?) = value?.let(::goDisplayNativePath) ?: "Unknown"
-        val labels = goContextLabels(contexts.map { it.key })
-        fun row(vararg cells: String, detail: String = "", context: java.nio.file.Path? = null, contextColumn: Int = 0, identity: GoObservationKey, lazyDetail: (() -> String)? = null, rawPaths: Map<Int, String> = emptyMap()): GoObservationRow {
-            val visible = cells.toMutableList()
-            val full = if (context == null) emptyMap() else mapOf(contextColumn to path(context))
-            if (context != null) visible[contextColumn] = labels[context] ?: path(context)
-            return GoObservationRow(visible, detail, full, identity, lazyDetail, rawPaths + (context?.let { mapOf(contextColumn to it.toString()) } ?: emptyMap()))
-        }
-        val toolchains = contexts.map { c -> row(path(c.key), c.toolchain?.version ?: "Unknown", c.status.name, path(c.toolchain?.root), context = c.key, identity = GoObservationKey("toolchain", c.key), rawPaths = c.toolchain?.root?.let { mapOf(3 to it.toString()) }.orEmpty()) }
-        projectInfo.replace(toolchains)
-        sdks.replace(contexts.map { c -> row(path(c.key), c.toolchain?.version ?: "Unknown", path(c.toolchain?.root), c.status.name, context = c.key, identity = GoObservationKey("sdk", c.key), rawPaths = c.toolchain?.root?.let { mapOf(2 to it.toString()) }.orEmpty()) })
-        modules.replace(contexts.flatMap { c ->
-            val observed = c.mainModules.map { m -> row(goDisplayText(m.path), m.goVersion.ifBlank { "Unknown" }, path(c.key), c.status.name,
-                detail = "Directory: ${goDisplayText(m.dir)}\nContext: ${path(c.key)}\nDependencies: ${c.dependencies.size}", context = c.key, contextColumn = 2, identity = GoObservationKey("module", c.key, listOf(goAbsoluteHostPath(m.dir) ?: m.path))) }
-            val observedDirs = c.mainModules.mapNotNull { goAbsoluteHostPath(it.dir) }.toSet()
-            observed + c.members.filterNot { it in observedDirs }.map { root -> row(path(root), "Unknown", path(c.key), c.status.name, context = c.key, contextColumn = 2, identity = GoObservationKey("module", c.key, listOf(root)), rawPaths = mapOf(0 to root.toString())) }
-        })
-        workspace.replace(contexts.flatMap { c ->
-            listOf(row("Context", path(c.key), c.workspace?.let(::path) ?: "No observed workspace", detail = c.status.name, context = c.key, contextColumn = 1, identity = GoObservationKey("workspace-context", c.key), rawPaths = c.workspace?.let { mapOf(2 to it.toString()) }.orEmpty())) +
-                c.workspaceUses.map { use -> row("Use", goDisplayText(use.diskPath), path(use.root), detail = "Workspace: ${path(c.workspace)}\nOriginal use: ${goDisplayText(use.diskPath)}\nRoot: ${path(use.root)}", identity = GoObservationKey("workspace-use", c.key, listOf(c.workspace, use.diskPath)), rawPaths = mapOf(1 to use.diskPath, 2 to use.root.toString())) } +
-                c.workspaceReplacements.map { r -> row("Replace", goDisplayText("${r.oldPath} ${r.oldVersion}"), goDisplayText("${r.newPath} ${r.newVersion}"), detail = "Workspace: ${path(c.workspace)}", identity = GoObservationKey("workspace-replace", c.key, listOf(c.workspace, r.oldPath, r.oldVersion))) }
-        })
-        val revision = ++dependencyRevision
         val synchronizer = project.getService(GoLibrarySynchronizer::class.java)
+        status.text = "Graph: ${snapshot.status} · Packages: ${if (synchronizer.packagesCurrent()) "Current" else "Stale / not observed"} · IDE libraries: ${snapshot.nativeProjection}" + (snapshot.diagnosticReport.groups.firstOrNull()?.let { " — ${it.description}" } ?: if (snapshot.failure != null) " — previous observation unavailable" else "")
+        if (lastRenderedObservation === snapshot) return // package freshness notification only
+        lastRenderedObservation = snapshot
+        workspaceEditor.observe(snapshot)
+        val revision = ++dependencyRevision
         dependencyPageLabel.text = "Updating observations…"
         previousDependencies.isEnabled = false; nextDependencies.isEnabled = false
         queueDependencies {
-            val prepared = try { buildList {
-                for (c in contexts) {
-                    add(row("Context", if (c.completeBuildList) "Complete selected build list" else "Incomplete selected build list", "", path(c.key),
-                        detail = "${c.status}; vendor=${c.vendorActive}", context = c.key, contextColumn = 3, identity = GoObservationKey("dependency-context", c.key)))
-                    for (d in c.dependencies) {
-                        val m = d.module
-                        add(row(d.source?.name ?: "Unknown source", goDisplayText(m.path), goDisplayText(m.version), path(c.key), lazyDetail = { buildString {
-                            appendLine("Status: ${c.status}; ${if (m.indirect) "indirect" else "directness not asserted"}")
-                            m.replacement?.let { appendLine("Replacement: ${goDisplayText(it.path)} ${goDisplayText(it.version)}") }
-                            appendLine("Root: ${path(d.root)}")
-                        } }, context = c.key, contextColumn = 3, identity = GoObservationKey("dependency", c.key, listOf(m.path))))
+            try {
+                val contexts = snapshot.contexts.values
+                fun path(value: java.nio.file.Path?) = value?.let(::goDisplayNativePath) ?: "Unknown"
+                val labels = goContextLabels(contexts.map { it.key })
+                fun row(vararg cells: String, detail: String = "", context: java.nio.file.Path? = null, contextColumn: Int = 0, identity: GoObservationKey, lazyDetail: (() -> String)? = null, rawPaths: Map<Int, String> = emptyMap(), detailPaths: Map<String, String> = emptyMap()): GoObservationRow {
+                    val visible = cells.toMutableList()
+                    val full = if (context == null) emptyMap() else mapOf(contextColumn to path(context))
+                    if (context != null) visible[contextColumn] = labels[context] ?: path(context)
+                    return GoObservationRow(visible, detail, full, identity, lazyDetail, rawPaths + (context?.let { mapOf(contextColumn to it.toString()) } ?: emptyMap()), detailPaths)
+                }
+                val toolchains = contexts.map { c -> row(path(c.key), c.toolchain?.version ?: "Unknown", c.status.name, path(c.toolchain?.root), context = c.key, identity = GoObservationKey("toolchain", c.key), rawPaths = c.toolchain?.root?.let { mapOf(3 to it.toString()) }.orEmpty()) }
+                val sdkRows = contexts.map { c -> row(path(c.key), c.toolchain?.version ?: "Unknown", path(c.toolchain?.root), c.status.name, context = c.key, identity = GoObservationKey("sdk", c.key), rawPaths = c.toolchain?.root?.let { mapOf(2 to it.toString()) }.orEmpty()) }
+                val moduleRows = contexts.flatMap { c ->
+                    val observed = c.mainModules.map { m -> row(goDisplayText(m.path), m.goVersion.ifBlank { "Unknown" }, path(c.key), c.status.name,
+                        detail = "Directory: ${goDisplayText(m.dir)}\nContext: ${path(c.key)}\nDependencies: ${c.dependencies.size}", context = c.key, contextColumn = 2, identity = GoObservationKey("module", c.key, listOf(goAbsoluteHostPath(m.dir) ?: m.path)), detailPaths = mapOf("Module directory" to m.dir).filterValues { it.isNotBlank() }) }
+                    val observedDirs = c.mainModules.mapNotNull { goAbsoluteHostPath(it.dir) }.toSet()
+                    observed + c.members.filterNot { it in observedDirs }.map { root -> row(path(root), "Unknown", path(c.key), c.status.name, context = c.key, contextColumn = 2, identity = GoObservationKey("module", c.key, listOf(root)), rawPaths = mapOf(0 to root.toString())) }
+                }
+                val workspaceRows = contexts.flatMap { c ->
+                    listOf(row("Context", path(c.key), c.workspace?.let(::path) ?: "No observed workspace", detail = c.status.name, context = c.key, contextColumn = 1, identity = GoObservationKey("workspace-context", c.key), rawPaths = c.workspace?.let { mapOf(2 to it.toString()) }.orEmpty())) +
+                        c.workspaceUses.map { use -> row("Use", goDisplayText(use.diskPath), path(use.root), detail = "Workspace: ${path(c.workspace)}\nOriginal use: ${goDisplayText(use.diskPath)}\nRoot: ${path(use.root)}", identity = GoObservationKey("workspace-use", c.key, listOf(c.workspace, use.diskPath)), rawPaths = mapOf(1 to use.diskPath, 2 to use.root.toString()), detailPaths = c.workspace?.let { mapOf("Workspace" to it.toString()) }.orEmpty()) } +
+                        c.workspaceReplacements.map { r -> row("Replace", goDisplayText("${r.oldPath} ${r.oldVersion}"), goDisplayText("${r.newPath} ${r.newVersion}"), detail = "Workspace: ${path(c.workspace)}", identity = GoObservationKey("workspace-replace", c.key, listOf(c.workspace, r.oldPath, r.oldVersion)), rawPaths = if (r.newVersion.isBlank()) mapOf(2 to r.newPath) else emptyMap(), detailPaths = c.workspace?.let { mapOf("Workspace" to it.toString()) }.orEmpty()) }
+                }
+                fun environmentRows(build: Boolean) = contexts.flatMap { c ->
+                    val keys = if (build) GO_BUILD_ENV else (c.effectiveEnvironment.keys + c.environmentInputs.keys).filterNot { it in GO_BUILD_ENV }.toSet()
+                    keys.sorted().map { key ->
+                        val value = c.effectiveEnvironment[key]
+                        val safe = key in setOf("GOOS", "GOARCH", "CGO_ENABLED") && value?.matches(Regex("[A-Za-z0-9_]+")) == true
+                        val input = c.environmentInputs[key]
+                        row(path(c.key), key, if (value == null) "Unknown" else if (safe) value else "Observed (masked)",
+                            (input?.origin?.label ?: GoEnvironmentOrigin.UNKNOWN.label) + if (input?.unset == true) " (unset)" else "", context = c.key, identity = GoObservationKey("environment", c.key, listOf(key)))
                     }
                 }
-                if (snapshot.failure != null) add(row("Status", "Previous observation is stale or unavailable", "", "Project", identity = GoObservationKey("stale", null)))
-                for (group in snapshot.diagnosticReport.groups) add(row("Diagnostic", group.description, "", group.key.context?.let(::path) ?: "Project", detail = buildString {
-                    appendLine("Bounded diagnostic facts, not a complete command transcript.")
-                    group.occurrences.forEach { occurrence -> appendLine("${occurrence.operation}: ${path(occurrence.directory)} (exit=${occurrence.exitCode ?: "not available"})") }
-                }, context = group.key.context, contextColumn = 3, identity = GoObservationKey("diagnostic", group.key.context, listOf(group.key))))
-                if (snapshot.diagnosticReport.omitted > 0) add(row("Diagnostic", "${snapshot.diagnosticReport.omitted} additional occurrences omitted", "", "Project", identity = GoObservationKey("diagnostic-omitted", null)))
-                val grouped = synchronizer.observedPresentations(snapshot)
-                for (entry in grouped) add(row("Library root", goDisplayText(entry.label), "", path(entry.root.directory), detail = buildString {
-                    appendLine("Physical root: ${path(entry.root.directory)}")
-                    for (binding in entry.bindings.sortedWith(compareBy({ it.context?.toString() }, { it.source.ordinal }, { it.module?.path }, { it.module?.version })).take(200)) {
-                        appendLine("${binding.source}: ${goDisplayText(binding.root.label)}; context=${binding.context?.let(::path) ?: "configured SDK"}")
-                        binding.module?.let { appendLine("Module: ${goDisplayText(it.path)} ${goDisplayText(it.version)}") }
-                        binding.module?.replacement?.let { appendLine("Replacement: ${goDisplayText(it.path)} ${goDisplayText(it.version)} ${goDisplayText(it.dir)}") }
+                val buildRows = environmentRows(true); val envRows = environmentRows(false)
+                val prepared = buildList {
+                    for (c in contexts) {
+                        add(row("Context", if (c.completeBuildList) "Complete selected build list" else "Incomplete selected build list", "", path(c.key),
+                            detail = "${c.status}; vendor=${c.vendorActive}", context = c.key, contextColumn = 3, identity = GoObservationKey("dependency-context", c.key)))
+                        for (d in c.dependencies) {
+                            val m = d.module
+                            add(row(d.source?.name ?: "Unknown source", goDisplayText(m.path), goDisplayText(m.version), path(c.key), lazyDetail = { buildString {
+                                appendLine("Status: ${c.status}; ${if (m.indirect) "indirect" else "directness not asserted"}")
+                                m.replacement?.let { appendLine("Replacement: ${goDisplayText(it.path)} ${goDisplayText(it.version)}") }
+                                appendLine("Root: ${path(d.root)}")
+                            } }, context = c.key, contextColumn = 3, identity = GoObservationKey("dependency", c.key, listOf(m.path)), detailPaths = d.root?.let { mapOf("Dependency root" to it.toString()) }.orEmpty()))
+                        }
                     }
-                    if (entry.bindings.size > 200) appendLine("… additional bindings omitted")
-                }, identity = GoObservationKey("library", null, listOf(entry.root.directory)), rawPaths = mapOf(3 to entry.root.directory.toString())))
-            }.sortedBy { if (it.cells.firstOrNull() in setOf("Status", "Diagnostic")) 0 else 1 } } catch (e: Exception) {
+                    if (snapshot.failure != null) add(row("Status", "Previous observation is stale or unavailable", "", "Project", identity = GoObservationKey("stale", null)))
+                    for (group in snapshot.diagnosticReport.groups) add(row("Diagnostic", group.description, "", group.key.context?.let(::path) ?: "Project", detail = buildString {
+                        appendLine("Bounded diagnostic facts, not a complete command transcript.")
+                        group.occurrences.forEach { occurrence -> appendLine("${occurrence.operation}: ${path(occurrence.directory)} (exit=${occurrence.exitCode ?: "not available"})") }
+                    }, context = group.key.context, contextColumn = 3, identity = GoObservationKey("diagnostic", group.key.context, listOf(group.key))))
+                    if (snapshot.diagnosticReport.omitted > 0) add(row("Diagnostic", "${snapshot.diagnosticReport.omitted} additional occurrences omitted", "", "Project", identity = GoObservationKey("diagnostic-omitted", null)))
+                    val grouped = synchronizer.observedPresentations(snapshot)
+                    for (entry in grouped) add(row("Library root", goDisplayText(entry.label), "", path(entry.root.directory), detail = buildString {
+                        appendLine("Physical root: ${path(entry.root.directory)}")
+                        for (binding in entry.bindings.sortedWith(compareBy({ it.context?.toString() }, { it.source.ordinal }, { it.module?.path }, { it.module?.version })).take(200)) {
+                            appendLine("${binding.source}: ${goDisplayText(binding.root.label)}; context=${binding.context?.let(::path) ?: "configured SDK"}")
+                            binding.module?.let { appendLine("Module: ${goDisplayText(it.path)} ${goDisplayText(it.version)}") }
+                            binding.module?.replacement?.let { appendLine("Replacement: ${goDisplayText(it.path)} ${goDisplayText(it.version)} ${goDisplayText(it.dir)}") }
+                        }
+                        if (entry.bindings.size > 200) appendLine("… additional bindings omitted")
+                    }, identity = GoObservationKey("library", null, listOf(entry.root.directory)), rawPaths = mapOf(3 to entry.root.directory.toString())))
+                }.sortedBy { if (it.cells.firstOrNull() in setOf("Status", "Diagnostic")) 0 else 1 }
                 com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
                     if (!project.isDisposed && baseline != null && revision == dependencyRevision) {
-                        renderDependencyPage()
-                        dependencyPageLabel.text = "Observation update failed — previous entries (if any) retained"
+                        projectInfo.replace(toolchains); sdks.replace(sdkRows); modules.replace(moduleRows); workspace.replace(workspaceRows)
+                        effectiveBuild.replace(buildRows); effectiveEnv.replace(envRows)
+                        val selection = dependencies.selectedIdentity()
+                        val previousIndex = goUniqueObservationIndex(dependencyRows, selection) { it.identity }
+                        val index = if (previousIndex >= 0) goUniqueObservationIndex(prepared, selection) { it.identity } else -1
+                        if (index >= 0) dependencyPage = index / 100
+                        dependencyRows = prepared; renderDependencyPage(preserve = index >= 0)
+                    }
+                }
+            } catch (e: Exception) {
+                com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
+                    if (!project.isDisposed && baseline != null && revision == dependencyRevision) {
+                        renderDependencyPage(); dependencyPageLabel.text = "Observation update failed — previous entries retained"
                     }
                 }
                 throw e
             }
-            com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
-                if (!project.isDisposed && baseline != null && revision == dependencyRevision) {
-                    val selection = dependencies.selectedIdentity()
-                    val previousIndex = goUniqueObservationIndex(dependencyRows, selection) { it.identity }
-                    val index = if (previousIndex >= 0) goUniqueObservationIndex(prepared, selection) { it.identity } else -1
-                    if (index >= 0) dependencyPage = index / 100
-                    dependencyRows = prepared; renderDependencyPage(preserve = index >= 0)
-                }
-            }
         }
-        fun environmentRows(build: Boolean) = contexts.flatMap { c ->
-            val keys = if (build) GO_BUILD_ENV else (c.effectiveEnvironment.keys + c.environmentInputs.keys).filterNot { it in GO_BUILD_ENV }.toSet()
-            keys.sorted().map { key ->
-                val value = c.effectiveEnvironment[key]
-                val safe = key in setOf("GOOS", "GOARCH", "CGO_ENABLED") && value?.matches(Regex("[A-Za-z0-9_]+")) == true
-                val input = c.environmentInputs[key]
-                row(path(c.key), key, if (value == null) "Unknown" else if (safe) value else "Observed (masked)",
-                    (input?.origin?.label ?: GoEnvironmentOrigin.UNKNOWN.label) + if (input?.unset == true) " (unset)" else "", context = c.key, identity = GoObservationKey("environment", c.key, listOf(key)))
-            }
-        }
-        effectiveBuild.replace(environmentRows(true)); effectiveEnv.replace(environmentRows(false))
     }
 }

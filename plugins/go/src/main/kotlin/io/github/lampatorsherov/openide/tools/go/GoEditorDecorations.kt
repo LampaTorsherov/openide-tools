@@ -57,6 +57,7 @@ class GoEditorDecorations : EditorFactoryListener {
             if (!supported(editor)) return null
             editor.project?.getService(GoVisionRevision::class.java)
             return editor.getUserData(stateKey) ?: State(editor).also { state ->
+                goWarmDocumentIndent(editor.document)
                 Disposer.register(ApplicationManager.getApplication().getService(GoDecorationLifetime::class.java), state)
                 editor.putUserData(stateKey, state)
                 state.changed(true)

@@ -127,9 +127,15 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         configuredHome = home
         if (closed || project.isDisposed) return
         // Show the configured SDK provisionally until the first effective toolchain query.
-        WriteAction.run<RuntimeException> {
-            project.getService(GoLibraryProjection::class.java).removeGeneratedModuleLibraries()
-            applyGoLibraries(project, goLibraryPresentations(goProjectionBindings(snapshot, configuredHome)))
+        try {
+            WriteAction.run<RuntimeException> {
+                project.getService(GoLibraryProjection::class.java).removeGeneratedModuleLibraries()
+                applyGoLibraries(project, goLibraryPresentations(goProjectionBindings(snapshot, configuredHome)))
+            }
+        } catch (e: Exception) {
+            settled = settled.copy(nativeProjection = GoNativeProjectionStatus.FAILED)
+            snapshot = snapshot.copy(nativeProjection = GoNativeProjectionStatus.FAILED)
+            throw e
         }
     }
 
@@ -147,14 +153,15 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     private fun publishNotice(observation: GoProjectSnapshot, explicit: Boolean) {
         if (!eligible()) return
         val report = observation.diagnosticReport
-        val success = observation.status == GoResolutionStatus.RESOLVED && report.groups.isEmpty() && report.omitted == 0
-        val key = GoResolutionNoticeKey(observation.status.name, report, observation.contexts.mapValues { it.value.status.name })
+        val projectionFailed = observation.nativeProjection == GoNativeProjectionStatus.FAILED
+        val success = observation.status == GoResolutionStatus.RESOLVED && !projectionFailed && report.groups.isEmpty() && report.omitted == 0
+        val key = GoResolutionNoticeKey("${observation.status.name}:${observation.nativeProjection.name}", report, observation.contexts.mapValues { it.value.status.name })
         when (noticePolicy.update(key, success, explicit)) {
             GoNoticeDecision.KEEP -> return
             GoNoticeDecision.EXPIRE -> { expireNotice(); return }
             else -> expireNotice()
         }
-        val text = if (success) "Refreshed ${observation.contexts.size} Go resolution contexts." else
+        val text = if (projectionFailed) "Go resolution ${observation.status.name.lowercase()}, but publication of IDE libraries or watchers failed. Refresh to retry." else if (success) "Refreshed ${observation.contexts.size} Go resolution contexts." else
             "Go resolution ${observation.status.name.lowercase()}: ${report.summary.ifBlank { "resolution unavailable; see details" }}."
         val notice = NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
             .createNotification(com.intellij.openapi.util.text.StringUtil.escapeXmlEntities(text),
@@ -223,7 +230,9 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 goAbsoluteHostPath(event.path)?.normalize()?.let { isGoSourceStructureEvent(it, sourceRoots, excludes) } == true }) {
             // File content events are saved/refreshed VFS changes, not editor keystrokes.
             // An arbitrary body edit need not resolve dependencies or restart gopls.
+            val wasCurrent = packagesCurrent()
             packageRevision.incrementAndGet()
+            if (wasCurrent) app.invokeLater { if (!closed && !project.isDisposed && !packagesCurrent()) snapshot = snapshot }
         }
         if (events.any { event -> runCatching {
             if (event.fileSystem !is com.intellij.openapi.vfs.LocalFileSystem) return@runCatching false
@@ -418,28 +427,35 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
             override fun onSuccess() {
                 if (!isCurrent()) return
                 val result = resolved
-                if (result == null) {
-                    publishObservation(previous.stale().copy(failure = failure, diagnosticReport = failureReport))
-                    // Stale observations stay available for diagnostics, not as current routing roots.
-                    WriteAction.compute<Boolean, RuntimeException> { applyGoLibraries(project, goLibraryPresentations(goProjectionBindings(snapshot, configuredHome))) }
-                    project.getService(GoLifecycleCoordinator::class.java).resolutionSettled()
-                    reported = true
-                    publishNotice(snapshot, ticket.explicit)
-                    return
-                }
-                observationExcludes = resolvedExcludes
-                observedPackageRevision = packageTicket
-                publishObservation(result)
-                watch = content + result.watchedRoots + setOf(dir)
-                updateWatchers(watch)
+                val observation = result ?: previous.stale().copy(failure = failure, diagnosticReport = failureReport)
                 val publicationStarted = System.nanoTime()
-                WriteAction.compute<Boolean, RuntimeException> {
-                    applyGoLibraries(project, goLibraryPresentations(goProjectionBindings(result, configuredHome)))
+                val projection = try {
+                    if (result != null) {
+                        val nextWatch = content + result.watchedRoots + setOf(dir)
+                        updateWatchers(nextWatch)
+                        watch = nextWatch
+                    }
+                    WriteAction.compute<Boolean, RuntimeException> {
+                        applyGoLibraries(project, goLibraryPresentations(goProjectionBindings(observation, configuredHome)))
+                    }
+                    GoNativeProjectionStatus.CURRENT
+                } catch (e: Exception) {
+                    SYNC_LOG.warn("Go native projection failed: ${e.javaClass.simpleName}")
+                    GoNativeProjectionStatus.FAILED
                 }
-                project.getService(GoLifecycleCoordinator::class.java).resolutionSettled()
+                if (!isCurrent()) return
+                // A successfully queried graph remains available even when native
+                // publication fails. Do not report a complete refresh in that case.
+                if (result != null) {
+                    observationExcludes = resolvedExcludes
+                    observedPackageRevision = packageTicket
+                }
+                val published = observation.copy(nativeProjection = projection)
+                publishObservation(published)
                 reported = true
-                SYNC_LOG.info("Go resolution published: contexts=${result.contexts.size}, publication=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - publicationStarted)}ms")
-                publishNotice(result, ticket.explicit)
+                project.getService(GoLifecycleCoordinator::class.java).resolutionSettled()
+                SYNC_LOG.info("Go resolution published: contexts=${published.contexts.size}, projection=$projection, publication=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - publicationStarted)}ms")
+                publishNotice(published, ticket.explicit)
             }
             override fun onCancel() {
                 if (isCurrent()) {

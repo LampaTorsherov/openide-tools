@@ -117,17 +117,36 @@ internal enum class GoBoundedLimit { TIME, OUTPUT }
 internal data class GoBoundedExit(val exitCode: Int? = null, val limit: GoBoundedLimit? = null)
 internal fun goWaitBounded(process: Process, timeout: java.time.Duration, outputExceeded: () -> Boolean,
                            checkCanceled: () -> Unit): GoBoundedExit {
-    process.outputStream.close()
-    val started = System.nanoTime()
-    while (true) {
-        checkCanceled()
-        if (outputExceeded()) return GoBoundedExit(limit = GoBoundedLimit.OUTPUT)
-        if (process.waitFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-            checkCanceled()
-            return if (outputExceeded()) GoBoundedExit(limit = GoBoundedLimit.OUTPUT)
-                else GoBoundedExit(exitCode = process.exitValue())
+    val children = linkedSetOf<ProcessHandle>()
+    fun observe() {
+        runCatching { process.descendants().use { descendants -> descendants.forEach { children.add(it) } } }
+        // A known child may itself spawn a process after the parent has exited.
+        children.toList().forEach { child ->
+            if (child.isAlive) runCatching { child.descendants().use { descendants -> descendants.forEach { children.add(it) } } }
         }
-        if (System.nanoTime() - started >= timeout.toNanos()) return GoBoundedExit(limit = GoBoundedLimit.TIME)
+        children.removeIf { !it.isAlive }
+    }
+    try {
+        observe()
+        process.outputStream.close()
+        val started = System.nanoTime()
+        while (true) {
+            checkCanceled()
+            observe()
+            if (outputExceeded()) return GoBoundedExit(limit = GoBoundedLimit.OUTPUT)
+            if (process.waitFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                checkCanceled()
+                return if (outputExceeded()) GoBoundedExit(limit = GoBoundedLimit.OUTPUT)
+                    else GoBoundedExit(exitCode = process.exitValue())
+            }
+            if (System.nanoTime() - started >= timeout.toNanos()) return GoBoundedExit(limit = GoBoundedLimit.TIME)
+        }
+    } finally {
+        observe()
+        // ProcessHandle retains the process identity, not just a reusable PID.
+        // Java cannot recover a child that detached before the first observation.
+        children.toList().asReversed().forEach { child -> runCatching { if (child.isAlive) child.destroyForcibly() } }
+        goStopBoundedProcess(process)
     }
 }
 internal fun goStopBoundedProcess(process: Process) {

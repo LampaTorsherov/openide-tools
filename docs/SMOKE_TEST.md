@@ -1,5 +1,9 @@
 # Smoke tests
 
+## Automated acceptance lanes (initial coverage)
+
+Prefer `native-tests.yml` and `integration-tests.yml` for automated acceptance; send their report ZIPs, not separate manual screenshots. The first infrastructure push triggers both. The actual IDE lane uses Ubuntu/Xvfb and pinned OpenIDE, Go 1.27.5 and gopls 0.25.0. See `tools/acceptance/README.md` and `cases.json` for precise scope and required evidence. Manual acceptance remains for unautomated or subjective scenarios only. No previous test result is transferred automatically to these new cases.
+
 ## RA final source checkpoint — native gates NOT_RUN
 
 - [ ] Run optional `./gradlew -PgoNativeChecks=true :go-tools:test --tests '*GoNativeAuditTest'` with exact SDK and Java 25. Verify fixture discovery and report failures, including unavailable platform test artifacts. It does not replace restart or window/DPI acceptance.
@@ -432,3 +436,7 @@ Run exact SDK CI and independent host checks first. These cases supplement, not 
 4. F04: selected Build with explicit directory output, flags and Before launch; hammer must copy compile intent and tasks, not launch app or change saved config. Multiple modules without selected Build: choose correct context or cancel. Repeat file/directory output with replacement disabled/enabled, build error, cancel, externally changed file, unrelated directory file and existing link. Old file survives compile failure and no stale binary runs. Stop during preflight, compile, compile→run boundary and runtime; Before launch success/failure/Stop, verify no orphan process or unintended storage change. Provider lacking atomic replace must preserve old file and report failure.
 5. F05: trigger invalid SDK/gopls or conflicting GOROOT, correct the settings; existing LSP warning expires, duplicate warning does not accumulate, correct settings action opens. Recheck resolver notifications independently.
 6. F06: all 92 approved cases, especially D01b vendor recovery, D07 theme/constant style, navigation, hints null/empty, import Undo, Code Vision, reader mode, no Remote changes. Log actual results, not inferred PASS from standalone checks.
+
+## TA follow-up (combined native smoke, after CI)
+
+Use one integrated Go project/session rather than requiring a manual test per card: build and repeat a confirmed output, inspect a versioned-to-wildcard workspace preview and cancel it, Apply valid settings, edit a package header and check freshness, Refresh, resize Project Structure/Run and switch tabs. Prefer automated regression checks for file identity, process ownership, Unicode, and width measurement. The unresolved template lifecycle and modal focus/ownership are native-specific; run the existing opt-in native suite first and only request a targeted acceptance case if automation cannot settle them. Never report these as passed before execution.

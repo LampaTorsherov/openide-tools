@@ -51,6 +51,13 @@ object GoExecutionChecks {
             fails { goRunTarget(root, "", listOf(module), GoTargetKind.FILES, listOf(test.toString()), true, false) }
             // GT-R05: both the launch planner and the editor preview use this resolver.
             val absent = root.resolve("does-not-exist").toString()
+            check(goPreparationDirectory(root, "", listOf(module), GoTargetKind.FILES, listOf(module.resolve("generated.go").toString())) == module)
+            fails { goPreparationDirectory(root, "", emptyList(), GoTargetKind.DIRECTORY, listOf(absent)) }
+            validateGoExecutableBuildMode(listOf("-buildmode=pie"))
+            fails { validateGoExecutableBuildMode(listOf("-buildmode=archive")) }
+            val archive = Files.writeString(root.resolve("archive"), "!<arch>\n")
+            archive.toFile().setExecutable(true)
+            check(!goRunnableArtifact(archive))
             check(!goRunBaseApplies(GoTargetKind.FILES, listOf(a.toString(), b.toString())))
             check(!goRunBaseApplies(GoTargetKind.DIRECTORY, listOf(module.toString())))
             check(goRunBaseApplies(GoTargetKind.FILES, listOf(a.toString(), "b.go")))
@@ -167,6 +174,59 @@ object GoExecutionChecks {
             Files.writeString(firstParent.resolve("new"), "external")
             fails { GoBuildArtifact.create(root, firstParent.toString(), "", GoOutputKind.DIRECTORY, replace = true, consent = directoryConsent).close() }
             check(Files.readString(firstParent.resolve("new")) == "external")
+            // TA-D01: a replaced file (including same length and restored mtime)
+            // is not the previously approved object. Directory mode has the same rule.
+            val approvedFile = Files.writeString(root.resolve("approved.bin"), "first")
+            val approval = requireNotNull(goReplacementConsent(approvedFile.toString(), GoOutputKind.FILE))
+            val oldTime = Files.getLastModifiedTime(approvedFile)
+            Files.writeString(approvedFile, "other"); Files.setLastModifiedTime(approvedFile, oldTime)
+            fails { GoBuildArtifact.create(root, approvedFile.toString(), "", replace = true, consent = approval).close() }
+            check(Files.readString(approvedFile) == "other")
+            val approvedDir = Files.createDirectory(root.resolve("approved-dir"))
+            val entry = Files.writeString(approvedDir.resolve("app"), "first")
+            val dirApproval = requireNotNull(goReplacementConsent(approvedDir.toString(), GoOutputKind.DIRECTORY))
+            Files.delete(entry); Files.writeString(entry, "unrelated")
+            fails { GoBuildArtifact.create(root, approvedDir.toString(), "", GoOutputKind.DIRECTORY, true, dirApproval).close() }
+            check(Files.readString(entry) == "unrelated")
+            var renewed = requireNotNull(goReplacementConsent(approvedFile.toString(), GoOutputKind.FILE))
+            repeat(2) { pass ->
+                GoBuildArtifact.create(root, approvedFile.toString(), "", replace = true, consent = renewed).use { owned ->
+                    Files.writeString(owned.file, "built-$pass"); owned.publish()
+                    renewed = owned.renewedConsent ?: run {
+                        // Fail closed on a provider that cannot preserve identity.
+                        check(renewed != goReplacementConsent(approvedFile.toString(), GoOutputKind.FILE))
+                        println("Go output identity renewal requires reconfirmation on this filesystem")
+                        requireNotNull(goReplacementConsent(approvedFile.toString(), GoOutputKind.FILE))
+                    }
+                }
+                check(renewed == goReplacementConsent(approvedFile.toString(), GoOutputKind.FILE))
+            }
+            val keepApproved = Files.writeString(approvedDir.resolve("keep"), "before")
+            GoBuildArtifact.create(root, approvedDir.toString(), "", GoOutputKind.DIRECTORY, true, goReplacementConsent(approvedDir.toString(), GoOutputKind.DIRECTORY)).use { owned ->
+                Files.writeString(owned.file.resolve("app"), "fresh")
+                Files.writeString(keepApproved, "external")
+                owned.publishAll()
+                check(owned.renewedConsent != goReplacementConsent(approvedDir.toString(), GoOutputKind.DIRECTORY))
+            }
+            println("Go output object consent and owned renewal regression PASS")
+            val foreignDirectory = Files.createDirectory(root.resolve("foreign-staging"))
+            for (mode in GoOutputKind.values()) {
+                val target = if (mode == GoOutputKind.FILE) root.resolve("staging-target") else Files.createDirectory(root.resolve("staging-target-dir"))
+                GoBuildArtifact.create(root, target.toString(), "", mode).use { owned ->
+                    val originalStage = if (mode == GoOutputKind.FILE) owned.directory else owned.file
+                    val relocated = root.resolve("old-stage-${mode.name}")
+                    val foreignFile = Files.writeString(foreignDirectory.resolve(if (mode == GoOutputKind.FILE) owned.file.fileName.toString() else "program"), "foreign")
+                    Files.move(originalStage, relocated)
+                    try {
+                        if (runCatching { Files.createSymbolicLink(originalStage, foreignDirectory) }.isSuccess) {
+                            fails { owned.publishAll() }
+                            check(Files.readString(foreignFile) == "foreign")
+                            check(if (mode == GoOutputKind.FILE) !Files.exists(target) else !Files.exists(target.resolve("program")))
+                        } else println("Go staging symlink fixture NOT_RUN (symbolic link unavailable)")
+                    } finally { Files.deleteIfExists(originalStage); Files.move(relocated, originalStage) }
+                }
+            }
+            println("Go staging identity checks complete")
             val permanent = Files.writeString(root.resolve("repeat.bin"), "old binary")
             fails { GoBuildArtifact.create(root, permanent.toString(), "", replace = true).close() }
             fails { GoBuildArtifact.create(root, permanent.toString(), "") }

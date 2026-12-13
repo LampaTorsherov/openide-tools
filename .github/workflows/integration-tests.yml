@@ -1,0 +1,115 @@
+name: Go integration and UI acceptance
+on:
+  # Bootstrap on dev even before this workflow exists on the default branch.
+  # Product-only commits do not automatically run this long lane.
+  push:
+    paths:
+      - '.github/workflows/integration-tests.yml'
+      - 'tools/acceptance/**'
+      - 'plugins/go/src/acceptanceChecks/**'
+      - 'plugins/go/build.gradle.kts'
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Actual OpenIDE scenarios to execute
+        type: choice
+        options: [all, integration, ui]
+        default: all
+      scale:
+        description: Requested IDE UI scale (actual graphics transform is recorded)
+        type: choice
+        options: ['1.0', '1.5', '2.0']
+        default: '1.0'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.7.0'
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Prepare diagnostics directory
+        run: mkdir -p build/acceptance-report
+      - name: Validate launcher and report contracts
+        run: python3 -B -m unittest discover -s tools/acceptance -p 'test_*.py' -v
+      - name: Install virtual desktop
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends xvfb xauth openbox imagemagick fonts-dejavu-core
+      - name: Install pinned gopls for CI fixtures only
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/go-acceptance-bin"
+          export GOBIN="$RUNNER_TEMP/go-acceptance-bin"
+          go install golang.org/x/tools/gopls@v0.25.0 2>&1 | tee build/acceptance-report/gopls-install.log
+          echo "$GOBIN" >> "$GITHUB_PATH"
+          go version | tee build/acceptance-report/go-version.txt
+          "$GOBIN/gopls" version | tee build/acceptance-report/gopls-version.txt
+      - name: Acquire exact OpenIDE SDK
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/fetch-sdk.sh 2>&1 | tee build/acceptance-report/sdk-fetch.log
+      - name: Build unchanged product distribution and separate CI companion
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          xvfb-run -a gradle --no-daemon --no-build-cache --console=plain --warning-mode=all \
+            -PgoAcceptanceChecks=true :go-tools:buildPlugin :go-tools:goAcceptancePlugin :go-tools:goAcceptanceGeometryChecks 2>&1 | tee build/acceptance-report/gradle.log
+      - name: Run actual IDE in a fresh virtual desktop
+        timeout-minutes: 27
+        env:
+          ACCEPTANCE_SUITE: ${{ inputs.suite || 'all' }}
+          ACCEPTANCE_SCALE: ${{ inputs.scale || '1.0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          products=(plugins/go/build/distributions/*.zip)
+          test "${#products[@]}" = 1
+          export ACCEPTANCE_PLUGIN="${products[0]}"
+          # Separate X server + real window manager. No headless UI substitution.
+          xvfb-run -a -s '-screen 0 1920x1200x24 -nolisten tcp' bash -c '
+            set -euo pipefail
+            openbox --sm-disable > build/acceptance-report/window-manager.log 2>&1 &
+            wm=$!
+            trap "kill $wm 2>/dev/null || true" EXIT
+            python3 tools/acceptance/run_ide.py --sdk "$OPENIDE_HOME" \
+              --plugin "$ACCEPTANCE_PLUGIN" --companion plugins/go/build/acceptance/go-acceptance.zip \
+              --suite "$ACCEPTANCE_SUITE" --scale "$ACCEPTANCE_SCALE" --report build/acceptance-report --timeout 1500
+          '
+      - name: Validate scenario completion and generate report
+        if: always()
+        env:
+          ACCEPTANCE_SUITE: ${{ inputs.suite || 'all' }}
+        shell: bash
+        run: |
+          mkdir -p build/acceptance-report
+          if [ -d build/reports/problems ]; then cp -a build/reports/problems build/acceptance-report/gradle-problems; fi
+          python3 tools/acceptance/report.py --suite "$ACCEPTANCE_SUITE" --report build/acceptance-report \
+            --revision "$GITHUB_SHA" --github-summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload one diagnostic report (including incomplete startup)
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: go-integration-report-${{ inputs.suite || 'all' }}-scale-${{ inputs.scale || '1.0' }}
+          path: build/acceptance-report/
+          if-no-files-found: error
+          retention-days: 14

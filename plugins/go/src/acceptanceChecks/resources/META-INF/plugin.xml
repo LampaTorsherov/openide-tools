@@ -1,0 +1,15 @@
+<idea-plugin>
+    <id>io.github.lampatorsherov.go.tools.acceptance</id>
+    <name>Go Tools CI Acceptance (test only)</name>
+    <version>1</version>
+    <vendor>Go Tools contributors</vendor>
+    <description>Isolated CI companion; not part of the production plugin.</description>
+    <idea-version since-build="263.7307.200.5" until-build="263.7307.200.5"/>
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.lsp</depends>
+    <depends>com.intellij.platform.testRunner</depends>
+    <depends>io.github.lampatorsherov.go.tools</depends>
+    <extensions defaultExtensionNs="com.intellij">
+        <postStartupActivity implementation="io.github.lampatorsherov.openide.tools.go.GoAcceptanceStartup"/>
+    </extensions>
+</idea-plugin>

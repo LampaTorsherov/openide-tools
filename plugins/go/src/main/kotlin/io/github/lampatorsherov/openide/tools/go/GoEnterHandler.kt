@@ -23,6 +23,7 @@ class GoEnterHandler : EnterHandlerDelegateAdapter() {
         val suffix = doc.charsSequence.subSequence(caret, doc.getLineEndOffset(line)).toString()
         // Do not insert indentation inside a multiline raw string or comment.
         val state = goDocumentIndent(doc).stateAt(doc.charsSequence, doc.getLineEndOffset(line - 1))
+        if (state == null) goWarmDocumentIndent(doc)
         if (GoIndent.isProtected(state)) return EnterHandlerDelegate.Result.Continue
         GoIndent.splitBlock(prev, suffix, state)?.let { (body, closing) ->
             val whitespace = suffix.takeWhile { it == ' ' || it == '\t' }.length

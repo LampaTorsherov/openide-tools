@@ -12,6 +12,20 @@ object GoSdkHomeChecks {
                 "overflow" -> print("x".repeat(16384))
                 "hang" -> Thread.sleep(30_000)
                 "error" -> kotlin.system.exitProcess(7)
+                "spawn" -> {
+                    val marker = Path.of(args[2]); val ready = marker.resolveSibling("descendant-ready")
+                    val javaBin = Path.of(System.getProperty("java.home"), "bin", "java${GoHost.current().executableSuffix}")
+                    val child = ProcessBuilder(javaBin.toString(), "-cp", System.getProperty("java.class.path"),
+                        GoSdkHomeChecks::class.java.name, "bounded-child", "descendant", marker.toString())
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                    val deadline = System.nanoTime() + 5_000_000_000L
+                    while (!Files.exists(ready) && child.isAlive && System.nanoTime() < deadline) Thread.sleep(25)
+                    check(Files.exists(ready)); Thread.sleep(250)
+                }
+                "descendant" -> {
+                    val marker = Path.of(args[2]); Files.createFile(marker.resolveSibling("descendant-ready"))
+                    Thread.sleep(2000); Files.createFile(marker)
+                }
                 else -> error("Unknown fixture")
             }
             return
@@ -50,7 +64,7 @@ object GoSdkHomeChecks {
         val javaBin = Path.of(System.getProperty("java.home"), "bin", "java${GoHost.current().executableSuffix}")
         val output = dir.resolve("bounded.txt")
         fun launch(mode: String): Process = ProcessBuilder(javaBin.toString(), "-cp", System.getProperty("java.class.path"),
-            GoSdkHomeChecks::class.java.name, "bounded-child", mode).redirectOutput(output.toFile())
+            GoSdkHomeChecks::class.java.name, "bounded-child", mode, dir.resolve("descendant-marker").toString()).redirectOutput(output.toFile())
             .redirectError(ProcessBuilder.Redirect.DISCARD).start()
         fun run(mode: String, timeout: java.time.Duration = java.time.Duration.ofSeconds(10), checkCanceled: () -> Unit = {}): GoBoundedExit {
             val process = launch(mode)
@@ -59,6 +73,10 @@ object GoSdkHomeChecks {
         }
         check(run("eof").exitCode == 0 && Files.readString(output) == "EOF")
         check(run("error").exitCode == 7)
+        check(run("spawn").exitCode == 0)
+        Thread.sleep(2200)
+        check(Files.exists(dir.resolve("descendant-ready")) && !Files.exists(dir.resolve("descendant-marker")))
+        println("Go bounded process descendant cleanup regression PASS")
         check(run("overflow").limit == GoBoundedLimit.OUTPUT)
         check(run("hang", java.time.Duration.ofMillis(250)).limit == GoBoundedLimit.TIME)
         check(runCatching { run("hang", checkCanceled = { error("cancel") }) }.exceptionOrNull()?.message == "cancel")

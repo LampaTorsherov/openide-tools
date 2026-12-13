@@ -23,8 +23,7 @@ internal class GoEnvironmentEditor(private val project: Project?, private val ac
     private var values: Map<String, String?> = emptyMap()
     private val summary = JBTextField().apply { isEditable = false }
     init {
-        add(summary, BorderLayout.CENTER)
-        add(JButton("Edit…").apply { addActionListener { edit() } }, BorderLayout.EAST)
+        add(GoAdaptivePair(JButton("Edit…").apply { addActionListener { edit() } }, summary, alwaysStack = { true }), BorderLayout.CENTER)
         updateSummary()
     }
     private fun updateSummary() {
@@ -34,7 +33,8 @@ internal class GoEnvironmentEditor(private val project: Project?, private val ac
     fun reset(env: Map<String, String?>) { values = env.filterKeys(accepts).toMap(); updateSummary() }
     override fun setEnabled(enabled: Boolean) {
         super.setEnabled(enabled)
-        components.forEach { it.isEnabled = enabled }
+        fun update(component: java.awt.Component) { component.isEnabled = enabled; if (component is java.awt.Container) component.components.forEach(::update) }
+        components.forEach(::update)
     }
     fun savedDraft(): Map<String, String?> = values.toMap()
     fun editing() = false
@@ -60,16 +60,16 @@ internal class GoEnvironmentEditor(private val project: Project?, private val ac
             columnModel.getColumn(1).cellEditor = DefaultCellEditor(JComboBox(arrayOf("Set", "Unset")))
         }
         val form = GoForm().apply {
-            full(GoComment("Set supplies an explicit value (including empty); Unset removes a variable. Other variables inherit from the host."))
-            full(JBScrollPane(table).apply { preferredSize = com.intellij.util.ui.JBUI.size(440, 200) })
+            full(GoComment("Set supplies an explicit value (including empty); Unset removes a variable. Other variables inherit from the preceding configuration layer (or host when no override exists). Runtime overrides inherit the effective compile environment."))
+            full(JBScrollPane(table).apply { preferredSize = com.intellij.util.ui.JBUI.size(440, 200); minimumSize = java.awt.Dimension(com.intellij.util.ui.JBUI.scale(160), table.rowHeight * 3 + table.tableHeader.preferredSize.height + com.intellij.util.ui.JBUI.scale(8)) })
             full(GoActionPanel().apply {
-                add(JButton("+").apply { addActionListener {
+                add(JButton("+").apply { accessibleContext.accessibleName = "Add environment variable"; addActionListener {
                     if (table.isEditing && !table.cellEditor.stopCellEditing()) return@addActionListener
                     rows.addRow(arrayOf("", "Set", ""))
                     val row = table.convertRowIndexToView(rows.rowCount - 1)
                     table.setRowSelectionInterval(row, row); table.editCellAt(row, 0); table.editorComponent?.requestFocusInWindow()
                 } })
-                add(JButton("−").apply { addActionListener {
+                add(JButton("−").apply { accessibleContext.accessibleName = "Remove selected environment variables"; addActionListener {
                     table.cellEditor?.cancelCellEditing()
                     table.selectedRows.map(table::convertRowIndexToModel).sortedDescending().forEach(rows::removeRow)
                 } })

@@ -1,5 +1,9 @@
 # Architecture
 
+## Acceptance isolation
+
+The opt-in acceptance compilation is a separate companion plugin with a declared dependency on Go Tools, compiled with friend paths to assert existing internal services. It is not shipped with Go Tools and adds no test hooks or network server to production. A host Python launcher owns disposable state, timeout/process cleanup and report validation; the companion owns real IDE actions, assertions and AWT/Swing evidence. Native platform fixtures remain independently optional. See `tools/acceptance/README.md`.
+
 ## dev.36.2.4 — CI and ownership changes
 
 The host matrix runs the same native CLI and executable-fixture checks on two Go versions. The product job uses one vendor SDK and the existing separate plugin distributions. Verification and diagnostic data stay outside both distributions. Routine jobs compare Kotlin warnings to the per-file visibility allowances and the single project-opening compatibility call. The manual diagnostics option adds target API inspection, serialization and compatibility checks.

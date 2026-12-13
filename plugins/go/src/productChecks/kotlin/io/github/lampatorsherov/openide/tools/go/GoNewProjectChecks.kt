@@ -110,6 +110,13 @@ object GoNewProjectChecks {
                 check("replace example.org/lib" in Files.readString(staged))
                 edit(GoWorkspaceEdit(GoWorkspaceEditKind.DROP_REPLACE, "example.org/lib"))
                 check("replace example.org/lib" !in Files.readString(staged))
+                edit(GoWorkspaceEdit(GoWorkspaceEditKind.REPLACE, "example.org/lib@v1.0.0", use))
+                edit(GoWorkspaceEdit(GoWorkspaceEditKind.REPLACE, "example.org/lib@v1.1.0", use))
+                val versioned = Files.readString(staged)
+                check("v1.0.0" in versioned && "v1.1.0" in versioned)
+                edit(GoWorkspaceEdit(GoWorkspaceEditKind.REPLACE, "example.org/lib", use))
+                val wildcard = Files.readString(staged)
+                check("v1.0.0" !in wildcard && "v1.1.0" !in wildcard && "replace example.org/lib" in wildcard)
                 check(Files.readString(generated.resolve("go.work")) == before)
                 println("Real Go workspace use/dropuse/replace/dropreplace on private copy PASS")
             }

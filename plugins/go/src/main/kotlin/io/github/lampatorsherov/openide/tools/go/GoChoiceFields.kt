@@ -5,14 +5,46 @@ import javax.swing.JComboBox
 import javax.swing.JPanel
 import javax.swing.JTextField
 
-/** Two native controls, side-by-side when they fit and stacked otherwise.
- * Measure and lay out using the same width policy. The containing form owns
- * scrolling; no control is removed or recreated on resize. */
+/** Width-dependent measurement is explicit rather than derived from a child's
+ * previous bounds. Native parent layout supplies the same width it will assign. */
+internal interface GoWidthAware {
+    fun preferredAtWidth(width: Int): java.awt.Dimension
+}
+internal fun goPreferredAtWidth(component: java.awt.Component, width: Int): java.awt.Dimension {
+    val available = width.coerceAtLeast(0)
+    if (component is GoWidthAware) return component.preferredAtWidth(available)
+    // Native compound panels with BorderLayout may contain further adaptive
+    // children. Measure the same regions as BorderLayout, without mutating bounds.
+    val layout = (component as? java.awt.Container)?.layout as? BorderLayout
+    if (layout != null && component is JPanel) {
+        val insets = component.insets
+        val inner = (available - insets.left - insets.right).coerceAtLeast(0)
+        fun region(key: String) = layout.getLayoutComponent(component, key)?.takeIf { it.isVisible }
+        val top = region(BorderLayout.NORTH); val bottom = region(BorderLayout.SOUTH)
+        val left = region(BorderLayout.WEST); val right = region(BorderLayout.EAST); val center = region(BorderLayout.CENTER)
+        val leftSize = left?.preferredSize; val rightSize = right?.preferredSize
+        val middleWidth = (inner - (leftSize?.width?.plus(layout.hgap) ?: 0) - (rightSize?.width?.plus(layout.hgap) ?: 0)).coerceAtLeast(0)
+        val height = (top?.let { goPreferredAtWidth(it, inner).height + layout.vgap } ?: 0) +
+            (bottom?.let { goPreferredAtWidth(it, inner).height + layout.vgap } ?: 0) +
+            maxOf(leftSize?.height ?: 0, rightSize?.height ?: 0, center?.let { goPreferredAtWidth(it, middleWidth).height } ?: 0)
+        return java.awt.Dimension(available, height + insets.top + insets.bottom)
+    }
+    return java.awt.Dimension(available, maxOf(component.preferredSize.height, component.minimumSize.height))
+}
+
+/** Two native controls, side-by-side when they fit and stacked otherwise. */
 internal class GoAdaptivePair(private val first: javax.swing.JComponent, private val second: javax.swing.JComponent,
                               private val gap: () -> Int = { 6 }, private val minimumSecond: () -> Int = { 96 },
-                              private val firstColumn: () -> Int = { 0 }, private val alwaysStack: () -> Boolean = { false }) : JPanel() {
+                              private val firstColumn: () -> Int = { 0 }, private val alwaysStack: () -> Boolean = { false }) : JPanel(), GoWidthAware {
     private fun firstWidth() = maxOf(first.preferredSize.width, firstColumn())
     private fun stacked(available: Int) = alwaysStack() || available < firstWidth() + gap() + maxOf(minimumSecond(), second.minimumSize.width)
+    override fun preferredAtWidth(width: Int): java.awt.Dimension {
+        if (!second.isVisible) return goPreferredAtWidth(first, width)
+        if (!first.isVisible) return goPreferredAtWidth(second, width)
+        val height = if (stacked(width)) goPreferredAtWidth(first, width).height + gap() + goPreferredAtWidth(second, width).height
+            else maxOf(goPreferredAtWidth(first, firstWidth()).height, goPreferredAtWidth(second, width - firstWidth() - gap()).height)
+        return java.awt.Dimension(width, height)
+    }
     init {
         isOpaque = false
         layout = object : java.awt.LayoutManager {
@@ -22,29 +54,29 @@ internal class GoAdaptivePair(private val first: javax.swing.JComponent, private
                 val a = first.preferredSize; val b = second.preferredSize
                 if (!second.isVisible) return a
                 if (!first.isVisible) return b
-                val natural = firstWidth() + gap() + b.width
-                val available = width.takeIf { it > 0 } ?: natural
-                return if (stacked(available)) java.awt.Dimension(maxOf(a.width, b.width), a.height + gap() + b.height)
-                    else java.awt.Dimension(natural, maxOf(a.height, b.height))
+                val natural = if (alwaysStack()) maxOf(a.width, b.width) else firstWidth() + gap() + b.width
+                val available = parent.width.takeIf { it > 0 } ?: natural
+                return java.awt.Dimension(natural, preferredAtWidth(available).height)
             }
             override fun minimumLayoutSize(parent: java.awt.Container): java.awt.Dimension {
                 val a = first.minimumSize; val b = second.minimumSize
                 if (!second.isVisible) return a
                 if (!first.isVisible) return b
-                return java.awt.Dimension(maxOf(a.width, b.width, minimumSecond()), preferredLayoutSize(parent).height)
+                val width = maxOf(a.width, b.width, minimumSecond())
+                return preferredAtWidth(width)
             }
             override fun layoutContainer(parent: java.awt.Container) {
                 val available = parent.width.coerceAtLeast(0)
-                if (!second.isVisible) { first.setBounds(0, 0, available, first.preferredSize.height); return }
-                if (!first.isVisible) { second.setBounds(0, 0, available, second.preferredSize.height); return }
-                val a = first.preferredSize.height; val b = second.preferredSize.height
+                if (!second.isVisible) { first.setBounds(0, 0, available, goPreferredAtWidth(first, available).height); return }
+                if (!first.isVisible) { second.setBounds(0, 0, available, goPreferredAtWidth(second, available).height); return }
                 if (stacked(available)) {
+                    val a = goPreferredAtWidth(first, available).height
                     first.setBounds(0, 0, available, a)
-                    second.setBounds(0, a + gap(), available, b)
+                    second.setBounds(0, a + gap(), available, goPreferredAtWidth(second, available).height)
                 } else {
-                    val left = firstWidth()
-                    first.setBounds(0, 0, left, a)
-                    second.setBounds(left + gap(), 0, (available - left - gap()).coerceAtLeast(0), b)
+                    val left = firstWidth(); val right = (available - left - gap()).coerceAtLeast(0)
+                    first.setBounds(0, 0, left, goPreferredAtWidth(first, left).height)
+                    second.setBounds(left + gap(), 0, right, goPreferredAtWidth(second, right).height)
                 }
             }
         }

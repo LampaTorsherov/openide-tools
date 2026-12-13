@@ -18,6 +18,46 @@ import javax.swing.SwingUtilities
  * These are native model/component fixtures, not a substitute for window/DPI or
  * IDE restart acceptance. */
 class GoNativeAuditTest : BasePlatformTestCase() {
+    fun testBeforeLaunchStateRoundTrip() {
+        val id = java.util.UUID.randomUUID().toString()
+        for (enabled in listOf(false, true)) for (inherit in listOf(false, true)) {
+            val original = GoBeforeRunTask().apply { toolId = id; inheritParent = inherit; isEnabled = enabled }
+            val xml = com.intellij.util.xmlb.XmlSerializer.serialize(original.getState())
+            val restored = GoBeforeRunTask().apply {
+                isEnabled = !enabled
+                loadState(com.intellij.util.xmlb.XmlSerializer.deserialize(xml, GoBeforeRunTask.Data::class.java))
+            }
+            assertEquals(original, restored)
+            val cloned = restored.clone() as GoBeforeRunTask
+            cloned.toolId = java.util.UUID.randomUUID().toString()
+            assertEquals(id, restored.toolId)
+            assertFalse(cloned == restored)
+        }
+    }
+
+    fun testGlobalSettingsDraftDoesNotPublish() {
+        val saved = ProbeSettings.get("semanticTokens")
+        val enabled = ProbeSettings.enabled("semanticTokens")
+        val config = GoProbeConfigurable()
+        try {
+            val component = config.createComponent()
+            fun children(c: Component): Sequence<Component> = sequence {
+                yield(c)
+                if (c is Container) for (child in c.components) yieldAll(children(child))
+            }
+            val checkbox = children(component).filterIsInstance<javax.swing.JCheckBox>()
+                .single { it.text == "Semantic highlighting" }
+            assertEquals(enabled, checkbox.isSelected)
+            checkbox.doClick()
+            assertTrue(config.isModified())
+            assertEquals(saved, ProbeSettings.get("semanticTokens"))
+            config.reset()
+            assertEquals(enabled, checkbox.isSelected)
+            assertFalse(config.isModified())
+            assertEquals(saved, ProbeSettings.get("semanticTokens"))
+        } finally { config.disposeUIResources() }
+    }
+
     fun testDocumentLexicalInvalidation() {
         val text = "// header\n" + "var x = 1\n".repeat(8000) + "func f() {"
         val document = EditorFactory.getInstance().createDocument(text)

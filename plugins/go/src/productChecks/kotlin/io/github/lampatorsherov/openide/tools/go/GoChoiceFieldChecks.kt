@@ -63,6 +63,16 @@ object GoChoiceFieldChecks {
                 mapOf("GOARCH" to "amd64"), mapOf("GOARCH" to "future-arch"))) {
                 target.reset(edit); layout(); check(target.read() == edit)
             }
+            val first = javax.swing.JLabel("A long enough label")
+            val second = JTextField("value", 10)
+            val pair = GoAdaptivePair(first, second)
+            val wide = pair.preferredAtWidth(600)
+            pair.setSize(wide); pair.doLayout()
+            val narrow = pair.preferredAtWidth(100)
+            check(narrow.height > wide.height)
+            pair.setSize(narrow); pair.doLayout()
+            check(second.y + second.height <= narrow.height)
+            check(pair.preferredAtWidth(600) == wide)
             // Measure actual composed fields at narrow and wide sizes, including
             // a LAF/font update. No assertion on platform-specific pixel widths.
             policy.text = "go1.27.5+path"

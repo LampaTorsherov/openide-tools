@@ -69,6 +69,8 @@ object GoTargetAndFileChecks {
         check(goDefaultPackage("my-project") == "my_project")
         check(goDefaultPackage("123") == "main")
         check(goDefaultPackage("type") == "main")
+        check(goNewFileBase(supplementary + "1.go", false) == supplementary + "1")
+        check(goNewFileBase("\uD801.go", false) == null)
         check(goNewFileBase("hello", false) == "hello")
         check(goNewFileBase("hello.go", false) == "hello")
         check(goNewFileBase("hello", true) == "hello_test")

@@ -29,14 +29,17 @@ internal data class GoResolutionContext(val key: Path, val workspace: Path?, val
     val mainPackages: Map<String, Path> = emptyMap(), val mainPackageNames: Map<Path, Set<String>> = emptyMap()) {
     val editableRoots: Set<Path> get() = members + dependencies.filter { it.source == GoSourceKind.LOCAL }.mapNotNull { it.root }
 }
+internal enum class GoNativeProjectionStatus { NOT_APPLIED, CURRENT, STALE, FAILED }
+
 internal data class GoProjectSnapshot(val contexts: Map<Path, GoResolutionContext> = emptyMap(),
     val status: GoResolutionStatus = GoResolutionStatus.NOT_RESOLVED, val watchedRoots: Set<Path> = emptySet(),
     val manifests: Set<Path> = emptySet(), val failure: String? = null,
-    val diagnosticReport: GoDiagnosticReport = GoDiagnosticReport(emptyList(), 0)) {
+    val diagnosticReport: GoDiagnosticReport = GoDiagnosticReport(emptyList(), 0),
+    val nativeProjection: GoNativeProjectionStatus = GoNativeProjectionStatus.NOT_APPLIED) {
     val workspaceRoots: Set<Path> get() = contexts.values.flatMap { it.members }.toSet()
     val currentContexts get() = contexts.values.filter { it.status != GoResolutionStatus.STALE && it.status != GoResolutionStatus.FAILED }
     fun owner(file: Path): Path? = workspaceRoots.filter { file.startsWith(it) }.maxByOrNull { it.nameCount }
-    fun stale() = copy(status = GoResolutionStatus.STALE, contexts = contexts.mapValues { (_, v) -> v.copy(status = GoResolutionStatus.STALE) })
+    fun stale() = copy(status = GoResolutionStatus.STALE, nativeProjection = GoNativeProjectionStatus.STALE, contexts = contexts.mapValues { (_, v) -> v.copy(status = GoResolutionStatus.STALE) })
 }
 
 /** Immutable semantic inputs to a session, independent of the platform library tree.
@@ -86,7 +89,8 @@ internal fun discoverGoContexts(roots: Collection<Path>, excludes: Collection<Pa
     var visited = 0
     for (root in eligibleRoots) {
         checkCanceled()
-        generateSequence(root) { it.parent }.firstOrNull { Files.isRegularFile(it.resolve("go.mod")) }?.let { found.add(it) }
+        generateSequence(root) { it.parent }.takeWhile { candidate -> excluded.none { candidate.startsWith(it) } }
+            .firstOrNull { Files.isRegularFile(it.resolve("go.mod")) }?.let { found.add(it) }
         Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                 checkCanceled()

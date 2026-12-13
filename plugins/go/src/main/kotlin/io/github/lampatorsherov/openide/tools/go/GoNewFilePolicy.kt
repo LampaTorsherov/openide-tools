@@ -43,7 +43,7 @@ internal fun goDefaultPackage(directoryName: String): String {
 internal fun goNewFileBase(input: String, test: Boolean): String? {
     val name = input.trim().let { if (it.endsWith(".go", true)) it.dropLast(3) else it }
     if (name.isBlank() || name.startsWith('.') || name.startsWith('_') || name.endsWith('.') ||
-        name.any { !(it.isLetterOrDigit() || it in "_-." ) }) return null
+        !name.codePoints().allMatch { Character.isLetterOrDigit(it) || it == '_'.code || it == '-'.code || it == '.'.code }) return null
     val reserved = setOf("CON", "PRN", "AUX", "NUL") + (1..9).flatMap { listOf("COM$it", "LPT$it") }
     val result = if (test && !name.endsWith("_test")) "${name}_test" else name
     return result.takeUnless { it.substringBefore('.').uppercase(java.util.Locale.ROOT) in reserved }

@@ -1,0 +1,22 @@
+{
+  "integration": [
+    "I01-environment",
+    "I02-import-sdk",
+    "I03-workspace",
+    "I04-gopls",
+    "I05-build",
+    "I06-run",
+    "I07-test",
+    "I08-tool",
+    "I09-before-launch"
+  ],
+  "ui": [
+    "U01-environment",
+    "U02-project-structure",
+    "U03-global-settings",
+    "U04-run-build",
+    "U05-run-test",
+    "U06-run-tool",
+    "U07-settings-apply-cancel"
+  ]
+}

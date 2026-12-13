@@ -1,0 +1,67 @@
+name: Go native platform tests
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'plugins/go/**'
+      - 'tools/acceptance/**'
+      - 'tools/fetch-sdk.sh'
+      - '**.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/native-tests.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.7.0'
+      - name: Validate acceptance runner and report contracts
+        run: python3 -B -m unittest discover -s tools/acceptance -p 'test_*.py' -v
+      - name: Acquire exact OpenIDE SDK
+        timeout-minutes: 15
+        run: bash tools/fetch-sdk.sh
+      - name: Native platform tests (exact SDK; no fallback to another IDE)
+        id: native
+        timeout-minutes: 18
+        shell: bash
+        run: |
+          set +e
+          set -uo pipefail
+          mkdir -p build/acceptance-native
+          # Preserve exit status even when Gradle fails before JUnit starts.
+          gradle --no-daemon --no-build-cache --rerun-tasks --console=plain --warning-mode=all \
+            -PgoNativeChecks=true :go-tools:test --tests '*GoNativeAuditTest' 2>&1 | tee build/acceptance-native/gradle.log
+          rc=${PIPESTATUS[0]}
+          printf '{"exitCode":%s}\n' "$rc" > build/acceptance-native/native-runner.json
+          exit "$rc"
+      - name: Collect native diagnostics and validate coverage
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p build/acceptance-native/native-xml
+          if [ -d plugins/go/build/test-results/test ]; then cp -a plugins/go/build/test-results/test/. build/acceptance-native/native-xml/; fi
+          if [ -d plugins/go/build/reports/tests/test ]; then cp -a plugins/go/build/reports/tests/test build/acceptance-native/gradle-test-report; fi
+          if [ -d build/reports/problems ]; then cp -a build/reports/problems build/acceptance-native/gradle-problems; fi
+          # Collect logs, not test sandbox settings/caches or heap dumps.
+          if [ -d plugins/go/build ]; then
+            find plugins/go/build -type f \( -name 'idea.log*' -o -name 'threadDump*.txt' \) -exec cp --parents {} build/acceptance-native/ \;
+          fi
+          python3 tools/acceptance/report.py --suite native --report build/acceptance-native \
+            --revision "$GITHUB_SHA" --github-summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload single native report (including failures)
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: go-native-report
+          path: build/acceptance-native/
+          if-no-files-found: error
+          retention-days: 14

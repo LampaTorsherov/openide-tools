@@ -51,6 +51,13 @@ object GoIndentChecks {
         check(cold.stateAt(huge, huge.length) == null)
         check(cold.stateAt(huge, huge.length) == null)
         check(cold.stateAt(huge, huge.length) == GoIndent.State.CODE)
+        val warmed = GoIndentPrefix()
+        val worker = warmed.fork()
+        worker.warm(huge, huge.length)
+        warmed.mergeFrom(worker)
+        check(warmed.stateAt(huge, huge.length) == GoIndent.State.CODE)
+        warmed.invalidate(0)
+        check(warmed.stateAt(huge, huge.length) == null)
         println("Go indentation checks PASS")
     }
 }

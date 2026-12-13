@@ -1,5 +1,34 @@
 # Status
 
+## Automated acceptance bootstrap — source checkpoint, NOT_RUN on target
+
+Two independent CI lanes now cover optional exact-platform tests and actual IDE integration/UI scenarios. Initial registry: 5 native methods, 9 integration scenarios, 7 UI scenarios. The ordinary build/host workflow is unchanged. GoLand and Starter/Driver are not required: the long lane builds a test-only companion with a dependency on Go Tools and uses an isolated real OpenIDE session. Missing cases/evidence fail the report. See `tools/acceptance/README.md` for scope, triggers and triage.
+
+Local verification: Python runner/report contract tests, fixture Go CLI smoke, and real Swing geometry validator on Linux/Xvfb. Exact SDK Java 25 compilation, optional platform framework resolution, actual IDE launch and all native/integration/UI acceptance results remain NOT_RUN until CI. No acceptance claim for all 92 R28 cases; remaining scopes are explicitly listed in the harness README.
+
+## TA corrective source checkpoint — unaccepted
+
+Baseline 9dc18494b084cc5a533e65e5754cc152ba5a0331. The audit confidence threshold is strictly above 85/100 for direct source correction of hypotheses; a score is not a native PASS. No separate manual acceptance step is required for every individual card.
+
+| TA | Confidence / disposition |
+|---|---|
+| D01/D02/D03 | Object/content-bound output consent v3, owned renewal, staging identity and real Go before/after workspace preview. Legacy approvals must be confirmed again. |
+| D04 | 98: serialize plugin edits by canonical workspace path; recheck VFS, bytes and identity after preview. External writers are not governed by a portable CAS. |
+| D05 | 93: check application layers, project draft and saved baseline across SDK validation. Registry/physical executable and host-environment revision are not a single atomic token. |
+| D06/D07 | Shared fail-closed reconciliation path, preserve failure causes. Dedicated pending/retry coordinator and preservation of all unpublished draft fields remain open. |
+| W01 | Ancestor exclusion guard; lexical cache-directory heuristic remains, physical classification is not complete. |
+| W02/W03 | 95 for W03: distinguish graph, package freshness and native projection; publish graph with projection result after native attempt; no extra go list on file-content saves. |
+| R01 | Logical import-path/directory/workspace match remains intentional until manifest-anchor/checkout semantics are specified. |
+| R02/R03/R05 | 94 for R03, 90 for R05: bounded allowlisted diagnostics, runnable build-mode restriction and archive rejection, inherit cwd without requiring generated source files to exist. OS loader still determines executable validity. |
+| R04 | 78: template lifecycle contract not changed speculatively. |
+| U01–U07 | Explicit width-dependent measurement, scrolling fallback, adaptive compound inputs, layered environment help, raw detail paths, off-EDT preparation of observation tables, dynamic label targets (92 for U07). Swing model publication and full row allocation remain. |
+| U08 | 88 for table sizing/accessibility, 75 for modal focus/ownership: improve minimum height and names; defer host-specific behavior. |
+| A01 | Track observed descendants across parent exit. Portable ProcessHandle cannot recover children that detach before the first observation. |
+| A02 | Expand existing product regressions; no additional native-framework result claimed. |
+| E01/E02 | Bounded local lexical prewarm on editor install/on-demand fallback, revision check before merge; supplementary Unicode file names. Cold fallback remains possible before worker completes or beyond the warm bound. |
+
+Local Linux Java 21/Kotlin 1.9/Go 1.23.2: GoExecutionChecks, GoChoiceFieldChecks, GoIndentChecks, GoSdkHomeChecks and GoTargetAndFileChecks passed before final consent cancellation/renewal refinements. After those refinements the pure plan compiled as part of GoNewProjectChecks, which passed real Go wildcard replacement, use/dropuse, replace/dropreplace and original-file preservation under C.UTF-8. Two attempts at the final full recompile timed out before results, so final execution regressions, target SDK compilation, CI and native tests are not marked PASS. Existing CI workflows, dependencies, gopls lifecycle coordinator, Delve and Remote unchanged.
+
 ## RA final CI follow-up — Windows fixture correction
 
 CI run 49165821363, commit 75a6115da66101e28b66fedb948e5e82bb5f971c: exact SDK compilation, packaging, 25 product PASS messages and four allowed compiler warnings; Linux/macOS host checks pass on Go 1.23.2 and 1.27.5. Both Windows jobs stop at GoNewProjectChecks line 100: the fixture passes a native separator spelling to -dropuse after the manifest generator switched to portable slashes. The fixture now uses goManifestPath and checks the exact generated spelling. The corrected creation suite passes locally with Go 1.23.2 on Linux; Windows rerun and native acceptance remain NOT_RUN for this correction. No runtime or CI configuration change.

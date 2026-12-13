@@ -1,0 +1,110 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import java.awt.Component
+import java.awt.Container
+import java.awt.Rectangle
+import javax.swing.*
+import javax.swing.text.JTextComponent
+
+/** Test-only, EDT-confined. Check the actual layout; viewport clipping is legal
+ * only if the clipped axis can be scrolled. Do not treat hidden tabs or renderer
+ * components as controls. This is not a pixel-comparison test. */
+internal object GoAcceptanceGeometry {
+    data class Node(val id: String, val parent: String?, val type: String, val text: String?, val enabled: Boolean,
+                    val focusable: Boolean, val accessibleName: String?, val bounds: List<Int>,
+                    val visibleBounds: List<Int>, val labelTarget: String?)
+    data class Snapshot(val width: Int, val height: Int, val lookAndFeel: String, val focusOwner: String?,
+                        val nodes: List<Node>, val violations: List<String>, val advisories: List<String>)
+
+    fun descendants(root: Component): Sequence<Component> = sequence {
+        yield(root)
+        if (root is Container) for (child in root.components) yieldAll(descendants(child))
+    }
+
+    private fun control(c: Component) = c is AbstractButton || c is JComboBox<*> ||
+        c is JTextComponent && (c.isEditable || c.isFocusable || c.text.isNotBlank()) || c is JList<*> || c is JTable
+    private fun rect(r: Rectangle) = listOf(r.x, r.y, r.width, r.height)
+    private fun contains(outer: Rectangle, inner: Rectangle, tolerance: Int = 1): Boolean =
+        inner.x >= outer.x - tolerance && inner.y >= outer.y - tolerance &&
+            inner.x.toLong() + inner.width <= outer.x.toLong() + outer.width + tolerance &&
+            inner.y.toLong() + inner.height <= outer.y.toLong() + outer.height + tolerance
+
+    /** Geometry of a child can extend beyond a scroll viewport, not beyond an
+     * ordinary parent. After reaching a viewport, test the viewport itself
+     * against its ancestors. Never scroll controls as a side effect of capture. */
+    private fun clipping(c: Component, root: Component): String? {
+        var child = c
+        var area = Rectangle(0, 0, c.width, c.height)
+        while (child !== root) {
+            val parent = child.parent ?: return "detached from root"
+            area.translate(child.x, child.y)
+            val outer = Rectangle(0, 0, parent.width, parent.height)
+            if (parent is JViewport && parent.view === child) {
+                val scroll = parent.parent as? JScrollPane
+                val xClipped = area.x < -1 || area.x.toLong() + area.width > outer.width + 1L
+                val yClipped = area.y < -1 || area.y.toLong() + area.height > outer.height + 1L
+                // A component larger than its own view is not reachable even
+                // with scrollbars. An off-screen but in-view child is reachable.
+                if (!contains(Rectangle(child.x, child.y, child.width, child.height), area))
+                    return "outside scroll view"
+                if (xClipped && (scroll == null || scroll.horizontalScrollBarPolicy == ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER))
+                    return "horizontal clipping without scrolling"
+                if (yClipped && (scroll == null || scroll.verticalScrollBarPolicy == ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER))
+                    return "vertical clipping without scrolling"
+                if (outer.width <= 0 || outer.height <= 0) return "empty viewport"
+                area = outer
+            } else if (!contains(outer, area)) return "clipped by ${parent.javaClass.simpleName}"
+            child = parent
+        }
+        return null
+    }
+
+    fun inspect(root: Component): Snapshot {
+        check(SwingUtilities.isEventDispatchThread())
+        val all = descendants(root).filter { it.isShowing }.toList()
+        val ids = all.withIndex().associate { it.value to "c${it.index}" }
+        val violations = mutableListOf<String>()
+        val advisories = mutableListOf<String>()
+        val nodes = all.map { c ->
+            val name = ids.getValue(c)
+            val bounds = if (c === root) Rectangle(0, 0, c.width, c.height)
+                else SwingUtilities.convertRectangle(c.parent, c.bounds, root)
+            val visible = if (c is JComponent) SwingUtilities.convertRectangle(c, c.visibleRect, root) else bounds
+            val text = when (c) {
+                is JLabel -> c.text
+                is AbstractButton -> c.text
+                else -> null // Never capture editable values or environment text.
+            }?.take(256)
+            val labelTarget = (c as? JLabel)?.labelFor
+            val key = "$name ${c.javaClass.simpleName} ${text.orEmpty()}"
+            if (control(c) && c.isEnabled) {
+                if (c.width <= 0 || c.height <= 0) violations.add("$key: no usable area")
+                else clipping(c, root)?.let { violations.add("$key: $it") }
+                if ((c is JTextField && c.isEditable || c is JComboBox<*>) && c.width < 40)
+                    advisories.add("$key: input width ${c.width} < 40 logical px")
+            }
+            if (text != null && text.isNotBlank() && !text.startsWith("<html", ignoreCase = true) && c.width + 2 < c.preferredSize.width)
+                advisories.add("$key: text preferred width ${c.preferredSize.width}, actual ${c.width}")
+            if (labelTarget != null && c.isEnabled && (!labelTarget.isShowing || !labelTarget.isEnabled))
+                advisories.add("$key: label target hidden or disabled")
+            Node(name, c.parent?.let(ids::get), c.javaClass.name, text, c.isEnabled, c.isFocusable,
+                runCatching { c.accessibleContext?.accessibleName?.take(256) }.getOrNull(),
+                rect(bounds), rect(visible), labelTarget?.let(ids::get))
+        }
+        // Sibling overlap is advisory: custom layered controls can deliberately
+        // overlap. Scroll views, tabs and descendants are not compared as peers.
+        for ((parent, children) in all.filter { control(it) && it.isEnabled }.groupBy { it.parent }) {
+            if (parent is JLayeredPane || parent is JViewport) continue
+            for (i in children.indices) for (j in i + 1 until children.size) {
+                val a = children[i]; val b = children[j]
+                val overlap = a.bounds.intersection(b.bounds)
+                if (overlap.width > 2 && overlap.height > 2)
+                    (if (parent is JPanel && (parent.layout is java.awt.GridBagLayout || parent.layout is java.awt.FlowLayout || parent.layout is BoxLayout || parent.layout is java.awt.BorderLayout)) violations else advisories)
+                        .add("${ids[a]} overlaps ${ids[b]} by ${overlap.width}x${overlap.height}")
+            }
+        }
+        return Snapshot(root.width, root.height, UIManager.getLookAndFeel().name,
+            java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner?.let(ids::get),
+            nodes, violations.distinct(), advisories.distinct())
+    }
+}
