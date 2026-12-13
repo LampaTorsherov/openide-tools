@@ -10,6 +10,8 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
     private var sequence = 0L
     private val failedPackages = HashSet<String>()
     private val pending = StringBuilder()
+    private var discarding = false
+    private var finished = false
     private fun escape(s: String) = s.replace("|", "||").replace("'", "|'").replace("\n", "|n").replace("\r", "|r").replace("[", "|[").replace("]", "|]")
     private fun message(type: String, vararg attrs: Pair<String, String>) = emit("##teamcity[$type ${attrs.joinToString(" ") { (k,v) -> "$k='${escape(v)}'" }}]\n")
     private fun suite(pkg: String): String {
@@ -32,6 +34,15 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
             val node = Node("test:${++sequence}", if (parent == null) name else name.removePrefix("$parentName/"))
             message("testStarted", "name" to node.label, "nodeId" to node.id, "parentNodeId" to (parent?.id ?: suite(pkg)))
             node
+        }
+    }
+    private fun interruptTests(pkg: String) {
+        val prefix = "$pkg\u0000"
+        tests.keys.filter { it.startsWith(prefix) }.sortedByDescending { it.length }.forEach { key ->
+            val node = tests.remove(key) ?: return@forEach
+            message("testFailed", "name" to node.label, "nodeId" to node.id, "message" to "Go test ended without a terminal result")
+            message("testFinished", "name" to node.label, "nodeId" to node.id)
+            failedPackages.add(pkg)
         }
     }
     private fun record(line: String) {
@@ -61,6 +72,7 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
                 "output" -> if (output.isNotEmpty()) message("message", "text" to output, "status" to "NORMAL")
                 "pass", "skip", "fail" -> {
                     val id = suite(pkg)
+                    interruptTests(pkg)
                     if (action == "fail" && pkg !in failedPackages) {
                         val node = test(pkg, "Package/build failure")
                         message("testFailed", "name" to "Package/build failure", "nodeId" to node.id, "message" to "Go command reported failure; see output")
@@ -96,12 +108,36 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
         }
     }
     @Synchronized fun accept(chunk: String) {
+        if (finished) return
         for (c in chunk) {
-            if (c == '\n') { record(pending.toString().trimEnd('\r')); pending.setLength(0) }
-            else {
+            if (c == '\n') {
+                if (!discarding && pending.isNotEmpty()) record(pending.toString().trimEnd('\r'))
+                pending.setLength(0); discarding = false
+            } else if (!discarding) {
                 pending.append(c)
-                if (pending.length > 1_048_576) { message("message", "text" to "Oversized Go test output record", "status" to "WARNING"); pending.setLength(0) }
+                if (pending.length > 1_048_576) {
+                    message("message", "text" to "Oversized Go test output record", "status" to "WARNING")
+                    pending.setLength(0); discarding = true
+                }
             }
         }
+    }
+    @Synchronized fun finish() {
+        if (finished) return
+        finished = true
+        if (!discarding && pending.isNotEmpty()) record(pending.toString().trimEnd('\r'))
+        pending.setLength(0); discarding = false
+        for (id in suites.toList()) {
+            val pkg = id.removePrefix("pkg:")
+            interruptTests(pkg)
+            if (pkg !in failedPackages) {
+                val node = test(pkg, "Package interrupted")
+                message("testFailed", "name" to node.label, "nodeId" to node.id, "message" to "Go test stream ended before package completion")
+                message("testFinished", "name" to node.label, "nodeId" to node.id)
+                tests.remove("$pkg\u0000Package interrupted")
+            }
+            message("testSuiteFinished", "name" to pkg, "nodeId" to id)
+        }
+        suites.clear(); tests.clear(); failedPackages.clear()
     }
 }

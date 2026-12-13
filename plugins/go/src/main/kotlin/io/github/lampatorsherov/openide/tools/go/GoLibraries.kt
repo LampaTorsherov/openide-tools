@@ -91,13 +91,26 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         listener(snapshot)
         return { observers.remove(listener) }
     }
+    private fun withCurrentInputs(observation: GoProjectSnapshot): GoProjectSnapshot {
+        val inputs = runCatching { ProbeSettings.projectConfiguration(project).environmentInputs }.getOrNull() ?: return observation
+        return observation.copy(contexts = observation.contexts.mapValues { (_, c) ->
+            val merged = c.environmentInputs.filterValues { it.origin !in setOf(GoEnvironmentOrigin.APPLICATION, GoEnvironmentOrigin.PROJECT_LOCAL, GoEnvironmentOrigin.PROJECT_SHARED) }.toMutableMap()
+            inputs.forEach { (key, value) -> if (merged[key]?.origin != GoEnvironmentOrigin.LAUNCHER) merged[key] = value }
+            c.copy(environmentInputs = merged.toMap())
+        })
+    }
+    fun refreshInputOrigins() {
+        if (closed || project.isDisposed) return
+        settled = withCurrentInputs(settled)
+        snapshot = withCurrentInputs(snapshot)
+    }
     private fun publishObservation(next: GoProjectSnapshot) {
         if (next.status in setOf(GoResolutionStatus.FAILED, GoResolutionStatus.STALE, GoResolutionStatus.PARTIAL)) {
             runCatching { ProbeSettings.localProjectRemove(project, GO_ROUTING_HINT_KEY, ProbeSettings.localProjectGet(project, GO_ROUTING_HINT_KEY)) }
         }
-        settled = next; snapshot = next
+        settled = if (next.status == GoResolutionStatus.STALE || next.status == GoResolutionStatus.FAILED) next else withCurrentInputs(next); snapshot = settled
     }
-    private var configuredHome: Path? = null
+    @Volatile private var configuredHome: Path? = null
     fun observedPresentations(observation: GoProjectSnapshot) = goLibraryPresentations(goProjectionBindings(observation, configuredHome))
     private var requests = emptySet<LocalFileSystem.WatchRequest>()
     private var watchedExternal = emptySet<String>()
@@ -184,7 +197,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 val next = contentRoots()
                 if (contentSignature != next) {
                     contentSignature = next
-                    request()
+                    settingsChanged()
                     project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONTENT_ROOTS)
                 }
             }
@@ -209,14 +222,16 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 event.file?.isDirectory == true && (event is VFileMoveEvent || event is VFileDeleteEvent || event is VFilePropertyChangeEvent && event.propertyName == "name")
             // Exact manifest paths also cover custom GOWORK names. Directory removal/move may
             // remove a complete module without an individual manifest event.
-            paths.any { candidate ->
-                candidate in snapshot.manifests || isGoLibrarySyncPath(candidate, watch) ||
+            paths.any candidate@{ candidate ->
+                if (candidate in snapshot.manifests) return@candidate true
+                if (contentSignature.second.any { candidate.startsWith(it) }) return@candidate false
+                isGoLibrarySyncPath(candidate, watch) ||
                     (event is VFileCreateEvent || event is VFileCopyEvent || event is VFileDeleteEvent || renamedOrMoved) &&
                         (isGoVendorStructureEvent(candidate, contextRoots, directoryEvent) ||
                             !directoryEvent && isGoSourceStructureEvent(candidate, sourceRoots, contentSignature.second)) || directoryEvent && (
                     isGoVendorDirectoryEvent(candidate, contextRoots) || watch.any { it.startsWith(candidate) } ||
-                    (event is VFileCreateEvent || event is VFileCopyEvent || renamedOrMoved) && contentSignature.first.any { root ->
-                        candidate.startsWith(root) && root.relativize(candidate).none { it.toString() in setOf(".git", ".idea", "vendor", "node_modules") }
+                    (event is VFileCreateEvent || event is VFileCopyEvent || event is VFileDeleteEvent || renamedOrMoved) && contentSignature.first.any { root ->
+                        candidate.startsWith(root) && root.relativize(candidate).none { it.toString() in setOf(".git", ".idea", ".hg", ".svn", "vendor", "node_modules") }
                     })
             }
         }.getOrDefault(false) }) request(false)
@@ -338,7 +353,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                     }, invocation.packageFlags, progress::checkCanceled)
                     val queried = resolver.resolve(seeds)
                     val result = queried.copy(contexts = queried.contexts.mapValues { (_, context) ->
-                        context.copy(environmentInputs = invocation.environmentInputs.filterKeys { it in context.effectiveEnvironment })
+                        context.copy(environmentInputs = invocation.environmentInputs.filter { (key, value) -> key in context.effectiveEnvironment || value.unset })
                     })
                     resolutionMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - stage)
                     stage = System.nanoTime()

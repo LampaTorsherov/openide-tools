@@ -19,6 +19,8 @@ internal class GoTypedEnvironmentField(private val key: String, suggestions: Lis
         accessibleContext.accessibleName = "$key value"
     }
     init {
+        mode.accessibleContext.accessibleName = "$key input mode"
+        preset.accessibleContext.accessibleName = "$key preset"
         add(mode, BorderLayout.WEST)
         add(JPanel(BorderLayout(6, 0)).apply {
             if (choices.isNotEmpty()) add(preset, BorderLayout.WEST)
@@ -82,7 +84,9 @@ internal class GoToolchainField : JPanel(BorderLayout(6, 0)) {
         })
     }
     var text: String
-        get() = policies.getOrNull(mode.selectedIndex) ?: custom.text.trim()
+        get() = policies.getOrNull(mode.selectedIndex) ?: custom.text.trim().also {
+            require(it.isNotBlank() && (it == "inherit" || goToolchainPolicyValid(it))) { "Enter a valid custom Go toolchain policy" }
+        }
         set(value) {
             val index = policies.indexOf(value)
             custom.text = if (index < 0) value else ""

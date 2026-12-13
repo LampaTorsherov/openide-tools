@@ -5,41 +5,31 @@ import com.google.gson.JsonParser
 import com.intellij.execution.RunManager
 import com.intellij.execution.RunManagerListener
 import com.intellij.execution.RunnerAndConfigurationSettings
-import java.util.UUID
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
 
-/** Local values never enter the run XML. Immutable maps are replaced, not edited in-place. */
-internal data class GoRunLocalState(val selection: String = "", val policy: String = "",
-                                   val environment: Map<String, String?> = emptyMap(),
-                                   val runtimeEnvironment: Map<String, String?> = emptyMap(),
-                                   val privateIntent: Map<String, String> = emptyMap(), val delveSelection: String = "")
-
-internal fun newGoRunLocalId(): String = UUID.randomUUID().toString()
-internal fun validGoRunLocalId(id: String?): String? = id?.takeIf {
-    runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false)
-}
 internal fun encodeGoRunLocal(owner: String, revision: String, local: GoRunLocalState): String = JsonObject().apply {
     addProperty("owner", owner)
     addProperty("revision", revision)
     addProperty("sdk", local.selection)
     addProperty("policy", local.policy)
     addProperty("dlv", local.delveSelection)
+    addProperty("replaceDestination", local.replacementConsent)
     addProperty("compile", encodeGoConfigurationLayer(GoConfigurationLayer(environment = local.environment)))
     addProperty("runtime", encodeGoConfigurationLayer(GoConfigurationLayer(environment = local.runtimeEnvironment)))
     add("intent", JsonObject().apply { local.privateIntent.forEach { (key, value) -> addProperty(key, value) } })
 }.toString()
 internal fun decodeGoRunLocal(owner: String, revision: String, raw: String): GoRunLocalState? = runCatching {
     val value = JsonParser.parseString(raw).asJsonObject
-    if (value.get("owner")?.asString != owner || value.get("revision")?.asString != revision) null
+    if (!goRunLocalBindingMatches(owner, revision, value.get("owner")?.asString, value.get("revision")?.asString)) null
     else GoRunLocalState(value.get("sdk")?.asString.orEmpty(), value.get("policy")?.asString.orEmpty(),
         decodeGoConfigurationLayer(value.get("compile")?.asString.orEmpty()).environment,
         decodeGoConfigurationLayer(value.get("runtime")?.asString.orEmpty()).environment,
         value.getAsJsonObject("intent")?.entrySet()?.associate { it.key to it.value.asString }.orEmpty(),
-        value.get("dlv")?.asString.orEmpty())
+        value.get("dlv")?.asString.orEmpty(), value.get("replaceDestination")?.asString.orEmpty())
 }.getOrNull()
 
-/** Only native RunManager publication commits a local edit. Serializing a template,
+/** Native RunManager publication commits instance edits; live template Apply commits template edits. Serializing a template,
  * cloning a snapshot, opening/canceling the editor and reading XML do not write.
  * Reload emits removal events too; defer cleanup until the native model is settled,
  * and only delete the exact old storage revision when no configuration retains its ID. */

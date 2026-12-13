@@ -37,6 +37,19 @@ object GoExecutionChecks {
             fails { goRunTarget(root, "", listOf(module), GoTargetKind.FILES, listOf(a.toString(), otherFile.toString()), false, false) }
             fails { goRunTarget(root, "", listOf(module), GoTargetKind.FILES, listOf(a.toString(), a.toString()), false, false) }
             fails { goRunTarget(root, "", listOf(module), GoTargetKind.FILES, listOf(test.toString()), true, false) }
+            // GT-R05: both the launch planner and the editor preview use this resolver.
+            val absent = root.resolve("does-not-exist").toString()
+            check(!goRunBaseApplies(GoTargetKind.FILES, listOf(a.toString(), b.toString())))
+            check(!goRunBaseApplies(GoTargetKind.DIRECTORY, listOf(module.toString())))
+            check(goRunBaseApplies(GoTargetKind.FILES, listOf(a.toString(), "b.go")))
+            check(goRunBaseApplies(GoTargetKind.PACKAGE, listOf("example.test/execution")))
+            check(goResolveRunTarget(GoExecutionKind.BUILD, root, absent, emptyList(), GoTargetKind.FILES, listOf(a.toString()), false).cwd == module)
+            check(goResolveRunTarget(GoExecutionKind.TEST, root, absent, emptyList(), GoTargetKind.DIRECTORY, listOf(module.toString()), false).cwd == module)
+            check(goResolveRunTarget(GoExecutionKind.BUILD, root, module.toString(), emptyList(), GoTargetKind.FILES, listOf("a.go", b.toString()), false).cwd == module)
+            check(goResolveRunTarget(GoExecutionKind.BUILD, root, "", emptyList(), GoTargetKind.DIRECTORY, listOf("module space"), false).cwd == module)
+            fails { goResolveRunTarget(GoExecutionKind.BUILD, root, absent, emptyList(), GoTargetKind.FILES, listOf("a.go"), false) }
+            check(goResolveRunTarget(GoExecutionKind.TOOL, root, "", emptyList(), GoTargetKind.PACKAGE, listOf("version"), false).cwd == root)
+            check(goResolveRunTarget(GoExecutionKind.TOOL, root, "", emptyList(), GoTargetKind.PACKAGE, listOf("mod", "tidy"), false, module).cwd == module)
             validateGoTargetArguments(GoExecutionKind.TOOL, listOf("env", "-w", "NAME=value"))
             validateGoTargetArguments(GoExecutionKind.TOOL, listOf("run", ".", ""))
             fails { validateGoTargetArguments(GoExecutionKind.TOOL, listOf("-C", ".", "version")) }
@@ -137,6 +150,10 @@ object GoExecutionChecks {
             check(elements("configurationType").map { it.getAttribute("implementation").substringAfterLast('.') }.toSet() == setOf("GoBuildType", "GoTestType", "GoCommandType"))
             check(elements("stepsBeforeRunProvider").count { it.getAttribute("implementation").endsWith(".GoBeforeRunTaskProvider") } == 1)
             check(elements("listener").count { it.getAttribute("class").endsWith(".GoRunLocalListener") && it.getAttribute("topic") == "com.intellij.execution.RunManagerListener" } == 1)
+            val projectConfigurable = elements("projectConfigurable").single { it.getAttribute("id") == "openide.tools.go.project" }
+            check(projectConfigurable.getAttribute("provider").endsWith(".GoProjectConfigurableProvider"))
+            check(!projectConfigurable.hasAttribute("instance") && projectConfigurable.getAttribute("parentId") == "openide.tools.go")
+            check(elements("applicationConfigurable").any { it.getAttribute("id") == "openide.tools.go" })
             println("Go execution targets, flags, environment, phase gate, owned output and registration checks PASS")
             System.getenv("GO_EXECUTION_CHECK_GO")?.takeIf(String::isNotBlank)?.let { actualGo(it, module, root) }
         } finally { root.toFile().deleteRecursively() }

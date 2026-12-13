@@ -66,7 +66,7 @@ internal fun isGoLibrarySyncPath(path: Path, roots: Collection<Path>): Boolean {
     if (name !in setOf("go.mod", "go.sum", "go.work", "go.work.sum", "modules.txt")) return false
     if (name == "modules.txt" && path.parent?.fileName?.toString() != "vendor") return false
     return roots.any { root ->
-        path.startsWith(root) && root.relativize(path).none { it.toString() == ".git" || it.toString() == ".idea" } &&
+        path.startsWith(root) && root.relativize(path).none { it.toString() in setOf(".git", ".idea", ".hg", ".svn", "node_modules") } &&
             (name == "modules.txt" || root.relativize(path).none { it.toString() == "vendor" })
     }
 }

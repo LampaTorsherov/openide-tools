@@ -15,6 +15,10 @@ internal object GoManifestLex {
         val kind = when {
             c.isWhitespace() -> { while (end < limit && s[end].isWhitespace()) end++; ManifestKind.SPACE }
             comment(start) -> { while (end < limit && s[end] !in "\r\n") end++; ManifestKind.COMMENT }
+            s.subSequence(start, minOf(limit, start + 3)).toString() == "h1:" -> {
+                while (end < limit && !s[end].isWhitespace()) end++
+                ManifestKind.CHECKSUM
+            }
             arrow(start) -> { end++; ManifestKind.PUNCTUATION }
             c in "()[]," -> ManifestKind.PUNCTUATION
             c == '"' || c == '`' -> {

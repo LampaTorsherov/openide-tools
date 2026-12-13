@@ -1,5 +1,6 @@
 package io.github.lampatorsherov.openide.tools.go
 
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.LangDataKeys
@@ -19,7 +20,7 @@ import java.nio.file.Path
 open class GoNewManifestAction(private val workspace: Boolean = false) : DumbAwareAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.BGT
     private val filename get() = if (workspace) "go.work" else "go.mod"
-    private fun allowed(project: Project, dir: VirtualFile) = !project.isDisposed && dir.isValid && dir.isDirectory &&
+    private fun allowed(project: Project, dir: VirtualFile) = !project.isDisposed && TrustedProjects.isProjectTrusted(project) && dir.isValid && dir.isDirectory &&
         dir.isInLocalFileSystem && dir.isWritable && ProjectFileIndex.getInstance(project).isInContent(dir) && dir.findChild(filename) == null
     override fun update(e: AnActionEvent) {
         val project = e.project
@@ -44,12 +45,14 @@ open class GoNewManifestAction(private val workspace: Boolean = false) : DumbAwa
             private var content: String? = null
             private var error = "Invalid Go directive or SDK"
             override fun run(indicator: ProgressIndicator) {
+                if (project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return
                 val path = goAbsoluteHostPath(dir.path) ?: return
                 if (Files.exists(path.resolve(filename), NOFOLLOW_LINKS)) { error = "$filename already exists"; return }
                 val explicit = directive.trim()
                 val value = if (explicit.isNotEmpty()) explicit else {
-                    val invocation = GoToolchain.invocation(configuration) ?: return
-                    val home = validateGoSdkLauncher(Path.of(invocation.executable), invocation.environment, indicator::checkCanceled).home ?: return
+                    val invocation = GoToolchain.invocation(configuration, checkCanceled = indicator::checkCanceled) ?: return
+                    if (!TrustedProjects.isProjectTrusted(project)) return
+                    val home = resolveGoSdkHome(Path.of(invocation.executable), null, GoHost.current().executableSuffix) ?: return
                     SdkType.findInstance(GoSdkType::class.java).getVersionString(home.toString())?.let(::goSdkDirective) ?: return
                 }
                 if (!goDirectiveValid(value, kind)) return
@@ -61,6 +64,7 @@ open class GoNewManifestAction(private val workspace: Boolean = false) : DumbAwa
                 if (!directory.isValid || !allowed(project, dir)) return
                 try {
                     WriteCommandAction.runWriteCommandAction(project, "Create $filename", null, Runnable {
+                        check(!project.isDisposed && TrustedProjects.isProjectTrusted(project))
                         if (dir.findChild(filename) != null) throw IllegalStateException("File already exists")
                         val child = dir.createChildData(this, filename)
                         try { child.setBinaryContent(text.toByteArray(Charsets.UTF_8)) }

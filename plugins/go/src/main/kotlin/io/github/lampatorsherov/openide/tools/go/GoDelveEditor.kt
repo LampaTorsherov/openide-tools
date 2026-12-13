@@ -14,8 +14,8 @@ import javax.swing.event.DocumentListener
 /** Shared optional tool editor. Detect/check is explicit, never saves intent and
  * never enables a debugger in a release with no Debug runner. */
 internal class GoDelveEditor(private val project: Project?, private val inherited: () -> String) : JPanel(BorderLayout()) {
-    private val selectionField = JBTextField(34).apply { emptyText.text = "Inherit / detect installed Delve" }
-    private val status = JBLabel("Not checked; IDE debugging is not implemented yet.")
+    private val selectionField = JBTextField(34).apply { emptyText.text = "Inherit / detect installed Delve"; accessibleContext.accessibleName = "Delve executable" }
+    private val status = GoComment("Not checked; IDE debugging is not implemented yet.")
     var selection: String
         get() = selectionField.text
         set(value) { selectionField.text = value; resetStatus() }
@@ -27,12 +27,14 @@ internal class GoDelveEditor(private val project: Project?, private val inherite
             override fun changedUpdate(e: DocumentEvent) = resetStatus()
         })
         add(executablePicker(selectionField, project), BorderLayout.CENTER)
+        add(JPanel(BorderLayout()).apply {
         add(status, BorderLayout.SOUTH)
-        add(JPanel(FlowLayout(FlowLayout.LEFT, com.intellij.util.ui.JBUI.scale(4), 0)).apply {
+        add(GoActionPanel().apply {
             add(JButton("Check").apply { addActionListener { checkTool() } })
             add(JButton("Inherit").apply { addActionListener { selection = "" } })
             add(JButton("Help…").apply { addActionListener { installationHelp() } })
-        }, BorderLayout.EAST)
+        }, BorderLayout.NORTH)
+        }, BorderLayout.SOUTH)
     }
     private fun checkTool() {
         val initial = selection

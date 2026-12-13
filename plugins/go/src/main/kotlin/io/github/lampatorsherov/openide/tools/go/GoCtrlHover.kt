@@ -120,9 +120,14 @@ internal class GoCtrlHover(private val editor: Editor, parent: Disposable) : Dis
     private fun showDefinition(request: Request, text: String) {
         // Native label/popup colors and padding; no text-area chrome or raw HTML
         // from the server. Keep the compact signature distinct from full docs.
-        val area = JBLabel(goDefinitionHtml(text)).apply {
+        val font = editor.colorsScheme.getFont(EditorFontType.PLAIN)
+        val gc = component.graphicsConfiguration
+        val screenWidth = if (gc == null) component.width else gc.bounds.width - java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc).let { it.left + it.right }
+        val metrics = component.getFontMetrics(font)
+        val wrapped = goWrapDefinition(text, (screenWidth - JBUI.scale(64)).coerceAtLeast(1), metrics::stringWidth)
+        val area = JBLabel(goDefinitionHtml(wrapped)).apply {
             isFocusable = false
-            font = editor.colorsScheme.getFont(EditorFontType.PLAIN)
+            this.font = font
             border = JBUI.Borders.empty(8, 12)
         }
         val popup = JBPopupFactory.getInstance().createComponentPopupBuilder(area, null)

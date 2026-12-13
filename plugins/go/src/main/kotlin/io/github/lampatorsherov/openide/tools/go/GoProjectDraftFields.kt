@@ -32,6 +32,11 @@ internal class GoEnvironmentEditor(private val project: Project?, private val ac
         summary.text = "${values.count { it.value != null }} set, ${values.count { it.value == null }} unset; other variables inherit"
     }
     fun reset(env: Map<String, String?>) { values = env.filterKeys(accepts).toMap(); updateSummary() }
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        components.forEach { it.isEnabled = enabled }
+    }
+    fun savedDraft(): Map<String, String?> = values.toMap()
     fun editing() = false
     fun read(): Map<String, String?> = goEnvironmentEdits(values.mapNotNull { (k, v) -> v?.let { k to it } }.toMap(),
         values.filterValues { it == null }.keys, GoHost.current(), accepts)
@@ -46,7 +51,7 @@ internal class GoEnvironmentEditor(private val project: Project?, private val ac
             field("Set variables", native, "Use the native environment editor; empty is a value. Keep parent environment enabled.")
             field("Unset variables", JPanel(BorderLayout()).apply {
                 add(JBScrollPane(table).apply { preferredSize = com.intellij.util.ui.JBUI.size(440, 100) }, BorderLayout.CENTER)
-                add(JPanel(FlowLayout(FlowLayout.LEFT)).apply {
+                add(GoActionPanel().apply {
                     add(JButton("+").apply { addActionListener { rows.addRow(arrayOf("")) } })
                     add(JButton("−").apply { addActionListener {
                         table.cellEditor?.cancelCellEditing()
@@ -97,24 +102,33 @@ internal class GoSdkSelection(private val project: Project?, private val inherit
                 if (value == null) return
                 if (value.launcher.isNotEmpty()) icon = GoIcons.SDK
                 append(value.label, com.intellij.ui.SimpleTextAttributes.REGULAR_ATTRIBUTES)
-                if (index >= 0 && value.launcher.isNotEmpty()) append("  ${goDisplayText(value.launcher, escapeBackslash = false)}", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                if (value.launcher.isNotEmpty()) append("  ${goDisplayText(value.launcher, escapeBackslash = false)}", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
             }
         }
     }
     private var discovered = emptyList<String>()
+    private var registryDraft: List<Pair<String, String>>? = null
+    fun useRegistryDraft(entries: List<Pair<String, String>>) { registryDraft = entries; reload(selection) }
     private var lastSdkDirectory: com.intellij.openapi.vfs.VirtualFile? = null
     var selection: String
         get() = (selector.selectedItem as? Choice)?.launcher.orEmpty()
         set(value) { reload(value) }
     private fun reload(value: String) {
         val choices = linkedMapOf("" to Choice("", inheritLabel))
-        ProjectJdkTable.getInstance().allJdks.filter { it.sdkType is GoSdkType }.forEach { sdk ->
-            goAbsoluteHostPath(sdk.homePath)?.resolve("bin/go${GoHost.current().executableSuffix}")?.toString()?.let { launcher ->
-                choices[launcher] = Choice(launcher, sdk.name)
-            }
+        val registrations = registryDraft ?: ProjectJdkTable.getInstance().allJdks.filter { it.sdkType is GoSdkType }.mapNotNull { sdk ->
+            goAbsoluteHostPath(sdk.homePath)?.resolve("bin/go${GoHost.current().executableSuffix}")?.toString()?.let { it to sdk.name }
         }
+        registrations.forEach { (launcher, label) -> choices[launcher] = Choice(launcher, label) }
         for (launcher in discovered) choices.putIfAbsent(launcher, Choice(launcher, "Detected SDK"))
         if (value.isNotEmpty()) choices.putIfAbsent(value, Choice(value, "Local SDK"))
+        val repeated = choices.values.filter { it.launcher.isNotEmpty() }.groupBy { it.label }
+        for (group in repeated.values.filter { it.size > 1 }) {
+            for ((index, choice) in group.sortedBy { it.launcher }.withIndex()) {
+                val home = goAbsoluteHostPath(choice.launcher)?.parent?.parent
+                val label = home?.fileName?.toString()?.let { goDisplayText(it) } ?: choice.label
+                choices[choice.launcher] = choice.copy(label = "[${index + 1}] $label — ${choice.label}")
+            }
+        }
         selector.model = DefaultComboBoxModel(choices.values.toTypedArray())
         selector.selectedItem = choices.getValue(value)
         selector.toolTipText = value.ifEmpty { inheritLabel }
@@ -122,7 +136,7 @@ internal class GoSdkSelection(private val project: Project?, private val inherit
     init {
         selector.addActionListener { selector.toolTipText = selection.ifEmpty { inheritLabel } }
         add(selector, BorderLayout.CENTER)
-        add(JPanel(FlowLayout(FlowLayout.LEFT, com.intellij.util.ui.JBUI.scale(4), 0)).apply {
+        add(GoActionPanel().apply {
             add(JButton("+").apply {
                 toolTipText = "Select installed Go SDK directory"
                 addActionListener {
@@ -158,6 +172,30 @@ internal class GoSdkSelection(private val project: Project?, private val inherit
     }
     fun onChanged(callback: () -> Unit) { selector.addActionListener { callback() } }
     fun dispose() = Unit
+}
+
+internal class GoDraftValidation(val page: String, val field: JComponent, cause: IllegalArgumentException) :
+    IllegalArgumentException(cause.message ?: "Invalid Go settings", cause)
+
+/** Navigate after the owning dialog has selected the page. Never focus a hidden child. */
+internal fun goFocusDraftField(error: GoDraftValidation) {
+    javax.swing.SwingUtilities.invokeLater {
+        fun descendants(component: java.awt.Component): Sequence<java.awt.Component> = sequence {
+            if (!component.isShowing || !component.isEnabled) return@sequence
+            yield(component)
+            if (component is java.awt.Container) for (child in component.components) yieldAll(descendants(child))
+        }
+        val field = error.field
+        if (field.isShowing) {
+            field.scrollRectToVisible(java.awt.Rectangle(0, 0, field.width, field.height))
+            val candidates = descendants(field).filter { it.isFocusable }.toList()
+            val target = candidates.firstOrNull { it is javax.swing.text.JTextComponent && it.isEditable }
+                ?: candidates.firstOrNull { it is JComboBox<*> || it is JTable || it is JList<*> || it is AbstractButton }
+                ?: candidates.firstOrNull { it is javax.swing.text.JTextComponent } ?: field
+            if (target is JComponent) target.scrollRectToVisible(java.awt.Rectangle(0, 0, target.width, target.height))
+            target.requestFocusInWindow()
+        }
+    }
 }
 
 /** Shared project draft controls. They never start resolution or save on editing. */
@@ -215,9 +253,14 @@ internal class GoProjectDraftFields(project: Project?) {
         advanced.text = draft.advanced
         updateFlagControls()
     }
-    private fun readFlags(text: String, previous: List<String>?): List<String> =
-        if (previous != null && text == previous.joinToString("\n")) previous
-        else if (text.isEmpty()) emptyList() else text.split('\n')
+    private fun readFlags(text: String, previous: List<String>?): List<String> {
+        val rows = if (previous != null && text == previous.joinToString("\n")) previous else text.lines()
+        rows.forEachIndexed { index, flag ->
+            if (flag.isNotBlank()) try { validateGoCompileFlags(GoExecutionKind.BUILD, listOf(flag)) }
+            catch (e: IllegalArgumentException) { throw IllegalArgumentException("Go flags, line ${index + 1}: ${e.message}", e) }
+        }
+        return rows.filterNot(String::isBlank)
+    }
     fun editing() = environment.editing() || buildEnv.editing()
     private fun readResolution(): List<String>? {
         if (!overrideResolutionFlags.isSelected) return null
@@ -229,21 +272,44 @@ internal class GoProjectDraftFields(project: Project?) {
         if (old != null && old.filterNot { it.startsWith("-tags=") } == raw && old.singleOrNull { it.startsWith("-tags=") } == tag) return old
         return listOfNotNull(tag) + raw
     }
-    fun readLocal(): GoConfigurationLayer = baseline.local.copy(environment = environment.read() + buildEnv.read() + workEnv.read() + typedBuild.values.flatMap { it.read().entries }.associate { it.key to it.value },
-            toolchain = toolchain.text.trim().ifBlank { null },
-            dependencyMode = GoDependencyMode.entries.getOrNull(dependencyMode.selectedIndex - 1),
-            resolutionFlags = readResolution(),
-            buildFlags = if (overrideBuildFlags.isSelected) readFlags(buildFlags.text, baseline.local.buildFlags) else null)
-    fun read(): GoProjectCoreDraft {
+    private fun <T> checked(page: String, field: JComponent, read: () -> T): T = try { read() }
+        catch (e: GoDraftValidation) { throw e }
+        catch (e: IllegalArgumentException) { throw GoDraftValidation(page, field, e) }
+    fun readLocal(): GoConfigurationLayer = baseline.local.copy(
+        environment = checked("Environment", environment) { environment.read() } +
+            checked("Build", buildEnv) { buildEnv.read() + typedBuild.values.flatMap { it.read().entries }.associate { it.key to it.value } } +
+            checked("Workspace", workEnv) { workEnv.read() },
+        toolchain = checked("Project", toolchain) { toolchain.text.trim().ifBlank { null } },
+        dependencyMode = GoDependencyMode.entries.getOrNull(dependencyMode.selectedIndex - 1),
+        resolutionFlags = checked("Build", resolutionFlags) { readResolution() },
+        buildFlags = checked("Build", buildFlags) { if (overrideBuildFlags.isSelected) readFlags(buildFlags.text, baseline.local.buildFlags) else null })
+    fun validation(e: GoConfigurationValidation): GoDraftValidation {
+        val (page, field) = when (e.field) {
+            GoConfigurationField.TOOLCHAIN -> "Project" to toolchain
+            GoConfigurationField.RESOLUTION_FLAGS -> "Build" to if (overrideResolutionFlags.isSelected) resolutionFlags else overrideResolutionFlags
+            GoConfigurationField.BUILD_FLAGS, GoConfigurationField.FLAG_CONFLICT -> "Build" to if (overrideBuildFlags.isSelected) buildFlags else overrideBuildFlags
+            GoConfigurationField.ENVIRONMENT -> when (e.key) {
+                "GOWORK" -> "Workspace" to workEnv
+                in GO_BUILD_ENV -> "Build" to (typedBuild[e.key] ?: buildEnv)
+                else -> "Environment" to environment
+            }
+        }
+        val origin = e.origin?.let { " (${it.label})" }.orEmpty()
+        return GoDraftValidation(page, field, IllegalArgumentException((e.message ?: "Invalid Go configuration") + origin, e))
+    }
+    fun read(validateEffective: Boolean = true): GoProjectCoreDraft {
         val local = readLocal()
         val draft = baseline.copy(selection = sdk.selection, delveSelection = delve.selection, local = local, autoSync = autoSync.isSelected, advanced = advanced.text.trim(),
             shared = baseline.shared.copy(dependencyMode = GoDependencyMode.entries.getOrNull(sharedDependencyMode.selectedIndex - 1)))
-        resolveGoConfiguration(draft.selection.ifBlank { ProbeSettings.get("go") }, ProbeSettings.applicationCoreLayer(), draft.shared, draft.local)
-        require(draft.delveSelection.isBlank() || validLocalToolPath(draft.delveSelection)) { "Invalid local Delve path" }
-        ProbeSettings.semanticObject(draft.advanced)
+        if (!validateEffective) return draft
+        try { resolveGoConfiguration(draft.selection.ifBlank { ProbeSettings.get("go") }, ProbeSettings.applicationCoreLayer(), draft.shared, draft.local) }
+        catch (e: GoConfigurationValidation) { throw validation(e) }
+        checked("Project", sdk) { require(draft.selection.isBlank() || validLocalToolPath(draft.selection)) { "Invalid local Go executable" } }
+        checked("SDKs", delve) { require(draft.delveSelection.isBlank() || validLocalToolPath(draft.delveSelection)) { "Invalid local Delve path" } }
+        checked("Environment", advanced) { ProbeSettings.semanticObject(draft.advanced) }
         return draft
     }
-    fun projectPage() = GoForm().apply { field("Go SDK:", sdk); field("Toolchain policy:", toolchain); field("Delve (optional):", delve, "Empty inherits application settings. Missing Delve does not prevent Run."); finish() }
+    fun projectPage() = GoForm().apply { field("Go SDK:", sdk); field("Toolchain policy:", toolchain); full(GoComment("Delve (optional). Empty inherits application settings. Missing Delve does not prevent Run.")); full(delve); finish() }
     fun workspacePage() = GoForm().apply { field("GOWORK", workEnv, "Inherit, unset, auto/off, or explicit local workspace path."); finish() }
     fun dependenciesPage() = GoForm().apply {
         field("Local dependency mode", dependencyMode)
@@ -254,8 +320,8 @@ internal class GoProjectDraftFields(project: Project?) {
         typedBuild.forEach { (key, control) -> field(key, control) }
         heading("Additional target tuning and CGO flags"); full(buildEnv)
         full(overrideResolutionFlags); full(overrideTags); field("Build tags", tags, "Applied only when overriding resolution flags.")
-        full(JBScrollPane(resolutionFlags)); full(overrideBuildFlags); full(JBScrollPane(buildFlags))
-        full(JBLabel("Go applies GOFLAGS first; explicit command flags take precedence. Target values are not host restrictions.")); finish()
+        full(goRowsScroll(resolutionFlags)); full(overrideBuildFlags); full(goRowsScroll(buildFlags))
+        full(GoComment("Go applies GOFLAGS first; explicit command flags take precedence. Target values are not host restrictions.")); finish()
     }
     fun environmentPage() = GoForm().apply {
         full(JBLabel("Local overrides only. No row = inherit; Unset removes the key; empty Value is explicit.")); full(environment)

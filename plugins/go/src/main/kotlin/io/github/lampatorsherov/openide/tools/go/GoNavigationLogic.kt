@@ -21,7 +21,7 @@ internal fun goBriefDefinition(value: String): String? {
     val safe = body.map { line -> line.replace('\t', ' ').filter { !it.isISOControl() } }
         .filter { it.isNotBlank() }
     if (safe.isEmpty()) return null
-    val result = safe.take(8).map { if (it.length > 120) it.take(119) + "…" else it }.toMutableList()
+    val result = safe.take(8).map { if (it.length > 120) it.take(if (it[118].isHighSurrogate()) 118 else 119) + "…" else it }.toMutableList()
     if (safe.size > 8) result.add("…")
     return result.joinToString("\n")
 }
@@ -38,6 +38,22 @@ internal fun goDefinitionHtml(text: String): String = "<html><code>" + buildStri
         ' ' -> "&nbsp;"; '\n' -> "<br>"; else -> c.toString()
     })
 } + "</code></html>"
+
+/** Wrap at code point boundaries, preserving all characters. */
+internal fun goWrapDefinition(text: String, maxWidth: Int, measure: (String) -> Int): String = text.lines().joinToString("\n") { line ->
+    buildString {
+        var start = 0
+        var end = 0
+        while (end < line.length) {
+            val next = end + Character.charCount(line.codePointAt(end))
+            if (end > start && measure(line.substring(start, next)) > maxWidth) {
+                append(line.substring(start, end)); append('\n'); start = end
+            }
+            end = next
+        }
+        append(line.substring(start))
+    }
+}
 
 /** Shortcut masks may use legacy or extended AWT keyboard bits. Ignore mouse buttons. */
 @Suppress("DEPRECATION")

@@ -12,9 +12,8 @@ import java.util.concurrent.ConcurrentHashMap
 internal object GoToolchain {
     private val host = GoHost.current()
     private val suffix = host.executableSuffix
-    private data class Cached(val path: String?)
-    private val cache = ConcurrentHashMap<String, Cached>()
-    private val validated = ConcurrentHashMap<Path, GoSdkFileStamp>()
+    private data class ValidationKey(val stamp: GoSdkFileStamp, val environment: Map<String, String>)
+    private val validated = ConcurrentHashMap<Path, ValidationKey>()
     // Same parent environment as native GeneralCommandLine CONSOLE; may block, so
     // callers must use background work. Never start a shell ourselves.
     fun parentEnvironment(): Map<String, String> = EnvironmentUtil.getEnvironmentMap()
@@ -22,9 +21,10 @@ internal object GoToolchain {
         checkCanceled()
         val stamp = goSdkFileStamp(binary) ?: return GoSdkValidation(null, GoSdkValidationFailure.INVALID_LAYOUT)
         val home = resolveGoSdkHome(binary, null, suffix) ?: return GoSdkValidation(null, GoSdkValidationFailure.INVALID_LAYOUT)
-        if (validated[binary] == stamp) return GoSdkValidation(home)
+        val key = ValidationKey(stamp, inherited.toMap())
+        if (validated[binary] == key) return GoSdkValidation(home)
         val result = validateGoSdkLauncher(binary, inherited, checkCanceled)
-        if (result.home != null && goSdkFileStamp(binary) == stamp) validated[binary] = stamp
+        if (result.home != null && goSdkFileStamp(binary) == stamp) validated[binary] = key
         return result
     }
     private fun selectSdk(explicit: String, inherited: Map<String, String>, checkCanceled: () -> Unit): String? {
@@ -55,7 +55,7 @@ internal object GoToolchain {
     fun go(project: Project? = null) = runCatching { invocation(ProbeSettings.projectConfiguration(project))?.executable }.getOrNull()
     fun gopls() = resolve("gopls", configuredGopls().orEmpty())
     fun delve(project: Project? = null, override: String = "") = resolve("dlv", ProbeSettings.delveSelection(project, override))
-    fun clear() { cache.clear(); validated.clear() }
+    fun clear() { validated.clear() }
     fun invocation(config: GoProjectConfiguration, overrides: Map<String, String?> = emptyMap(),
                    checkCanceled: () -> Unit = { ProgressManager.checkCanceled() }): GoInvocation? {
         val inherited = parentEnvironment()
@@ -89,15 +89,13 @@ internal object GoToolchain {
         // SDK discovery never consults GOENV, toolchain caches or guessed install paths.
         if (override.isNotBlank()) return path(override)?.takeIf(::usable)?.toString()
         // gopls/Delve are separate tools, not SDKs. Retain their bounded discovery.
-        val keys = listOf("PATH", "GOENV", "GOBIN", "GOPATH", "APPDATA", "XDG_CONFIG_HOME", "HOME")
         fun settingEnv(key: String) = inherited.entries.firstOrNull { host.key(it.key) == host.key(key) }?.value
-        val key = "$name\u0000" + keys.joinToString("\u0000") { settingEnv(it).orEmpty() }
-        return cache.computeIfAbsent(key) {
+        return run {
             val env = goEnvFile(::settingEnv)
             fun setting(key: String) = settingEnv(key)?.takeIf { it.isNotBlank() } ?: env[key]
             val extra = listOfNotNull(path(setting("GOBIN")), path(System.getProperty("user.home"))?.resolve("go/bin")) +
                 dirs(setting("GOPATH")).map { it.resolve("bin") }
-            Cached((dirs(settingEnv("PATH")) + extra).distinct().firstNotNullOfOrNull { it.resolve(name + suffix).takeIf(::usable) }?.toString())
-        }.path
+            (dirs(settingEnv("PATH")) + extra).distinct().firstNotNullOfOrNull { it.resolve(name + suffix).takeIf(::usable) }?.toString()
+        }
     }
 }

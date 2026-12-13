@@ -2,7 +2,7 @@ package io.github.lampatorsherov.openide.tools.go
 
 /** Small lexical editor rule, intentionally not a Go parser or formatter. */
 internal object GoIndent {
-    fun inRawOrComment(text: CharSequence, end: Int): Boolean {
+    fun inRawOrComment(text: CharSequence, end: Int, includeLineComment: Boolean = false): Boolean {
         // Bounded lexical state check; for long prefixes decline auto-indentation conservatively.
         if (end > 65536) return true
         var i = 0
@@ -24,14 +24,14 @@ internal object GoIndent {
             }
             i++
         }
-        return state in 1..4
+        return state in 1..4 || includeLineComment && state == 5
     }
     // After an Enter between auto-paired braces, the closer may still occupy
     // the caret line. Split it once; leave a real tab on the new body line.
     fun splitBlock(previous: String, suffix: String): Pair<String, String>? {
         val code = previous.trimEnd()
         if (!code.endsWith("{") || !suffix.trimStart().startsWith("}")) return null
-        if (code.contains('`') || code.contains('"') || code.contains('\'') || code.contains("//") || code.contains("/*")) return null
+        if (inRawOrComment(code, code.length, includeLineComment = true)) return null
         val base = previous.takeWhile { it == ' ' || it == '\t' }
         return (base + '\t') to base
     }
@@ -45,8 +45,8 @@ internal object GoIndent {
     fun afterEnter(previous: String, suffix: String): String {
         val base = previous.takeWhile { it == ' ' || it == '\t' }
         val code = previous.trimEnd()
-        // Conservative: don't infer nesting on lines with a quote/comment marker.
-        if (code.contains('`') || code.contains('"') || code.contains('\'') || code.contains("//") || code.contains("/*")) return base
+        // Infer nesting only when the last delimiter is in code.
+        if (inRawOrComment(code, code.length, includeLineComment = true)) return base
         if (suffix.trimStart().startsWith("}") || suffix.trimStart().startsWith(")")) return base
         return if (code.endsWith("{") || code.endsWith("(") || code.endsWith("[")) base + '\t' else base
     }

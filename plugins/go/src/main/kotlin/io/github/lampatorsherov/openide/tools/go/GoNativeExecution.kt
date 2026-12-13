@@ -135,6 +135,7 @@ internal class GoNativeExecution(private val project: Project, private val prepa
                 if (capture == null) notifyTextAvailable(event.text, outputType) else capture(event.text, outputType)
             }
             override fun processTerminated(event: ProcessEvent) {
+                (child as? GoTestProcess)?.finishEvents()
                 if (!active.compareAndSet(child, null)) return
                 inputAllowed = false
                 worker { attempt { done(event.exitCode) } }

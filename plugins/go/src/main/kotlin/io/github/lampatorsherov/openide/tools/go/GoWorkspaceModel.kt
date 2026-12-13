@@ -241,7 +241,7 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
             }
             try {
                 // Limit JSON fields, but keep the test import graph and the actual Go-selected source locations.
-                packages.addAll(objects(runner.run(member, listOf("list", "-deps", "-test", "-json=Dir,ImportPath,Module,Standard") + goFlagsFor(GoCommandIntent.PACKAGE_LIST, flags) + "./..."), allowEmpty = true))
+                packages.addAll(objects(runner.run(member, listOf("list", "-deps", "-test", "-json=Dir,ImportPath,Module,Standard,ForTest,Match") + goFlagsFor(GoCommandIntent.PACKAGE_LIST, flags) + "./..."), allowEmpty = true))
             } catch (e: GoQueryFailure) { record(e, member, GoQueryOperation.PACKAGE_LIST) }
         }
         var vendor = packages.any { p -> absolutePath(p.string("Dir"))?.startsWith(vendorRoot) == true }
@@ -283,7 +283,7 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
                 mainModules[module.dir] = module
                 val name = p.string("ImportPath")
                 // Exclude synthetic test variants; only actual package identities observed by Go.
-                if (name.isNotBlank() && " [" !in name && !name.endsWith(".test"))
+                if (name.isNotBlank() && " [" !in name && p.string("ForTest").isEmpty() && (!name.endsWith(".test") || p.get("Match")?.takeIf { it.isJsonArray }?.asJsonArray?.size()?.let { it > 0 } == true))
                     absolutePath(p.string("Dir"))?.let { mainPackages[name] = it }
                 null
             } else module to p

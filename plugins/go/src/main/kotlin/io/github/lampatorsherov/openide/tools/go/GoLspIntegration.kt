@@ -291,26 +291,23 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
                     super.executeCommand(lspClient, contextFile, command)
                     return
                 }
-                // gopls edits open manifests through WorkspaceEdit; Go CLI reads disk.
-                // Save only previously clean module documents for explicit go.mod actions.
-                val documents = FileDocumentManager.getInstance()
-                val cleanManifests = if (contextFile.name == "go.mod") {
-                    listOfNotNull(contextFile, contextFile.parent?.findChild("go.sum"))
-                        .mapNotNull(documents::getCachedDocument)
-                        .filterNot(documents::isDocumentUnsaved)
-                } else emptyList()
+                // Workspace edits can race with typing. Only the user/host owns document saves.
                 // Preserve the platform's request dispatch and arguments. Attach
                 // a completion hook to the same future, not a second invocation.
                 lspClient.sendNotification { server ->
                     server.workspaceService.executeCommand(ExecuteCommandParams(command.command, command.arguments))
                         .whenComplete { _, error ->
                             if (error == null) ApplicationManager.getApplication().invokeLater {
-                                if (!project.isDisposed && TrustedProjects.isProjectTrusted(project) && ProbeSettings.autoLibraries(project)) {
-                                    if (LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).any { it === lspClient }) {
-                                        for (document in cleanManifests) {
-                                            if (documents.getFile(document)?.isValid == true && documents.isDocumentUnsaved(document))
-                                                documents.saveDocument(document)
-                                        }
+                                if (!project.isDisposed && TrustedProjects.isProjectTrusted(project) &&
+                                    LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).any { it === lspClient }) {
+                                    val documents = FileDocumentManager.getInstance()
+                                    val dirty = listOfNotNull(contextFile, contextFile.parent?.findChild("go.sum"))
+                                        .any { documents.getCachedDocument(it)?.let(documents::isDocumentUnsaved) == true }
+                                    if (dirty) {
+                                        com.intellij.notification.NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
+                                            .createNotification("Go manifest changes are unsaved. Save the document when ready to refresh dependencies.",
+                                                com.intellij.notification.NotificationType.INFORMATION).notify(project)
+                                    } else if (ProbeSettings.autoLibraries(project)) {
                                         project.getService(GoLibrarySynchronizer::class.java).request(false)
                                     }
                                 }

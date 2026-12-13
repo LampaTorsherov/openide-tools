@@ -30,6 +30,24 @@ internal fun goRunDirectory(base: Path, explicit: String, members: Collection<Pa
     return base
 }
 
+/** An absolute native target does not consume the optional relative base. */
+internal fun goRunBaseApplies(kind: GoTargetKind, values: List<String>): Boolean =
+    kind == GoTargetKind.PACKAGE || values.isEmpty() || values.any { !runCatching { Path.of(it).isAbsolute }.getOrDefault(false) }
+
+internal fun goRunTemplateKey(kind: GoExecutionKind) = "run.template.${kind.name}"
+internal fun goRunTemplateOwner(kind: GoExecutionKind) = "template:${kind.name}"
+
+internal fun goResolveRunTarget(kind: GoExecutionKind, base: Path, explicit: String, members: Collection<Path>,
+                                targetKind: GoTargetKind, values: List<String>, buildOnly: Boolean, inheritedCwd: Path? = null): GoRunTarget {
+    validateGoTargetArguments(kind, values)
+    if (kind != GoExecutionKind.TOOL) return goRunTarget(base, explicit, members, targetKind, values, kind == GoExecutionKind.TEST, buildOnly)
+    val cwd = if (inheritedCwd != null && explicit.isBlank()) inheritedCwd
+        else if (explicit.isBlank() && values.first() in setOf("version", "env", "help", "tool") && members.isEmpty()) base
+        else if (explicit.isBlank() && values.first() == "work" && Files.isRegularFile(base.resolve("go.work"))) base
+        else goRunDirectory(base, explicit, members)
+    return GoRunTarget(cwd, values)
+}
+
 internal fun goRunTarget(base: Path, directory: String, members: Collection<Path>, kind: GoTargetKind,
                          values: List<String>, test: Boolean, buildOnly: Boolean): GoRunTarget {
     require(values.isNotEmpty() && values.all { it.isNotBlank() && !it.startsWith('-') && '\u0000' !in it }) {
@@ -45,14 +63,14 @@ internal fun goRunTarget(base: Path, directory: String, members: Collection<Path
         }
         GoTargetKind.DIRECTORY -> {
             require(values.size == 1) { "Select one directory" }
-            val root = if (directory.isBlank()) base else goRunDirectory(base, directory, members)
+            val root = if (!goRunBaseApplies(kind, values) || directory.isBlank()) base else goRunDirectory(base, directory, members)
             val cwd = root.resolve(values.single()).normalize()
             require(Files.isDirectory(cwd)) { "Target directory does not exist" }
             GoRunTarget(cwd, listOf(if (test) "./..." else "."))
         }
         GoTargetKind.FILES -> {
             require(!test) { "Automatic test-file filtering is not available; select a package and test pattern instead" }
-            val root = if (values.all { Path.of(it).isAbsolute }) base
+            val root = if (!goRunBaseApplies(kind, values)) base
                 else goRunDirectory(base, directory, members)
             val files = values.map { root.resolve(it).normalize() }
             require(files.all { Files.isRegularFile(it) && it.fileName.toString().endsWith(".go") && !it.fileName.toString().endsWith("_test.go") }) {
@@ -90,8 +108,14 @@ internal fun validateGoRunFlags(kind: GoExecutionKind, flags: List<String>) {
     }
 }
 
+/** After -args the test binary owns its own options, not go build. */
+internal fun validateGoTestBinaryArguments(flags: List<String>) {
+    val owned = setOf("test.run", "test.bench", "test.fuzz", "test.fuzztime")
+    require(flags.none { it.startsWith('-') && goFlagName(it) in owned }) { "Test binary argument conflicts with the selected test mode" }
+}
+
 internal fun validateGoCompileFlags(kind: GoExecutionKind, flags: List<String>) {
-    require(flags.all { it.startsWith('-') && it != "--" && it != "-" }) { "Use Go flags in -name=value form" }
+    require(flags.all { it.startsWith('-') && goFlagName(it).isNotBlank() && goFlagName(it).none(Char::isWhitespace) && '\u0000' !in it }) { "Use Go flags in -name=value form" }
     validateGoRunFlags(kind, flags)
 }
 
@@ -113,6 +137,8 @@ internal fun goTestOptions(mode: GoTestMode, pattern: String, includeTests: Bool
 /** Artifact intent is explicit: native build-only output, a fresh file, or
  * Go-named outputs in an existing directory. Staging is always IDE-owned. */
 internal enum class GoOutputKind { FILE, DIRECTORY }
+internal fun goReplacementConsent(path: String, kind: GoOutputKind): String? =
+    goAbsoluteHostPath(path)?.normalize()?.let { "${kind.name}:$it" }
 /** One compile-side intent shared by a normal run and the detached hammer. */
 internal data class GoBuildIntent(val targetKind: GoTargetKind, val target: String, val directory: String,
                                   val flags: String, val output: String, val outputKind: GoOutputKind, val replaceOutput: Boolean)
@@ -260,7 +286,15 @@ internal fun goEffectiveFlagList(text: String): List<String> {
 
 internal fun goToolMayMutate(arguments: List<String>): Boolean = when (arguments.firstOrNull()) {
     "mod" -> arguments.getOrNull(1) !in setOf("graph", "verify", "why", "help")
-    "work" -> arguments.getOrNull(1) !in setOf("help")
+    "work" -> when (arguments.getOrNull(1)) {
+        "help" -> false
+        "edit" -> {
+            val rest = arguments.drop(2)
+            val read = rest.filter { it in setOf("-json", "-print") }
+            !(read.size == 1 && rest.filterNot { it in read }.let { tail -> tail.size <= 1 && tail.none { it.startsWith('-') } })
+        }
+        else -> true
+    }
     "env" -> arguments.drop(1).any { it in setOf("-w", "-u") || it.startsWith("-w=") || it.startsWith("-u=") }
     "get", "generate", "clean", "install", "build", "run", "test", "fix", "fmt", "list", "tool", "vet" -> true
     else -> false

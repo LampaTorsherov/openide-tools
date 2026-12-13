@@ -29,6 +29,9 @@ import com.intellij.execution.ui.SettingsEditorFragment
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.util.NotNullLazyValue
+import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.util.execution.ParametersListUtil
 import javax.swing.*
 import com.intellij.ui.components.JBTextField
@@ -55,7 +58,7 @@ private class GoExecutionFactory(type: ConfigurationType, private val kind: GoEx
     override fun createTemplateConfiguration(project: Project): RunConfiguration = GoExecutionConfiguration(project, this, name, kind)
     override fun createConfiguration(name: String?, template: RunConfiguration): RunConfiguration =
         (super.createConfiguration(name, template) as GoExecutionConfiguration).also {
-            it.assignNewLocalId()
+            it.replaceOutput = false; it.editLocal(goRunTemplateState(it.local)); it.assignNewLocalId()
             if (kind != GoExecutionKind.TOOL && it.target.isBlank() && !it.shareIntent) it.target = "."
         }
     override fun getOptionsClass(): Class<out com.intellij.openapi.components.BaseState> = LocatableRunConfigurationOptions::class.java
@@ -132,13 +135,24 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         ProbeSettings.localProjectPut(project, "run.local.$localId", encodeGoRunLocal(owner, localRevision, local))
         boundOwner = owner; localDirty = false; loadedFromStorage = true
     }
+    /** Only an editor Apply to the live RunManager template may call this. */
+    fun persistTemplateLocal() {
+        replaceOutput = false
+        captureIntent(goRunTemplateState(local))
+        val key = goRunTemplateKey(kind)
+        val raw = encodeGoRunLocal(goRunTemplateOwner(kind), localRevision, local)
+        if (project.isDefault) ProbeSettings.put(key, raw) else ProbeSettings.localProjectPut(project, key, raw)
+        localDirty = false; loadedFromStorage = true; boundOwner = null
+    }
     fun localRemoval(): Pair<String, String>? {
         val owner = boundOwner ?: return null
         val key = "run.local.$localId"
         val raw = ProbeSettings.localProjectGet(project, key)
         return if (decodeGoRunLocal(owner, localRevision, raw) != null) key to raw else null
     }
-    override fun onConfigurationCopied() { assignNewLocalId() }
+    override fun onConfigurationCopied() {
+        replaceOutput = false; editLocal(local.copy(replacementConsent = "")); assignNewLocalId()
+    }
     override fun clone(): RunConfiguration = (super.clone() as GoExecutionConfiguration).also { it.loadedFromStorage = false }
     override fun readExternal(element: Element) {
         super.readExternal(element)
@@ -151,7 +165,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         runtimeDirectory = element.getAttributeValue("goRuntimeDirectory").orEmpty()
         output = element.getAttributeValue("goOutput").orEmpty()
         outputKind = element.getAttributeValue("goOutputKind")?.let { runCatching { GoOutputKind.valueOf(it) }.getOrNull() } ?: GoOutputKind.FILE
-        replaceOutput = element.getAttributeValue("goReplaceOutput") == "true"
+        replaceOutput = false // Legacy shared replacement permission is intentionally not restored.
         buildOnly = element.getAttributeValue("goBuildOnly") == "true"
         testMode = element.getAttributeValue("goTestMode")?.let { runCatching { GoTestMode.valueOf(it) }.getOrNull() } ?: GoTestMode.TEST
         pattern = element.getAttributeValue("goPattern").orEmpty()
@@ -159,11 +173,17 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         fuzzTime = element.getAttributeValue("goFuzzTime").orEmpty()
         localId = validGoRunLocalId(element.getAttributeValue("goLocalId")) ?: newGoRunLocalId()
         localRevision = validGoRunLocalId(element.getAttributeValue("goLocalRevision")) ?: newGoRunLocalId()
-        val bound = decodeGoRunLocal(ownerKey(), localRevision, ProbeSettings.localProjectGet(project, "run.local.$localId"))
+        val template = element.getAttributeValue("default") == "true"
+        val bound = if (template) {
+            val key = goRunTemplateKey(kind)
+            val raw = if (project.isDefault) ProbeSettings.get(key) else ProbeSettings.localProjectGet(project, key)
+            decodeGoRunLocal(goRunTemplateOwner(kind), localRevision, raw)?.let(::goRunTemplateState)
+        } else decodeGoRunLocal(ownerKey(), localRevision, ProbeSettings.localProjectGet(project, "run.local.$localId"))
         local = bound ?: GoRunLocalState()
         shareIntent = element.getAttributeValue("goShareIntent") == "true"
         if (element.getAttributeValue("goShareIntent") == "false") restoreIntent(local.privateIntent)
-        boundOwner = if (bound != null) ownerKey() else null
+        replaceOutput = local.replacementConsent.isNotEmpty() && local.replacementConsent == goReplacementConsent(goExpandRunPath(project, output), outputKind)
+        boundOwner = if (bound != null && !template) ownerKey() else null
         loadedFromStorage = true; localDirty = false
     }
     override fun writeExternal(element: Element) {
@@ -173,7 +193,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         for ((key, value) in intentFields()) if (shareIntent) element.setAttribute(key, value) else element.removeAttribute(key)
         element.setAttribute("goBuildOnly", buildOnly.toString())
         element.setAttribute("goOutputKind", outputKind.name)
-        element.setAttribute("goReplaceOutput", replaceOutput.toString())
+        element.removeAttribute("goReplaceOutput")
         element.setAttribute("goTestMode", testMode.name)
         element.setAttribute("goIncludeTests", includeTests.toString())
         element.setAttribute("goLocalId", localId); element.setAttribute("goLocalRevision", localRevision)
@@ -191,19 +211,23 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
             if (test) {
                 require(targetKind != GoTargetKind.FILES) { "Select a package and an explicit test pattern; automatic file filtering is unavailable" }
                 goTestOptions(testMode, pattern, includeTests, fuzzTime)
-                validateGoRunFlags(kind, goParseRunArguments(arguments))
+                validateGoTestBinaryArguments(goParseRunArguments(arguments))
             }
             if (testMode == GoTestMode.FUZZ && test || output.isNotBlank() && (test || outputKind == GoOutputKind.FILE) || !test && !buildOnly) {
                 if (targetKind == GoTargetKind.PACKAGE) require(goSinglePackageTarget(targets)) { "This mode needs a single package" }
                 if (test) require(targetKind == GoTargetKind.PACKAGE) { "Fuzzing and retained test output need one explicit package" }
             }
         }
-        validateGoEnvironment(local.environment, GoHost.current()); validateGoEnvironment(local.runtimeEnvironment, GoHost.current())
+        validateGoEnvironment(local.environment, GoHost.current())
+        if (!test && !tool && !buildOnly) {
+            goParseRunArguments(arguments)
+            validateGoEnvironment(local.runtimeEnvironment, GoHost.current())
+        }
         require(local.environment.keys.none { GoHost.current().key(it) == "GOTOOLCHAIN" }) { "Use the toolchain policy field" }
         require(local.delveSelection.isBlank() || validLocalToolPath(local.delveSelection)) { "Invalid local Delve path" }
         require(local.policy.isEmpty() || local.policy == "inherit" || goToolchainPolicyValid(local.policy)) { "Invalid Go toolchain policy" }
         require(local.selection.isEmpty() || validLocalToolPath(local.selection)) { "Invalid local Go executable" }
-        listOf(directory, runtimeDirectory, output).forEach { if (it.isNotBlank()) require('\u0000' !in it) { "Invalid path" } }
+        (listOf(directory, output) + if (!tool && !test && !buildOnly) listOf(runtimeDirectory) else emptyList()).forEach { if (it.isNotBlank()) require('\u0000' !in it) { "Invalid path" } }
     }
     override fun checkConfiguration() {
         try { validateFields() } catch (e: IllegalArgumentException) { throw RuntimeConfigurationError(e.message ?: "Invalid Go configuration") }
@@ -236,15 +260,8 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         val members = snapshot?.currentContexts?.flatMap { it.members }.orEmpty().distinct()
         val compileIntent = buildIntent()
         val values = if (!tool && compileIntent.targetKind == GoTargetKind.DIRECTORY) listOf(goExpandRunPath(project, compileIntent.target)) else goExpandRunArguments(project, compileIntent.target)
-        validateGoTargetArguments(kind, values)
         val explicit = goExpandRunPath(project, compileIntent.directory)
-        val resolved = if (tool) {
-            val cwd = if (inherit != null && explicit.isBlank()) inherit.cwd
-                else if (explicit.isBlank() && values.first() in setOf("version", "env", "help", "tool") && members.isEmpty()) base
-                else if (explicit.isBlank() && values.first() == "work" && Files.isRegularFile(base.resolve("go.work"))) base
-                else goRunDirectory(base, explicit, members)
-            GoRunTarget(cwd, values)
-        } else goRunTarget(base, explicit, members, compileIntent.targetKind, values, test, buildOnly)
+        val resolved = goResolveRunTarget(kind, base, explicit, members, compileIntent.targetKind, values, buildOnly, inherit?.cwd)
         val projectConfig = ProbeSettings.projectConfiguration(project)
         val config = projectConfig.copy(selection = local.selection.ifBlank { projectConfig.selection },
             toolchain = when (local.policy) { "" -> projectConfig.toolchain; "inherit" -> null; else -> local.policy })
@@ -255,13 +272,14 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
             resolved.cwd.resolve(goExpandRunPath(project, runtimeDirectory)).normalize() else resolved.cwd
         require(Files.isDirectory(runtimeCwd)) { "Runtime working directory does not exist" }
         val testOptions = if (test) goTestOptions(testMode, pattern, includeTests, fuzzTime) else emptyList()
-        val argv = if (tool) emptyList() else goExpandRunArguments(project, arguments)
-        if (test) validateGoRunFlags(kind, argv)
-        val runtimeEnv = mergeGoRunEnvironment(invocation.environment, GoToolchain.expandParent(local.runtimeEnvironment, invocation.environment))
+        val argv = if (tool || !test && buildOnly) emptyList() else goExpandRunArguments(project, arguments)
+        if (test) validateGoTestBinaryArguments(argv)
+        val runtimeEnv = if (!tool && !test && !buildOnly) mergeGoRunEnvironment(invocation.environment, GoToolchain.expandParent(local.runtimeEnvironment, invocation.environment)) else invocation.environment
         return GoNativeInvocationPlan(kind, invocation, resolved.cwd, resolved.arguments, selectedFlags, argv,
             runAfterBuild = !test && !tool && !buildOnly, runtimeCwd = runtimeCwd, runtimeEnvironment = runtimeEnv,
             output = if (tool) "" else goExpandRunPath(project, compileIntent.output), testOptions = testOptions, benchmarkMode = test && testMode == GoTestMode.BENCHMARK,
-            delveSelection = goDelveSelection(projectConfig.delveSelection, run = local.delveSelection), outputKind = compileIntent.outputKind, replaceOutput = compileIntent.replaceOutput)
+            delveSelection = goDelveSelection(projectConfig.delveSelection, run = local.delveSelection), outputKind = compileIntent.outputKind, replaceOutput = compileIntent.replaceOutput &&
+                local.replacementConsent == goReplacementConsent(goExpandRunPath(project, compileIntent.output), compileIntent.outputKind))
     }
 }
 
@@ -283,7 +301,13 @@ internal fun goExpandRunPath(project: Project, text: String): String = PathMacro
 internal fun goExpandRunArguments(project: Project, text: String): List<String> = goParseRunArguments(text).map { goExpandRunPath(project, it) }
 
 private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigurationFragmentedEditor<GoExecutionConfiguration>(configuration) {
+    private val original = configuration
     private val runProject = configuration.project
+    private fun isLiveTemplate(s: GoExecutionConfiguration): Boolean = s === original &&
+        !runProject.isDisposed && s.factory?.let { factory ->
+            RunManager.getInstanceIfCreated(runProject)?.getConfigurationTemplate(factory)?.configuration === s
+        } == true
+    private val editingTemplate by lazy { isLiveTemplate(original) }
     private val kind = configuration.kind
     private val goFragments = linkedMapOf<String, SettingsEditorFragment<GoExecutionConfiguration, JComponent>>()
     private fun visible(id: String) = goFragments.getValue(id).isSelected
@@ -295,6 +319,49 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
     private val targetDirectory = TextFieldWithBrowseButton()
     private val targetCards = JPanel(CardLayout())
     private val directory = TextFieldWithBrowseButton()
+    private val resolvedDirectory = JBTextField(34).apply { isEditable = false }
+    private var cwdRevision = 0L
+    private var cwdBusy = false
+    private var cwdDisposed = false
+    private var cwdPending = false
+    private var cwdUnsubscribe: (() -> Unit)? = null
+    private val cwdTimer = Timer(180) { resolveDirectoryPreview() }.apply { isRepeats = false }
+    private fun previewValues(): List<String> = if (!tool && targetKind.selectedItem == GoTargetKind.DIRECTORY)
+        listOf(goExpandRunPath(runProject, targetDirectory.text)) else goExpandRunArguments(runProject, target.text.trim())
+    private fun refreshDirectoryPreview() {
+        if (cwdDisposed || runProject.isDisposed) return
+        val applies = tool || goRunBaseApplies(targetKind.selectedItem as GoTargetKind, runCatching { previewValues() }.getOrDefault(emptyList()))
+        directory.isEnabled = applies; directory.textField.isEnabled = applies
+        cwdRevision++; cwdPending = true
+        resolvedDirectory.text = "Resolving…"
+        cwdTimer.restart()
+    }
+    private fun resolveDirectoryPreview() {
+        if (cwdDisposed || runProject.isDisposed || cwdBusy || !cwdPending) return
+        cwdPending = false
+        val revision = cwdRevision
+        val base = goAbsoluteHostPath(runProject.basePath)
+        val values = runCatching { previewValues() }.getOrNull()
+        if (base == null || values == null) { resolvedDirectory.text = "No valid local target"; return }
+        val explicit = goExpandRunPath(runProject, directory.text)
+        val members = runProject.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.snapshot?.currentContexts?.flatMap { it.members }.orEmpty().distinct()
+        val mode = targetKind.selectedItem as GoTargetKind
+        val buildOnly = !tool && !test && goFragments["go.runtime"]?.isSelected == true && !run.isSelected
+        cwdBusy = true
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val result = try { goResolveRunTarget(kind, base, explicit, members, mode, values, buildOnly).cwd.toString() }
+                catch (_: IllegalArgumentException) { "Unresolved — check target and working directory" }
+                catch (_: java.io.IOException) { "Unresolved — target is unavailable" }
+                catch (_: SecurityException) { "Unresolved — target is inaccessible" }
+            SwingUtilities.invokeLater {
+                cwdBusy = false
+                if (!cwdDisposed && !runProject.isDisposed) {
+                    if (revision == cwdRevision) { resolvedDirectory.text = result; resolvedDirectory.caretPosition = 0 }
+                    if (cwdPending) cwdTimer.restart()
+                }
+            }
+        }
+    }
     private val flags = JBTextField(34)
     private val args = JBTextField(34)
     private val output = JBTextField(34)
@@ -312,16 +379,34 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
     private val includeTests = JBCheckBox("Include regular tests in benchmark run")
     private val fuzzTime = JBTextField(20)
     private val share = JBCheckBox("Share portable target, paths, flags and arguments (no secrets)")
+    init {
+        output.document.addDocumentListener(object : javax.swing.event.DocumentListener {
+            override fun insertUpdate(e: javax.swing.event.DocumentEvent) { replaceOutput.isSelected = false }
+            override fun removeUpdate(e: javax.swing.event.DocumentEvent) { replaceOutput.isSelected = false }
+            override fun changedUpdate(e: javax.swing.event.DocumentEvent) { replaceOutput.isSelected = false }
+        })
+        outputKind.addActionListener { replaceOutput.isSelected = false }
+        val cwdChanges = object : javax.swing.event.DocumentListener {
+            override fun insertUpdate(e: javax.swing.event.DocumentEvent) = refreshDirectoryPreview()
+            override fun removeUpdate(e: javax.swing.event.DocumentEvent) = refreshDirectoryPreview()
+            override fun changedUpdate(e: javax.swing.event.DocumentEvent) = refreshDirectoryPreview()
+        }
+        listOf(target, targetDirectory.textField, directory.textField).forEach { it.document.addDocumentListener(cwdChanges) }
+        Disposer.register(this, Disposable { cwdDisposed = true; cwdTimer.stop(); cwdUnsubscribe?.invoke(); cwdUnsubscribe = null })
+    }
     private fun refreshControls() {
         val dir = !tool && targetKind.selectedItem == GoTargetKind.DIRECTORY
         (targetCards.layout as CardLayout).show(targetCards, if (dir) "directory" else "text")
         targetPicker.isVisible = !tool && !dir
         val enabled = run.isSelected
         runtimeDirectory.isEnabled = enabled; runtimeDirectory.textField.isEnabled = enabled
+        runtimeEnvironment.isEnabled = enabled
         args.isEnabled = tool || test || enabled
         val mode = testMode.selectedItem
         includeTests.isEnabled = mode == GoTestMode.BENCHMARK
         fuzzTime.isEnabled = mode == GoTestMode.FUZZ
+        replaceOutput.isEnabled = !editingTemplate
+        refreshDirectoryPreview()
     }
     override fun resetEditorFrom(s: GoExecutionConfiguration) {
         targetKind.selectedItem = s.targetKind
@@ -343,24 +428,36 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
             getFragments() // native lazy fragment construction
             // Read/validate all visible Go fields before changing the configuration.
             val compileEnv = if (visible("go.environment")) environment.read().toMap() else emptyMap()
-            val runtimeEnv = if (!tool && !test && visible("go.runtime")) runtimeEnvironment.read().toMap() else emptyMap()
+            val runtimeEnv = if (!tool && !test && visible("go.runtime")) {
+                if (run.isSelected) runtimeEnvironment.read().toMap() else runtimeEnvironment.savedDraft()
+            } else emptyMap()
+            if (test || !tool && run.isSelected) goParseRunArguments(args.text)
             val localDraft = GoRunLocalState(if (visible("go.sdk")) sdk.selection else "",
                 if (visible("go.sdk")) policy.text.trim() else "", compileEnv, runtimeEnv,
                 delveSelection = if (visible("go.sdk")) delve.selection else "")
+            val nextOutput = if (!tool && visible("go.build")) output.text else ""
+            val nextOutputKind = if (!tool && visible("go.build")) outputKind.selectedItem as GoOutputKind else GoOutputKind.FILE
+            val templateApply = isLiveTemplate(s)
+            if (templateApply && !runProject.isDefault) require(ProbeSettings.hasLocalProjectIdentity(runProject)) { "No local project descriptor identity for Go templates" }
+            val nextReplace = !templateApply && !editingTemplate && !tool && visible("go.build") && nextOutput.isNotBlank() && replaceOutput.isSelected
+            val consent = if (nextReplace) requireNotNull(goReplacementConsent(goExpandRunPath(runProject, nextOutput), nextOutputKind)) {
+                "Replacement requires an absolute output path (after path macro expansion)."
+            } else ""
             s.targetKind = targetKind.selectedItem as GoTargetKind
             s.target = if (!tool && s.targetKind == GoTargetKind.DIRECTORY) targetDirectory.text else target.text.trim()
             s.directory = directory.text
             s.flags = if (!tool && visible("go.build")) flags.text else ""
-            s.output = if (!tool && visible("go.build")) output.text else ""
-            s.outputKind = if (!tool && visible("go.build")) outputKind.selectedItem as GoOutputKind else GoOutputKind.FILE
-            s.replaceOutput = !tool && visible("go.build") && s.output.isNotBlank() && replaceOutput.isSelected
+            s.output = nextOutput
+            s.outputKind = nextOutputKind
+            s.replaceOutput = nextReplace
             s.arguments = if (test || !tool && visible("go.runtime")) args.text else ""
             s.runtimeDirectory = if (!tool && !test && visible("go.runtime")) runtimeDirectory.text else ""
             s.buildOnly = !tool && !test && visible("go.runtime") && !run.isSelected
             s.testMode = testMode.selectedItem as GoTestMode; s.pattern = pattern.text; s.includeTests = includeTests.isSelected; s.fuzzTime = fuzzTime.text
             s.shareIntent = share.isSelected
-            s.captureIntent(localDraft)
+            s.captureIntent(localDraft.copy(replacementConsent = consent))
             super.applyEditorTo(s)
+            if (templateApply && isLiveTemplate(s)) s.persistTemplateLocal()
         } catch (e: IllegalArgumentException) { throw ConfigurationException(e.message ?: "Invalid Go execution settings") }
     }
     private data class PackageChoice(val name: String, val cwd: Path, val context: Path) {
@@ -391,7 +488,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
         }
         com.intellij.openapi.ui.popup.JBPopupFactory.getInstance().createPopupChooserBuilder(choices)
             .setTitle("Packages observed by Go").setNamerForFiltering { it.toString() }
-            .setItemChosenCallback { choice -> target.text = ParametersListUtil.join(listOf(choice.name)); directory.text = choice.cwd.toString() }
+            .setItemChosenCallback { choice -> target.text = ParametersListUtil.join(listOf(choice.name)); if (directory.text.isBlank()) directory.text = choice.cwd.toString() }
             .createPopup().showUnderneathOf(targetPicker)
     }
     override fun createRunFragments(): List<SettingsEditorFragment<GoExecutionConfiguration, *>> {
@@ -414,11 +511,12 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
         fragment("go.target", "Go target", required = true) {
         if (!tool) field("Target kind", targetKind, "Package, native directory, or same-directory Go source files. Test file scope requires an explicit package and pattern.")
         field(if (tool) "Go command" else "Target", targetCards, if (tool) "Arguments after go; no shell" else "Directory means a single build package or recursive tests.")
-        field("Working directory", directory, "Empty requires a unique observed module, or an exact project-root manifest.")
+        field("Working directory / relative target base", directory, "Package: compile cwd. Directory or files: their resolved location is compile cwd and Output base; this field only resolves relative paths.")
+        field("Resolved working directory", resolvedDirectory, "Actual Go command cwd and base for relative Output. Before Launch may inherit its parent cwd.")
         }
         fragment("go.sdk", "SDK and tools", selected = { it.local.selection.isNotBlank() || it.local.policy.isNotBlank() || it.local.delveSelection.isNotBlank() }) {
         field("SDK override", sdk, "Empty inherits the project SDK")
-        field("Delve override (optional)", delve, "Empty inherits the project tool. IDE debugging is planned; ordinary execution does not require Delve.")
+        full(GoComment("Delve override (optional). Empty inherits the project tool.")); full(delve)
         field("Toolchain policy", policy, "Empty inherits; inherit resets the project override to the native Go policy")
         }
         fragment("go.environment", "Environment variables", selected = { it.local.environment.isNotEmpty() }) {
@@ -429,7 +527,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
             field("Go flags", flags, "Use -name=value; output and test-mode flags have typed owners.")
             field("Output kind", outputKind, "File or existing directory. Go chooses artifact names for directory output.")
             field("Output path", output, "Empty uses native build-only output or an owned temporary binary.")
-            full(withGoHelp(replaceOutput, "Explicit opt-in. Compile into staging first; replace only unchanged regular output files after success, using an atomic move."))
+            full(withGoHelp(replaceOutput, "Local opt-in for this absolute destination and output kind. Changing either clears consent. Compile into staging first; replace only unchanged regular files."))
             }
             if (test) {
                 fragment("go.test", "Test options", required = true) {
@@ -447,8 +545,9 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
         }
         fragment("go.share", "Sharing", required = true) {
         full(share)
-        full(JBLabel("SDK and environment always stay local. Share only portable, non-secret values. Keep secrets out of configuration names and CLI output."))
+        full(GoComment("SDK and environment always stay local. Share only portable, non-secret values. Keep secrets out of configuration names and CLI output."))
         }
+        if (cwdUnsubscribe == null) cwdUnsubscribe = runProject.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.observe { refreshDirectoryPreview() }
         targetKind.addActionListener { refreshControls() }; run.addActionListener { refreshControls() }; testMode.addActionListener { refreshControls() }
         refreshControls()
         return goFragments.values.toList() + createLogGroupFragment()
@@ -495,13 +594,14 @@ class GoBuildAction : DumbAwareAction() {
         val settings = manager.createConfiguration("Go Build", factory)
         val configuration = settings.configuration as GoExecutionConfiguration
         if (selected != null) {
-            if (runCatching { selected.validateFields() }.isFailure) {
+            configuration.applyBuildIntent(selected.buildIntent())
+            configuration.editLocal(selected.local)
+            configuration.buildOnly = true
+            if (runCatching { configuration.validateFields() }.isFailure) {
                 NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
                     .createNotification("Correct the selected Go Build configuration first.", NotificationType.WARNING).notify(project)
                 return
             }
-            configuration.applyBuildIntent(selected.buildIntent())
-            configuration.editLocal(selected.local)
             configuration.beforeRunTasks = selected.beforeRunTasks.map { it.clone() }
         } else {
             val members = project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.snapshot?.currentContexts

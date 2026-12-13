@@ -1,3 +1,10 @@
+## Go Tools — GT corrective candidate (unaccepted)
+
+- Prevent implicit manifest saves and stale workspace drop operations; require trust and bind replacement consent to a local absolute output destination.
+- Improve shared adaptive forms, project pages, SDK draft handling, validation, observation identities and background dependency formatting.
+- Separate compile-only intent from runtime options; preserve explicit working directories; classify read-only workspace commands and real test packages; finalize interrupted test streams.
+- Repair manifest checksums, quoted-condition indentation and Unicode-safe hover signatures. Add independent regression checks and stream cases. Complete remaining GT source corrections: machine-local Run templates, resolved cwd preview, stable observation identities across pages, typed field/layer validation and contextual project Settings provider. Exact target compilation and native acceptance pending.
+
 ## Go Tools 0.2.0-dev.36.2.4 — CI and platform API candidate
 
 - CI fix 1 restores the compatible task copy for OpenIDE 263.7307.200.5, preserving caller options and hook order. Check both Kotlin and Gradle Problems warning formats.

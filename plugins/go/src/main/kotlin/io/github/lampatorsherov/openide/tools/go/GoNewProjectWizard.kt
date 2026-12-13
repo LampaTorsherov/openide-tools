@@ -35,7 +35,7 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
         private val kind = JComboBox(GoProjectKind.entries.toTypedArray())
         private val modulePath = JBTextField(32).apply { emptyText.text = "Project name" }
         private val directive = JBTextField(20).apply { emptyText.text = "From selected SDK" }
-        private val members = JBTextArea(3, 32).apply { lineWrap = true; wrapStyleWord = false }
+        private val members = JBTextArea(3, 32).apply { lineWrap = false }
         private val validation = JBTextArea(2, 32).apply {
             isEditable = false
             isOpaque = false
@@ -75,7 +75,7 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
             val moduleRow = builder.row("Module path:") { cell(modulePath).align(AlignX.FILL).resizableColumn() }
             val directiveRow = builder.row("Go directive:") { cell(directive) }
             val workspaceRow = builder.row("Workspace members:") {
-                cell(JBScrollPane(members).apply { horizontalScrollBarPolicy = javax.swing.JScrollPane.HORIZONTAL_SCROLLBAR_NEVER }).align(AlignX.FILL).resizableColumn()
+                cell(goRowsScroll(members)).align(AlignX.FILL).resizableColumn()
                     .comment("Existing module directories, one absolute path per line.")
             }
             val sampleRow = builder.row { cell(sample) }
@@ -99,29 +99,45 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
             sample.addActionListener { inputChanged() }
             fields.sdk.onChanged(::inputChanged)
             fields.toolchain.onChanged(::inputChanged)
+            base.nameProperty.afterChange { inputChanged() }
+            base.pathProperty.afterChange { inputChanged() }
         }
         /** A private secondary draft. Cancel cannot mutate the wizard's choices. */
         private fun editAdvanced() {
-            val initial = try { fields.read() } catch (_: IllegalArgumentException) {
-                com.intellij.openapi.ui.Messages.showErrorDialog(context.project, "Check SDK and toolchain values first.", "Go Project"); return
+            val initial = try { fields.read(validateEffective = false) } catch (e: GoDraftValidation) {
+                com.intellij.openapi.ui.Messages.showErrorDialog(context.project, "${e.page}: ${e.message}", "Go Project")
+                goFocusDraftField(e); return
+            } catch (e: IllegalArgumentException) {
+                com.intellij.openapi.ui.Messages.showErrorDialog(context.project, e.message ?: "Invalid Go project settings.", "Go Project"); return
             }
             val secondary = GoProjectDraftFields(context.project)
             secondary.reset(initial)
             try {
                 val dialog = object : com.intellij.openapi.ui.DialogWrapper(context.project) {
                     var draftResult: GoProjectCoreDraft? = null
+                    private lateinit var pages: JTabbedPane
                     init { title = "Advanced Go Project Settings"; init() }
                     override fun createCenterPanel(): javax.swing.JComponent = JTabbedPane().apply {
-                        addTab("Workspace", secondary.workspacePage())
-                        addTab("Dependencies", secondary.dependenciesPage())
-                        addTab("Build", JBScrollPane(secondary.buildPage()))
-                        addTab("Environment", secondary.environmentPage())
-                        addTab("Tools", GoForm().apply { field("Delve (optional):", secondary.delve); finish() })
+                        pages = this
+                        addTab("Project", goFormScroll(GoForm().apply { field("Go SDK", secondary.sdk); field("Toolchain policy", secondary.toolchain); finish() }))
+                        addTab("Workspace", goFormScroll(secondary.workspacePage()))
+                        addTab("Dependencies", goFormScroll(secondary.dependenciesPage()))
+                        addTab("Build", goFormScroll(secondary.buildPage()))
+                        addTab("Environment", goFormScroll(GoForm().apply {
+                            full(secondary.environmentPage()); heading("Additional gopls semantic options (JSON)")
+                            full(goRowsScroll(secondary.advanced)); finish()
+                        }))
+                        addTab("Tools", goFormScroll(GoForm().apply { full(GoComment("Delve (optional)")); full(secondary.delve); finish() }))
                         preferredSize = com.intellij.util.ui.JBUI.size(590, 320)
                     }
                     override fun doOKAction() {
-                        draftResult = try { secondary.read() } catch (_: IllegalArgumentException) {
-                            setErrorText("Invalid advanced Go project settings."); return
+                        draftResult = try { secondary.read() } catch (e: GoDraftValidation) {
+                            val page = if (e.page == "SDKs") "Tools" else e.page
+                            val index = pages.indexOfTab(page)
+                            if (index >= 0) pages.selectedIndex = index
+                            goFocusDraftField(e); setErrorText("${e.page}: ${e.message}"); return
+                        } catch (e: IllegalArgumentException) {
+                            setErrorText(e.message ?: "Invalid advanced Go project settings."); return
                         }
                         super.doOKAction()
                     }
@@ -131,8 +147,10 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
         }
         private class WizardInputException(val description: String) : ConfigurationException(description)
         private fun prepareCreation(project: Project?): GoCreationPlan {
-            val draft = try { fields.read() } catch (_: IllegalArgumentException) {
-                throw WizardInputException("Invalid Go project configuration.")
+            val draft = try { fields.read() } catch (e: GoDraftValidation) {
+                throw WizardInputException("${e.page}: ${e.message}")
+            } catch (e: IllegalArgumentException) {
+                throw WizardInputException(e.message ?: "Invalid Go project configuration.")
             }
             val type = selectedKind()
             val path = if (type == GoProjectKind.MODULE) goNewModulePath(modulePath.text, base.name)
@@ -155,7 +173,7 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
                     // Validate target before even the isolated local SDK check.
                     goCreationDirectory(location)
                     val invocation = requireNotNull(GoToolchain.invocation(configuration)) { "Cannot resolve installed Go SDK" }
-                    val home = requireNotNull(validateGoSdkLauncher(Path.of(invocation.executable), invocation.environment) { ProgressManager.checkCanceled() }.home) {
+                    val home = requireNotNull(resolveGoSdkHome(Path.of(invocation.executable), goAbsoluteHostPath(invocation.environment["GOROOT"]), GoHost.current().executableSuffix)) {
                         "Cannot validate installed Go SDK"
                     }
                     val version = requireNotNull(SdkType.findInstance(GoSdkType::class.java).getVersionString(home.toString())) { "Cannot determine installed Go SDK version" }

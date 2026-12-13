@@ -16,7 +16,7 @@
         <internalFileTemplate name="Go Application"/>
         <internalFileTemplate name="Go Test"/>
         <applicationConfigurable groupId="root" groupWeight="1000" id="openide.tools.go" displayName="Go" instance="io.github.lampatorsherov.openide.tools.go.GoProbeConfigurable"/>
-        <projectConfigurable id="openide.tools.go.project" parentId="openide.tools.go" displayName="Go Project Structure" nonDefaultProject="true" instance="io.github.lampatorsherov.openide.tools.go.GoProjectConfigurable"/>
+        <projectConfigurable id="openide.tools.go.project" parentId="openide.tools.go" displayName="Go Project Structure" nonDefaultProject="true" provider="io.github.lampatorsherov.openide.tools.go.GoProjectConfigurableProvider"/>
         <additionalTextAttributes scheme="Default" file="colorSchemes/GoDefault.xml"/>
         <additionalTextAttributes scheme="Darcula" file="colorSchemes/GoDarcula.xml"/>
         <colorSettingsPage implementation="io.github.lampatorsherov.openide.tools.go.GoColorSettingsPage"/>

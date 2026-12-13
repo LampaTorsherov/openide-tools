@@ -46,12 +46,17 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
                 if (value.sdk == null) append(" (pending Add)", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
             }
         }
-        add(JBScrollPane(list).apply { preferredSize = JBUI.size(480, 108) }, BorderLayout.CENTER)
+        add(JBScrollPane(list).apply { preferredSize = JBUI.size(480, 108); minimumSize = java.awt.Dimension(JBUI.scale(120), maxOf(JBUI.scale(108), list.getFontMetrics(list.font).height * 3 + JBUI.scale(12))) }, BorderLayout.CENTER)
         add(JBLabel("Registered Go SDKs (changes apply on OK / Apply)"), BorderLayout.NORTH)
-        add(JPanel(FlowLayout(FlowLayout.LEFT)).apply {
+        add(GoActionPanel().apply {
             add(JButton("+").apply { addActionListener { addSdk() } })
             add(JButton("−").apply { addActionListener {
+                val chosen = selection.selection
+                val removing = list.selectedIndices.map { entries.getElementAt(it) }
+                if (removing.any { launcher(it) == chosen } && Messages.showYesNoDialog(project,
+                    "Keep the selected SDK as a local executable path, without its registration?", "Go SDKs", Messages.getQuestionIcon()) != Messages.YES) return@addActionListener
                 list.selectedIndices.sortedDescending().forEach { entries.remove(it) }
+                updateSelectionDraft()
             } })
             add(JButton("Use selected").apply { addActionListener {
                 list.selectedValue?.let { entry ->
@@ -61,7 +66,9 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
         }, BorderLayout.SOUTH)
     }
     private fun draft() = (0 until entries.size()).map(entries::getElementAt)
-    fun reset() { baseline = current(); entries.clear(); baseline.forEach(entries::addElement) }
+    private fun launcher(entry: Entry) = goAbsoluteHostPath(entry.home)?.resolve("bin/go${GoHost.current().executableSuffix}")?.toString()
+    private fun updateSelectionDraft() = selection.useRegistryDraft(draft().mapNotNull { e -> launcher(e)?.let { it to (e.name + if (e.sdk == null) " (pending Add)" else "") } })
+    fun reset() { baseline = current(); entries.clear(); baseline.forEach(entries::addElement); updateSelectionDraft() }
     fun isModified() = draft() != baseline
     private var lastSdkDirectory: com.intellij.openapi.vfs.VirtualFile? = null
     private fun addSdk() {
@@ -89,6 +96,7 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
             Messages.showErrorDialog(project, if (duplicate) "This SDK is already in the draft" else "Invalid installed Go SDK", "Go SDKs"); return
         }
         entries.addElement(entry)
+        updateSelectionDraft()
     }
     private fun removed() = baseline.filter { it !in draft() }
     private fun referenced(entry: Entry, draftSelection: String): Boolean {
@@ -136,6 +144,7 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
     }
     /** Prepare detached native SDK instances before modifying any registry/store. */
     fun stage(draftSelection: String): Staged {
+        if (!isModified()) return Staged(emptyList(), emptyList(), emptyMap(), GoStagedOwnership<Sdk>()) { true }
         val expected = baseline.toList()
         val removals = removed().map { requireNotNull(it.sdk) }
         val additions = mutableListOf<Sdk>()

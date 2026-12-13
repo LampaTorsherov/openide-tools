@@ -8,7 +8,9 @@ import java.nio.file.Path
 internal fun goNewModulePath(input: String, projectName: String): String? {
     val path = input.trim().ifEmpty { projectName.trim() }
     return path.takeIf { it.isNotEmpty() && it.split('/').all { part ->
-        part.matches(Regex("[A-Za-z0-9_~.-]+")) && !part.startsWith('.') && !part.endsWith('.')
+        part.matches(Regex("[A-Za-z0-9_~.-]+")) && !part.startsWith('.') && !part.endsWith('.') &&
+            !Regex("(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])").matches(part.substringBefore('.')) &&
+            !Regex(".*~[0-9]+").matches(part.substringBefore('.'))
     } }
 }
 

@@ -36,6 +36,7 @@ internal class GoContentRootsEditor(private val project: Project) : JPanel(Borde
     } }.toSet()
     private var baseline = emptySet<Root>()
     private val draft = linkedSetOf<Root>()
+    private val attached = mutableSetOf<Pair<Module, String>>()
     private var baselineOwners = emptySet<Module>()
     private val rows = DefaultListModel<Row>()
     private val list = JBList(rows).apply {
@@ -49,20 +50,21 @@ internal class GoContentRootsEditor(private val project: Project) : JPanel(Borde
         }
     }
     init {
-        add(JBScrollPane(list).apply { preferredSize = JBUI.size(480, 92) }, BorderLayout.CENTER)
-        add(JPanel(FlowLayout(FlowLayout.LEFT)).apply {
-            add(JButton("Add root…").apply { addActionListener { addRoot(false) } })
-            add(JButton("Exclude directory…").apply { addActionListener { exclude() } })
-            add(JButton("Remove").apply { addActionListener { remove() } })
+        add(JBScrollPane(list).apply { preferredSize = JBUI.size(480, 92); minimumSize = java.awt.Dimension(JBUI.scale(120), maxOf(JBUI.scale(92), list.getFontMetrics(list.font).height * 3 + JBUI.scale(12))) }, BorderLayout.CENTER)
+        add(GoActionPanel().apply {
+            add(JButton("Add root…").apply { isEnabled = isDedicatedGoProject(project); if (!isEnabled) toolTipText = "Content roots are managed by the host in mixed projects"; addActionListener { addRoot(false) } })
+            add(JButton("Exclude directory…").apply { isEnabled = isDedicatedGoProject(project); if (!isEnabled) toolTipText = "Content roots are managed by the host in mixed projects"; addActionListener { exclude() } })
+            add(JButton("Remove").apply { isEnabled = isDedicatedGoProject(project); if (!isEnabled) toolTipText = "Content roots are managed by the host in mixed projects"; addActionListener { remove() } })
         }, BorderLayout.SOUTH)
     }
-    fun reset() { baselineOwners = owners().toSet(); baseline = current(); draft.clear(); draft.addAll(baseline); render() }
+    fun reset() { attached.clear(); baselineOwners = owners().toSet(); baseline = current(); draft.clear(); draft.addAll(baseline); render() }
     /** Advance the baseline without replaying a change over concurrent/native edits.
      * Retain the requested roots only when each owner is exactly old or exactly requested. */
     fun reloadAfterFailure(): String {
         val priorOwners = baselineOwners
         val before = baseline
         val requested = draft.toSet()
+        val priorAttached = attached.toSet()
         reset()
         if (priorOwners != baselineOwners || !goCanRetryRoots(baselineOwners, before, requested, baseline) { it.owner }) {
             return "Root models changed independently. Actual roots reloaded. Review changes before applying again."
@@ -70,6 +72,7 @@ internal class GoContentRootsEditor(private val project: Project) : JPanel(Borde
         if (requested == baseline) return "All requested roots are present."
         draft.clear()
         draft.addAll(requested)
+        attached.addAll(priorAttached.filter { (owner, url) -> requested.any { it.owner == owner && it.url == url } && baseline.none { it.owner == owner && it.url == url } })
         render()
         return "Uncommitted root changes remain in the draft. Review them before retrying or reset the draft."
     }
@@ -98,6 +101,7 @@ internal class GoContentRootsEditor(private val project: Project) : JPanel(Borde
         val directory = chooseDirectory(if (requireManifest) "Attach existing Go module" else "Choose content root") ?: return
         if (requireManifest && directory.findChild("go.mod")?.isDirectory != false) { report("Select a directory containing go.mod."); return }
         if (draft.any { it.url == directory.url }) { report("This content root already exists."); return }
+        if (requireManifest) attached.add(owner to directory.url)
         draft.add(baseline.singleOrNull { it.owner == owner && it.url == directory.url } ?: Root(owner, directory.url, emptySet(), emptySet())); render()
     }
     private fun exclude() {
@@ -112,17 +116,21 @@ internal class GoContentRootsEditor(private val project: Project) : JPanel(Borde
         if (row.exclude == null && Messages.showYesNoDialog(project, "Remove this content root and its root metadata from the project? No files will be deleted.",
                 "Remove Go Content Root", Messages.getQuestionIcon()) != Messages.YES) return
         draft.remove(row.root)
+        if (row.exclude == null) attached.remove(row.root.owner to row.root.url)
         if (row.exclude != null) draft.add(row.root.copy(excludes = row.root.excludes - row.exclude))
         render()
     }
     fun preflight() {
         if (!isModified()) return
+        if (draft.isEmpty() && baseline.isNotEmpty()) throw ConfigurationException("Keep at least one Go content root. The project cannot resolve an explicitly empty root set.")
         if (owners().toSet() != baselineOwners || current() != baseline) throw ConfigurationException("Native content roots changed; reload settings.")
         for (root in draft) {
             val old = baseline.singleOrNull { it.owner == root.owner && it.url == root.url }
             val file = VirtualFileManager.getInstance().findFileByUrl(root.url)
             if (old == null && (file == null || !file.isValid || !file.isDirectory || !file.isInLocalFileSystem))
                 throw ConfigurationException("A newly selected content root is unavailable.")
+            if ((root.owner to root.url) in attached && file?.findChild("go.mod")?.let { it.isValid && !it.isDirectory } != true)
+                throw ConfigurationException("An attached module no longer contains go.mod.")
             for (url in root.excludes - old?.excludes.orEmpty()) {
                 val child = VirtualFileManager.getInstance().findFileByUrl(url)
                 if (file == null || child == null || !child.isValid || !child.isDirectory || !VfsUtilCore.isAncestor(file, child, true))

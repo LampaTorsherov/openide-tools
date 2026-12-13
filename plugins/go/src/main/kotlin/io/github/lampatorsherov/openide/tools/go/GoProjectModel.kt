@@ -16,7 +16,6 @@ import com.intellij.openapi.project.ex.ProjectManagerEx
 import com.intellij.openapi.projectRoots.*
 import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.openapi.roots.ModifiableRootModel
-import com.intellij.openapi.roots.OrderRootType
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.LocalFileSystem
@@ -150,7 +149,6 @@ private fun selectGoSdk(project: Project, root: Path, preparedVersion: String? =
     val table = ProjectJdkTable.getInstance(project)
     val existingSdk = registeredGoSdk(project, root)
     if (existingSdk != null) {
-        clearConfiguredSdkRoots(existingSdk)
         return existingSdk
     }
     val name = preparedVersion?.let { "Go $it" } ?: type.suggestSdkName(null, home)
@@ -166,14 +164,6 @@ private fun selectGoSdk(project: Project, root: Path, preparedVersion: String? =
 
 /** URL-based roots avoid synchronous VFS refresh while holding the write lock. */
 internal fun goRootUrl(path: Path): String = VirtualFileManager.constructUrl("file", path.toString().replace(java.io.File.separatorChar, '/'))
-/** Configured SDK is an identity/launcher, not the effective standard library of every context. */
-private fun clearConfiguredSdkRoots(sdk: Sdk) {
-    if (listOf(OrderRootType.CLASSES, OrderRootType.SOURCES).none { sdk.rootProvider.getUrls(it).isNotEmpty() }) return
-    val mod = sdk.sdkModificator
-    mod.removeAllRoots()
-    mod.commitChanges()
-}
-
 /** Only our dedicated modules are eligible. No conversion of existing JVM or mixed projects. */
 internal fun isDedicatedGoProject(project: Project): Boolean = ReadAction.computeBlocking<Boolean, RuntimeException> {
     if (project.isDisposed || project.isDefault) return@computeBlocking false
@@ -187,7 +177,6 @@ internal fun attachGoSdk(project: Project, home: Path) {
     val sdk = registeredGoSdk(project, home)
     // Auto-detected launcher and effective GOROOT are independent of registration.
     // External Libraries still publishes their sources through the synchronizer.
-    if (sdk != null) clearConfiguredSdkRoots(sdk)
     val projectRoots = ProjectRootManager.getInstance(project)
     if (projectRoots.projectSdk != sdk) projectRoots.projectSdk = sdk
     for (module in ModuleManager.getInstance(project).modules) {

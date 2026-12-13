@@ -4,6 +4,8 @@ package io.github.lampatorsherov.openide.tools.go
 object GoProductChecks {
     @JvmStatic fun main(args: Array<String>) {
         GoIndentChecks.main(emptyArray())
+        GoAuditPureChecks.main(emptyArray())
+        GoAuditRegressionChecks.main(emptyArray())
         GoDecorationChecks.main(emptyArray())
         GoSdkHomeChecks.main(emptyArray())
         GoFoundationChecks.main(emptyArray())
