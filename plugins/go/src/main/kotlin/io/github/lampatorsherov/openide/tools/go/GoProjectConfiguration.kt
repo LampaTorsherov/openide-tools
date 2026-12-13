@@ -161,6 +161,18 @@ internal fun <T> goCommitObservation(before: T, requested: T, actual: T): String
     requested -> "requested"
     else -> "other"
 }
+
+internal fun <M, R> goCanRetryRoots(owners: Set<M>, before: Set<R>, requested: Set<R>, actual: Set<R>,
+                                   owner: (R) -> M): Boolean {
+    val old = before.groupBy(owner)
+    val next = requested.groupBy(owner)
+    val now = actual.groupBy(owner)
+    return owners.all { module ->
+        val observed = now[module].orEmpty().toSet()
+        observed == old[module].orEmpty().toSet() || observed == next[module].orEmpty().toSet()
+    }
+}
+
 internal fun goProjectCommitObservation(before: GoProjectCoreDraft, requested: GoProjectCoreDraft, actual: GoProjectCoreDraft): String = listOf(
     "SDK" to goCommitObservation(before.selection, requested.selection, actual.selection),
     "Delve" to goCommitObservation(before.delveSelection, requested.delveSelection, actual.delveSelection),

@@ -2,6 +2,7 @@ package io.github.lampatorsherov.openide.tools.go
 
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
@@ -138,35 +139,54 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
         val expected = baseline.toList()
         val removals = removed().map { requireNotNull(it.sdk) }
         val additions = mutableListOf<Sdk>()
-        val backups = linkedMapOf<Sdk, Sdk>()
+        val backups = java.util.IdentityHashMap<Sdk, Sdk>()
+        val detached = GoStagedOwnership<Sdk>()
+        fun track(sdk: Sdk): Sdk {
+            val markDisposed = detached.track(sdk)
+            if (sdk is Disposable) Disposer.register(sdk, Disposable { markDisposed() })
+            return sdk
+        }
         try {
             WriteAction.run<RuntimeException> {
                 require(current() == expected && removed().none { referenced(it, draftSelection) })
-                removals.forEach { backups[it] = it.clone() }
+                for (original in removals) {
+                    val copy = original.clone()
+                    check(copy !== original)
+                    backups[original] = track(copy)
+                }
                 val reserved = table.allJdks.mapTo(mutableSetOf()) { it.name }
                 for (entry in draft().filter { it.sdk == null }) {
                     val name = generateSequence(1) { it + 1 }.map { if (it == 1) entry.name else "${entry.name} ($it)" }.first(reserved::add)
-                    val sdk = table.createSdk(name, SdkType.findInstance(GoSdkType::class.java))
+                    val sdk = track(table.createSdk(name, SdkType.findInstance(GoSdkType::class.java)))
                     additions.add(sdk)
                     sdk.sdkModificator.apply { homePath = entry.home; versionString = entry.version; commitChanges() }
                 }
             }
         } catch (_: Exception) {
-            (additions + backups.values).forEach(::disposeDetached)
+            detached.close(::disposeDetached)
             throw ConfigurationException("Cannot stage Go SDK registrations. No registry changes were requested.")
         }
-        return Staged(additions, removals, backups) {
+        return Staged(additions, removals, backups, detached) {
             current() == expected && removed().none { referenced(it, draftSelection) } && additions.none { table.findJdk(it.name) != null }
         }
     }
     private fun disposeDetached(sdk: Sdk) {
-        if (sdk is Disposable && !Disposer.isDisposed(sdk)) runCatching { Disposer.dispose(sdk) }
+        if (sdk !is Disposable) return
+        try {
+            Disposer.dispose(sdk)
+        } catch (e: Exception) {
+            Logger.getInstance("openide.go.sdk").warn("Detached SDK cleanup failed (${e.javaClass.simpleName})")
+        }
     }
     internal inner class Staged(private val additions: List<Sdk>, private val removals: List<Sdk>,
-                                private val backups: Map<Sdk, Sdk>, private val unchanged: () -> Boolean) {
+                                private val backups: Map<Sdk, Sdk>, private val detached: GoStagedOwnership<Sdk>,
+                                private val unchanged: () -> Boolean) {
         private val attemptedAdds = mutableListOf<Sdk>()
         private val attemptedRemovals = mutableListOf<Sdk>()
-        private val attemptedRestores = mutableListOf<Sdk>()
+        private fun publish(sdk: Sdk) {
+            val name = sdk.name
+            detached.submit(sdk, { contains(sdk) || table.findJdk(name) != null }) { table.addJdk(sdk) }
+        }
         private fun contains(sdk: Sdk) = table.allJdks.any { it === sdk }
         private fun registration(sdk: Sdk): String = when {
             contains(sdk) -> "registered"
@@ -180,24 +200,16 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
                 attemptedAdds.asReversed().forEach { if (contains(it)) runCatching { table.removeJdk(it) } }
                 attemptedRemovals.forEach { if (!contains(it) && table.findJdk(it.name) == null) {
                     val backup = backups.getValue(it)
-                    attemptedRestores.add(backup)
-                    runCatching { table.addJdk(backup) }
+                    runCatching { publish(backup) }
                 } }
             }
         }
-        fun dispose() {
-            // Dispose unsubmitted objects and failed/rolled-back submissions only
-            // when no native registration can still own them. A different
-            // wrapper of the same name may own the underlying native SDK.
-            (additions + backups.values).filterNot { sdk ->
-                contains(sdk) || ((sdk in attemptedAdds || sdk in attemptedRestores) && table.findJdk(sdk.name) != null)
-            }.forEach(::disposeDetached)
-        }
+        fun dispose() = detached.close(::disposeDetached)
         fun commit() {
             try {
                 WriteAction.run<RuntimeException> {
                     require(unchanged()) { "SDK registry changed" }
-                    additions.forEach { attemptedAdds.add(it); table.addJdk(it) }
+                    additions.forEach { attemptedAdds.add(it); publish(it) }
                     removals.forEach { attemptedRemovals.add(it); table.removeJdk(it) }
                 }
             } catch (_: Exception) {

@@ -1,0 +1,86 @@
+"""Check actual compiler output and packaged plugin descriptors, without starting an IDE."""
+import argparse
+from collections import Counter
+import io
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[2]
+PLUGIN_IDS = {'go': 'io.github.lampatorsherov.go.tools', 'remote': 'io.github.lampatorsherov.openide.tools.remote'}
+TASKS = {
+    'plugins': ('go-tools:compileKotlin', 'go-tools:compileProductChecksKotlin', 'go-tools:goProductChecks',
+                'remote-tools:compileKotlin', 'go-tools:buildPlugin', 'remote-tools:buildPlugin'),
+    'host': ('compileKotlin', 'run', 'cliGoFoundationChecks', 'cliGoNewProjectChecks', 'cliGoWorkspaceChecks'),
+}
+# Accepted only on IC-263.7307.200.5. Keep warnings visible. See docs/API_AUDIT.md.
+BOUNDARIES = {
+    ('GoLifecycleCoordinator.kt', 'visibility'): 2,
+    ('GoNewProjectWizard.kt', 'visibility'): 1,
+}
+
+
+def check_log(kind, content):
+    lines = [line.strip() for line in content.splitlines()]
+    if not any(line.startswith('BUILD SUCCESSFUL') for line in lines) or any('BUILD FAILED' in s for s in lines):
+        raise ValueError('Missing successful Gradle result')
+    for task in TASKS[kind]:
+        token = '> Task :' + task
+        if token not in lines or any(s.startswith(token + ' ') for s in lines):
+            raise ValueError('Missing, failed or skipped Gradle task: ' + task)
+    if kind == 'host' and 'Go Delve native executable fixtures PASS (not real dlv)' not in lines:
+        raise ValueError('Native Delve fixture did not run')
+    observed = Counter()
+    for number, line in enumerate(lines, 1):
+        if not line.startswith('w:'):
+            continue
+        match = re.search(r'/plugins/go/src/main/kotlin/io/github/lampatorsherov/openide/tools/go/'
+                          r'([^/]+\.kt):\d+:\d+ (.*)', line.replace(chr(92), '/'))
+        if kind != 'plugins' or not match:
+            raise ValueError(f'Unexpected Kotlin warning on line {number}')
+        name, message = match.groups()
+        if message.startswith("Suppression of error 'INVISIBLE_REFERENCE'"):
+            category = 'visibility'
+        else:
+            raise ValueError(f'Unexpected Kotlin warning in {name} on line {number}')
+        observed[name, category] += 1
+        if observed[name, category] > BOUNDARIES.get((name, category), 0):
+            raise ValueError(f'New {category} warning in {name} on line {number}')
+    return observed
+
+
+def check_plugin(folder, expected):
+    archives = list(folder.glob('*.zip'))
+    if len(archives) != 1:
+        raise ValueError(f'Expected one distribution in {folder}, got {len(archives)}')
+    descriptors = []
+    classes = set()
+    with zipfile.ZipFile(archives[0]) as package:
+        if package.testzip() is not None:
+            raise ValueError('Corrupt distribution for ' + expected)
+        for entry in package.namelist():
+            if not re.fullmatch(r'[^/]+/lib/[^/]+\.jar', entry):
+                continue
+            with zipfile.ZipFile(io.BytesIO(package.read(entry))) as jar:
+                classes.update(n for n in jar.namelist() if n.endswith('.class'))
+                if 'META-INF/plugin.xml' in jar.namelist():
+                    descriptors.append(ET.fromstring(jar.read('META-INF/plugin.xml')))
+    if len(descriptors) != 1 or descriptors[0].findtext('id') != expected:
+        raise ValueError('Missing, duplicate or wrong plugin descriptor: ' + expected)
+    actions = [item.get('class') for item in descriptors[0].iter('action') if item.get('class')]
+    if not actions or any(name.replace('.', '/') + '.class' not in classes for name in actions):
+        raise ValueError('Missing action implementation: ' + expected)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('kind', choices=TASKS)
+    parser.add_argument('log', type=Path)
+    args = parser.parse_args()
+    warnings = check_log(args.kind, args.log.read_text(encoding='utf-8-sig', errors='replace'))
+    print('Kotlin warnings at pinned API boundaries:', sum(warnings.values()))
+    if args.kind == 'plugins':
+        for module, plugin_id in PLUGIN_IDS.items():
+            check_plugin(ROOT / 'plugins' / module / 'build' / 'distributions', plugin_id)
+            print('Checked distribution:', plugin_id)

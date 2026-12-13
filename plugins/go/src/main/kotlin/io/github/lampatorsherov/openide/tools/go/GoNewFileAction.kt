@@ -8,6 +8,8 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.LangDataKeys
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
+import com.intellij.ide.projectView.ProjectView
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.DumbAwareAction
@@ -98,14 +100,13 @@ open class GoNewFileAction(private val test: Boolean = false) : DumbAwareAction(
                                 emptyMap<String, String>(), mapOf("GO_PACKAGE" to if (templateName == APPLICATION_TEMPLATE) "main" else pkg))
                         }
                     }) { created ->
-                    // The native creator may invoke its callback before leaving the write command.
-                    // Select/open only on the next EDT turn, after write access is released.
-                    com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
-                        if (!project.isDisposed && created.isValid) {
-                            created.containingFile?.virtualFile?.takeIf { it.isValid }?.let {
-                                com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).openFile(it, true)
-                            }
-                            view.selectElement(created)
+                    // Capture only the VFS identity. The callback can still be inside a write command.
+                    val file = created.takeIf { it.isValid }?.containingFile?.virtualFile
+                    if (file != null) com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
+                        if (!project.isDisposed && file.isValid) {
+                            // Tree selection must not open another editor or claim keyboard focus.
+                            ProjectView.getInstance(project).select(null, file, false)
+                            OpenFileDescriptor(project, file).navigate(true)
                         }
                     }
                 }

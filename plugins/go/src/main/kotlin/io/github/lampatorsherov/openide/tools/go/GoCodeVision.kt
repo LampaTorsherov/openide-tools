@@ -2,6 +2,7 @@ package io.github.lampatorsherov.openide.tools.go
 
 import com.intellij.codeInsight.codeVision.CodeVisionAnchorKind
 import com.intellij.codeInsight.codeVision.CodeVisionEntry
+import com.intellij.codeInsight.codeVision.CodeVisionState
 import com.intellij.codeInsight.codeVision.CodeVisionProvider
 import com.intellij.codeInsight.codeVision.CodeVisionRelativeOrdering
 import com.intellij.codeInsight.codeVision.settings.CodeVisionGroupSettingProvider
@@ -37,8 +38,8 @@ open class GoCodeVision(private val implementations: Boolean = false) : CodeVisi
     override val relativeOrderings: List<CodeVisionRelativeOrdering> = emptyList()
     override val defaultAnchor = CodeVisionAnchorKind.Top
     override fun precomputeOnUiThread(editor: Editor): View = capture(editor)
-    override fun computeForEditor(editor: Editor, uiData: View): List<Pair<TextRange, CodeVisionEntry>> =
-        GoEditorDecorations.entries(editor, uiData, kind)
+    override fun computeCodeVision(editor: Editor, uiData: View): CodeVisionState =
+        CodeVisionState.Ready(GoEditorDecorations.entries(editor, uiData, kind))
     companion object {
         internal fun capture(editor: Editor): View {
             val area = editor.scrollingModel.visibleArea

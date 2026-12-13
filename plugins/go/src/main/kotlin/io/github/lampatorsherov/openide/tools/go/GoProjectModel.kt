@@ -46,7 +46,8 @@ class GoSdkType : SdkType(GO_SDK) {
         val p = requireNotNull(goAbsoluteHostPath(path))
         Files.isDirectory(p.resolve("src")) && goUsableExecutable(p.resolve("bin/go${GoHost.current().executableSuffix}"))
     }.getOrDefault(false)
-    override fun suggestHomePath(): String? = null // Detection belongs to the explicit, cancellable Go SDK chooser.
+    // Only the explicit, cancellable chooser should discover installations.
+    override fun suggestHomePaths(project: Project?): Collection<String> = emptyList()
     override fun getVersionString(sdkHome: String): String? = runCatching {
         val file = Path.of(sdkHome).resolve("VERSION")
         if (Files.size(file) > 4096) null else Files.readAllLines(file).firstOrNull()
@@ -276,7 +277,7 @@ class GoSdkStartupActivity : ProjectActivity {
 }
 
 /** Only imports fresh roots. Existing .idea projects are never silently rewritten. */
-@Suppress("UnstableApiUsage", "INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+@Suppress("UnstableApiUsage")
 class GoProjectOpenProcessor : ProjectOpenProcessor() {
     override val name: String get() = "Go"
     override fun canOpenProject(file: VirtualFile): Boolean = root(file)?.let { dir ->
@@ -288,41 +289,43 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
     override val isStrongProjectInfoHolder: Boolean get() = true
     override fun lookForProjectsInDirectory() = false
     override fun isProjectFile(file: VirtualFile) = !file.isDirectory && file.name in setOf("go.mod", "go.work") && canOpenProject(file)
-    override suspend fun openProjectAsync(virtualFile: VirtualFile, projectToClose: Project?, forceOpenInNewFrame: Boolean): Project? {
-        return openGoProject(virtualFile, OpenProjectTask(forceOpenInNewFrame = forceOpenInNewFrame, projectToClose = projectToClose,
-            isNewProject = true, useDefaultProjectAsTemplate = false))
-    }
-    private suspend fun openGoProject(virtualFile: VirtualFile, original: OpenProjectTask): Project? {
+    override suspend fun openProjectAsync(virtualFile: VirtualFile, projectOpenOptions: ProjectOpenOptions): Project? {
         val dir = root(virtualFile) ?: return null
         if (!canOpenProject(dir)) return null
         val path = dir.toNioPath()
         // Open/import is structural only. Startup reconciles local tools after
         // the platform trust decision; invalid SDK settings cannot block opening.
-        val options = original.copy(isNewProject = true, useDefaultProjectAsTemplate = false, projectRootDir = path,
-            runConfigurators = false, createModule = false,
-            beforeOpenTasks = original.beforeOpenTasks + listOf<suspend (Project) -> Boolean>({ project: Project ->
-                withContext(Dispatchers.EDT) {
-                    WriteAction.run<RuntimeException> {
-                        val modules = ModuleManager.getInstance(project).getModifiableModel()
-                        var modulesCommitted = false
+        val options = importOptions(projectOpenOptions, path) { project ->
+            withContext(Dispatchers.EDT) {
+                WriteAction.run<RuntimeException> {
+                    val modules = ModuleManager.getInstance(project).getModifiableModel()
+                    var modulesCommitted = false
+                    try {
+                        val module = modules.newModule(path.resolve(".idea/go-tools.iml").toString(), GO_MODULE)
+                        modules.commit(); modulesCommitted = true
+                        val model = ModuleRootManager.getInstance(module).modifiableModel
+                        var rootCommitted = false
                         try {
-                            val module = modules.newModule(path.resolve(".idea/go-tools.iml").toString(), GO_MODULE)
-                            modules.commit(); modulesCommitted = true
-                            val model = ModuleRootManager.getInstance(module).modifiableModel
-                            var rootCommitted = false
-                            try {
-                                model.addContentEntry(dir)
-                                model.inheritSdk()
-                                model.commit(); rootCommitted = true
-                            } finally { if (!rootCommitted) model.dispose() }
-                        } finally { if (!modulesCommitted) modules.dispose() }
-                    }
+                            model.addContentEntry(dir)
+                            model.inheritSdk()
+                            model.commit(); rootCommitted = true
+                        } finally { if (!rootCommitted) model.dispose() }
+                    } finally { if (!modulesCommitted) modules.dispose() }
                 }
-                true
-            }))
+            }
+            true
+        }
         return ProjectManagerEx.getInstanceEx().openProjectAsync(path, options)
     }
-    override suspend fun openProjectAsync(virtualFile: VirtualFile, projectOpenOptions: ProjectOpenOptions): Project? {
-        return openGoProject(virtualFile, projectOpenOptions.toOpenProjectTask())
-    }
+
+    // Seed the builder with the platform task, including window choice, callbacks and all pre-open checks.
+    private fun importOptions(input: ProjectOpenOptions, path: Path, create: suspend (Project) -> Boolean): OpenProjectTask =
+        OpenProjectTask(input.toOpenProjectTask()) {
+            isNewProject = true
+            useDefaultProjectAsTemplate = false
+            projectRootDir = path
+            runConfigurators = false
+            createModule = false
+            beforeOpenTasks = beforeOpenTasks + create
+        }
 }

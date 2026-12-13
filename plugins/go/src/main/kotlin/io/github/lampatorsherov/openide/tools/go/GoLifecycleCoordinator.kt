@@ -45,6 +45,8 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
     private var confirmedDescriptor: GoLspDescriptor? = null
     private var confirmedIntent: GoLspIntent? = null
     private var requestStamp: Long? = null
+    private var adapterUnavailable = false
+    private var adapterNotice: Notification? = null
     private var demandSerial = 0L
     private var lastProblem: GoLspProblem? = null
     private var currentNotice: Notification? = null
@@ -55,7 +57,12 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
         // Observe actual native registration/removal; the pinned 263 adapter below
         // also observes completion of the submission Job (including a drop).
         // Neither signal is inferred from a delay or server process id.
-        subscribeNativeAcknowledgements()
+        try {
+            subscribeNativeAcknowledgements()
+        } catch (_: LinkageError) {
+            adapterUnavailable = true
+            log.warn("Native Go LSP registration listener unavailable")
+        }
         app.messageBus.connect(this).subscribe(TrustedProjectsListener.TOPIC, object : TrustedProjectsListener {
             override fun onProjectTrusted(project: Project) {
                 if (project === this@GoLifecycleCoordinator.project) request(GoLifecycleReason.TRUST)
@@ -105,7 +112,7 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
         if (!app.isDispatchThread) { app.invokeLater { request(source) }; return }
         generation++
         if (source != GoLifecycleReason.NATIVE_ACK && source != GoLifecycleReason.CHANGED_DURING_START && source != GoLifecycleReason.OWNED_STOP_COMPLETED) {
-            requestStamp = nativeStamp()
+            requestStamp = if (adapterUnavailable) null else nativeStamp()
             demandSerial++
         }
         reason = source
@@ -247,7 +254,7 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
             project.getService(GoVisionRevision::class.java).changed(discardTargets = true)
             state.stopSubmitted(action == GoLifecycleState.Action.REPLACE)
             manager.stopClients(provider)
-            requestStamp = nativeStamp() // after our own stop, before asynchronous removal
+            requestStamp = if (adapterUnavailable) null else nativeStamp() // after our own stop, before asynchronous removal
             // stop may complete synchronously, or via clientRemoved. Never submit
             // a replacement while the old native descriptor is still registered.
             if (state.stopCompleted(manager.getClients(provider).isEmpty()) && action == GoLifecycleState.Action.REPLACE)
@@ -269,7 +276,23 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
         return impl.ensureStarted(provider, next, requireNotNull(stamp) { "Native start stamp unavailable" })
     }
 
+    // An incompatible manager cannot provide a stop fence or a completion receipt.
+    // Avoid retrying it on every editor event. Never fall back to an untracked start.
+    private fun unavailableAdapter() {
+        adapterUnavailable = true
+        if (adapterNotice != null || !eligible()) return
+        val notice = NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
+            .createNotification("Cannot start gopls. The installed IDE lacks the LSP lifecycle API required by Go Tools. " +
+                "Use a plugin build compatible with this IDE.", NotificationType.WARNING)
+        adapterNotice = notice
+        notice.notify(project)
+    }
+
     private fun submit(next: GoLspDescriptor, stamp: Long?) {
+        if (stamp == null || adapterUnavailable) {
+            unavailableAdapter()
+            return
+        }
         val ticket = state.submitted(next.intent)
         val requestedAt = demandSerial
         val job = try { nativeStart(next, stamp) } catch (e: Exception) {
@@ -277,6 +300,7 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
             null
         } catch (e: LinkageError) {
             log.warn("Go native LSP adapter linkage unavailable (${e.javaClass.simpleName})")
+            adapterUnavailable = true
             null
         }
         startJob = job
@@ -289,14 +313,21 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
                 // is not retried just because its Job completed.
                 val changed = state.desired != next.intent
                 val actual = manager.getClients(provider).mapNotNull { (it.descriptor as? GoLspDescriptor)?.intent }
-                if (actual.isEmpty() && !changed && eligible()) log.warn("Go native LSP request completed without a registered client")
+                if (adapterUnavailable) unavailableAdapter()
+                else if (actual.isEmpty() && !changed && eligible()) log.warn("Go native LSP request completed without a registered client")
                 request(if (changed || demandSerial != requestedAt) GoLifecycleReason.CHANGED_DURING_START else GoLifecycleReason.NATIVE_ACK)
             }
         }
         if (job == null) finished() else job.invokeOnCompletion { finished() }
     }
 
-    override fun dispose() { closed = true; startJob?.cancel(); expireNotice() }
+    override fun dispose() {
+        closed = true
+        startJob?.cancel()
+        expireNotice()
+        adapterNotice?.expire()
+        adapterNotice = null
+    }
 }
 
 /** Both native demand sources feed the same coordinator, never a second owner. */

@@ -7,7 +7,8 @@ import subprocess
 import sys
 import zipfile
 
-root, dest = map(pathlib.Path, sys.argv[1:])
+ci = sys.argv[3:] == ['--ci']
+root, dest = map(pathlib.Path, sys.argv[1:3])
 dest.mkdir(parents=True, exist_ok=True)
 info = json.loads((root / 'product-info.json').read_text(encoding='utf-8-sig'))
 if info.get('buildNumber') != '263.7307.200.5' or info.get('productCode') != 'IC':
@@ -19,6 +20,16 @@ markers = re.compile(r'ExistingJdkConfigurationActivity|SetupJavaProjectFromSour
 manifest = []
 errors = []
 startup = re.compile(r'(?:SetupJavaProjectFromSourcesActivity|ExistingJdkConfigurationActivity|SdkPreIndexingRequiredForSmartModeActivity|JdkAuto|JdkAutoHintService|PlatformProjectOpenProcessor|EmptyModuleType|EelMachineResolver|EelEnvironmentInitializer|TcpEelEnvironmentInitializer|IjentDeployer|IjentSessionProvider|IjentConnectionStrategy)$')
+if ci:
+    # Only for a failed build or a requested API review, never a product dependency.
+    selected = re.compile(
+        r'(?:^|/)(?:BeforeRunTask|BeforeRunTaskProvider|LaunchBrowserBeforeRunTask|RunManagerImpl|'
+        r'RunConfigurationBeforeRunProvider|RunnerAndConfigurationSettingsImpl|CodeVisionState(?:\$Ready)?|'
+        r'CodeVisionProvider|FileEditorManager|FileChooserDescriptor(?:Factory)?|ConfigurationException|'
+        r'Disposer|SdkType|ProjectJdkTableImpl|ProjectOpenProcessor(?:\$ProjectOpenOptions)?|'
+        r'OpenProjectTask(?:Kt|Builder|\$Builder)?|ProjectUtilKt|UIWizardUtil(?:Kt)?|ModuleBuilder|'
+        r'LspClientManager(?:Impl|Listener)?|Lsp4jServerWrapperCreator|ActionManager(?:Impl)?)\.class$')
+    startup = re.compile(r'.')
 with (dest / 'registrations.txt').open('w', encoding='utf-8') as regs, (dest / 'signatures.txt').open('w', encoding='utf-8') as sig, (dest / 'lifecycle-bytecode.txt').open('w', encoding='utf-8') as life:
     for jar in sorted(root.rglob('*.jar')):
         rel = jar.relative_to(root).as_posix()
@@ -38,9 +49,10 @@ with (dest / 'registrations.txt').open('w', encoding='utf-8') as regs, (dest / '
                     focused = [n for n in names_java if startup.search(n)]
                     if focused:
                         life.write(f'\n=== {rel} ===\n'); life.flush()
-                        proc = subprocess.run(['javap', '-p', '-c', '-classpath', str(jar), *focused], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
+                        proc = subprocess.run(['javap', '-p', '-c', *(['-v'] if ci else []), '-classpath', str(jar), *focused], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
                         life.write(proc.stdout)
                         if proc.returncode: errors.append(f'{rel}: lifecycle javap {proc.returncode}')
+                if ci: continue
                 for name in names:
                     if not name.endswith('.xml') or ('META-INF/' not in name and not name.startswith('intellij.')): continue
                     if z.getinfo(name).file_size > 4_000_000: continue
@@ -58,3 +70,5 @@ with (dest / 'registrations.txt').open('w', encoding='utf-8') as regs, (dest / '
             errors.append(f'{rel}: {type(e).__name__}')
 (dest / 'manifest.json').write_text(json.dumps({'build':info['buildNumber'], 'classes':manifest, 'errors':errors},indent=2),encoding='utf-8')
 print(f'Audited {len(manifest)} classes; {len(errors)} scan errors. Presence is not support/runtime proof.')
+if ci and (errors or not manifest):
+    raise SystemExit('Incomplete targeted SDK audit')

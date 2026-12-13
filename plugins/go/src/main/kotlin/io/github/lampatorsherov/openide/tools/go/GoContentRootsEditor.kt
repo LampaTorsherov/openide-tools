@@ -57,6 +57,22 @@ internal class GoContentRootsEditor(private val project: Project) : JPanel(Borde
         }, BorderLayout.SOUTH)
     }
     fun reset() { baselineOwners = owners().toSet(); baseline = current(); draft.clear(); draft.addAll(baseline); render() }
+    /** Advance the baseline without replaying a change over concurrent/native edits.
+     * Retain the requested roots only when each owner is exactly old or exactly requested. */
+    fun reloadAfterFailure(): String {
+        val priorOwners = baselineOwners
+        val before = baseline
+        val requested = draft.toSet()
+        reset()
+        if (priorOwners != baselineOwners || !goCanRetryRoots(baselineOwners, before, requested, baseline) { it.owner }) {
+            return "Root models changed independently. Actual roots reloaded. Review changes before applying again."
+        }
+        if (requested == baseline) return "All requested roots are present."
+        draft.clear()
+        draft.addAll(requested)
+        render()
+        return "Uncommitted root changes remain in the draft. Review them before retrying or reset the draft."
+    }
     fun isModified() = draft != baseline
     private fun render() {
         rows.clear()
@@ -114,8 +130,10 @@ internal class GoContentRootsEditor(private val project: Project) : JPanel(Borde
             }
         }
     }
-    /** Stage all affected native models before committing any. No fake rollback
-     * of a removed native root's metadata after a partial commit. */
+    internal class CommitFailure(val committed: Int, val total: Int, val observed: String, cause: Exception) :
+        RuntimeException("Content-root commit failed", cause)
+
+    /** Stage all affected native models before committing any. */
     internal class Staged(private val models: Map<Module, ModifiableRootModel>, private val preflight: () -> Unit, private val observation: () -> String = { "no root changes" }) {
         private val committed = mutableSetOf<Module>()
         fun commit() {
@@ -124,9 +142,8 @@ internal class GoContentRootsEditor(private val project: Project) : JPanel(Borde
                     preflight()
                     for ((module, model) in models) { model.commit(); committed.add(module) }
                 }
-            } catch (_: Exception) {
-                throw ConfigurationException("Native content-root commit failed. Models committed: ${committed.size}/${models.size}. " +
-                    "Observed: ${observation()}. Reload actual roots. No source files were deleted.")
+            } catch (e: Exception) {
+                throw CommitFailure(committed.size, models.size, runCatching { observation() }.getOrDefault("unavailable"), e)
             } finally { dispose() }
         }
         fun dispose() {

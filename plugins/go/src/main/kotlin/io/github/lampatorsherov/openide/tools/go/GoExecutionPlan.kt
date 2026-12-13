@@ -9,6 +9,13 @@ internal enum class GoTestMode { TEST, BENCHMARK, FUZZ }
 internal enum class GoExecutionKind { BUILD, TEST, TOOL }
 internal data class GoRunTarget(val cwd: Path, val arguments: List<String>)
 
+/** A missing or ambiguous tool must never implicitly select the first remaining command. */
+internal fun goBeforeRunSelection(ids: List<String>, saved: String): Int {
+    if (saved.isBlank()) return -1
+    val index = ids.indexOf(saved)
+    return if (index >= 0 && ids.lastIndexOf(saved) == index) index else -1
+}
+
 /** No package identity guessed from a directory name. A cwd is explicit, an observed
  * unique module, or an exact project-root manifest. Go still resolves the target. */
 internal fun goRunDirectory(base: Path, explicit: String, members: Collection<Path>): Path {

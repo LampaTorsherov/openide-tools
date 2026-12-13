@@ -3,6 +3,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      diagnostics:
+        description: Audit SDK APIs and run Plugin Verifier against this OpenIDE
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -11,6 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        go: ['1.23.2', '1.27.5']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -24,15 +30,32 @@ jobs:
           gradle-version: '9.7.0'
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.23.2'
+          go-version: ${{ matrix.go }}
           cache: false
       - name: Run independent Go host checks
         shell: bash
         run: |
+          set -euo pipefail
           java -version
           go version
-          export GO_CHECK_EXECUTABLE="$(python -c 'import shutil; print(shutil.which("go"))')"
-          gradle --no-daemon -p tools/go-checks check
+          test "$(go env GOVERSION)" = 'go${{ matrix.go }}'
+          GO_CHECK_EXECUTABLE="$(python -c 'import shutil; print(shutil.which("go") or "")')"
+          test -n "$GO_CHECK_EXECUTABLE"
+          GO_CHECK_DELVE_FIXTURE="$(python -c 'import os, pathlib; print(pathlib.Path(os.environ["RUNNER_TEMP"]) / "Go Delve fixture.exe")')"
+          export GO_CHECK_EXECUTABLE GO_CHECK_DELVE_FIXTURE
+          go build -o "$GO_CHECK_DELVE_FIXTURE" tools/go-checks/delve_fixture.go
+          gradle --no-daemon --no-build-cache --rerun-tasks --console=plain --warning-mode=all -p tools/go-checks check 2>&1 | tee host-gradle.log
+          python tools/ci/check_build.py host host-gradle.log
+      - name: Retain host diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: host-reports-${{ matrix.os }}-go${{ matrix.go }}
+          path: |
+            tools/go-checks/build/reports/problems/
+            host-gradle.log
+          retention-days: 7
+          if-no-files-found: ignore
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -45,11 +68,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '9.7.0'
+      - name: Test build checks and SDK acquisition
+        run: python3 -B -m unittest discover -s tools/ci -v
       - name: Acquire exact OpenIDE SDK
+        id: sdk
+        timeout-minutes: 15
         shell: bash
         run: bash tools/fetch-sdk.sh
       - name: Build and check both plugins
-        run: gradle --no-daemon :go-tools:check :remote-tools:check :go-tools:buildPlugin :remote-tools:buildPlugin
+        id: compile
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --no-build-cache --rerun-tasks --console=plain --warning-mode=all :go-tools:check :remote-tools:check :go-tools:buildPlugin :remote-tools:buildPlugin 2>&1 | tee build-gradle.log
+          python3 tools/ci/check_build.py plugins build-gradle.log
       - uses: actions/upload-artifact@v6
         with:
           name: go-tools
@@ -60,3 +92,28 @@ jobs:
           name: remote-tools
           path: plugins/remote/build/distributions/*.zip
           if-no-files-found: error
+      - name: Check Before Launch serialization with the target SDK
+        if: inputs.diagnostics
+        run: |
+          java -Djava.awt.headless=true -Didea.home.path="$OPENIDE_HOME" \
+            -cp "plugins/go/build/classes/kotlin/main:$OPENIDE_HOME/lib/*:$OPENIDE_HOME/lib/modules/*" \
+            tools/ci/BeforeLaunchSmoke.java
+      - name: Verify both plugins against the downloaded SDK
+        if: ${{ !cancelled() && inputs.diagnostics && steps.compile.outcome == 'success' }}
+        run: gradle --no-daemon --continue --console=plain --warning-mode=all :go-tools:verifyPlugin :remote-tools:verifyPlugin
+      - name: Capture focused platform contracts
+        if: ${{ !cancelled() && steps.sdk.outcome == 'success' && (failure() || inputs.diagnostics) }}
+        timeout-minutes: 4
+        run: python3 tools/audit-sdk.py "$OPENIDE_HOME" build/ci-api --ci
+      - name: Retain Gradle, verifier and API diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: plugin-build-reports
+          path: |
+            build-gradle.log
+            build/ci-api/
+            build/reports/problems/
+            plugins/*/build/reports/
+          retention-days: 7
+          if-no-files-found: ignore

@@ -29,6 +29,7 @@ dependencies {
 kotlin { jvmToolchain(25) }
 
 intellijPlatform {
+    pluginVerification { ides { local(sdk) } }
     pluginConfiguration {
         ideaVersion {
             sinceBuild = "263.7307.200.5"

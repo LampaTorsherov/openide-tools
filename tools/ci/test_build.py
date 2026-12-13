@@ -1,0 +1,129 @@
+"""Small deterministic CI regressions. No external tools, IDE downloads or network."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+import unittest
+import zipfile
+
+from check_build import ROOT, TASKS, check_log, check_plugin
+
+
+class BuildTests(unittest.TestCase):
+    @staticmethod
+    def output(kind='plugins'):
+        return ''.join(f'> Task :{task}\n' for task in TASKS[kind]) + 'BUILD SUCCESSFUL in 1s\n'
+
+    prefix = 'w: file:///work/plugins/go/src/main/kotlin/io/github/lampatorsherov/openide/tools/go/'
+    visibility = prefix + "GoLifecycleCoordinator.kt:20:30 Suppression of error 'INVISIBLE_REFERENCE' is unsafe\n"
+
+    def test_allowed_sites(self):
+        wizard = self.visibility.replace('GoLifecycleCoordinator.kt', 'GoNewProjectWizard.kt')
+        self.assertEqual(sum(check_log('plugins', self.output() + self.visibility * 2 + wizard).values()), 3)
+        self.assertFalse(check_log('plugins', self.output()))
+
+    def test_unexpected_warnings(self):
+        for line in (self.visibility * 3, self.visibility.replace('Coordinator', 'Other'),
+                     self.prefix + 'GoProjectModel.kt:1:2 other deprecated call', 'w: unmapped'):
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                check_log('plugins', self.output() + line)
+
+    def test_incomplete(self):
+        for suffix in (' FROM-CACHE', ' UP-TO-DATE', ' SKIPPED', ' FAILED', ' NO-SOURCE'):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                check_log('plugins', self.output().replace(':go-tools:compileKotlin', ':go-tools:compileKotlin' + suffix))
+        with self.assertRaises(ValueError):
+            check_log('plugins', self.output().replace('BUILD SUCCESSFUL', 'BUILD FAILED'))
+
+    def test_host_requires_native_fixture(self):
+        with self.assertRaises(ValueError):
+            check_log('host', self.output('host'))
+        success = self.output('host') + 'Go Delve native executable fixtures PASS (not real dlv)\n'
+        self.assertFalse(check_log('host', success))
+        with self.assertRaises(ValueError):
+            check_log('host', success + self.visibility)
+
+    def test_plugin_archive(self):
+        with tempfile.TemporaryDirectory() as out:
+            folder = Path(out)
+            archive = folder / 'plugin.zip'
+            def write(with_class):
+                data = io.BytesIO()
+                with zipfile.ZipFile(data, 'w') as jar:
+                    jar.writestr('META-INF/plugin.xml', '<idea-plugin><id>demo</id><actions><action class="d.A"/></actions></idea-plugin>')
+                    if with_class:
+                        jar.writestr('d/A.class', b'fake')
+                with zipfile.ZipFile(archive, 'w') as z:
+                    z.writestr('demo/lib/demo.jar', data.getvalue())
+            write(False)
+            with self.assertRaises(ValueError):
+                check_plugin(folder, 'demo')
+            write(True)
+            check_plugin(folder, 'demo')
+            with self.assertRaises(ValueError):
+                check_plugin(folder, 'other')
+            (folder / 'extra.zip').write_bytes(archive.read_bytes())
+            with self.assertRaises(ValueError):
+                check_plugin(folder, 'demo')
+
+
+class AcquisitionTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix='openide acquisition ')
+        self.addCleanup(directory.cleanup)
+        self.work = Path(directory.name)
+        self.environment = self.work / 'env'
+        # Validate curl budgets and copy a fixture. No network request even on a failed assertion.
+        curl = self.work / 'curl'
+        curl.write_text("""#!/usr/bin/env python3
+from pathlib import Path
+import os, shutil, sys
+args = sys.argv[1:]
+def option(key):
+    return args[args.index(key)+1]
+sidecar = args[-1].endswith('.sha256')
+assert '--fail' in args and '--show-error' in args and '--location' in args
+assert option('--proto-redir') == '=https' and args[-1].startswith('https://download.openide.ru/')
+assert option('--connect-timeout') == '20' and option('--retry') == '3'
+assert option('--max-time') == option('--retry-max-time') == ('60' if sidecar else '600')
+if os.getenv('SIMULATE_TIMEOUT') == 'yes' and not sidecar:
+    sys.exit(28)
+shutil.copyfile(Path(os.environ['RUNNER_TEMP']) / ('hash' if sidecar else 'archive'), option('--output'))
+""")
+        curl.chmod(0o755)
+
+    def acquire(self, *, code='IC', build='263.7307.200.5', digest=None, timeout=False):
+        data = json.dumps({'productCode': code, 'buildNumber': build}).encode()
+        archive = self.work / 'archive'
+        with tarfile.open(archive, 'w:gz') as tar:
+            info = tarfile.TarInfo('openIDE/product-info.json')
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        actual = hashlib.sha256(archive.read_bytes()).hexdigest()
+        (self.work / 'hash').write_text((actual if digest is None else digest) + '  openIDE-263.7307.200.5.tar.gz\n')
+        return subprocess.run(['bash', str(ROOT / 'tools/fetch-sdk.sh')], cwd=self.work, text=True, capture_output=True,
+                              env={**os.environ, 'RUNNER_TEMP': str(self.work), 'GITHUB_ENV': str(self.environment),
+                                   'SIMULATE_TIMEOUT': 'yes' if timeout else 'no',
+                                   'PATH': str(self.work) + os.pathsep + os.environ['PATH']}, timeout=15)
+
+    def test_verified_sdk(self):
+        result = self.acquire()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        key, home = self.environment.read_text().strip().split('=', 1)
+        self.assertEqual(key, 'OPENIDE_HOME')
+        self.assertTrue((Path(home) / 'product-info.json').is_file())
+
+    def test_wrong_inputs_never_publish(self):
+        for change in (dict(code='IU'), dict(build='263.other'), dict(digest='0' * 64),
+                       dict(digest='invalid'), dict(digest='0' * 64 + ' ' + '1' * 64)):
+            with self.subTest(change=change):
+                self.assertNotEqual(self.acquire(**change).returncode, 0)
+                self.assertFalse(self.environment.exists())
+
+    def test_timeout_preserves_failure(self):
+        self.assertEqual(self.acquire(timeout=True).returncode, 28)
+        self.assertFalse(self.environment.exists())

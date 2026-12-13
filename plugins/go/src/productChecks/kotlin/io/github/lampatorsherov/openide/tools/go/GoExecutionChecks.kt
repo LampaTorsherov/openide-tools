@@ -7,6 +7,12 @@ import java.util.concurrent.TimeUnit
 /** Pure execution policy plus opt-in actual Go CLI fixtures, not a native IDE test. */
 object GoExecutionChecks {
     @JvmStatic fun main(args: Array<String>) {
+        check(goBeforeRunSelection(listOf("A", "B"), "B") == 1)
+        check(goBeforeRunSelection(listOf("B", "A"), "B") == 0)
+        check(goBeforeRunSelection(listOf("A"), "B") == -1)
+        check(goBeforeRunSelection(listOf("A"), "") == -1)
+        check(goBeforeRunSelection(listOf("B", "B"), "B") == -1)
+        check(goBeforeRunSelection(emptyList(), "B") == -1)
         val root = Files.createTempDirectory("go-execution-check-").toRealPath()
         try {
             val module = Files.createDirectories(root.resolve("module space"))

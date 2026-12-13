@@ -1,4 +1,9 @@
+## Go Tools 0.2.0-dev.36.2.4 — CI and platform API candidate
 
+- Bound SDK acquisition and keep Gradle reports. Run native Go CLI fixtures on Go 1.23.2 and 1.27.5 on Linux, Windows and macOS. Check compiler diagnostics and the contents of both distributions.
+- Migrate Code Vision, file selection and navigation, SDK suggestions, project opening and Before Launch persistence and configuration. Keep native start receipts and wizard publication on the pinned OpenIDE API.
+- Require explicit selection for missing Before Launch references. Recheck saved Go Command tasks after upgrading. Recreate a task if the IDE did not restore its reference.
+- Track detached SDK ownership and refresh settings after partial root commits. Preserve safe, uncommitted changes for retry. Report LSP adapter incompatibility once per project.
 
 ## dev.36.2.3 — corrective candidate
 

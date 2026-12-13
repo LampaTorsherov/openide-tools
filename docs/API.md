@@ -1,5 +1,9 @@
 # API contract and references
 
+## dev.36.2.4 candidate
+
+The Go opener receives `ProjectOpenOptions` and derives its task from the original platform options. The Go Command task publishes detached XMLB state and returns a promise for configuration. Native file navigation runs outside the creation write command. Code Vision returns a ready state from the existing editor cache. See API_AUDIT for the pinned compatibility boundaries and unverified signatures.
+
 Exact binary inventory confirms class and descriptor presence, not signatures or runtime behavior.
 
 | Area | Target API | Status |

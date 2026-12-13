@@ -13,7 +13,7 @@ kotlin.sourceSets.named("main") {
     val pure = listOf("GoAutoImportPolicy", "GoChoiceFields", "GoDecorationAnchor", "GoDependencyRoots", "GoDiagnostics",
         "GoDelve", "GoExecutionPlan", "GoHostEnvironment", "GoHoverSpan", "GoIndent", "GoInlayResponse",
         "GoLibrarySyncState", "GoLifecycleState", "GoLocalBootstrap", "GoManifestLex", "GoNavigationLogic", "GoNewFilePolicy",
-        "GoNewProjectPolicy", "GoPresentation", "GoProjectConfiguration", "GoSdkHome", "GoSemanticKind",
+        "GoNewProjectPolicy", "GoPresentation", "GoProjectConfiguration", "GoSdkHome", "GoStagedOwnership", "GoSemanticKind",
         "GoTargetPolicy", "GoVisionBatch", "GoWorkspaceModel", "GoTestEvents")
     kotlin.include(pure.map { "**/$it.kt" } + "**/*Checks.kt")
 }

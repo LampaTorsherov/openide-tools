@@ -17,25 +17,39 @@ import com.intellij.openapi.util.Key
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.ui.components.JBCheckBox
-import org.jdom.Element
+import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.components.PersistentStateComponent
+import com.intellij.util.xmlb.annotations.Attribute
+import com.intellij.ui.components.JBLabel
+import org.jetbrains.concurrency.AsyncPromise
+import org.jetbrains.concurrency.Promise
 import javax.swing.JComboBox
 import javax.swing.JComponent
 
 private val GO_BEFORE_RUN_KEY = Key.create<GoBeforeRunTask>("OpenIDEGoCommandBeforeRun")
-class GoBeforeRunTask : BeforeRunTask<GoBeforeRunTask>(GO_BEFORE_RUN_KEY) {
+class GoBeforeRunTask : BeforeRunTask<GoBeforeRunTask>(GO_BEFORE_RUN_KEY), PersistentStateComponent<GoBeforeRunTask.Data> {
+    class Data {
+        @field:Attribute("goToolId") var toolId: String = ""
+        @field:Attribute("goInheritParent") var inheritParent: Boolean = false
+        @field:Attribute("enabled") var enabled: Boolean? = null
+    }
+
     var toolId = ""
     var inheritParent = false
     override fun equals(other: Any?) = super.equals(other) && other is GoBeforeRunTask && toolId == other.toolId && inheritParent == other.inheritParent
     override fun hashCode() = 31 * (31 * super.hashCode() + toolId.hashCode()) + inheritParent.hashCode()
-    override fun readExternal(element: Element) {
-        super.readExternal(element)
-        toolId = validGoRunLocalId(element.getAttributeValue("goToolId")).orEmpty()
-        inheritParent = element.getAttributeValue("goInheritParent") == "true"
+
+    // A snapshot, never a shared mutable bean between RunManager clones.
+    override fun getState() = Data().also { data ->
+        data.toolId = validGoRunLocalId(toolId).orEmpty()
+        data.inheritParent = inheritParent
+        data.enabled = isEnabled
     }
-    override fun writeExternal(element: Element) {
-        super.writeExternal(element)
-        element.setAttribute("goToolId", toolId)
-        element.setAttribute("goInheritParent", inheritParent.toString())
+
+    override fun loadState(state: Data) {
+        toolId = validGoRunLocalId(state.toolId).orEmpty()
+        inheritParent = state.inheritParent
+        state.enabled?.let { isEnabled = it }
     }
 }
 
@@ -50,23 +64,56 @@ class GoBeforeRunTaskProvider : BeforeRunTaskProvider<GoBeforeRunTask>() {
     private fun tools(project: Project, parent: RunConfiguration) = RunManager.getInstance(project).allSettings
         .mapNotNull { it.configuration as? GoExecutionConfiguration }
         .filter { it.kind == GoExecutionKind.TOOL && it !== parent && it.localId != (parent as? GoExecutionConfiguration)?.localId }
-    override fun configureTask(runConfiguration: RunConfiguration, task: GoBeforeRunTask): Boolean {
-        val candidates = tools(runConfiguration.project, runConfiguration)
+    override fun configureTask(context: DataContext, configuration: RunConfiguration, task: GoBeforeRunTask): Promise<Boolean> {
+        val result = AsyncPromise<Boolean>()
+        val project = configuration.project
+        ApplicationManager.getApplication().invokeLater(Runnable {
+            if (result.isDone) return@Runnable
+            try {
+                result.setResult(!project.isDisposed && edit(configuration, task, result))
+            } catch (_: com.intellij.openapi.progress.ProcessCanceledException) {
+                result.setResult(false)
+            } catch (e: Exception) {
+                result.setError(e)
+            }
+        }, ModalityState.current())
+        return result
+    }
+
+    private fun edit(parent: RunConfiguration, task: GoBeforeRunTask, result: AsyncPromise<Boolean>): Boolean {
+        val project = parent.project
+        val candidates = tools(project, parent)
         if (candidates.isEmpty()) {
-            com.intellij.openapi.ui.Messages.showInfoMessage(runConfiguration.project, "Create a Go Tool run configuration first.", "Go Command Before Launch")
+            com.intellij.openapi.ui.Messages.showInfoMessage(project, "Create a Go Tool run configuration first.", "Go Command Before Launch")
             return false
         }
+        // Capture the IDs displayed in this dialog, independent of later RunManager changes.
+        val ids = candidates.map { it.localId }
         val chooser = JComboBox(candidates.map { it.name }.toTypedArray())
-        chooser.selectedIndex = candidates.indexOfFirst { it.localId == task.toolId }.coerceAtLeast(0)
+        val initial = goBeforeRunSelection(ids, task.toolId)
+        chooser.selectedIndex = initial
         val inherit = JBCheckBox("Use parent compile SDK and environment; inherit cwd if Tool cwd is empty", task.inheritParent)
-        val dialog = object : DialogWrapper(runConfiguration.project) {
-            init { title = "Go Command Before Launch"; init() }
+        val dialog = object : DialogWrapper(project) {
+            init {
+                title = "Go Command Before Launch"
+                init()
+                setOKActionEnabled(initial >= 0)
+                chooser.addActionListener { setOKActionEnabled(chooser.selectedIndex >= 0) }
+            }
             override fun createCenterPanel(): JComponent = GoForm().apply {
-                field("Go Tool configuration", chooser); full(inherit); finish()
+                if (initial < 0 && task.toolId.isNotBlank()) full(JBLabel("The saved Go Tool is missing or ambiguous. Select a replacement."))
+                field("Go Tool configuration", chooser)
+                full(inherit)
+                finish()
             }
         }
-        if (!dialog.showAndGet()) return false
-        task.toolId = candidates[chooser.selectedIndex].localId
+        if (!dialog.showAndGet() || project.isDisposed || result.isDone) return false
+        val selected = validGoRunLocalId(ids.getOrNull(chooser.selectedIndex)) ?: return false
+        if (goBeforeRunSelection(tools(project, parent).map { it.localId }, selected) < 0) {
+            com.intellij.openapi.ui.Messages.showErrorDialog(project, "The selected Go Tool is missing or ambiguous. Reopen the list.", "Go Command Before Launch")
+            return false
+        }
+        task.toolId = selected
         task.inheritParent = inherit.isSelected
         return true
     }

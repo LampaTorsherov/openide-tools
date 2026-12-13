@@ -1,5 +1,11 @@
 # Architecture
 
+## dev.36.2.4 — CI and ownership changes
+
+The host matrix runs the same native CLI and executable-fixture checks on two Go versions. The product job uses one vendor SDK and the existing separate plugin distributions. Verification and diagnostic data stay outside both distributions. Routine jobs compare Kotlin warnings to the remaining per-file visibility allowances. The manual diagnostics option adds target API inspection, serialization and compatibility checks.
+
+Detached SDK instances have an identity ledger. A successful native addition transfers ownership even if rollback later removes the registration. On a partial root commit, the observed settings become the new baseline. A retry retains the requested roots only when every module still represents its own previous or requested state. The Before Launch editor binds immutable IDs at display time and checks the current registry again before changing a task.
+
 ## dev.36.2.3 corrective contracts
 
 The installed SDK directory is distinct from a launcher file identity. The SDK registry preflights the selected home and compares canonical directories; ordinary discovery remains PATH/GOROOT-only and never registers. A successful package query may yield zero packages; required module-list metadata is still mandatory. Structural source-file VFS events under editable roots share the existing resolver scheduler; normal text content edits do not add a synchronization trigger. No second index, watcher, timer or resolver is introduced. TextMate continues to own Go lexing; a narrow highlighter delegate maps known literal scope attributes onto the same user-configurable keys as gopls semantic tokens. Project configuration and effective observation remain separate views of the same draft/snapshot contracts.
@@ -27,7 +33,7 @@ Investigate EEL descriptor/provider and NIO/VFS native project integration first
 
 ## Delivery
 
-CI uses exact vendor SDK and sidecar checksum; pin independently observed digest when possible. Compile/package both plugins. The retained `tools/audit-sdk.py` is available for targeted, manual SDK investigations only; routine CI does not run it or upload its output. Native runtime smoke, protocol proof, static signatures and source checks separate. No claim beyond evidence. No merge or release publication without user approval.
+CI uses exact vendor SDK and sidecar checksum; pin independently observed digest when possible. Compile/package both plugins. The targeted SDK audit runs on diagnostic requests or a failed build after SDK acquisition. Native runtime smoke, protocol proof, static signatures and source checks separate. No claim beyond evidence. No merge or release publication without user approval.
 
 ## Final engineering gate (dev.6)
 

@@ -19,6 +19,12 @@ object GoFoundationChecks {
         check(goCommitObservation("A", "B", "A") == "unchanged")
         check(goCommitObservation("A", "B", "B") == "requested")
         check(goCommitObservation("A", "B", "C") == "other")
+        val owners = setOf("A", "B")
+        val priorRoots = setOf("A1", "B1")
+        val nextRoots = setOf("A2", "B2")
+        check(goCanRetryRoots(owners, priorRoots, nextRoots, setOf("A2", "B1")) { it.take(1) })
+        check(!goCanRetryRoots(owners, priorRoots, nextRoots, setOf("A2", "B3")) { it.take(1) })
+        check(goCanRetryRoots(owners, priorRoots, emptySet(), setOf("A1")) { it.take(1) })
         val dir = Files.createTempDirectory("go-foundation-")
         try {
             fun launcher(name: String): Path {

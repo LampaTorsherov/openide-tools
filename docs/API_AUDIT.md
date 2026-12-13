@@ -1,5 +1,28 @@
 # OpenIDE Go / Remote SSH — P0 research
 
+## dev.36.2.4 — CI warning inventory and migration gates
+
+Input `3_build.txt`, lines 606–623 in run 49112059960. K01–K18 follow log order. Target SDK `IC-263.7307.200.5`. The earlier exact JVM signature dump covers only a subset of the APIs. Candidate replacements require a build and native acceptance.
+
+| Sites | Source change | Evidence and remaining checks |
+|---|---|---|
+| K01–04 | `GoBeforeRunTask` uses a detached `PersistentStateComponent` bean. Stable task key, validated ID, inheritance and enabled state. | [BeforeRunTask migration](https://dploeger.github.io/intellij-api-doc/com/intellij/execution/BeforeRunTask.html) is historical. Check XMLB, native RunManager persistence and cloning, including disabled tasks. |
+| K05 | Use the [three-argument promise callback](https://dploeger.github.io/intellij-api-doc/com/intellij/execution/BeforeRunTaskProvider.html). | Confirm invocation and cancellation on the vendor platform. Re-resolve the selected ID after the dialog closes. |
+| K06 | `CodeVisionState.Ready` wraps the existing cached entries. | Exact `CodeVisionProvider.computeCodeVision` signature. [Usage example](https://intellij-support.jetbrains.com/hc/zh-cn/community/posts/15691845977362-I-developed-a-function-to-embed-prompts-but-the-name-is-not-displayed-in-the-configuration-interface-of-embedded-prompts-Configuration-interface-address-Settings-Editor-Inlay-Hints-Code-Vision). Validate both groups and delayed invalidation. |
+| K07, K10 | Single local file descriptor and deferred `OpenFileDescriptor.navigate` with independent tree selection. | The plugin already uses the descriptor constructor and native navigation. Check focus, file validity and Undo. The action never needs a returned editor. |
+| K12 | Use the project-aware SDK suggestions overload with an empty result. | Target JVM signature and [nullable project parameter](https://github.com/JetBrains/intellij-community/blob/master/java/java-impl/src/com/intellij/openapi/projectRoots/impl/JavaSdkImpl.java). Detect remains explicit. |
+| K13–16 | One `ProjectOpenOptions` entry point. Copy the original options through the builder, append exactly one Go initializer and keep generic module creation off. | [IJPL-243183](https://github.com/JetBrains/intellij-community/commit/285ec88b6610bc47b195910127ac9e760858518e) and target bytecode confirm the options conversion. [Upstream builder](https://github.com/JetBrains/intellij-community/blob/master/platform/platform-impl/src/com/intellij/platform/PlatformProjectOpenProcessor.kt) is newer evidence. Confirm builder visibility, original-task overload and direct CLI paths on the pinned SDK. |
+| K17 | Report structured committed counts and observed roots. Refresh the actual baseline on failure. | Confirm no duplicate SDK and safe retry. Preserve conflicting external edits. |
+| K18 | Track detached SDK identities and disposal callbacks. Publication transfers ownership to the platform. | Exercise failure before and after registration, rollback, native wrappers and cleanup in two projects. A failed registry lookup conservatively avoids releasing a possibly live object. |
+
+### Residual visibility sites
+
+- K08/K09. `GoLifecycleCoordinator.nativeStamp/nativeStart` use `LspClientManagerImpl`. Exact `ensureClientStarted` returns void. Registration events cannot terminate a dropped or deduplicated request. Preserve the native stop fence and Job until a supported route covers manual stop, late completion and outside-only editors. Revalidate L19. A linkage mismatch disables further explicit starts and yields a single actionable notice on demand.
+- K11. `GoNewProjectWizard.Step.publishModule` still uses `setupProjectFromBuilder` for the native wizard transaction. A second commit could publish the wrong roots or initialize services before the selected SDK. Remove the helper when the platform exposes equivalent ownership and cancellation. The suppression has been narrowed to one method. Confirm whether the compiler still needs it in the target SDK.
+- Recheck at every Kotlin or platform upgrade. No blanket compiler suppression or new private reflection. Existing inlay normalization, base-action delegation, legacy root fields, shortcut masks and parameter-name exceptions are independent of these logged diagnostics. Keep their earlier gates. [JetBrains internal API policy](https://plugins.jetbrains.com/docs/intellij/api-internal.html) still applies.
+
+Routine builds retain Gradle reports and check both distributions. Manual workflow diagnostics additionally run SDK XMLB smoke, [Plugin Verifier with a local IDE](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-extension.html) and a focused SDK audit. A failing build with an acquired SDK also collects the focused audit. Inspect actual errors and linkage before updating this inventory.
+
 ## dev.36.2.3 — corrective platform hygiene
 
 - Pinned branch `idea/263.7307.200`: [ReadAction](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/core-api/src/com/intellij/openapi/application/ReadAction.java) old blocking compute delegates to computeBlocking; preserve existing lock/exception semantics. This is not a conversion to cancellable non-blocking read actions. [ProcessListener](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/util/src/com/intellij/execution/process/ProcessListener.java) supplies default callbacks; [EnvironmentVariablesComponent](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution-impl/src/com/intellij/execution/configuration/EnvironmentVariablesComponent.java) accepts Project. Target binary compile must still confirm signatures.

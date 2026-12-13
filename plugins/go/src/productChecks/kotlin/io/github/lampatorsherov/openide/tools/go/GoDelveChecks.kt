@@ -18,8 +18,19 @@ object GoDelveChecks {
         try {
             check(validateGoDelve(dir.resolve("missing").toString()).availability == GoDelveAvailability.INVALID_PATH)
             // Use an actual executable fixture, not an installed debugger or a network dependency.
-            // On POSIX a script is executable; Windows runs the host-independent checks only.
-            if (GoHost.current() != GoHost.WINDOWS) {
+            val fixture = System.getenv("GO_CHECK_DELVE_FIXTURE")
+            if (!fixture.isNullOrBlank()) {
+                fun probe(mode: String, cancel: () -> Unit = {}) =
+                    validateGoDelve(fixture, System.getenv() + ("GO_DLV_FIXTURE_MODE" to mode), cancel).availability
+                check(probe("valid") == GoDelveAvailability.AVAILABLE)
+                check(probe("invalid") == GoDelveAvailability.INVALID_RESPONSE)
+                check(probe("broken") == GoDelveAvailability.NONZERO_EXIT)
+                check(probe("overflow") == GoDelveAvailability.OUTPUT_LIMIT)
+                var checks = 0
+                val canceled = runCatching { probe("valid") { if (++checks > 1) error("cancel") } }
+                check(canceled.exceptionOrNull()?.message == "cancel")
+                println("Go Delve native executable fixtures PASS (not real dlv)")
+            } else if (GoHost.current() != GoHost.WINDOWS) {
                 fun script(name: String, body: String): Path = Files.writeString(dir.resolve(name), "#!/bin/sh\n$body\n").also {
                     check(it.toFile().setExecutable(true))
                 }

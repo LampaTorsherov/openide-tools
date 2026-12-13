@@ -8,7 +8,7 @@ import com.intellij.util.ui.JBUI
 import java.awt.*
 import java.awt.datatransfer.StringSelection
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
-import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
+import com.intellij.openapi.fileChooser.FileChooserDescriptor
 import com.intellij.openapi.project.Project
 import javax.swing.*
 
@@ -57,7 +57,10 @@ internal fun withGoHelp(control: JComponent, help: String): JComponent = JPanel(
 /** Native chooser writes into the same field used by reset/apply. */
 internal fun executablePicker(field: JTextField, project: Project? = null): JComponent =
     TextFieldWithBrowseButton(field).apply {
-        addBrowseFolderListener(project, FileChooserDescriptorFactory.createSingleLocalFileDescriptor().withTitle("Choose executable"))
+        val descriptor = FileChooserDescriptor(true, false, false, false, false, false)
+            .withFileFilter { it.isInLocalFileSystem && !it.isDirectory }
+            .withTitle("Choose executable")
+        addBrowseFolderListener(project, descriptor)
     }
 
 internal fun installationHelp() {

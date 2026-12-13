@@ -21,7 +21,7 @@ import javax.swing.JComboBox
 import javax.swing.JTabbedPane
 
 /** Native Name, Location and Git; one language entry, three project kinds. */
-@Suppress("UnstableApiUsage", "INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+@Suppress("UnstableApiUsage")
 class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
     override val name = "Go"
     override val icon = GoIcons.PROJECT
@@ -176,8 +176,14 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
                 moduleFilePath = options.directory.resolve(".idea").resolve("go-tools.iml").toString()
                 prepare(options)
             }
-            checkNotNull(setupProjectFromBuilder(project, module)) { "Go module creation failed" }
+            publishModule(project, module)
             fields.dispose()
+        }
+
+        // Pinned 263 bridge preserves the wizard-owned model and its single commit.
+        @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+        private fun publishModule(project: Project, module: GoModuleBuilder) {
+            checkNotNull(setupProjectFromBuilder(project, module)) { "Go module creation failed" }
         }
     }
 }

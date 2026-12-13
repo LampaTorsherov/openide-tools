@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "io.github.lampatorsherov.openide.tools"
-version = "0.2.0-dev.36.2.3"
+version = "0.2.0-dev.36.2.4"
 
 val sdkHome = providers.gradleProperty("openideHome")
     .orElse(providers.environmentVariable("OPENIDE_HOME"))
@@ -33,6 +33,7 @@ dependencies {
 kotlin { jvmToolchain(25) }
 
 intellijPlatform {
+    pluginVerification { ides { local(sdk) } }
     pluginConfiguration {
         ideaVersion {
             sinceBuild = "263.7307.200.5"

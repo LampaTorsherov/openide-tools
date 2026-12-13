@@ -158,8 +158,12 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         registry.isModified() || roots.isModified() || fields.editing() || runCatching { fields.read() != initial }.getOrDefault(true)
     } ?: false
     override fun reset() {
+        roots.reset()
+        reloadSettings()
+    }
+    private fun reloadSettings() {
         val initial = ProbeSettings.coreDraft(project)
-        baseline = initial; fields.reset(initial); registry.reset(); roots.reset()
+        baseline = initial; fields.reset(initial); registry.reset()
         if (!project.isDisposed) render(project.getService(GoLibrarySynchronizer::class.java).snapshot)
     }
     override fun apply() {
@@ -200,11 +204,17 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                 project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION)
                 throw ConfigurationException("Go Apply failed. SDK: ${stagedRegistry.observation()}; project: $fields. Reload actual values before editing.")
             }
-            try { stagedRoots.commit() } catch (e: ConfigurationException) {
+            try { stagedRoots.commit() } catch (e: GoContentRootsEditor.CommitFailure) {
                 ProbeSettings.reconcileProjectCore(project, diff)
                 project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONTENT_ROOTS)
                 if (isDedicatedGoProject(project)) project.getService(GoLibrarySynchronizer::class.java).request()
-                throw ConfigurationException("Go settings applied; SDK: ${stagedRegistry.observation()}; ${e.message}")
+                val registryState = stagedRegistry.observation()
+                // The core and SDK changes are already published. A retry must use the observed models.
+                val recovery = roots.reloadAfterFailure()
+                reloadSettings()
+                throw ConfigurationException("Go settings applied. SDK: $registryState. Native content-root commit failed. " +
+                    "Models committed: ${e.committed}/${e.total}. Observed: ${e.observed}. " +
+                    "$recovery No source files were deleted.").apply { addSuppressed(e) }
             }
             ProbeSettings.reconcileProjectCore(project, diff)
             if (!diff.launcher && registry.isModified()) refreshGoSdk(project, restart = false, registryOnly = true)

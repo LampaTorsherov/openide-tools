@@ -1,5 +1,14 @@
 # Smoke tests
 
+## dev.36.2.4 — CI and API acceptance
+
+- [ ] Six host jobs, including the native Delve fixture, and the product job pass. Inspect the actual Kotlin sites, Gradle Problems and both ZIPs. On diagnostic dispatch inspect XMLB smoke, both verifier reports and the focused SDK audit. A missing or unsupported verifier result is an open gate.
+- [ ] Install on clean IC-263.7307.200.5. Create Go Module, Workspace and Empty projects with Git on/off. Verify cancel and existing-file refusal. Open a directory, go.mod and go.work through File and CLI, in the same and a new window. Verify existing .idea preservation, one Go module, no JVM module, correct SDK on first demand and no pre-trust tools.
+- [ ] Select Go, gopls and Delve executables with spaces and Unicode. Try a directory and an archive entry. Create Go File, Simple Application and Test. Verify one focused editor, correct selection, Undo and no late opening after close. Check both Code Vision groups, edit away a reference and verify stale results disappear.
+- [ ] Add two Go Command tasks, change inheritance, disable one, reorder, clone and reopen. Check persisted fields and actual execution order. Remove the selected tool before and during editing. OK must require an explicit valid replacement. Cancel preserves the parent. Failed/canceled tools block the parent. Inspect XML for command or credential duplication.
+- [ ] Exercise SDK cancellation, registration failure, removal failure, rollback and two open projects. Fail a second module commit after the first succeeds. Verify the count, baseline and safe retry. Change a root outside the dialog and verify no conflicting replay.
+- [ ] Recheck L19-01–10, including cancelled launch, manual stop, only-external files and SDK switches. Confirm one diagnostic and no retry loop on adapter incompatibility. Prior editor and project acceptance remains separate.
+
 ## dev.36.2.3 corrective gate (before T04)
 
 - [ ] Distinct SDK 1.26.12 vs 1.27.5: stage via folder chooser; Cancel leaves registry unchanged, Apply adds exactly one registration; real duplicate/alias and invalid directory rejected; Detect never registers; no unrelated Java SDK mutations.
