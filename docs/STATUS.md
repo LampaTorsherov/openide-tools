@@ -1,5 +1,9 @@
 # Status
 
+## RA final CI follow-up — Windows fixture correction
+
+CI run 49165821363, commit 75a6115da66101e28b66fedb948e5e82bb5f971c: exact SDK compilation, packaging, 25 product PASS messages and four allowed compiler warnings; Linux/macOS host checks pass on Go 1.23.2 and 1.27.5. Both Windows jobs stop at GoNewProjectChecks line 100: the fixture passes a native separator spelling to -dropuse after the manifest generator switched to portable slashes. The fixture now uses goManifestPath and checks the exact generated spelling. The corrected creation suite passes locally with Go 1.23.2 on Linux; Windows rerun and native acceptance remain NOT_RUN for this correction. No runtime or CI configuration change.
+
 ## RA final source checkpoint — unaccepted
 
 Cumulative patch against edaf598; supersedes the two historical RA checkpoints below. All 40 cards have a source change, regression fixture or explicit remaining verification gate. This is not a 40/40 native acceptance claim.

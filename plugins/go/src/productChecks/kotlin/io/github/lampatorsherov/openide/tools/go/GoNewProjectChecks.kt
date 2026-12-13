@@ -88,7 +88,11 @@ object GoNewProjectChecks {
                 val staged = temp.resolve("staged.work")
                 val before = Files.readString(generated.resolve("go.work"))
                 Files.writeString(staged, before)
-                val use = generated.relativize(member).toString()
+                // go work edit -dropuse matches the manifest's DiskPath spelling, not a native Path.
+                val use = goManifestPath(generated.relativize(member))
+                check(use == "../member with spaces" && goManifestQuote(use) in before) {
+                    "Generated workspace must use portable relative paths: $before"
+                }
                 fun edit(operation: GoWorkspaceEdit) {
                     val child = ProcessBuilder(listOf(go) + operation.arguments(staged)).directory(generated.toFile()).redirectErrorStream(true).apply {
                         environment().putAll(mapOf("GOTOOLCHAIN" to "local", "GOENV" to "off", "GOPROXY" to "off", "GOSUMDB" to "off"))
@@ -97,7 +101,9 @@ object GoNewProjectChecks {
                     check(child.waitFor() == 0) { result }
                 }
                 edit(GoWorkspaceEdit(GoWorkspaceEditKind.DROP_USE, use))
-                check("member with spaces" !in Files.readString(staged))
+                check("member with spaces" !in Files.readString(staged)) {
+                    "go work edit -dropuse=$use did not remove the generated use entry: ${Files.readString(staged)}"
+                }
                 edit(GoWorkspaceEdit(GoWorkspaceEditKind.USE, use))
                 check("member with spaces" in Files.readString(staged))
                 edit(GoWorkspaceEdit(GoWorkspaceEditKind.REPLACE, "example.org/lib", use))

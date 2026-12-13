@@ -1,3 +1,7 @@
+## Go Tools — RA Windows host-check correction
+
+- Use portable manifest path spelling in the real Go workspace edit fixture; preserve the exact DiskPath contract and add failure diagnostics. No runtime change.
+
 ## Go Tools — RA final source checkpoint (unaccepted)
 
 - Cache lexical prefix state across edits for large Go files, preserve bounded cold-path work and share the rules with TextMate.
