@@ -2,6 +2,7 @@
 
 ## dev.36.2.4 — CI and API acceptance
 
+- [ ] CI fix 1. Confirm `:go-tools:compileKotlin` passes and the only permitted deprecation is K16. Verify existing before-open checks run in order, refusal prevents Go module creation, and the original frame choice and callbacks survive a successful import.
 - [ ] Six host jobs, including the native Delve fixture, and the product job pass. Inspect the actual Kotlin sites, Gradle Problems and both ZIPs. On diagnostic dispatch inspect XMLB smoke, both verifier reports and the focused SDK audit. A missing or unsupported verifier result is an open gate.
 - [ ] Install on clean IC-263.7307.200.5. Create Go Module, Workspace and Empty projects with Git on/off. Verify cancel and existing-file refusal. Open a directory, go.mod and go.work through File and CLI, in the same and a new window. Verify existing .idea preservation, one Go module, no JVM module, correct SDK on first demand and no pre-trust tools.
 - [ ] Select Go, gopls and Delve executables with spaces and Unicode. Try a directory and an archive entry. Create Go File, Simple Application and Test. Verify one focused editor, correct selection, Undo and no late opening after close. Check both Code Vision groups, edit away a reference and verify stale results disappear.

@@ -318,14 +318,17 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
         return ProjectManagerEx.getInstanceEx().openProjectAsync(path, options)
     }
 
-    // Seed the builder with the platform task, including window choice, callbacks and all pre-open checks.
-    private fun importOptions(input: ProjectOpenOptions, path: Path, create: suspend (Project) -> Boolean): OpenProjectTask =
-        OpenProjectTask(input.toOpenProjectTask()) {
-            isNewProject = true
-            useDefaultProjectAsTemplate = false
-            projectRootDir = path
-            runConfigurators = false
-            createModule = false
-            beforeOpenTasks = beforeOpenTasks + create
-        }
+    // IC-263.7307.200.5 has no builder overload seeded by an OpenProjectTask.
+    // Preserve the caller's frame policy, callbacks and ordered checks. See API_AUDIT K16.
+    private fun importOptions(input: ProjectOpenOptions, path: Path, create: suspend (Project) -> Boolean): OpenProjectTask {
+        val original = input.toOpenProjectTask()
+        return original.copy(
+            isNewProject = true,
+            useDefaultProjectAsTemplate = false,
+            projectRootDir = path,
+            runConfigurators = false,
+            createModule = false,
+            beforeOpenTasks = original.beforeOpenTasks + create
+        )
+    }
 }

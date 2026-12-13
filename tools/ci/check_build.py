@@ -18,7 +18,35 @@ TASKS = {
 BOUNDARIES = {
     ('GoLifecycleCoordinator.kt', 'visibility'): 2,
     ('GoNewProjectWizard.kt', 'visibility'): 1,
+    ('GoProjectModel.kt', 'open-project-copy'): 1,
 }
+
+
+GO_SOURCE = re.compile(r'(?:^|/)plugins/go/src/main/kotlin/io/github/lampatorsherov/openide/tools/go/'
+                       r'([^/]+\.kt)(?::| line )(\d+)')
+OPEN_COPY = re.compile(r"'fun copy\(forceOpenInNewFrame: Boolean.*\): OpenProjectTask' is deprecated\.")
+
+
+def compiler_warnings(lines):
+    """Gradle --warning-mode=all can render a Kotlin diagnostic as a Problems block."""
+    for index, line in enumerate(lines):
+        if line.startswith('w:'):
+            match = re.match(r'w: (.+\.kt:\d+):\d+ (.*)', line)
+            if not match:
+                raise ValueError(f'Unmapped Kotlin warning on line {index + 1}')
+            yield 'plain', index + 1, *match.groups()
+        elif line.startswith('Problem found:') and '(id: kotlin:compiler:warning:' in line:
+            parts = []
+            for item in lines[index + 1:index + 17]:
+                if item.startswith('Location:'):
+                    yield 'problem', index + 1, item.removeprefix('Location:').strip(), ' '.join(parts)
+                    break
+                if item.startswith(('Problem found:', '> Task ', 'w:')):
+                    raise ValueError(f'Missing Kotlin warning location on line {index + 1}')
+                if item and item != 'Kotlin compiler warning':
+                    parts.append(item)
+            else:
+                raise ValueError(f'Missing Kotlin warning location on line {index + 1}')
 
 
 def check_log(kind, content):
@@ -31,22 +59,25 @@ def check_log(kind, content):
             raise ValueError('Missing, failed or skipped Gradle task: ' + task)
     if kind == 'host' and 'Go Delve native executable fixtures PASS (not real dlv)' not in lines:
         raise ValueError('Native Delve fixture did not run')
-    observed = Counter()
-    for number, line in enumerate(lines, 1):
-        if not line.startswith('w:'):
-            continue
-        match = re.search(r'/plugins/go/src/main/kotlin/io/github/lampatorsherov/openide/tools/go/'
-                          r'([^/]+\.kt):\d+:\d+ (.*)', line.replace(chr(92), '/'))
+    by_format = {'plain': Counter(), 'problem': Counter()}
+    for style, number, location, message in compiler_warnings(lines):
+        match = GO_SOURCE.search(location.replace(chr(92), '/'))
         if kind != 'plugins' or not match:
             raise ValueError(f'Unexpected Kotlin warning on line {number}')
-        name, message = match.groups()
+        name, row = match.groups()
         if message.startswith("Suppression of error 'INVISIBLE_REFERENCE'"):
             category = 'visibility'
+        elif OPEN_COPY.match(message):
+            category = 'open-project-copy'
         else:
             raise ValueError(f'Unexpected Kotlin warning in {name} on line {number}')
-        observed[name, category] += 1
+        by_format[style][name, category, row] += 1
+    # The same site can appear in both formats. Keep duplicates within each format.
+    observed = Counter()
+    for (name, category, _), count in (by_format['plain'] | by_format['problem']).items():
+        observed[name, category] += count
         if observed[name, category] > BOUNDARIES.get((name, category), 0):
-            raise ValueError(f'New {category} warning in {name} on line {number}')
+            raise ValueError(f'New {category} warning in {name}')
     return observed
 
 

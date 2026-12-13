@@ -32,6 +32,37 @@ class BuildTests(unittest.TestCase):
             with self.subTest(line=line), self.assertRaises(ValueError):
                 check_log('plugins', self.output() + line)
 
+    copy_message = "'fun copy(forceOpenInNewFrame: Boolean = ..., createModule: Boolean = ...): OpenProjectTask' is deprecated."
+    copy_site = prefix + 'GoProjectModel.kt:325:25 ' + copy_message + '\n'
+
+    def test_only_one_specific_legacy_copy(self):
+        warnings = check_log('plugins', self.output() + self.copy_site)
+        self.assertEqual(warnings[('GoProjectModel.kt', 'open-project-copy')], 1)
+        for line in (self.copy_site * 2, self.copy_site.replace('GoProjectModel', 'GoNewProjectWizard'),
+                     self.copy_site.replace('OpenProjectTask', 'OtherTask'), self.copy_site.replace('copy(', 'clone(')):
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                check_log('plugins', self.output() + line)
+
+    def test_gradle_problem_blocks_and_duplicate_format(self):
+        problem = ("Problem found: Kotlin compiler: DEPRECATION (id: kotlin:compiler:warning:DEPRECATION)\n"
+                   "  Kotlin compiler warning\n"
+                   f"    {self.copy_message}\n"
+                   f"    Location: {self.prefix.removeprefix('w: ')}GoProjectModel.kt line 325\n")
+        for rendered in (problem, problem + self.copy_site):
+            self.assertEqual(sum(check_log('plugins', self.output() + rendered).values()), 1)
+        for rendered in (problem + problem, problem.replace('copy(', 'somethingElse('),
+                         problem.split('Location:')[0], problem.replace('GoProjectModel', 'GoOther')):
+            with self.subTest(rendered=rendered), self.assertRaises(ValueError):
+                check_log('plugins', self.output() + rendered)
+
+    def test_compiler_failure_is_not_an_allowed_warning(self):
+        log = (self.output().replace('BUILD SUCCESSFUL in 1s', '') +
+               'Problem found: Kotlin compiler: ARGUMENT_TYPE_MISMATCH (id: kotlin:compiler:error:ARGUMENT_TYPE_MISMATCH)\n'
+               "    Argument type mismatch: actual type is 'OpenProjectTask', but 'Boolean' was expected.\n"
+               '> Task :go-tools:compileKotlin FAILED\nBUILD FAILED in 1m 19s\n')
+        with self.assertRaises(ValueError):
+            check_log('plugins', log)
+
     def test_incomplete(self):
         for suffix in (' FROM-CACHE', ' UP-TO-DATE', ' SKIPPED', ' FAILED', ' NO-SOURCE'):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):

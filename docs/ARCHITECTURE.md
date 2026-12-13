@@ -2,7 +2,7 @@
 
 ## dev.36.2.4 — CI and ownership changes
 
-The host matrix runs the same native CLI and executable-fixture checks on two Go versions. The product job uses one vendor SDK and the existing separate plugin distributions. Verification and diagnostic data stay outside both distributions. Routine jobs compare Kotlin warnings to the remaining per-file visibility allowances. The manual diagnostics option adds target API inspection, serialization and compatibility checks.
+The host matrix runs the same native CLI and executable-fixture checks on two Go versions. The product job uses one vendor SDK and the existing separate plugin distributions. Verification and diagnostic data stay outside both distributions. Routine jobs compare Kotlin warnings to the per-file visibility allowances and the single project-opening compatibility call. The manual diagnostics option adds target API inspection, serialization and compatibility checks.
 
 Detached SDK instances have an identity ledger. A successful native addition transfers ownership even if rollback later removes the registration. On a partial root commit, the observed settings become the new baseline. A retry retains the requested roots only when every module still represents its own previous or requested state. The Before Launch editor binds immutable IDs at display time and checks the current registry again before changing a task.
 

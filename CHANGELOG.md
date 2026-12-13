@@ -1,5 +1,6 @@
 ## Go Tools 0.2.0-dev.36.2.4 — CI and platform API candidate
 
+- CI fix 1 restores the compatible task copy for OpenIDE 263.7307.200.5, preserving caller options and hook order. Check both Kotlin and Gradle Problems warning formats.
 - Bound SDK acquisition and keep Gradle reports. Run native Go CLI fixtures on Go 1.23.2 and 1.27.5 on Linux, Windows and macOS. Check compiler diagnostics and the contents of both distributions.
 - Migrate Code Vision, file selection and navigation, SDK suggestions, project opening and Before Launch persistence and configuration. Keep native start receipts and wizard publication on the pinned OpenIDE API.
 - Require explicit selection for missing Before Launch references. Recheck saved Go Command tasks after upgrading. Recreate a task if the IDE did not restore its reference.
