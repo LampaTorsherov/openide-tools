@@ -63,6 +63,31 @@ object GoChoiceFieldChecks {
                 mapOf("GOARCH" to "amd64"), mapOf("GOARCH" to "future-arch"))) {
                 target.reset(edit); layout(); check(target.read() == edit)
             }
+            // Measure actual composed fields at narrow and wide sizes, including
+            // a LAF/font update. No assertion on platform-specific pixel widths.
+            policy.text = "go1.27.5+path"
+            target.reset(mapOf("GOARCH" to "future-arch"))
+            val originalLaf = javax.swing.UIManager.getLookAndFeel()
+            try {
+                for (laf in javax.swing.UIManager.getInstalledLookAndFeels().filter { it.name in setOf("Metal", "Nimbus") }) {
+                    javax.swing.UIManager.setLookAndFeel(laf.className)
+                    for (field in listOf(policy, target)) {
+                        javax.swing.SwingUtilities.updateComponentTreeUI(field)
+                        for (width in listOf(200, 280, 540, 200)) {
+                            field.setSize(width, 1000)
+                            repeat(3) { children(field).filterIsInstance<Container>().forEach { it.doLayout() } }
+                            val editors = children(field).filter { it.isVisible && (it is JComboBox<*> || it is JTextField) }.toList()
+                            check(editors.all { it.width > 0 && it.height > 0 })
+                            editors.forEach { child ->
+                                val bounds = javax.swing.SwingUtilities.convertRectangle(child.parent, child.bounds, field)
+                                check(bounds.x >= 0 && bounds.x + bounds.width <= width)
+                                check(bounds.y >= 0 && bounds.y + bounds.height <= field.preferredSize.height)
+                            }
+                            check(editors.filterIsInstance<JTextField>().all { it.width >= 96 })
+                        }
+                    }
+                }
+            } finally { javax.swing.UIManager.setLookAndFeel(originalLaf) }
         }
         println("Go choice field checks PASS")
     }

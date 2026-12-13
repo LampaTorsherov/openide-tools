@@ -2,7 +2,6 @@ package io.github.lampatorsherov.openide.tools.go
 
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.concurrent.TimeUnit
 
 /** Configured intent only. Empty override inherits the next lower layer; an
  * explicit unavailable executable must not silently fall back to another dlv. */
@@ -32,25 +31,19 @@ internal fun validateGoDelve(executable: String?, inherited: Map<String, String>
             }.redirectOutput(output.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start()
         } catch (_: java.io.IOException) { return result(GoDelveAvailability.START_FAILED) }
         try {
-            process.outputStream.close()
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4)
-            while (!process.waitFor(100, TimeUnit.MILLISECONDS)) {
-                checkCanceled()
-                if (Files.size(output) > 8192) return result(GoDelveAvailability.OUTPUT_LIMIT)
-                if (System.nanoTime() >= deadline) return result(GoDelveAvailability.TIME_LIMIT)
+            val exit = goWaitBounded(process, java.time.Duration.ofSeconds(4), { Files.size(output) > 8192 }, checkCanceled)
+            when (exit.limit) {
+                GoBoundedLimit.OUTPUT -> return result(GoDelveAvailability.OUTPUT_LIMIT)
+                GoBoundedLimit.TIME -> return result(GoDelveAvailability.TIME_LIMIT)
+                null -> Unit
             }
-            checkCanceled()
-            if (Files.size(output) > 8192) return result(GoDelveAvailability.OUTPUT_LIMIT)
-            if (process.exitValue() != 0) return result(GoDelveAvailability.NONZERO_EXIT)
+            if (exit.exitCode != 0) return result(GoDelveAvailability.NONZERO_EXIT)
             val lines = Files.readString(output).lineSequence().toList()
             return result(if (lines.any { it.trim() == "Delve Debugger" } &&
                 lines.any { it.startsWith("Version:") && it.substringAfter(':').isNotBlank() })
                 GoDelveAvailability.AVAILABLE else GoDelveAvailability.INVALID_RESPONSE)
         } finally {
-            if (process.isAlive) {
-                process.descendants().use { it.forEach { child -> child.destroyForcibly() } }
-                process.destroyForcibly(); process.waitFor(1, TimeUnit.SECONDS)
-            }
+            goStopBoundedProcess(process)
         }
     } catch (_: java.io.IOException) { return result(GoDelveAvailability.START_FAILED) }
     finally { runCatching { Files.deleteIfExists(output); Files.deleteIfExists(dir) } }

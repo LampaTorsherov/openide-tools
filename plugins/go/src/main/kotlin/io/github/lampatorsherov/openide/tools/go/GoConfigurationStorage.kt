@@ -18,9 +18,32 @@ internal class GoSharedConfiguration : PersistentStateComponent<GoSharedConfigur
     fun replace(json: String) { data = Data().apply { this.json = json } }
 }
 
+internal enum class GoStoredLayer(val label: String) {
+    APPLICATION("Application defaults"), PROJECT_LOCAL("Project-local settings"), PROJECT_SHARED("Shared project settings")
+}
+internal enum class GoStoredLayerProblem(val label: String) {
+    MALFORMED("Invalid JSON or field type"), UNSUPPORTED("Unknown or unsupported settings format")
+}
+internal class GoStoredLayerFailure(val layer: GoStoredLayer, val raw: String, val problem: GoStoredLayerProblem) :
+    IllegalArgumentException("${layer.label}: ${problem.label}")
+
+internal fun readGoStoredLayer(layer: GoStoredLayer, raw: String): GoConfigurationLayer {
+    val fields = try { ProbeSettings.parseObject(raw) } catch (_: IllegalArgumentException) {
+        throw GoStoredLayerFailure(layer, raw, GoStoredLayerProblem.MALFORMED)
+    }
+    val shared = layer == GoStoredLayer.PROJECT_SHARED
+    if (!fields.keys.all { it in goAllowedLayerFields(shared) })
+        throw GoStoredLayerFailure(layer, raw, GoStoredLayerProblem.UNSUPPORTED)
+    return try { decodeGoConfigurationLayer(raw, shared) } catch (_: IllegalArgumentException) {
+        throw GoStoredLayerFailure(layer, raw, GoStoredLayerProblem.MALFORMED)
+    }
+}
+private fun goAllowedLayerFields(shared: Boolean) = setOf("dependencyMode", "resolutionFlags", "buildFlags", "excludedRoots") +
+    if (shared) emptySet() else setOf("env", "unsetEnv", "toolchain")
+
 internal fun decodeGoConfigurationLayer(json: String, shared: Boolean = false): GoConfigurationLayer {
     val fields = ProbeSettings.parseObject(json)
-    val allowed = setOf("dependencyMode", "resolutionFlags", "buildFlags", "excludedRoots") + if (shared) emptySet() else setOf("env", "unsetEnv", "toolchain")
+    val allowed = goAllowedLayerFields(shared)
     require(fields.keys.all { it in allowed }) { "Unknown or local-only Go configuration field" }
     fun string(key: String) = fields[key]?.let { require(it is String); it }
     fun strings(key: String): List<String>? = fields[key]?.let { value ->

@@ -85,8 +85,14 @@ internal fun goLocalProjectIdentityPath(path: Path?): String? = runCatching {
 /** Native Set editor plus explicit Unset rows. Absent keys inherit. */
 internal fun goEnvironmentEdits(values: Map<String, String>, unset: Collection<String>, host: GoHost,
                                 accepts: (String) -> Boolean): Map<String, String?> {
+    return goEnvironmentRows(values.entries.map { it.key to it.value } + unset.map { it to null }, host, accepts)
+}
+
+/** Validate before collapsing rows into a map, so duplicate names cannot silently disappear. */
+internal fun goEnvironmentRows(entries: List<Pair<String, String?>>, host: GoHost,
+                               accepts: (String) -> Boolean): Map<String, String?> {
     val result = linkedMapOf<String, String?>()
-    for ((key, value) in values.entries.map { it.key to it.value } + unset.map { it to null }) {
+    for ((key, value) in entries) {
         require(goEnvironmentKeyValid(key) && accepts(key)) { "Invalid variable or variable owned by another page" }
         require(result.keys.none { host.key(it) == host.key(key) }) { "Duplicate environment key" }
         result[key] = value

@@ -32,11 +32,15 @@ internal class GoDelveEditor(private val project: Project?, private val inherite
         add(GoActionPanel().apply {
             add(JButton("Check").apply { addActionListener { checkTool() } })
             add(JButton("Inherit").apply { addActionListener { selection = "" } })
-            add(JButton("Help…").apply { addActionListener { installationHelp() } })
+            add(JButton("Help…").apply { addActionListener { installationHelp(this) } })
         }, BorderLayout.NORTH)
         }, BorderLayout.SOUTH)
     }
     private fun checkTool() {
+        if (project != null && !project.isDefault && (project.isDisposed || !com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project))) {
+            status.text = "Trust the project before checking local Delve."
+            return
+        }
         val initial = selection
         val requested = initial.ifBlank(inherited)
         var observed = GoDelveObservation(GoDelveAvailability.MISSING)
@@ -44,7 +48,9 @@ internal class GoDelveEditor(private val project: Project?, private val inherite
         val completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
             GoToolchain.clear()
             found = GoToolchain.resolve("dlv", requested)
-            observed = validateGoDelve(found ?: requested.ifBlank { null }, GoToolchain.parentEnvironment()) { ProgressManager.checkCanceled() }
+            observed = validateGoDelve(found ?: requested.ifBlank { null }, GoToolchain.parentEnvironment()) {
+                ProgressManager.checkCanceled(); checkGoProjectToolTrust(project)
+            }
         }, "Check installed Delve", true, project)
         if (!completed) { resetStatus(); return }
         if (selection != initial) return

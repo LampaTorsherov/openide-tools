@@ -2,6 +2,12 @@ package io.github.lampatorsherov.openide.tools.go
 
 object GoTargetAndFileChecks {
     @JvmStatic fun main(args: Array<String>) {
+        val supplementary = "\uD801\uDC00"
+        check(goPackageNameValid(supplementary + "1"))
+        check(goPackageFromHeader("package $supplementary\n") == supplementary)
+        check(goDefaultPackage(supplementary) == supplementary)
+        check(!goPackageNameValid("1$supplementary"))
+        check(!goPackageNameValid("\uD801"))
         check(goLocalTargetPath("file:///C:/work/a%20b.go", true) == "C:/work/a b.go")
         check(goLocalTargetPath("file:///c%3A/work/a%23b.go", true) == "c:/work/a#b.go")
         check(goLocalTargetPath("file://localhost/C:/work/a.go", true) == "C:/work/a.go")

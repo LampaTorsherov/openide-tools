@@ -2,8 +2,10 @@ package io.github.lampatorsherov.openide.tools.go
 
 import com.google.gson.JsonParser
 
+internal enum class GoTestTerminalReason { EOF, USER_STOP, PROCESS_FAILURE }
+
 /** Translates complete go test -json records to TeamCity service messages; no source heuristics. */
-internal class GoTestEvents(private val emit: (String) -> Unit, private val benchmarkMode: Boolean = false) {
+internal class GoTestEvents(private val emit: (String) -> Unit, private val benchmarkMode: Boolean = false, private val userStopped: () -> Boolean = { false }) {
     private val suites = HashSet<String>()
     private data class Node(val id: String, val label: String)
     private val tests = HashMap<String, Node>()
@@ -36,13 +38,17 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
             node
         }
     }
-    private fun interruptTests(pkg: String) {
+    private fun interruptTests(pkg: String, reason: GoTestTerminalReason = GoTestTerminalReason.EOF) {
         val prefix = "$pkg\u0000"
         tests.keys.filter { it.startsWith(prefix) }.sortedByDescending { it.length }.forEach { key ->
             val node = tests.remove(key) ?: return@forEach
-            message("testFailed", "name" to node.label, "nodeId" to node.id, "message" to "Go test ended without a terminal result")
+            if (reason == GoTestTerminalReason.USER_STOP) {
+                message("testIgnored", "name" to node.label, "nodeId" to node.id, "message" to "Execution stopped by user")
+            } else {
+                message("testFailed", "name" to node.label, "nodeId" to node.id, "message" to "Go test stream ended without a terminal result (infrastructure)")
+                failedPackages.add(pkg)
+            }
             message("testFinished", "name" to node.label, "nodeId" to node.id)
-            failedPackages.add(pkg)
         }
     }
     private fun record(line: String) {
@@ -72,8 +78,9 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
                 "output" -> if (output.isNotEmpty()) message("message", "text" to output, "status" to "NORMAL")
                 "pass", "skip", "fail" -> {
                     val id = suite(pkg)
-                    interruptTests(pkg)
-                    if (action == "fail" && pkg !in failedPackages) {
+                    val stopped = userStopped()
+                    interruptTests(pkg, if (stopped) GoTestTerminalReason.USER_STOP else GoTestTerminalReason.EOF)
+                    if (action == "fail" && !stopped && pkg !in failedPackages) {
                         val node = test(pkg, "Package/build failure")
                         message("testFailed", "name" to "Package/build failure", "nodeId" to node.id, "message" to "Go command reported failure; see output")
                         message("testFinished", "name" to "Package/build failure", "nodeId" to node.id)
@@ -122,15 +129,15 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
             }
         }
     }
-    @Synchronized fun finish() {
+    @Synchronized fun finish(reason: GoTestTerminalReason = GoTestTerminalReason.EOF) {
         if (finished) return
         finished = true
         if (!discarding && pending.isNotEmpty()) record(pending.toString().trimEnd('\r'))
         pending.setLength(0); discarding = false
         for (id in suites.toList()) {
             val pkg = id.removePrefix("pkg:")
-            interruptTests(pkg)
-            if (pkg !in failedPackages) {
+            interruptTests(pkg, reason)
+            if (reason != GoTestTerminalReason.USER_STOP && pkg !in failedPackages) {
                 val node = test(pkg, "Package interrupted")
                 message("testFailed", "name" to node.label, "nodeId" to node.id, "message" to "Go test stream ended before package completion")
                 message("testFinished", "name" to node.label, "nodeId" to node.id)
@@ -138,6 +145,8 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
             }
             message("testSuiteFinished", "name" to pkg, "nodeId" to id)
         }
+        if (reason == GoTestTerminalReason.USER_STOP) message("message", "text" to "Go test execution stopped by user", "status" to "NORMAL")
+        else if (reason == GoTestTerminalReason.PROCESS_FAILURE) message("message", "text" to "Go test process exited unsuccessfully; see output", "status" to "ERROR")
         suites.clear(); tests.clear(); failedPackages.clear()
     }
 }

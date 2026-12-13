@@ -60,14 +60,24 @@ internal fun goModuleGraphAbsent(gomod: String, gowork: String): Boolean =
     (gowork.isBlank() || gowork == "off") &&
         (gomod.isBlank() || gomod == "/dev/null" || gomod.equals("NUL", ignoreCase = true))
 
+/** Shared lexical filter; explicit manifest identities are handled before this policy. */
+internal val GO_IGNORED_DIRECTORIES = setOf(".git", ".idea", ".hg", ".svn", "node_modules")
+internal fun goIgnoredDirectory(name: String, includeVendor: Boolean = true) =
+    name in GO_IGNORED_DIRECTORIES || includeVendor && name == "vendor"
+internal fun goIgnoredRelativeDirectory(path: Path, includeVendor: Boolean = true): Boolean {
+    val parts = path.map { it.toString() }
+    return parts.any { goIgnoredDirectory(it, includeVendor) } || parts.zipWithNext().any { (a, b) ->
+        a == "pkg" && b == "mod" || a == "cache" && b == "download"
+    }
+}
+
 /** Only manifest events in the project's known workspace/local module directories. */
 internal fun isGoLibrarySyncPath(path: Path, roots: Collection<Path>): Boolean {
     val name = path.fileName?.toString() ?: return false
     if (name !in setOf("go.mod", "go.sum", "go.work", "go.work.sum", "modules.txt")) return false
     if (name == "modules.txt" && path.parent?.fileName?.toString() != "vendor") return false
     return roots.any { root ->
-        path.startsWith(root) && root.relativize(path).none { it.toString() in setOf(".git", ".idea", ".hg", ".svn", "node_modules") } &&
-            (name == "modules.txt" || root.relativize(path).none { it.toString() == "vendor" })
+        path.startsWith(root) && !goIgnoredRelativeDirectory(root.relativize(path), includeVendor = name != "modules.txt")
     }
 }
 
@@ -75,9 +85,7 @@ internal fun isGoLibrarySyncPath(path: Path, roots: Collection<Path>): Boolean {
  * Do not interpret nested directories inside vendored packages as independent vendor roots. */
 internal fun isGoVendorDirectoryEvent(path: Path, roots: Collection<Path>): Boolean =
     path.fileName?.toString() == "vendor" && roots.any { root ->
-        path.startsWith(root) && path != root && root.relativize(path).toList().dropLast(1).none {
-            it.toString() in setOf("vendor", ".git", ".idea", ".hg", ".svn", "node_modules")
-        }
+        path.startsWith(root) && path != root && path.parent?.let { !goIgnoredRelativeDirectory(root.relativize(it)) } == true
     }
 
 /** Vendor restore can populate an existing vendor directory without replacing it.
@@ -89,7 +97,7 @@ internal fun isGoVendorStructureEvent(path: Path, roots: Collection<Path>, direc
 }
 
 /** A source file may change the observed package set without any manifest edit.
- * Call only for real create/delete/rename/move/copy events, not content changes.
+ * Call only for real local VFS events, including saved source content changes (not keystrokes).
  * External editable roots are supplied by the existing resolver, never cache roots.
  */
 internal fun isGoSourceStructureEvent(path: Path, roots: Collection<Path>, excludes: Collection<Path>): Boolean {
@@ -97,7 +105,7 @@ internal fun isGoSourceStructureEvent(path: Path, roots: Collection<Path>, exclu
     if (!name.endsWith(".go") || name.startsWith('.') || name.startsWith('_')) return false
     if (excludes.any { path.startsWith(it) }) return false
     return roots.any { root -> path.startsWith(root) && path != root &&
-        root.relativize(path).toList().dropLast(1).none { it.toString() in setOf(".git", ".idea", ".hg", ".svn", "vendor", "node_modules") } }
+        path.parent?.let { !goIgnoredRelativeDirectory(root.relativize(it)) } == true }
 }
 
 /** Only public command names, not flag values, paths or inherited environment. */

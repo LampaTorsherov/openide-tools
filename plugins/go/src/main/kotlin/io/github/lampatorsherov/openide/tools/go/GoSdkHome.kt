@@ -60,28 +60,22 @@ internal fun validateLocalVersionCommand(binary: Path, inherited: Map<String, St
         environment["GOENV"] = "off"
         environment["GOTOOLCHAIN"] = "local"
         environment["GOWORK"] = "off"
+        checkCanceled()
         val process = try { builder.start() } catch (_: java.io.IOException) {
             return GoSdkValidationFailure.START_FAILED
         }
         try {
-            process.outputStream.close()
-            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(4)
-            while (!process.waitFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                checkCanceled()
-                if (Files.size(output) > 8192) return GoSdkValidationFailure.OUTPUT_LIMIT
-                if (System.nanoTime() >= deadline) return GoSdkValidationFailure.TIME_LIMIT
+            val result = goWaitBounded(process, java.time.Duration.ofSeconds(4), { Files.size(output) > 8192 }, checkCanceled)
+            when (result.limit) {
+                GoBoundedLimit.OUTPUT -> return GoSdkValidationFailure.OUTPUT_LIMIT
+                GoBoundedLimit.TIME -> return GoSdkValidationFailure.TIME_LIMIT
+                null -> Unit
             }
-            checkCanceled()
-            if (Files.size(output) > 8192) return GoSdkValidationFailure.OUTPUT_LIMIT
-            if (process.exitValue() != 0) return GoSdkValidationFailure.NONZERO_EXIT
+            if (result.exitCode != 0) return GoSdkValidationFailure.NONZERO_EXIT
             val version = Files.readString(output).trimEnd()
             return if (accept(version)) null else GoSdkValidationFailure.INVALID_VERSION
         } finally {
-            if (process.isAlive) {
-                process.descendants().use { it.forEach { child -> child.destroyForcibly() } }
-                process.destroyForcibly()
-                process.waitFor(1, java.util.concurrent.TimeUnit.SECONDS)
-            }
+            goStopBoundedProcess(process)
         }
     } finally {
         runCatching { Files.deleteIfExists(output); Files.deleteIfExists(dir) }
@@ -115,4 +109,32 @@ internal fun goSdkRootConflict(launcher: Path, configuredRoot: String?, suffix: 
     return resolveGoSdkHome(launcher, root, suffix)?.let { home ->
         !goSameSdkHome(home, root)
     } ?: true
+}
+
+/** Common bounded non-interactive process contract. The caller must route/drain
+ * both output streams and own the output storage. Never call on EDT. */
+internal enum class GoBoundedLimit { TIME, OUTPUT }
+internal data class GoBoundedExit(val exitCode: Int? = null, val limit: GoBoundedLimit? = null)
+internal fun goWaitBounded(process: Process, timeout: java.time.Duration, outputExceeded: () -> Boolean,
+                           checkCanceled: () -> Unit): GoBoundedExit {
+    process.outputStream.close()
+    val started = System.nanoTime()
+    while (true) {
+        checkCanceled()
+        if (outputExceeded()) return GoBoundedExit(limit = GoBoundedLimit.OUTPUT)
+        if (process.waitFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            checkCanceled()
+            return if (outputExceeded()) GoBoundedExit(limit = GoBoundedLimit.OUTPUT)
+                else GoBoundedExit(exitCode = process.exitValue())
+        }
+        if (System.nanoTime() - started >= timeout.toNanos()) return GoBoundedExit(limit = GoBoundedLimit.TIME)
+    }
+}
+internal fun goStopBoundedProcess(process: Process) {
+    if (!process.isAlive) return
+    // Snapshot descendants before stopping the parent. ProcessHandle is a
+    // best-effort portable API, not an OS process-group ownership guarantee.
+    runCatching { process.descendants().use { descendants -> descendants.forEach { child -> runCatching { child.destroyForcibly() } } } }
+    process.destroyForcibly()
+    process.waitFor(1, java.util.concurrent.TimeUnit.SECONDS)
 }

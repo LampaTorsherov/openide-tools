@@ -5,6 +5,59 @@ import javax.swing.JComboBox
 import javax.swing.JPanel
 import javax.swing.JTextField
 
+/** Two native controls, side-by-side when they fit and stacked otherwise.
+ * Measure and lay out using the same width policy. The containing form owns
+ * scrolling; no control is removed or recreated on resize. */
+internal class GoAdaptivePair(private val first: javax.swing.JComponent, private val second: javax.swing.JComponent,
+                              private val gap: () -> Int = { 6 }, private val minimumSecond: () -> Int = { 96 },
+                              private val firstColumn: () -> Int = { 0 }, private val alwaysStack: () -> Boolean = { false }) : JPanel() {
+    private fun firstWidth() = maxOf(first.preferredSize.width, firstColumn())
+    private fun stacked(available: Int) = alwaysStack() || available < firstWidth() + gap() + maxOf(minimumSecond(), second.minimumSize.width)
+    init {
+        isOpaque = false
+        layout = object : java.awt.LayoutManager {
+            override fun addLayoutComponent(name: String?, comp: java.awt.Component?) = Unit
+            override fun removeLayoutComponent(comp: java.awt.Component?) = Unit
+            override fun preferredLayoutSize(parent: java.awt.Container): java.awt.Dimension {
+                val a = first.preferredSize; val b = second.preferredSize
+                if (!second.isVisible) return a
+                if (!first.isVisible) return b
+                val natural = firstWidth() + gap() + b.width
+                val available = width.takeIf { it > 0 } ?: natural
+                return if (stacked(available)) java.awt.Dimension(maxOf(a.width, b.width), a.height + gap() + b.height)
+                    else java.awt.Dimension(natural, maxOf(a.height, b.height))
+            }
+            override fun minimumLayoutSize(parent: java.awt.Container): java.awt.Dimension {
+                val a = first.minimumSize; val b = second.minimumSize
+                if (!second.isVisible) return a
+                if (!first.isVisible) return b
+                return java.awt.Dimension(maxOf(a.width, b.width, minimumSecond()), preferredLayoutSize(parent).height)
+            }
+            override fun layoutContainer(parent: java.awt.Container) {
+                val available = parent.width.coerceAtLeast(0)
+                if (!second.isVisible) { first.setBounds(0, 0, available, first.preferredSize.height); return }
+                if (!first.isVisible) { second.setBounds(0, 0, available, second.preferredSize.height); return }
+                val a = first.preferredSize.height; val b = second.preferredSize.height
+                if (stacked(available)) {
+                    first.setBounds(0, 0, available, a)
+                    second.setBounds(0, a + gap(), available, b)
+                } else {
+                    val left = firstWidth()
+                    first.setBounds(0, 0, left, a)
+                    second.setBounds(left + gap(), 0, (available - left - gap()).coerceAtLeast(0), b)
+                }
+            }
+        }
+        add(first); add(second)
+        addComponentListener(object : java.awt.event.ComponentAdapter() {
+            private var lastWidth = -1
+            override fun componentResized(e: java.awt.event.ComponentEvent) {
+                if (width != lastWidth) { lastWidth = width; revalidate() }
+            }
+        })
+    }
+}
+
 /** Keep the selector non-editable: the target Swing LAF can have a null UI
  * editor during pack/layout of editable combos. A separate native text field
  * preserves arbitrary values without relying on ComboBoxEditor state. */
@@ -21,11 +74,8 @@ internal class GoTypedEnvironmentField(private val key: String, suggestions: Lis
     init {
         mode.accessibleContext.accessibleName = "$key input mode"
         preset.accessibleContext.accessibleName = "$key preset"
-        add(mode, BorderLayout.WEST)
-        add(JPanel(BorderLayout(6, 0)).apply {
-            if (choices.isNotEmpty()) add(preset, BorderLayout.WEST)
-            add(value, BorderLayout.CENTER)
-        }, BorderLayout.CENTER)
+        val input: javax.swing.JComponent = if (choices.isEmpty()) value else GoAdaptivePair(preset, value)
+        add(GoAdaptivePair(mode, input), BorderLayout.CENTER)
         preset.selectedIndex = choices.size
         mode.addActionListener { updateControls() }
         preset.addActionListener { updateControls() }
@@ -64,7 +114,7 @@ internal class GoToolchainField : JPanel(BorderLayout(6, 0)) {
         toolTipText = GO_TOOLCHAIN_HELP
         mode.toolTipText = GO_TOOLCHAIN_HELP
         mode.accessibleContext.accessibleName = "Go toolchain policy"
-        add(mode, BorderLayout.WEST); add(custom, BorderLayout.CENTER)
+        add(GoAdaptivePair(mode, custom), BorderLayout.CENTER)
         mode.addActionListener { updateCustom() }
         updateCustom()
     }

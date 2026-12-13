@@ -26,7 +26,7 @@ internal data class GoResolutionContext(val key: Path, val workspace: Path?, val
     val vendorActive: Boolean = false, val diagnostics: List<GoQueryDiagnostic> = emptyList(),
     val workspaceUses: List<GoWorkspaceUse> = emptyList(), val workspaceReplacements: List<GoWorkspaceReplacement> = emptyList(),
     val environmentInputs: Map<String, GoEnvironmentInput> = emptyMap(),
-    val mainPackages: Map<String, Path> = emptyMap()) {
+    val mainPackages: Map<String, Path> = emptyMap(), val mainPackageNames: Map<Path, Set<String>> = emptyMap()) {
     val editableRoots: Set<Path> get() = members + dependencies.filter { it.source == GoSourceKind.LOCAL }.mapNotNull { it.root }
 }
 internal data class GoProjectSnapshot(val contexts: Map<Path, GoResolutionContext> = emptyMap(),
@@ -79,18 +79,19 @@ internal fun decodeGoModule(json: JsonObject): GoListedModule = GoListedModule(j
 internal fun discoverGoContexts(roots: Collection<Path>, excludes: Collection<Path>, checkCanceled: () -> Unit): Set<Path> {
     val found = linkedSetOf<Path>()
     val excluded = excludes.map(::goPath)
-    val skipped = setOf(".git", ".idea", ".hg", ".svn", "vendor", "node_modules")
-    var visited = 0
-    for (root in roots.map(::goPath).distinct()) {
+    val eligibleRoots = roots.map(::goPath).distinct().filter { root ->
         checkCanceled()
-        if (!Files.isDirectory(root) || excluded.any { root.startsWith(it) }) continue
+        Files.isDirectory(root) && excluded.none { root.startsWith(it) }
+    }
+    var visited = 0
+    for (root in eligibleRoots) {
+        checkCanceled()
         generateSequence(root) { it.parent }.firstOrNull { Files.isRegularFile(it.resolve("go.mod")) }?.let { found.add(it) }
         Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                 checkCanceled()
                 if (++visited > 100_000) throw GoQueryFailure("Go project discovery exceeded the directory limit.", diagnostic = GoQueryDiagnostic(dir, GoQueryOperation.OTHER, GoQueryCause.LIMIT))
-                if (dir != root && (dir.fileName.toString() in skipped || excluded.any { dir.startsWith(it) } ||
-                        (dir.fileName.toString() == "mod" && dir.parent?.fileName?.toString() == "pkg") ||
+                if (dir != root && (goIgnoredRelativeDirectory(root.relativize(dir)) || excluded.any { dir.startsWith(it) } ||
                         Files.isDirectory(dir.resolve("cache/download")))) return FileVisitResult.SKIP_SUBTREE
                 if (Files.isRegularFile(dir.resolve("go.mod")) || Files.isRegularFile(dir.resolve("go.work"))) found.add(dir)
                 return FileVisitResult.CONTINUE
@@ -100,7 +101,7 @@ internal fun discoverGoContexts(roots: Collection<Path>, excludes: Collection<Pa
             }
         })
     }
-    if (found.isEmpty()) found.addAll(roots.map(::goPath).filter(Files::isDirectory))
+    if (found.isEmpty()) found.addAll(eligibleRoots)
     return found
 }
 
@@ -241,7 +242,7 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
             }
             try {
                 // Limit JSON fields, but keep the test import graph and the actual Go-selected source locations.
-                packages.addAll(objects(runner.run(member, listOf("list", "-deps", "-test", "-json=Dir,ImportPath,Module,Standard,ForTest,Match") + goFlagsFor(GoCommandIntent.PACKAGE_LIST, flags) + "./..."), allowEmpty = true))
+                packages.addAll(objects(runner.run(member, listOf("list", "-deps", "-test", "-json=Dir,ImportPath,Name,Module,Standard,ForTest,Match") + goFlagsFor(GoCommandIntent.PACKAGE_LIST, flags) + "./..."), allowEmpty = true))
             } catch (e: GoQueryFailure) { record(e, member, GoQueryOperation.PACKAGE_LIST) }
         }
         var vendor = packages.any { p -> absolutePath(p.string("Dir"))?.startsWith(vendorRoot) == true }
@@ -277,6 +278,7 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
             modules[module.path to module.version] = module
         }
         val mainPackages = linkedMapOf<String, Path>()
+        val mainPackageNames = linkedMapOf<Path, MutableSet<String>>()
         val groups = packages.mapNotNull { p ->
             val module = p.getAsJsonObject("Module")?.let(::decodeGoModule) ?: return@mapNotNull null
             if (module.main) {
@@ -284,7 +286,11 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
                 val name = p.string("ImportPath")
                 // Exclude synthetic test variants; only actual package identities observed by Go.
                 if (name.isNotBlank() && " [" !in name && p.string("ForTest").isEmpty() && (!name.endsWith(".test") || p.get("Match")?.takeIf { it.isJsonArray }?.asJsonArray?.size()?.let { it > 0 } == true))
-                    absolutePath(p.string("Dir"))?.let { mainPackages[name] = it }
+                    absolutePath(p.string("Dir"))?.let { directory ->
+                        mainPackages[name] = directory
+                        val declaredName = p.string("Name")
+                        if (goPackageNameValid(declaredName)) mainPackageNames.getOrPut(directory) { linkedSetOf() }.add(declaredName)
+                    }
                 null
             } else module to p
         }.groupBy { it.first.path to it.first.version }
@@ -312,7 +318,7 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
             GoResolvedDependency(module, kind, root, packageDirs.keys, packageDirs)
         }
         val status = if (errors.isEmpty()) GoResolutionStatus.RESOLVED else if (packages.isNotEmpty() || complete || deps.isNotEmpty()) GoResolutionStatus.PARTIAL else GoResolutionStatus.FAILED
-        return GoResolutionContext(key, eff.work, members, eff.toolchain, deps, errors.toList(), status, complete, mainModules.values.toList(), eff.environment, vendorMetadata, vendor, diagnostics.toList(), mainPackages = mainPackages.toMap())
+        return GoResolutionContext(key, eff.work, members, eff.toolchain, deps, errors.toList(), status, complete, mainModules.values.toList(), eff.environment, vendorMetadata, vendor, diagnostics.toList(), mainPackages = mainPackages.toMap(), mainPackageNames = mainPackageNames.mapValues { it.value.toSet() })
     }
 }
 

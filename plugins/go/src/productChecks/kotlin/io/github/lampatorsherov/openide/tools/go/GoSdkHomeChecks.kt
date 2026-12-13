@@ -6,6 +6,16 @@ import java.nio.file.Path
 /** Filesystem-only SDK selection regression checks. No process or network access. */
 object GoSdkHomeChecks {
     @JvmStatic fun main(args: Array<String>) {
+        if (args.firstOrNull() == "bounded-child") {
+            when (args.getOrNull(1)) {
+                "eof" -> { check(System.`in`.read() == -1); print("EOF") }
+                "overflow" -> print("x".repeat(16384))
+                "hang" -> Thread.sleep(30_000)
+                "error" -> kotlin.system.exitProcess(7)
+                else -> error("Unknown fixture")
+            }
+            return
+        }
         ownership()
         val dir = Files.createTempDirectory("go-sdk-home-check-")
         try {
@@ -31,8 +41,27 @@ object GoSdkHomeChecks {
             }
             check(resolveGoSdkHome(incomplete, other.parent.parent, suffix) == null)
             check(resolveGoSdkHome(dir.resolve("missing/go$suffix"), other.parent.parent, suffix) == null)
+            boundedProcesses(dir)
             println("Go SDK home checks PASS")
         } finally { dir.toFile().deleteRecursively() }
+    }
+
+    private fun boundedProcesses(dir: Path) {
+        val javaBin = Path.of(System.getProperty("java.home"), "bin", "java${GoHost.current().executableSuffix}")
+        val output = dir.resolve("bounded.txt")
+        fun launch(mode: String): Process = ProcessBuilder(javaBin.toString(), "-cp", System.getProperty("java.class.path"),
+            GoSdkHomeChecks::class.java.name, "bounded-child", mode).redirectOutput(output.toFile())
+            .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        fun run(mode: String, timeout: java.time.Duration = java.time.Duration.ofSeconds(10), checkCanceled: () -> Unit = {}): GoBoundedExit {
+            val process = launch(mode)
+            return try { goWaitBounded(process, timeout, { Files.size(output) > 8192 }, checkCanceled) }
+            finally { goStopBoundedProcess(process); check(!process.isAlive) }
+        }
+        check(run("eof").exitCode == 0 && Files.readString(output) == "EOF")
+        check(run("error").exitCode == 7)
+        check(run("overflow").limit == GoBoundedLimit.OUTPUT)
+        check(run("hang", java.time.Duration.ofMillis(250)).limit == GoBoundedLimit.TIME)
+        check(runCatching { run("hang", checkCanceled = { error("cancel") }) }.exceptionOrNull()?.message == "cancel")
     }
 
     private fun ownership() {

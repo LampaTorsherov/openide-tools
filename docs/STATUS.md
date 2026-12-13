@@ -1,5 +1,72 @@
 # Status
 
+## RA final source checkpoint — unaccepted
+
+Cumulative patch against edaf598; supersedes the two historical RA checkpoints below. All 40 cards have a source change, regression fixture or explicit remaining verification gate. This is not a 40/40 native acceptance claim.
+
+| RA cards | Final changes and remaining limits |
+|---|---|
+| E01 | Shared per-document lexical prefix checkpoints, invalidated from the edit boundary; bounded work on a cold large prefix, conservative native fallback until the prefix is known. Pure large-file, comment/string and checkpoint tests passed. Exact editor latency and TextMate behavior NOT_RUN. |
+| R06, E02 | Local picker identity (import path, physical package directory, workspace), cleared on explicit target/cwd edits. Verify with explicit pre-launch Go listing in the selected execution context; request Name from workspace resolver. Manually entered targets still use ordinary resolution. External file changes after verification are not an atomic transaction. |
+| R02/R03 | Inherited package cwd no longer validates the entire parent launch target; prevent graph-resolution flags in other flag layers. Pure execution tests passed; native Before Launch order NOT_RUN. |
+| D05/D07/D09 | Recheck trust at tool validation boundary; compare observed values before writes and rollback only attempted values still owned by Apply. Reconciliation failures report committed state and attempt reload. Cross-store rollback is best effort, not an atomic transaction; reload may discard unpublished drafts. |
+| U02/U04/U12 | Adaptive composed fields and form rows, LAF-aware comments and spacing; horizontal scroll fallback at extreme widths. Pure Metal/Nimbus layout regression passed. Native DPI, theme switching and contextual Settings availability NOT_RUN. |
+| R07/A03 | Opt-in native fixtures for default-project live vs detached templates, independent instances, local XML roundtrip, document invalidation and native form geometry. Do not mark template restart or UI acceptance as passed: fixtures themselves are not compiled/run here. Ordinary CI unchanged. |
+| D03/D04/D01 | Retain physical destination consent, revision checks and publication reservation. External filesystem races beyond those checks are not atomic; no general cross-process CAS. |
+| A02 | Shared noninteractive process runner; output bound remains polled, descendant cleanup best effort. Native cancellation and trust race verification remains open. |
+
+Remaining gates include all hypothesis-specific native cases in the original RA register, including legacy local Run binding, clipboard, modal ownership, asynchronous observation rendering (some Swing model updates necessarily remain on EDT), native SDK ownership and recovery, templates across IDE restart, and R28. No new automatic network jobs, SDK installation or gopls lifecycle changes. Optional native tests: `./gradlew -PgoNativeChecks=true :go-tools:test --tests '*GoNativeAuditTest'` with the pinned OPENIDE_HOME and Java 25; the published platform test artifacts must be resolvable for that SDK. A missing test framework is a blocker, not a PASS.
+
+Local verification in Java 21/Kotlin 1.9/Go 1.23.2: standalone GoIndentChecks, GoChoiceFieldChecks and GoExecutionChecks passed; stage1/2 independent results retained below. Full Gson/product checks, target Kotlin compilation, native fixtures and install/acceptance NOT_RUN in this environment. No claim of a new CI build.
+
+
+## RA corrective checkpoint 2 — continuation of checkpoint 1
+
+Source checkpoint. Cumulative changes touch 36 of the 40 audit cards, including partial fixes. No new acceptance is claimed. Exact SDK compilation, host matrix and native behavior remain to be tested. The checkpoint 1 status below is historical; the following supersedes the corresponding entries.
+
+| RA cards | Changes | Remaining gates |
+|---|---|---|
+| D08 | Typed damaged/unsupported core-layer diagnostics, explicit compare-before-reset of a single stored layer; Cancel leaves raw data intact. Application recovery is available in global Settings. | Native recovery, concurrent changes and other malformed storage (advanced JSON, Run state); reopen after recovery. No migration of unknown formats. |
+| D09 | Validate application Apply against immutable project drafts, recheck settings and open projects, best-effort rollback of owned writes, continue project reconciliation on individual failures; report count and reload observed baseline. | Failure-injection with real storage and projects; no atomic multi-store transaction; reload may discard unapplied edits. |
+| W03 | Separate package observation generation from graph invalidation; source content save makes picker stale, no automatic go list for content edits. Explicit refresh and reject stale selections. | Native VFS timing, unsaved edits, first/last Go source and picker/launch identity; conservative invalidation may mark unchanged package headers stale. |
+| W04 | Combine native exclusions, resolved configured/cache roots and shared relative directory filter in discovery/VFS. | Native tests for excludes changing during resolution, aliases, watched external members and legitimate directory names. |
+| R05 | Distinguish user Stop, unexpected EOF and nonzero process exit. Close unfinished tests and suites, mark unfinished nodes ignored on Stop; preserve explicit test failures. | Native SM runner status, races with last events and full stream checks. |
+| U05 | Raw path metadata separate from presentation, selected-cell copy action for observed paths. | Native clipboard/selection and remaining detail/path controls. |
+| U09 | Explicit Set/Unset/implicit inherit table; duplicate names rejected before map conversion, host case policy preserved; no unsupported env-file or parent-env controls. | Native UI, long values, cancellation, keyboard and accessibility. |
+| U11 | Plain text hover renderer uses its own font metrics, bounded lines and height; no HTML-width mismatch. | Native monitor edges, themes, scaling and extremely narrow screens. |
+| U13 | Installation Help owned by originating component; Build module chooser uses action context or active window. | Modal owner and focus in multiple windows and default project. |
+| A02, D05 | Shared noninteractive process wait/limit/cleanup contract used by SDK, Delve validation, workspace editor and resolver; check trust/cancellation before resolver spawn and during wait. Native interactive Run and LSP lifecycle untouched. | Native trust transitions, process-tree races, inherited pipes and platform matrix. Polling output limit is not a strict byte cap; tree cleanup is best effort. |
+| E02 | Use unique current Go package name observation where available, otherwise prompt for explicit name when bounded header scan sees files. | Build-tag/mixed-package/unsaved-header tests; fallback prompt occurs before template choice and may be unnecessary for a main template. |
+| R07, U12, E01, A03 | No implementation in this checkpoint. | Run template semantics, dynamic native UI, large-file indentation and exact-SDK test harness remain open. |
+
+Checkpoint 1 partial cards remain partial unless independently verified. In particular D03/D04/D06/D07/R02/R03/R06/U02/U04/U07 and the above cards still have the limits in this document. Do not equate touched cards with closed defects.
+
+Local evidence (Linux, Kotlin 1.9, Java 21): GoSdkHomeChecks PASS including real child-process EOF, exit, output-limit, timeout and cancellation fixtures; GoLibrarySyncChecks PASS including new exclusion filters; standalone environment row policy PASS including duplicate names, Windows case folding, unset vs empty and ownership. Full FoundationChecks, Gson/stream checks, product checks and target SDK compilation NOT_RUN. The new native code and UI have not been accepted. CI files, accepted warnings, build versions, Remote and planned Delve integration unchanged. Patch replay and diff validation are checked separately at packaging.
+
+## RA corrective checkpoint 1 — base edaf598b85c4e14e90ef8141b7cc47ffe56fe206
+
+Source checkpoint, not an accepted release. CI configuration, versions, four accepted API warnings, Remote and Delve integration unchanged. The previous green CI is evidence for the base only.
+
+| RA cards | Changes at this checkpoint | Remaining verification or implementation |
+|---|---|---|
+| D01, R04 | Physical destination approval v2; relative paths resolved by the execution target policy; staging checks original directory identity and rechecks before moves. Legacy approval is invalidated. | Native confirmation, Windows junctions, null fileKey providers, filesystem races. No cross-process CAS guarantee. Directory approval includes the existing regular file names; changed names require renewed consent. |
+| D02, D03 | Capture bounded saved bytes before confirmation, show old/new mapping, check staged Go JSON before Add/Drop replace. | D03 remains partial: external writes after final VFS refresh cannot be excluded by IDE write locks. |
+| D04 | Separate publication reservation checks trust and Stop; completed publications retained, later runtime launch blocked on Stop. | Explicit phase presentation and native barrier/partial commit checks remain. |
+| D05 | Trust callbacks on project SDK validation and workspace edit; guard Project Structure Apply and recheck before registry commit. | Full process entry inventory and trust-transition tests remain. Untrusted project Apply is conservatively rejected. |
+| D06 | Non-secret required-binding marker, fail closed for missing/corrupt or ambiguous local intent, explicit reset in Sharing. | Native template/copy/reload; a legacy portable configuration with no marker and no local record cannot be distinguished from an intentionally inherited configuration. |
+| D07 | Reload observed baseline after registry or core failure. | Unified typed staged result, preservation of independent uncommitted changes and partial-publish tests remain. Reload can discard uncommitted draft fields. |
+| X01, X02 | Manifest path separators follow Go syntax without rewriting literal POSIX backslashes; compile target/host from effective Go environment, reject incompatible Run-after-build, target suffix. | Windows cross-drive path warning, real Windows manifest generation, actual native cross-build and run. |
+| W01, W02 | Eligible roots used in discovery and fallback; structural VFS events invalidate observations even with auto-sync off, preserving existing auto-on refresh policy. | Full workspace/Gson and native VFS/lifecycle checks. W03 is not implemented: avoid adding a resolver run on every source save; use precise header invalidation or picker refresh. |
+| R01, R02, R03 | Context-independent Go Tool commands use project base by default; Before Launch inherits compile context instead of complete parent launch plan; explicit run overrides respect typed graph flags. | Native Before Launch, effective flag/GOFLAGS combinations and broader ownership contract. Parent cwd still must be resolvable when inherited. |
+| R06 | Picker confirms changing cwd and records selected context cwd. | Revalidate package identity at launch; does not yet guarantee identity after topology changes. |
+| U01, U02, U03 | SDK input gets its own full row; shorten long targeted checkbox labels with separate wrapped explanation; metric-based label layout; observations/details split into tabs and Dependencies into edit/observation tabs. | Native visual checks and general responsive option-row contract. Tabs deliberately trade simultaneous visibility for usable height. |
+| U04, U06, U07, U08, U10 | Follow visible/enabled focus targets; explicit dependency update failure state; background library detail formatting; busy workspace controls disabled; correct SDK removal explanation. | Remaining general focus/async/render contracts and native UI checks. Not all observation formatting is off EDT. |
+| A01 | Validation cache bounded to 128 entries, environment digest instead of retained plaintext environment map. | Project-scoped cache lifecycle and concurrency verification. |
+| E02 | Unicode supplementary code points accepted by package identifier policy. | Build-constraint-aware package suggestions and native New File checks remain. |
+| D08, D09, W03, W04, R05, R07, U05, U09, U11, U12, U13, A02, E01, A03 | No implementation claimed in this checkpoint. | Keep open; R07/U12/A03 require native host evidence. |
+
+Local evidence: final independent execution policy suite (including symlink redirect before/during publication, changed directory contents, target/host policy, flag and reservation tests) PASS on Linux. Independent project creation and registration suite PASS, including real local Go workspace parse and staged use/dropuse/replace/dropreplace. Target/file-template suite PASS. A first project creation run under the C locale failed on the pre-existing non-ASCII path fixture; rerun with C.UTF-8 passed. Full real-Go execution fixture run hit the local time limit; no full PASS asserted for it. Added excluded-root regression in GoWorkspaceChecks; complete Gson suite NOT_RUN. Exact OpenIDE SDK/Java 25 compilation, packaging, native run/Settings/visual checks and multi-OS CI NOT_RUN. The local environment uses Java 21, Kotlin 1.9 and Go 1.23.2. All RA native acceptance remains open.
+
 ## GT audit corrective candidate — base f65a2ecb5a9d13a76ac3333b2adecec6c54d2c79
 
 The user reports the CI corrections complete with four unavoidable warnings. No CI, build-tool versions, native internal API migrations, Remote or Delve integration changes in this candidate. This is a source candidate, not an accepted release. All native GT/R28 scenarios remain NOT_RUN. The version is unchanged.

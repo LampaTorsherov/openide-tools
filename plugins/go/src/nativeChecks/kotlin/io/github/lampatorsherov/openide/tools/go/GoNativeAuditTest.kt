@@ -1,0 +1,109 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import com.intellij.execution.RunManager
+import com.intellij.execution.configurations.ConfigurationTypeUtil
+import com.intellij.openapi.application.WriteAction
+import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.project.ProjectManager
+import com.intellij.openapi.util.Disposer
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.ui.components.JBTextField
+import org.jdom.Element
+import java.awt.Component
+import java.awt.Container
+import javax.swing.JButton
+import javax.swing.SwingUtilities
+
+/** Opt-in exact-SDK tests; never run against the user's live settings or sources.
+ * These are native model/component fixtures, not a substitute for window/DPI or
+ * IDE restart acceptance. */
+class GoNativeAuditTest : BasePlatformTestCase() {
+    fun testDocumentLexicalInvalidation() {
+        val text = "// header\n" + "var x = 1\n".repeat(8000) + "func f() {"
+        val document = EditorFactory.getInstance().createDocument(text)
+        val cache = goDocumentIndent(document)
+        assertEquals(GoIndent.State.CODE, cache.stateAt(document.charsSequence, document.textLength))
+        WriteAction.run<RuntimeException> { document.replaceString(0, 2, "/*") }
+        assertTrue(GoIndent.isProtected(cache.stateAt(document.charsSequence, document.textLength)))
+        WriteAction.run<RuntimeException> { document.replaceString(0, 2, "//") }
+        assertEquals(GoIndent.State.CODE, cache.stateAt(document.charsSequence, document.textLength))
+    }
+
+    fun testAdaptiveNativeFieldLayout() {
+        val input = JBTextField("test value", 24)
+        val policy = GoToolchainField().apply { text = "go1.27.5+auto" }
+        val comment = GoComment("An explanatory message must stay readable when the settings card is narrowed. ".repeat(4))
+        val actions = GoActionPanel().apply { repeat(4) { add(JButton("Action ${it + 1}")) } }
+        val form = GoForm().apply { field("Value", input); field("Policy", policy); full(comment); full(actions); finish() }
+        fun visit(component: Component) {
+            if (component is Container) { component.doLayout(); component.components.filter { it.isVisible }.forEach(::visit) }
+        }
+        for (width in listOf(280, 540, 280)) {
+            form.setSize(width, 1200)
+            repeat(4) { visit(form) }
+            for (control in listOf(input, policy, comment) + actions.components) {
+                val bounds = SwingUtilities.convertRectangle(control.parent, control.bounds, form)
+                assertTrue("control has no usable area", bounds.width > 0 && bounds.height > 0)
+                assertTrue("control clips outside form", bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y + bounds.height <= form.height)
+                if (control.parent === actions) assertTrue("action clips outside row", control.y + control.height <= actions.height)
+            }
+        }
+        assertEquals("test value", input.text)
+        assertEquals("go1.27.5+auto", policy.text)
+    }
+
+    fun testLiveDefaultRunTemplateApplyAndDetachedRoundTrip() {
+        val defaultProject = ProjectManager.getInstance().defaultProject
+        val manager = RunManager.getInstance(defaultProject)
+        val factories = listOf(
+            ConfigurationTypeUtil.findConfigurationType(GoBuildType::class.java).configurationFactories.single(),
+            ConfigurationTypeUtil.findConfigurationType(GoTestType::class.java).configurationFactories.single(),
+            ConfigurationTypeUtil.findConfigurationType(GoCommandType::class.java).configurationFactories.single())
+        for (factory in factories) {
+            val live = manager.getConfigurationTemplate(factory).configuration as GoExecutionConfiguration
+            val key = goRunTemplateKey(live.kind)
+            val oldRaw = ProbeSettings.get(key)
+            val oldXml = Element("configuration").setAttribute("default", "true").also(live::writeExternal)
+            try {
+                val target = if (live.kind == GoExecutionKind.TOOL) "version" else "."
+                live.target = target
+                live.shareIntent = false
+                live.captureIntent(GoRunLocalState(environment = mapOf("GO_AUDIT_FIXTURE" to "harmless")), resetMissingBinding = true)
+                val editor = live.getConfigurationEditor()
+                try {
+                    editor.component
+                    editor.resetFrom(live)
+                    assertEquals("Reset must not publish the template", oldRaw, ProbeSettings.get(key))
+                    val preview = Element("configuration").setAttribute("default", "true").also(live::writeExternal)
+                    assertNull(preview.getAttributeValue("goTarget"))
+                    assertEquals(oldRaw, ProbeSettings.get(key))
+                    editor.applyTo(live)
+                } finally { Disposer.dispose(editor) }
+                val xml = Element("configuration").setAttribute("default", "true").also(live::writeExternal)
+                val saved = ProbeSettings.get(key)
+                assertFalse(saved.isBlank())
+                assertEquals("harmless", live.local.environment["GO_AUDIT_FIXTURE"])
+                assertNull(xml.getAttributeValue("goTarget"))
+                val restored = factory.createTemplateConfiguration(defaultProject) as GoExecutionConfiguration
+                restored.readExternal(xml)
+                assertEquals(live.local, restored.local)
+                val detachedEditor = restored.getConfigurationEditor()
+                try {
+                    detachedEditor.component
+                    detachedEditor.resetFrom(restored)
+                    detachedEditor.applyTo(restored)
+                    assertEquals("Detached Apply cannot publish live template", saved, ProbeSettings.get(key))
+                } finally { Disposer.dispose(detachedEditor) }
+                val a = factory.createConfiguration("Audit A", live) as GoExecutionConfiguration
+                val b = factory.createConfiguration("Audit B", live) as GoExecutionConfiguration
+                assertFalse(a.localId == b.localId)
+                a.editLocal(a.local.copy(environment = emptyMap()))
+                assertEquals("harmless", b.local.environment["GO_AUDIT_FIXTURE"])
+                assertEquals(saved, ProbeSettings.get(key))
+            } finally {
+                ProbeSettings.put(key, oldRaw)
+                live.readExternal(oldXml)
+            }
+        }
+    }
+}

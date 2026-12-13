@@ -9,6 +9,21 @@ internal enum class GoTestMode { TEST, BENCHMARK, FUZZ }
 internal enum class GoExecutionKind { BUILD, TEST, TOOL }
 internal data class GoRunTarget(val cwd: Path, val arguments: List<String>)
 
+/** A package selected from an observed Go context. Stored only in local Run state. */
+internal data class GoPickedPackage(val name: String, val directory: String, val workspace: String) {
+    init {
+        require(name.isNotBlank() && '\u0000' !in name && goAbsoluteHostPath(directory) != null &&
+            (workspace.isEmpty() || goAbsoluteHostPath(workspace) != null)) { "Invalid selected Go package identity" }
+    }
+    fun matches(actualName: String, actualDirectory: String, actualWorkspace: String): Boolean {
+        fun same(a: String, b: String): Boolean = runCatching {
+            Files.isSameFile(requireNotNull(goAbsoluteHostPath(a)), requireNotNull(goAbsoluteHostPath(b)))
+        }.getOrDefault(false)
+        return name == actualName && same(directory, actualDirectory) &&
+            if (workspace.isEmpty()) actualWorkspace.isEmpty() || actualWorkspace == "off" else same(workspace, actualWorkspace)
+    }
+}
+
 /** A missing or ambiguous tool must never implicitly select the first remaining command. */
 internal fun goBeforeRunSelection(ids: List<String>, saved: String): Int {
     if (saved.isBlank()) return -1
@@ -22,7 +37,10 @@ internal fun goRunDirectory(base: Path, explicit: String, members: Collection<Pa
     if (explicit.isNotBlank()) return base.resolve(explicit).normalize().also {
         require(Files.isDirectory(it)) { "Working directory does not exist" }
     }
-    val roots = members.map { it.toRealPath() }.distinct()
+    val roots = members.map {
+        require(Files.isDirectory(it)) { "Observed Go module is unavailable; refresh or choose a working directory" }
+        it.toRealPath()
+    }.distinct()
     if (roots.size == 1) return roots.single()
     require(roots.isEmpty() && Files.isRegularFile(base.resolve("go.mod"))) {
         "Choose a working directory: there is no unique Go module context"
@@ -42,7 +60,7 @@ internal fun goResolveRunTarget(kind: GoExecutionKind, base: Path, explicit: Str
     validateGoTargetArguments(kind, values)
     if (kind != GoExecutionKind.TOOL) return goRunTarget(base, explicit, members, targetKind, values, kind == GoExecutionKind.TEST, buildOnly)
     val cwd = if (inheritedCwd != null && explicit.isBlank()) inheritedCwd
-        else if (explicit.isBlank() && values.first() in setOf("version", "env", "help", "tool") && members.isEmpty()) base
+        else if (explicit.isBlank() && values.first() in setOf("version", "env", "help", "tool")) base
         else if (explicit.isBlank() && values.first() == "work" && Files.isRegularFile(base.resolve("go.work"))) base
         else goRunDirectory(base, explicit, members)
     return GoRunTarget(cwd, values)
@@ -99,13 +117,22 @@ internal fun goFlagName(value: String): String = value.substringBefore('=').remo
 /** These switches have a typed owner, including when injected by a project layer or GOFLAGS. */
 internal fun validateGoRunFlags(kind: GoExecutionKind, flags: List<String>) {
     val reserved = when (kind) {
-        GoExecutionKind.BUILD -> setOf("o", "C", "args")
+        GoExecutionKind.BUILD -> setOf("o", "C", "args", "run", "bench", "fuzz", "fuzztime", "c", "exec", "test.run", "test.bench", "test.fuzz", "test.fuzztime")
         GoExecutionKind.TEST -> setOf("o", "C", "run", "bench", "fuzz", "fuzztime", "json", "args", "c", "exec", "test.run", "test.bench", "test.fuzz", "test.fuzztime")
         GoExecutionKind.TOOL -> emptySet()
     }
     require(flags.none { it.startsWith('-') && goFlagName(it) in reserved }) {
         "A Go flag conflicts with an execution-owned option (directory, output or test mode)"
     }
+}
+
+/** Explicit per-run flags must not change the resolved project graph. GOFLAGS
+ * is still interpreted by Go; explicit project flags retain native precedence. */
+internal val goResolutionFlagNames = setOf("mod", "tags", "modfile", "overlay", "compiler", "race", "msan", "asan", "trimpath")
+internal fun validateGoRunOverrides(kind: GoExecutionKind, flags: List<String>) {
+    validateGoCompileFlags(kind, flags)
+    if (kind == GoExecutionKind.TOOL) return
+    require(flags.none { goFlagName(it) in goResolutionFlagNames }) { "Set resolution flags in Go Project Structure → Build, not per-run flags" }
 }
 
 /** After -args the test binary owns its own options, not go build. */
@@ -137,8 +164,48 @@ internal fun goTestOptions(mode: GoTestMode, pattern: String, includeTests: Bool
 /** Artifact intent is explicit: native build-only output, a fresh file, or
  * Go-named outputs in an existing directory. Staging is always IDE-owned. */
 internal enum class GoOutputKind { FILE, DIRECTORY }
-internal fun goReplacementConsent(path: String, kind: GoOutputKind): String? =
-    goAbsoluteHostPath(path)?.normalize()?.let { "${kind.name}:$it" }
+internal data class GoCompilePlatform(val os: String, val arch: String, val hostOs: String, val hostArch: String) {
+    init { require(listOf(os, arch, hostOs, hostArch).all { it.matches(Regex("[a-z0-9_]+")) }) { "Go returned an invalid target platform" } }
+    // Conservative native-launch policy: match the platform of the running Go toolchain.
+    val launchCompatible get() = os == hostOs && arch == hostArch
+    val executableSuffix get() = if (os == "windows") ".exe" else ""
+}
+private data class GoOutputDirectoryIdentity(val path: Path, val key: String?, val created: java.nio.file.attribute.FileTime)
+private fun goOutputDirectoryIdentity(path: Path): GoOutputDirectoryIdentity {
+    val real = path.toRealPath()
+    val attributes = Files.readAttributes(real, java.nio.file.attribute.BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+    require(attributes.isDirectory) { "Output parent must be an existing directory" }
+    val key = attributes.fileKey()?.toString()
+    return GoOutputDirectoryIdentity(real, key, if (key == null) attributes.creationTime() else java.nio.file.attribute.FileTime.fromMillis(0))
+}
+private fun goOutputDestination(path: Path, kind: GoOutputKind): Path = if (kind == GoOutputKind.DIRECTORY) path.toRealPath()
+    else goOutputDirectoryIdentity(requireNotNull(path.parent)).path.resolve(path.fileName)
+
+/** Machine-local approval; no filesystem access from XML serialization or EDT. */
+internal data class GoOutputApproval(val destination: Path, val consent: String)
+internal fun goOutputApproval(path: String, kind: GoOutputKind): GoOutputApproval? = runCatching {
+    val absolute = requireNotNull(goAbsoluteHostPath(path))
+    val destination = goOutputDestination(absolute, kind)
+    val parent = goOutputDirectoryIdentity(if (kind == GoOutputKind.DIRECTORY) destination else destination.parent)
+    // Some providers (notably Windows) do not expose fileKey. Creation time is
+    // a conservative additional identity, not a cross-process compare-and-swap.
+    require(parent.key != null || parent.created.toMillis() > 0) { "Output directory identity is unavailable" }
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    fun field(value: String) {
+        val bytes = value.toByteArray(Charsets.UTF_8)
+        digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array()); digest.update(bytes)
+    }
+    field(kind.name); field(destination.toString()); field(parent.key.orEmpty()); field(parent.created.toString())
+    if (kind == GoOutputKind.DIRECTORY) Files.list(destination).use { paths ->
+        val entries = paths.limit(16385).toList()
+        require(entries.size <= 16384) { "Select a smaller dedicated output directory" }
+        entries.filter { Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }.map { it.fileName.toString() }.sorted().forEach(::field)
+    }
+    require(goOutputDestination(absolute, kind) == destination &&
+        goOutputDirectoryIdentity(if (kind == GoOutputKind.DIRECTORY) destination else destination.parent) == parent)
+    GoOutputApproval(destination, "v2:" + java.util.HexFormat.of().formatHex(digest.digest()))
+}.getOrNull()
+internal fun goReplacementConsent(path: String, kind: GoOutputKind): String? = goOutputApproval(path, kind)?.consent
 /** One compile-side intent shared by a normal run and the detached hammer. */
 internal data class GoBuildIntent(val targetKind: GoTargetKind, val target: String, val directory: String,
                                   val flags: String, val output: String, val outputKind: GoOutputKind, val replaceOutput: Boolean)
@@ -151,7 +218,16 @@ private fun goOutputStamp(path: Path): GoOutputStamp? = try {
 
 internal class GoBuildArtifact private constructor(val directory: Path, val file: Path, val output: Path?,
                                                   private val kind: GoOutputKind, private val replace: Boolean,
-                                                  private val original: Map<Path, GoOutputStamp>) : AutoCloseable {
+                                                  private val original: Map<Path, GoOutputStamp>, private val parentIdentity: GoOutputDirectoryIdentity?,
+                                                  private val requested: Path?) : AutoCloseable {
+    private val stagingIdentity = goOutputDirectoryIdentity(directory)
+    private fun checkDestination() {
+        val destination = output ?: return
+        require(goOutputDestination(requireNotNull(requested), kind) == destination &&
+            goOutputDirectoryIdentity(if (kind == GoOutputKind.DIRECTORY) destination else destination.parent) == parentIdentity) {
+            "Go output destination changed during compilation; confirm the destination again"
+        }
+    }
     private fun freshFiles(): List<Path> = if (kind == GoOutputKind.FILE) {
         require(Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) { "Go did not produce a fresh single-file artifact" }
         listOf(file)
@@ -168,6 +244,7 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
     fun publishAll(): List<Path> {
         val files = freshFiles()
         val destination = output ?: return files
+        checkDestination()
         val pairs = files.map { it to if (kind == GoOutputKind.DIRECTORY) destination.resolve(it.fileName) else destination }
         fun checkTarget(target: Path): GoOutputStamp? {
             val actual = goOutputStamp(target)
@@ -181,6 +258,7 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
         val published = mutableListOf<Path>()
         for ((source, target) in pairs) {
             try {
+                checkDestination()
                 val existing = checkTarget(target)
                 // No delete-then-move and no non-atomic fallback for replacing a
                 // user file. Unsupported providers fail and retain the old file.
@@ -200,7 +278,7 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
     override fun close() {
         try {
             // No symlink following. Only the unique staging directory, never the user output directory.
-            if (Files.exists(directory, LinkOption.NOFOLLOW_LINKS)) Files.walk(directory).use { paths ->
+            if (runCatching { goOutputDirectoryIdentity(directory) == stagingIdentity }.getOrDefault(false)) Files.walk(directory).use { paths ->
                 paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
             }
         } finally { output?.let { synchronized(outputs) { outputs.remove(it) } } }
@@ -208,20 +286,21 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
     companion object {
         private val outputs = mutableSetOf<Path>()
         fun create(cwd: Path, explicit: String, suffix: String, kind: GoOutputKind = GoOutputKind.FILE,
-                   replace: Boolean = false): GoBuildArtifact {
+                   replace: Boolean = false, consent: String? = null): GoBuildArtifact {
             val effectiveKind = if (explicit.isBlank()) GoOutputKind.FILE else kind
-            val output = explicit.takeIf(String::isNotBlank)?.let {
-                val path = cwd.resolve(it)
-                if (effectiveKind == GoOutputKind.DIRECTORY) {
-                    require(Files.isDirectory(path)) { "Select an existing Go output directory" }
-                    path.toRealPath()
-                } else requireNotNull(path.parent) { "Output must be a file, not a filesystem root" }.toRealPath().resolve(path.fileName)
+            val requested = explicit.takeIf(String::isNotBlank)?.let { cwd.resolve(it).toAbsolutePath() }
+            val output = requested?.let { goOutputDestination(it, effectiveKind) }
+            val parentIdentity = output?.let { goOutputDirectoryIdentity(if (effectiveKind == GoOutputKind.DIRECTORY) it else it.parent) }
+            if (replace) require(requested != null && consent != null && consent.startsWith("v2:") &&
+                goOutputApproval(requested.toString(), effectiveKind) == GoOutputApproval(requireNotNull(output), consent)) {
+                "Go output destination or existing file names changed; confirm replacement again"
             }
             if (output != null) synchronized(outputs) {
                 require(outputs.none { it.startsWith(output) || output.startsWith(it) }) { "Another Go execution owns an overlapping output path" }
                 outputs.add(output)
             }
             var staging: Path? = null
+            var createdStagingIdentity: GoOutputDirectoryIdentity? = null
             try {
                 val original = linkedMapOf<Path, GoOutputStamp>()
                 if (output != null) {
@@ -239,14 +318,21 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
                         }
                     }
                 }
+                if (replace) require(goOutputApproval(requireNotNull(requested).toString(), effectiveKind) ==
+                    GoOutputApproval(requireNotNull(output), requireNotNull(consent))) { "Go output destination or existing file names changed; confirm replacement again" }
                 val directory = if (output == null) Files.createTempDirectory("openide-go-")
                     else Files.createTempDirectory(if (effectiveKind == GoOutputKind.DIRECTORY) output else output.parent, ".openide-go-")
                 staging = directory
+                createdStagingIdentity = goOutputDirectoryIdentity(directory)
                 val file = if (effectiveKind == GoOutputKind.DIRECTORY) Files.createDirectory(directory.resolve("result"))
                     else directory.resolve("program$suffix")
-                return GoBuildArtifact(directory, file, output, effectiveKind, replace, original.toMap())
+                return GoBuildArtifact(directory, file, output, effectiveKind, replace, original.toMap(), parentIdentity, requested).also { it.checkDestination() }
             } catch (e: Exception) {
-                staging?.let { runCatching { Files.deleteIfExists(it.resolve("result")); Files.deleteIfExists(it) } }
+                staging?.let { path -> runCatching {
+                    if (createdStagingIdentity != null && goOutputDirectoryIdentity(path) == createdStagingIdentity) {
+                        Files.deleteIfExists(path.resolve("result")); Files.deleteIfExists(path)
+                    }
+                } }
                 output?.let { synchronized(outputs) { outputs.remove(it) } }
                 throw e
             }
@@ -257,10 +343,7 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
 /** Linearization point for a phase launch; Stop prevents every later reservation. */
 internal class GoExecutionGate {
     private var stopped = false
-    @Synchronized fun reserve(): Boolean {
-        if (stopped) return false
-        return true
-    }
+    @Synchronized fun reserve(permit: () -> Boolean = { true }): Boolean = !stopped && permit()
     @Synchronized fun stop() { stopped = true }
     @Synchronized fun isStopped(): Boolean = stopped
 }

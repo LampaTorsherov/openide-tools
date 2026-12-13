@@ -37,6 +37,11 @@ internal class GoActionPanel : JPanel(object : FlowLayout(FlowLayout.LEFT, JBUI.
         return Dimension((target.components.filter { it.isVisible }.maxOfOrNull { it.minimumSize.width } ?: 0) + 2 * hgap, preferred.height)
     }
 }) {
+    override fun updateUI() {
+        super.updateUI()
+        (layout as? FlowLayout)?.let { it.hgap = JBUI.scale(4); it.vgap = JBUI.scale(2) }
+        revalidate()
+    }
     init {
         isOpaque = false
         addComponentListener(object : java.awt.event.ComponentAdapter() {
@@ -55,7 +60,7 @@ internal fun goRowsScroll(area: JTextArea): JComponent = object : com.intellij.u
     }
 }
 internal fun goFormScroll(form: JComponent): JComponent = com.intellij.ui.components.JBScrollPane(form).apply {
-    border = JBUI.Borders.empty(); horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
+    border = JBUI.Borders.empty(); horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED
 }
 
 /** Plain-text wrapping comments. No HTML interpretation of paths or diagnostics. */
@@ -63,14 +68,23 @@ internal class GoComment(text: String = "") : com.intellij.ui.components.JBTextA
     init {
         isEditable = false; isFocusable = false; isOpaque = false
         lineWrap = true; wrapStyleWord = true; border = JBUI.Borders.empty()
-        font = UIManager.getFont("Label.font") ?: font
-        foreground = UIManager.getColor("Label.foreground") ?: foreground
+        updateCommentStyle()
         addComponentListener(object : java.awt.event.ComponentAdapter() {
             private var lastWidth = -1
             override fun componentResized(e: java.awt.event.ComponentEvent) {
                 if (width != lastWidth) { lastWidth = width; revalidate() }
             }
         })
+    }
+    private fun updateCommentStyle() {
+        font = UIManager.getFont("Label.font") ?: font
+        foreground = UIManager.getColor("Label.foreground") ?: foreground
+        border = JBUI.Borders.empty()
+    }
+    override fun updateUI() {
+        super.updateUI()
+        updateCommentStyle()
+        revalidate()
     }
     override fun getPreferredSize(): Dimension {
         val available = width.takeIf { it > 0 } ?: JBUI.scale(360)
@@ -84,7 +98,7 @@ internal class GoComment(text: String = "") : com.intellij.ui.components.JBTextA
 /** Natural-height controls; let the enclosing IDE settings dialog own scrolling. */
 internal class GoForm : JPanel(GridBagLayout()), Scrollable {
     override fun getPreferredScrollableViewportSize(): Dimension = preferredSize
-    override fun getScrollableTracksViewportWidth() = true
+    override fun getScrollableTracksViewportWidth() = (parent as? JViewport)?.width?.let { it >= minimumSize.width } ?: true
     override fun getScrollableTracksViewportHeight() = false
     override fun getScrollableUnitIncrement(visibleRect: Rectangle, orientation: Int, direction: Int) = JBUI.scale(16)
     override fun getScrollableBlockIncrement(visibleRect: Rectangle, orientation: Int, direction: Int) =
@@ -94,24 +108,27 @@ internal class GoForm : JPanel(GridBagLayout()), Scrollable {
     fun field(label: String, control: JComponent, help: String? = null) {
         fun focusTarget(component: Component): JComponent? = when (component) {
             is JTextField, is JTextArea, is JComboBox<*> -> component as JComponent
-            is Container -> component.components.firstNotNullOfOrNull(::focusTarget)
+            is Container -> component.components.filter { it.isVisible && it.isEnabled }.firstNotNullOfOrNull(::focusTarget)
             else -> null
         }
-        val target = focusTarget(control) ?: control
-        if (target.accessibleContext?.accessibleName.isNullOrBlank()) target.accessibleContext?.accessibleName = label
-        val caption = JBLabel(label).apply { labelFor = target; toolTipText = help }
-        if (label.length > 24) {
-            full(if (help == null) caption else withGoHelp(caption, help)); full(control)
-            if (help != null) control.toolTipText = help
-            return
+        val caption = JBLabel(label).apply { toolTipText = help }
+        fun updateTarget() {
+            val target = focusTarget(control) ?: control
+            if (target.accessibleContext?.accessibleName.isNullOrBlank()) target.accessibleContext?.accessibleName = label
+            caption.labelFor = target
         }
-        add(if (help == null) caption else withGoHelp(caption, help), GridBagConstraints().apply {
-            gridx = 0; gridy = row; anchor = GridBagConstraints.NORTHWEST; insets = JBUI.insets(5, 0, 5, 12)
-        })
-        add(control, GridBagConstraints().apply {
-            gridx = 1; gridy = row++; weightx = 1.0; fill = GridBagConstraints.HORIZONTAL
-            anchor = GridBagConstraints.NORTHWEST; insets = JBUI.insets(3, 0, 3, 0)
-        })
+        fun watch(component: Component) {
+            component.addComponentListener(object : java.awt.event.ComponentAdapter() {
+                override fun componentShown(e: java.awt.event.ComponentEvent) = updateTarget()
+                override fun componentHidden(e: java.awt.event.ComponentEvent) = updateTarget()
+            })
+            component.addPropertyChangeListener("enabled") { updateTarget() }
+            if (component is Container) component.components.forEach(::watch)
+        }
+        watch(control); updateTarget()
+        val labelControl = if (help == null) caption else withGoHelp(caption, help)
+        full(GoAdaptivePair(labelControl, control, gap = { JBUI.scale(12) }, minimumSecond = { JBUI.scale(120) },
+            firstColumn = { JBUI.scale(160) }, alwaysStack = { control is GoSdkSelection || caption.preferredSize.width > JBUI.scale(160) }))
         if (help != null) control.toolTipText = help
     }
     fun full(control: JComponent) {
@@ -144,7 +161,7 @@ internal fun executablePicker(field: JTextField, project: Project? = null): JCom
         addBrowseFolderListener(project, descriptor)
     }
 
-internal fun installationHelp() {
+internal fun installationHelp(owner: JComponent) {
     val form = GoForm()
     form.full(GoComment("Install Go using your approved distribution. No downloads are started here."))
     for ((name, command) in listOf("gopls" to "go install golang.org/x/tools/gopls@latest",
@@ -155,7 +172,7 @@ internal fun installationHelp() {
             add(JButton("Copy").apply { addActionListener { CopyPasteManager.getInstance().setContents(StringSelection(command)) } }, BorderLayout.EAST)
         })
     }
-    object : com.intellij.openapi.ui.DialogWrapper(null as Project?) {
+    object : com.intellij.openapi.ui.DialogWrapper(owner, true) {
         init { title = "Go installation help"; init() }
         override fun createCenterPanel(): JComponent = form
         override fun createActions(): Array<Action> = arrayOf(getOKAction())
@@ -164,7 +181,7 @@ internal fun installationHelp() {
 
 /** Read-only observation view. Paths and diagnostic values remain data, never HTML.
  * Selection is preserved when the observation is unchanged or the row survives. */
-internal data class GoObservationRow(val cells: List<String>, val detail: String = "", val fullCells: Map<Int, String> = emptyMap(), val identity: GoObservationKey, val lazyDetail: (() -> String)? = null)
+internal data class GoObservationRow(val cells: List<String>, val detail: String = "", val fullCells: Map<Int, String> = emptyMap(), val identity: GoObservationKey, val lazyDetail: (() -> String)? = null, val rawPaths: Map<Int, String> = emptyMap())
 internal class GoObservationTable(vararg columns: String, details: Boolean = false) : JPanel(BorderLayout(0, JBUI.scale(6))) {
     private var rows = emptyList<GoObservationRow>()
     private val model = object : javax.swing.table.AbstractTableModel() {
@@ -176,6 +193,8 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
     }
     private val table = com.intellij.ui.table.JBTable(model).apply {
         setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
+        columnSelectionAllowed = true
+        columnModel.selectionModel.selectionMode = ListSelectionModel.SINGLE_SELECTION
         emptyText.text = "No observations available"
         fillsViewportHeight = true
         columns.forEachIndexed { index, name ->
@@ -197,27 +216,30 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
             }
         })
     }
+    private val copyPath = JButton("Copy path").apply { isEnabled = false }
+    private fun selectedPath(): String? = table.selectedColumn.takeIf { it >= 0 }?.let { selected()?.rawPaths?.get(table.convertColumnIndexToModel(it)) }
+    private fun updateCopy() { copyPath.isEnabled = selectedPath() != null }
     private val detail = com.intellij.ui.components.JBTextArea(4, 40).apply {
         isEditable = false; lineWrap = true; wrapStyleWord = true
     }
     init {
         val scroll = com.intellij.ui.components.JBScrollPane(table)
+        table.selectionModel.addListSelectionListener { updateCopy() }
+        table.columnModel.selectionModel.addListSelectionListener { updateCopy() }
+        copyPath.addActionListener { selectedPath()?.let { CopyPasteManager.getInstance().setContents(StringSelection(it)) } }
+        add(GoActionPanel().apply { add(copyPath) }, BorderLayout.SOUTH)
         if (details) {
-            add(JSplitPane(JSplitPane.VERTICAL_SPLIT, scroll, JPanel(BorderLayout(0, JBUI.scale(4))).apply {
-                add(JBLabel("Selected entry"), BorderLayout.NORTH)
-                add(goRowsScroll(detail), BorderLayout.CENTER)
-            }).apply {
-                resizeWeight = 0.75
-                isContinuousLayout = true
-                scroll.minimumSize = Dimension(JBUI.scale(100), table.rowHeight * 3 + table.tableHeader.preferredSize.height)
+            add(JTabbedPane().apply {
+                addTab("Entries", scroll)
+                addTab("Selected entry", goRowsScroll(detail))
             }, BorderLayout.CENTER)
             table.selectionModel.addListSelectionListener { if (!it.valueIsAdjusting) updateDetails() }
         } else add(scroll, BorderLayout.CENTER)
     }
     private fun selected() = table.selectedRow.takeIf { it >= 0 }?.let { rows.getOrNull(table.convertRowIndexToModel(it)) }
     private fun updateDetails() {
-        detail.text = selected()?.let { (it.cells.mapIndexed { index, value -> it.fullCells[index] ?: value } + (it.lazyDetail?.invoke() ?: it.detail)).filter(String::isNotBlank).joinToString("\n").let { text -> if (text.length > 32768) text.take(32768) + "\n… additional details omitted" else text } }.orEmpty()
-        detail.caretPosition = 0
+        val next = selected()?.let { (it.cells.mapIndexed { index, value -> it.fullCells[index] ?: value } + (it.lazyDetail?.invoke() ?: it.detail)).filter(String::isNotBlank).joinToString("\n").let { text -> if (text.length > 32768) text.take(32768) + "\n… additional details omitted" else text } }.orEmpty()
+        if (detail.text != next) { detail.text = next; detail.caretPosition = 0 }
     }
     fun selectedIdentity(): GoObservationKey? = selected()?.identity?.takeIf { key ->
         goUniqueObservationIndex(rows, key) { it.identity } >= 0
@@ -231,5 +253,49 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
         val view = if (index >= 0) table.convertRowIndexToView(index) else -1
         if (view >= 0) table.setRowSelectionInterval(view, view) else table.clearSelection()
         updateDetails()
+        updateCopy()
+    }
+}
+
+/** The damaged raw layer is kept in memory only for compare-before-reset.
+ * Cancel/Reset do not write it; Apply requires explicit selection. */
+internal class GoSettingsRecovery(private val project: Project? = null) : JPanel(BorderLayout()) {
+    private var failure: GoStoredLayerFailure? = null
+    private val explanation = GoComment()
+    private val resetLayer = JCheckBox("Reset selected layer")
+    val active: Boolean get() = failure != null || completed
+    private var completed = false
+    val modified: Boolean get() = failure != null && resetLayer.isSelected
+    init {
+        add(goFormScroll(GoForm().apply {
+            heading("Go settings recovery")
+            full(explanation)
+            full(resetLayer)
+            action(JButton("Copy diagnostic").apply { addActionListener {
+                val current = failure ?: return@addActionListener
+                CopyPasteManager.getInstance().setContents(StringSelection("${current.layer.label}: ${current.problem.label}"))
+            } })
+            finish()
+        }), BorderLayout.CENTER)
+    }
+    fun showFailure(next: GoStoredLayerFailure) {
+        completed = false; failure = next
+        explanation.text = "${next.layer.label}: ${next.problem.label}. Stored data is unchanged. " +
+            "To discard only this layer, select Reset and Apply. Cancel leaves it intact. Reopen settings after recovery. " +
+            "The diagnostic does not include stored values."
+        val applicationOnly = next.layer == GoStoredLayer.APPLICATION && project != null
+        if (applicationOnly) explanation.text = "Application defaults must be recovered in global Go Settings. Close this dialog and open Go Settings."
+        resetLayer.isEnabled = !applicationOnly; resetLayer.isSelected = false
+    }
+    fun resetDraft() { resetLayer.isSelected = false }
+    fun clear() { failure = null; completed = false; resetLayer.isSelected = false }
+    fun apply() {
+        val current = failure ?: return
+        if (!resetLayer.isSelected) return
+        val failed = try { ProbeSettings.resetStoredLayer(current, project) }
+        catch (e: IllegalArgumentException) { throw com.intellij.openapi.options.ConfigurationException(e.message ?: "Cannot reset stored settings") }
+        completed = true; failure = null; resetLayer.isSelected = false; resetLayer.isEnabled = false
+        explanation.text = "The selected layer was reset. Close and reopen Go settings to edit the current configuration." +
+            if (failed > 0) " Reconciliation failed in $failed project(s); reopen those projects before using Go tools." else ""
     }
 }

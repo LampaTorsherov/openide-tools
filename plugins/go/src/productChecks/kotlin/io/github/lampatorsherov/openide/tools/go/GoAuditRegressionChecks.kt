@@ -33,6 +33,24 @@ object GoAuditRegressionChecks {
             events.count { "testStarted " in it } == 1 && events.count { "testFailed " in it } == 1 &&
                 events.count { "testFinished " in it } == 1 && events.count { "testSuiteFinished " in it } == 1
         }
+        test("RA-R05 Stop is not a new assertion failure") {
+            val messages = mutableListOf<String>()
+            val adapter = GoTestEvents(messages::add)
+            adapter.accept("""{"Action":"run","Package":"p","Test":"Failed"}""" + "\n")
+            adapter.accept("""{"Action":"fail","Package":"p","Test":"Failed"}""" + "\n")
+            adapter.accept("""{"Action":"run","Package":"p","Test":"Running"}""" + "\n")
+            adapter.finish(GoTestTerminalReason.USER_STOP)
+            adapter.finish(GoTestTerminalReason.PROCESS_FAILURE)
+            messages.count { "testFailed " in it } == 1 && messages.any { "testIgnored " in it && "Running" in it } &&
+                messages.count { "testFinished " in it } == 2 && messages.count { "testSuiteFinished " in it } == 1
+        }
+        test("RA-R05 infrastructure failure") {
+            val messages = mutableListOf<String>()
+            val adapter = GoTestEvents(messages::add)
+            adapter.accept("""{"Action":"run","Package":"p","Test":"Running"}""" + "\n")
+            adapter.finish(GoTestTerminalReason.PROCESS_FAILURE)
+            messages.any { "testFailed " in it && "infrastructure" in it } && messages.any { "status='ERROR'" in it }
+        }
         check(failures.isEmpty()) { "Go audit stream regressions: " + failures.joinToString() }
         println("Go audit stream regression checks PASS")
     }

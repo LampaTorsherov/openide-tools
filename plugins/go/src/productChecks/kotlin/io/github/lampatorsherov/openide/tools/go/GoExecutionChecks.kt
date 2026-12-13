@@ -22,6 +22,18 @@ object GoExecutionChecks {
             val b = Files.writeString(module.resolve("b.go"), "package main\n")
             val test = Files.writeString(module.resolve("a_test.go"), "package main\n")
             val otherFile = Files.writeString(other.resolve("x.go"), "package main\n")
+            val picked = GoPickedPackage("example.test/execution", module.toString(), "")
+            check(picked.matches("example.test/execution", module.toString(), ""))
+            check(picked.matches("example.test/execution", module.toString(), "off"))
+            check(!picked.matches("example.test/execution", other.toString(), ""))
+            check(!picked.matches("other", module.toString(), ""))
+            val workspace = Files.writeString(root.resolve("go.work"), "go 1.18\n")
+            check(!picked.matches("example.test/execution", module.toString(), workspace.toString()))
+            val bound = picked.copy(workspace = workspace.toString())
+            check(bound.matches("example.test/execution", module.toString(), workspace.toString()))
+            check(!bound.matches("example.test/execution", module.toString(), "off"))
+            Files.delete(workspace)
+
             fun fails(action: () -> Unit) = check(runCatching(action).isFailure)
             check(goRunDirectory(root, "", listOf(module, module)) == module.toRealPath())
             fails { goRunDirectory(root, "", emptyList()) }
@@ -49,6 +61,13 @@ object GoExecutionChecks {
             check(goResolveRunTarget(GoExecutionKind.BUILD, root, "", emptyList(), GoTargetKind.DIRECTORY, listOf("module space"), false).cwd == module)
             fails { goResolveRunTarget(GoExecutionKind.BUILD, root, absent, emptyList(), GoTargetKind.FILES, listOf("a.go"), false) }
             check(goResolveRunTarget(GoExecutionKind.TOOL, root, "", emptyList(), GoTargetKind.PACKAGE, listOf("version"), false).cwd == root)
+            check(goResolveRunTarget(GoExecutionKind.TOOL, root, "", listOf(module, other), GoTargetKind.PACKAGE, listOf("version"), false).cwd == root)
+            check(goResolveRunTarget(GoExecutionKind.TOOL, root, other.toString(), listOf(module, other), GoTargetKind.PACKAGE, listOf("version"), false).cwd == other)
+            fails { goRunDirectory(root, "", listOf(root.resolve("missing"))) }
+            check(GoCompilePlatform("linux", "amd64", "linux", "amd64").launchCompatible)
+            check(!GoCompilePlatform("linux", "arm64", "linux", "amd64").launchCompatible)
+            check(!GoCompilePlatform("windows", "amd64", "linux", "amd64").launchCompatible)
+            check(GoCompilePlatform("windows", "amd64", "linux", "amd64").executableSuffix == ".exe")
             check(goResolveRunTarget(GoExecutionKind.TOOL, root, "", emptyList(), GoTargetKind.PACKAGE, listOf("mod", "tidy"), false, module).cwd == module)
             validateGoTargetArguments(GoExecutionKind.TOOL, listOf("env", "-w", "NAME=value"))
             validateGoTargetArguments(GoExecutionKind.TOOL, listOf("run", ".", ""))
@@ -62,6 +81,11 @@ object GoExecutionChecks {
             for (flag in listOf("-o", "--o=x", "-C=x", "--", "package")) fails { validateGoCompileFlags(GoExecutionKind.BUILD, listOf(flag)) }
             for (flag in listOf("-run=X", "-bench=X", "-test.run=X", "-args", "-json", "-c", "-exec=x")) fails { validateGoCompileFlags(GoExecutionKind.TEST, listOf(flag)) }
             validateGoCompileFlags(GoExecutionKind.TEST, listOf("-count=1", "-tags=dev"))
+            validateGoRunOverrides(GoExecutionKind.BUILD, listOf("-ldflags=-s", "-future-flag=x"))
+            for (flag in listOf("-overlay=x", "-race", "-modfile=x", "-compiler=gc", "-trimpath"))
+                fails { GoProjectConfiguration(buildFlags = listOf(flag)) }
+            for (flag in listOf("-mod=mod", "-tags=dev", "-overlay=x", "-race", "-run=X"))
+                fails { validateGoRunOverrides(GoExecutionKind.BUILD, listOf(flag)) }
             check(goEffectiveFlagList("-tags=foo '-ldflags=-X main.x=y'\n") == listOf("-tags=foo", "-ldflags=-X main.x=y"))
             fails { validateGoCompileFlags(GoExecutionKind.TEST, goEffectiveFlagList("'-run=Foo Bar'")) }
             fails { goEffectiveFlagList("'unclosed") }
@@ -70,7 +94,9 @@ object GoExecutionChecks {
             check(goToolMayMutate(listOf("mod", "tidy")) && goToolMayMutate(listOf("env", "-w", "X=y")))
             check(!goToolMayMutate(listOf("version")) && !goToolMayMutate(listOf("mod", "graph")))
             val gate = GoExecutionGate()
-            check(gate.reserve()); gate.stop(); check(!gate.reserve() && gate.isStopped())
+            check(!gate.reserve { false }); check(gate.reserve()); gate.stop(); check(!gate.reserve() && gate.isStopped())
+            var invoked = false
+            check(!gate.reserve { invoked = true; true } && !invoked)
             val retained = root.resolve("retained")
             val stale = Files.writeString(root.resolve("stale"), "must not change")
             fails { GoBuildArtifact.create(root, stale.toString(), "") }
@@ -115,25 +141,52 @@ object GoExecutionChecks {
             GoBuildArtifact.create(root, outputDir.toString(), "", GoOutputKind.DIRECTORY).use { owned ->
                 check(owned.publishAll().isEmpty()) // library-only native build into directory
             }
+            // RA-D01: a machine-local approval is tied to the physical directory,
+            // not an alias spelling. Check both before and during compilation.
+            val firstParent = Files.createDirectory(root.resolve("approval-a"))
+            val secondParent = Files.createDirectory(root.resolve("approval-b"))
+            val originalA = Files.writeString(firstParent.resolve("app"), "a")
+            val originalB = Files.writeString(secondParent.resolve("app"), "b")
+            val alias = root.resolve("approval-alias")
+            if (runCatching { Files.createSymbolicLink(alias, firstParent) }.isSuccess) {
+                try {
+                    val request = alias.resolve("app").toString()
+                    val consent = requireNotNull(goReplacementConsent(request, GoOutputKind.FILE))
+                    check(goReplacementConsent(originalA.toString(), GoOutputKind.FILE) == consent)
+                    GoBuildArtifact.create(root, request, "", replace = true, consent = consent).use { owned ->
+                        Files.writeString(owned.file, "must not replace")
+                        Files.delete(alias); Files.createSymbolicLink(alias, secondParent)
+                        fails { owned.publish() }
+                    }
+                    fails { GoBuildArtifact.create(root, request, "", replace = true, consent = consent).close() }
+                    check(Files.readString(originalA) == "a" && Files.readString(originalB) == "b")
+                    println("Go output approval symlink retarget regression PASS")
+                } finally { Files.deleteIfExists(alias) }
+            } else println("Go output approval symlink fixture NOT_RUN (symbolic link unavailable)")
+            val directoryConsent = requireNotNull(goReplacementConsent(firstParent.toString(), GoOutputKind.DIRECTORY))
+            Files.writeString(firstParent.resolve("new"), "external")
+            fails { GoBuildArtifact.create(root, firstParent.toString(), "", GoOutputKind.DIRECTORY, replace = true, consent = directoryConsent).close() }
+            check(Files.readString(firstParent.resolve("new")) == "external")
             val permanent = Files.writeString(root.resolve("repeat.bin"), "old binary")
+            fails { GoBuildArtifact.create(root, permanent.toString(), "", replace = true).close() }
             fails { GoBuildArtifact.create(root, permanent.toString(), "") }
-            GoBuildArtifact.create(root, permanent.toString(), "", replace = true).use { owned ->
+            GoBuildArtifact.create(root, permanent.toString(), "", replace = true, consent = goReplacementConsent(permanent.toString(), GoOutputKind.FILE)).use { owned ->
                 Files.writeString(owned.file, "failed compile output")
                 // No successful compile => no publication.
             }
             check(Files.readString(permanent) == "old binary")
-            GoBuildArtifact.create(root, permanent.toString(), "", replace = true).use { owned ->
+            GoBuildArtifact.create(root, permanent.toString(), "", replace = true, consent = goReplacementConsent(permanent.toString(), GoOutputKind.FILE)).use { owned ->
                 Files.writeString(owned.file, "fresh binary")
                 check(owned.publish() == permanent)
             }
             check(Files.readString(permanent) == "fresh binary")
-            GoBuildArtifact.create(root, permanent.toString(), "", replace = true).use { owned ->
+            GoBuildArtifact.create(root, permanent.toString(), "", replace = true, consent = goReplacementConsent(permanent.toString(), GoOutputKind.FILE)).use { owned ->
                 Files.writeString(owned.file, "stale build")
                 Files.writeString(permanent, "externally changed output")
                 fails { owned.publish() }
             }
             check(Files.readString(permanent) == "externally changed output")
-            GoBuildArtifact.create(root, outputDir.toString(), "", GoOutputKind.DIRECTORY, replace = true).use { owned ->
+            GoBuildArtifact.create(root, outputDir.toString(), "", GoOutputKind.DIRECTORY, replace = true, consent = goReplacementConsent(outputDir.toString(), GoOutputKind.DIRECTORY)).use { owned ->
                 Files.writeString(owned.file.resolve("a"), "new a")
                 Files.writeString(owned.file.resolve("c"), "new c")
                 check(owned.publishAll().map { it.fileName.toString() } == listOf("a", "c"))

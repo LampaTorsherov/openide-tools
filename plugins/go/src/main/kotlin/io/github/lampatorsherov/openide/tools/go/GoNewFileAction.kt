@@ -49,8 +49,13 @@ open class GoNewFileAction(private val test: Boolean = false) : DumbAwareAction(
         val directory = view.getOrChooseDirectory() ?: return
         val dir = directory.virtualFile
         if (!allowed(project, dir) || !isLocalProject(project) || !isGoProject(project)) return
+        val synchronizer = project.getServiceIfCreated(GoLibrarySynchronizer::class.java)
+        val observation = synchronizer?.let { owner -> owner.snapshot.takeIf { owner.packagesCurrent() } }
         object : Task.Backgroundable(project, "Prepare Go file", true) {
             private var pkg = goDefaultPackage(dir.name)
+            private var observedName: String? = null
+            private val headerNames = linkedSetOf<String>()
+            private var needsChoice = false
             override fun run(indicator: ProgressIndicator) {
                 val candidates = ReadAction.computeBlocking<List<VirtualFile>, RuntimeException> {
                     if (!dir.isValid) emptyList() else dir.children.asSequence()
@@ -59,6 +64,11 @@ open class GoNewFileAction(private val test: Boolean = false) : DumbAwareAction(
                         .sortedWith(compareBy<VirtualFile> { it.name.endsWith("_test.go") }.thenBy { it.name })
                         .take(32).toList()
                 }
+                val physical = goAbsoluteHostPath(dir.path)?.let { path -> runCatching { path.toRealPath() }.getOrNull() }
+                observedName = observation?.currentContexts?.flatMap { context ->
+                    physical?.let { context.mainPackageNames[it] }.orEmpty()
+                }?.distinct()?.singleOrNull()
+                needsChoice = candidates.isNotEmpty()
                 for (file in candidates) {
                     indicator.checkCanceled()
                     val cached = ReadAction.computeBlocking<String?, RuntimeException> {
@@ -69,12 +79,26 @@ open class GoNewFileAction(private val test: Boolean = false) : DumbAwareAction(
                     } catch (_: IOException) { null } catch (_: java.nio.file.InvalidPathException) { null }
                     val found = header?.let(::goPackageFromHeader) ?: continue
                     // If the only existing file is an external test, use its underlying package.
-                    pkg = if (file.name.endsWith("_test.go") && found.endsWith("_test")) found.removeSuffix("_test").takeIf(::goPackageNameValid) ?: found else found
-                    return
+                    val name = if (file.name.endsWith("_test.go") && found.endsWith("_test")) found.removeSuffix("_test").takeIf(::goPackageNameValid) ?: found else found
+                    headerNames.add(name)
                 }
             }
             override fun onSuccess() {
                 if (project.isDisposed || !directory.isValid || !allowed(project, dir)) return
+                val currentName = observedName?.takeIf { synchronizer != null && synchronizer.packagesCurrent() && synchronizer.snapshot === observation }
+                pkg = currentName ?: headerNames.singleOrNull() ?: pkg
+                if (currentName == null && needsChoice) {
+                    // Header-only fallback cannot evaluate build constraints. Ask rather
+                    // than silently choosing a package from a different GOOS/tag context.
+                    val suggested = headerNames.joinToString(limit = 5).ifBlank { "none" }
+                    pkg = com.intellij.openapi.ui.Messages.showInputDialog(project,
+                        "No unique current package observation. Enter the package name (headers: ${goDisplayText(suggested)}).",
+                        "Go Package", null, pkg, object : InputValidatorEx {
+                            override fun checkInput(inputString: String) = goPackageNameValid(inputString)
+                            override fun canClose(inputString: String) = checkInput(inputString)
+                            override fun getErrorText(inputString: String): String? = if (checkInput(inputString)) null else "Enter a valid Go package name"
+                        }) ?: return
+                }
                 val builder = CreateFileFromTemplateDialog.createDialog(project)
                     .setTitle(if (test) "New Go Test File" else "New Go File")
                     .setValidator(object : InputValidatorEx {

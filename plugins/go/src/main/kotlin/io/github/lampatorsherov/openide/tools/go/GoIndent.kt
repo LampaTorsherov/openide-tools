@@ -2,52 +2,80 @@ package io.github.lampatorsherov.openide.tools.go
 
 /** Small lexical editor rule, intentionally not a Go parser or formatter. */
 internal object GoIndent {
-    fun inRawOrComment(text: CharSequence, end: Int, includeLineComment: Boolean = false): Boolean {
-        // Bounded lexical state check; for long prefixes decline auto-indentation conservatively.
-        if (end > 65536) return true
-        var i = 0
-        var state = 0 // 0 code, 1 raw, 2 quote, 3 rune, 4 block comment, 5 line comment
-        while (i < end) {
-            val c = text[i]; val next = if (i + 1 < end) text[i + 1] else '\u0000'
-            when (state) {
-                0 -> when {
-                    c == '`' -> state = 1
-                    c == '"' -> state = 2
-                    c == '\'' -> state = 3
-                    c == '/' && next == '*' -> { state = 4; i++ }
-                    c == '/' && next == '/' -> { state = 5; i++ }
-                }
-                1 -> if (c == '`') state = 0
-                2, 3 -> if (c == '\\') i++ else if ((state == 2 && c == '"') || (state == 3 && c == '\'') || c == '\n') state = 0
-                4 -> if (c == '*' && next == '/') { state = 0; i++ }
-                5 -> if (c == '\n') state = 0
-            }
-            i++
+    // Pending delimiter/escape states make checkpoints safe even in the middle
+    // of a two-character token. No lookahead past the requested offset.
+    enum class State { CODE, SLASH, RAW, QUOTE, QUOTE_ESCAPE, RUNE, RUNE_ESCAPE, BLOCK, BLOCK_STAR, LINE }
+    fun step(state: State, c: Char): State = when (state) {
+        State.CODE -> when (c) {
+            '/' -> State.SLASH
+            '`' -> State.RAW
+            '"' -> State.QUOTE
+            '\'' -> State.RUNE
+            else -> State.CODE
         }
-        return state in 1..4 || includeLineComment && state == 5
+        State.SLASH -> when (c) { '/' -> State.LINE; '*' -> State.BLOCK; else -> step(State.CODE, c) }
+        State.RAW -> if (c == '`') State.CODE else state
+        State.QUOTE -> when (c) { '\\' -> State.QUOTE_ESCAPE; '"', '\n' -> State.CODE; else -> state }
+        State.RUNE -> when (c) { '\\' -> State.RUNE_ESCAPE; '\'', '\n' -> State.CODE; else -> state }
+        State.QUOTE_ESCAPE -> if (c == '\n') State.CODE else State.QUOTE
+        State.RUNE_ESCAPE -> if (c == '\n') State.CODE else State.RUNE
+        State.BLOCK -> if (c == '*') State.BLOCK_STAR else state
+        State.BLOCK_STAR -> when (c) { '/' -> State.CODE; '*' -> state; else -> State.BLOCK }
+        State.LINE -> if (c == '\n') State.CODE else state
     }
-    // After an Enter between auto-paired braces, the closer may still occupy
-    // the caret line. Split it once; leave a real tab on the new body line.
-    fun splitBlock(previous: String, suffix: String): Pair<String, String>? {
+    fun inRawOrComment(text: CharSequence, end: Int, includeLineComment: Boolean = false): Boolean =
+        isProtected(GoIndentPrefix().stateAt(text, end), includeLineComment)
+
+    fun isProtected(state: State?, includeLineComment: Boolean = false): Boolean = when (state) {
+        State.CODE, State.SLASH -> false
+        State.LINE -> includeLineComment
+        else -> true // unknown, raw, quoted or block comment
+    }
+    fun splitBlock(previous: String, suffix: String, state: State? = GoIndentPrefix().stateAt(previous, previous.length)): Pair<String, String>? {
         val code = previous.trimEnd()
-        if (!code.endsWith("{") || !suffix.trimStart().startsWith("}")) return null
-        if (inRawOrComment(code, code.length, includeLineComment = true)) return null
+        if (!code.endsWith("{") || !suffix.trimStart().startsWith("}") || isProtected(state, true)) return null
         val base = previous.takeWhile { it == ' ' || it == '\t' }
         return (base + '\t') to base
     }
     /** Native Enter/Backspace query: no PSI, no document mutation. */
-    fun nativeLineIndent(text: CharSequence, previousStart: Int, previousEnd: Int, lineStart: Int, offset: Int, lineEnd: Int): String? {
+    fun nativeLineIndent(text: CharSequence, previousStart: Int, previousEnd: Int, lineStart: Int, offset: Int, lineEnd: Int,
+                         prefix: GoIndentPrefix = GoIndentPrefix()): String? {
         if (previousStart < 0 || previousStart > previousEnd || previousEnd >= lineStart ||
-            lineStart > offset || offset > lineEnd || lineEnd > text.length) return null
-        if (text.subSequence(lineStart, offset).any { it != ' ' && it != '\t' } || inRawOrComment(text, previousEnd)) return null
-        return afterEnter(text.subSequence(previousStart, previousEnd).toString(), text.subSequence(offset, lineEnd).toString())
+            lineStart > offset || offset > lineEnd || lineEnd > text.length ||
+            previousEnd - previousStart > 65536 || lineEnd - lineStart > 65536) return null
+        val state = prefix.stateAt(text, previousEnd)
+        if (text.subSequence(lineStart, offset).any { it != ' ' && it != '\t' } || isProtected(state)) return null
+        return afterEnter(text.subSequence(previousStart, previousEnd).toString(), text.subSequence(offset, lineEnd).toString(), state)
     }
-    fun afterEnter(previous: String, suffix: String): String {
+    fun afterEnter(previous: String, suffix: String, state: State? = GoIndentPrefix().stateAt(previous, previous.length)): String {
         val base = previous.takeWhile { it == ' ' || it == '\t' }
         val code = previous.trimEnd()
-        // Infer nesting only when the last delimiter is in code.
-        if (inRawOrComment(code, code.length, includeLineComment = true)) return base
+        if (isProtected(state, true)) return base
         if (suffix.trimStart().startsWith("}") || suffix.trimStart().startsWith(")")) return base
         return if (code.endsWith("{") || code.endsWith("(") || code.endsWith("[")) base + '\t' else base
+    }
+}
+
+/** Document-owned sparse lexical prefix cache. Edits invalidate only the suffix.
+ * Each request scans at most 256 Ki UTF-16 units. Unknown state leaves indentation
+ * to the host; subsequent requests can continue from retained checkpoints. */
+internal class GoIndentPrefix {
+    private val checkpoints = java.util.TreeMap<Int, GoIndent.State>().apply { put(0, GoIndent.State.CODE) }
+    @Synchronized fun invalidate(offset: Int) { checkpoints.tailMap(offset.coerceAtLeast(0), false).clear() }
+    @Synchronized fun stateAt(text: CharSequence, end: Int): GoIndent.State? {
+        if (end !in 0..text.length) return null
+        val entry = checkpoints.floorEntry(end)
+        var cursor = entry.key
+        var state = entry.value
+        val limit = cursor + minOf(end - cursor, 262144)
+        while (cursor < limit) {
+            state = GoIndent.step(state, text[cursor++])
+            if (cursor % 4096 == 0) {
+                checkpoints[cursor] = state
+                // Keep bounded memory; preserve the origin and most recent scan.
+                if (checkpoints.size > 4096) checkpoints.remove(checkpoints.higherKey(0))
+            }
+        }
+        return state.takeIf { cursor == end }
     }
 }

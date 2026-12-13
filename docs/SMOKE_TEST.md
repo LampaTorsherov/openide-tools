@@ -1,5 +1,26 @@
 # Smoke tests
 
+## RA final source checkpoint — native gates NOT_RUN
+
+- [ ] Run optional `./gradlew -PgoNativeChecks=true :go-tools:test --tests '*GoNativeAuditTest'` with exact SDK and Java 25. Verify fixture discovery and report failures, including unavailable platform test artifacts. It does not replace restart or window/DPI acceptance.
+- [ ] E01: Enter and TextMate indentation beyond 64 KiB, cold large prefix, repeated edits before/after checkpoints, undo, CRLF, raw strings, comments and quoted escapes. Measure EDT latency and memory across editors.
+- [ ] R06/E02: choose identical import paths from two workspaces; change GOWORK, cwd, package directory/symlink, build tags and target text after selection. Reject mismatched picker identity before compile; manual target edit permits ordinary resolution. Verify Name and package generation under current build context and no background Go process.
+- [ ] R02/R03: Before Launch can prepare a package not yet generated using inherited cwd/SDK/env; graph flags accepted only in the resolution layer. Verify native actual argv and failure handling.
+- [ ] D07/D09: inject failures before/after each store write, root commit and reconciliation. Preserve later independent changes where observable, reload actual baseline, show committed vs failed work; no claim of cross-store atomicity.
+- [ ] U12/R07: resize and change native LAF/font/DPI in place, reopen contextual Settings after model changes, check focus and scroll fallback. Run real Build/Test/Tool template Apply/Cancel, clone, restart, share toggle and default project isolation; inspect local and shared persistence.
+
+
+## RA checkpoint 2 — native scenarios NOT_RUN
+
+- [ ] D08: corrupt each of the three core JSON layers separately (syntax, types, unknown fields), open both Settings surfaces, copy redacted diagnostic, Cancel and compare raw storage; explicitly reset one layer, reopen and preserve other layers. Change raw storage before Apply and reject. Application corruption in Project Structure routes to global Settings.
+- [ ] D09: change defaults across two projects, edit one project or open another during modal validation, reject stale plan. Inject a failure mid-write and in reconciliation of one project; observe actual values, rollback result and independent other project, reload baseline.
+- [ ] W03/W04: save source package/build-tag changes with auto-sync on/off; no extra graph resolution solely for source content; picker requires explicit refresh, stale selection rejected. Verify creates/deletes and excluded/cache/vendor directories, external members, exclusion changes, Windows and Unix paths.
+- [ ] R05: Stop an active parallel/subtest run, verify unfinished nodes are not false assertion failures and all suites close; completed assertion failures survive. Compare nonzero command exit, unexpected EOF, truncated JSON, and repeated run.
+- [ ] U05/U09/U11/U13: clipboard exact Unicode/HTML-like paths; Set empty/Unset/absent, duplicate cases on Windows vs Unix, Cancel/Apply, owned variables, narrow window and keyboard. Hover long generic names at each monitor edge. Open Help and Build chooser in the second project window and return focus.
+- [ ] A02/D05: delayed SDK, gopls/Delve check, resolver and workspace edit; cancel, revoke trust, force output limit and timeout, check zero unintended child launches and no surviving child processes. Verify actual error reason and no secret output in diagnostic.
+- [ ] E02: same directory with platform/tag-specific package names, external tests, unsaved header changes and stale/no observations; user can cancel and no file is created; valid explicit package, no added Go process.
+- [ ] Remaining R07, U12, E01, A03: retain audit scenarios; exact SDK native harness and full CI are not replaced by standalone checks.
+
 ## GT audit candidate (all native cases NOT_RUN)
 
 - [ ] Delay gopls completion while typing in go.mod/go.sum; verify disk unchanged, save/Undo still available, client switch, cancellation and auto-sync off. Change a go.work replacement during selection and during editing; verify no overwrite, background I/O and trust refusal. Confirm old replacement permission is cleared for new output paths/kinds, copied configurations and legacy XML.

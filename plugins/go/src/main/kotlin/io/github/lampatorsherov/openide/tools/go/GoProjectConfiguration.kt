@@ -45,6 +45,7 @@ internal data class GoProjectConfiguration(
         // Only flags that affect package resolution are allowed here. Build-only flags belong to buildFlags.
         goConfigRequire(resolutionFlags.all { it.startsWith("-tags=") || it.startsWith("-modfile=") || it.startsWith("-overlay=") || it.startsWith("-compiler=") || it in setOf("-race", "-msan", "-asan", "-trimpath") }, GoConfigurationField.RESOLUTION_FLAGS, "Use package resolution flags in -name=value form")
         goConfigRequire(buildFlags.none { goFlagName(it) in resolutionFlags.map(::goFlagName) }, GoConfigurationField.FLAG_CONFLICT, "Resolution flags have a separate owner")
+        goConfigRequire(buildFlags.none { goFlagName(it) in goResolutionFlagNames }, GoConfigurationField.BUILD_FLAGS, "Use resolution flags for package graph options")
     }
     val packageFlags: List<String> get() = resolutionFlags + listOfNotNull(dependencyMode.flag?.let { "-mod=$it" })
 }
@@ -214,7 +215,7 @@ internal data class GoRunLocalState(val selection: String = "", val policy: Stri
                                    val environment: Map<String, String?> = emptyMap(),
                                    val runtimeEnvironment: Map<String, String?> = emptyMap(),
                                    val privateIntent: Map<String, String> = emptyMap(), val delveSelection: String = "",
-                                   val replacementConsent: String = "")
+                                   val replacementConsent: String = "", val pickedPackage: GoPickedPackage? = null)
 
 internal fun newGoRunLocalId(): String = UUID.randomUUID().toString()
 internal fun validGoRunLocalId(id: String?): String? = id?.takeIf {

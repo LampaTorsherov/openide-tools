@@ -92,7 +92,7 @@ class GoBeforeRunTaskProvider : BeforeRunTaskProvider<GoBeforeRunTask>() {
         val chooser = JComboBox(candidates.map { it.name }.toTypedArray())
         val initial = goBeforeRunSelection(ids, task.toolId)
         chooser.selectedIndex = initial
-        val inherit = JBCheckBox("Use parent compile SDK and environment; inherit cwd if Tool cwd is empty", task.inheritParent)
+        val inherit = JBCheckBox("Inherit compile context", task.inheritParent)
         val dialog = object : DialogWrapper(project) {
             init {
                 title = "Go Command Before Launch"
@@ -101,9 +101,10 @@ class GoBeforeRunTaskProvider : BeforeRunTaskProvider<GoBeforeRunTask>() {
                 chooser.addActionListener { setOKActionEnabled(chooser.selectedIndex >= 0) }
             }
             override fun createCenterPanel(): JComponent = GoForm().apply {
-                if (initial < 0 && task.toolId.isNotBlank()) full(JBLabel("The saved Go Tool is missing or ambiguous. Select a replacement."))
+                if (initial < 0 && task.toolId.isNotBlank()) full(GoComment("The saved Go Tool is missing or ambiguous. Select a replacement."))
                 field("Go Tool configuration", chooser)
                 full(inherit)
+                full(GoComment("Use the parent compile SDK and environment. Inherit its working directory if the Go Tool directory is empty."))
                 finish()
             }
         }
@@ -126,7 +127,7 @@ class GoBeforeRunTaskProvider : BeforeRunTaskProvider<GoBeforeRunTask>() {
         val tool = tools(parent.project, parent).singleOrNull { it.localId == task.toolId }?.clone() as? GoExecutionConfiguration ?: return false
         val frozenParent = parent.clone() as GoExecutionConfiguration
         val inherit = task.inheritParent
-        val handler = GoNativeExecution(parent.project) { checkCanceled -> tool.preparePlan(if (inherit) frozenParent.preparePlan(checkCanceled = checkCanceled) else null, checkCanceled) }
+        val handler = GoNativeExecution(parent.project) { checkCanceled -> tool.preparePlan(if (inherit) frozenParent.prepareInheritedContext(tool.directory.isBlank(), checkCanceled) else null, checkCanceled) }
         var success = false
         val run = Runnable {
             handler.startNotify()

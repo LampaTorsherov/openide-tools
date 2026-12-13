@@ -53,8 +53,10 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
             add(JButton("−").apply { addActionListener {
                 val chosen = selection.selection
                 val removing = list.selectedIndices.map { entries.getElementAt(it) }
-                if (removing.any { launcher(it) == chosen } && Messages.showYesNoDialog(project,
-                    "Keep the selected SDK as a local executable path, without its registration?", "Go SDKs", Messages.getQuestionIcon()) != Messages.YES) return@addActionListener
+                if (removing.any { launcher(it) == chosen }) {
+                    Messages.showInfoMessage(project, "Select another SDK before removing the currently selected registration.", "Go SDKs")
+                    return@addActionListener
+                }
                 list.selectedIndices.sortedDescending().forEach { entries.remove(it) }
                 updateSelectionDraft()
             } })
@@ -83,7 +85,7 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
         var candidate: Entry? = null
         var duplicate = false
         val completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
-            val home = validateGoSdkLauncher(launcher, GoToolchain.parentEnvironment(), checkCanceled = { ProgressManager.checkCanceled() }).home ?: return@Runnable
+            val home = validateGoSdkLauncher(launcher, GoToolchain.parentEnvironment(), checkCanceled = { ProgressManager.checkCanceled(); checkGoProjectToolTrust(project) }).home ?: return@Runnable
             // The chosen directory must actually identify the validated launcher.
             if (!goSameSdkHome(selectedHome, home)) return@Runnable
             duplicate = existingHomes.any { goSameSdkHome(it, home) }
@@ -129,7 +131,7 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
                 valid = staged.filter { it.sdk == null }.all { entry ->
                     ProgressManager.checkCanceled()
                     val home = goAbsoluteHostPath(entry.home) ?: return@all false
-                    val result = validateGoSdkLauncher(home.resolve("bin/go${GoHost.current().executableSuffix}"), inherited) { ProgressManager.checkCanceled() }
+                    val result = validateGoSdkLauncher(home.resolve("bin/go${GoHost.current().executableSuffix}"), inherited) { ProgressManager.checkCanceled(); checkGoProjectToolTrust(project) }
                     if (result.home == null || !goSameSdkHome(home, result.home) || homes.any { goSameSdkHome(it, home) } ||
                         SdkType.findInstance(GoSdkType::class.java).getVersionString(home.toString()) != entry.version) false
                     else { homes.add(home); true }

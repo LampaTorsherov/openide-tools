@@ -1,5 +1,6 @@
 package io.github.lampatorsherov.openide.tools.go
 
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.options.Configurable
@@ -48,6 +49,8 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
     private val roots = GoContentRootsEditor(project)
     private val workspaceEditor = GoWorkspaceEditor(project)
     private var baseline: GoProjectCoreDraft? = null
+    private val recovery = GoSettingsRecovery(project)
+    private var settingsRoot: JPanel? = null
     private var revealError: ((GoDraftValidation) -> Unit)? = null
     private var unsubscribe: (() -> Unit)? = null
     private val projectInfo = GoObservationTable("Context", "Version", "Status", "GOROOT")
@@ -105,12 +108,6 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         add(JBLabel(name).apply { font = font.deriveFont(java.awt.Font.BOLD) }, BorderLayout.NORTH)
         add(component, BorderLayout.CENTER)
     }
-    private fun page(form: JComponent, observed: JComponent, caption: String, extra: JComponent? = null): JComponent = JPanel(BorderLayout(0, JBUI.scale(12))).apply {
-        border = JBUI.Borders.empty(12)
-        add(form, BorderLayout.NORTH)
-        add(section(caption, observed), BorderLayout.CENTER)
-        if (extra != null) add(extra, BorderLayout.SOUTH)
-    }
     private fun longPage(form: JComponent, observed: JComponent, caption: String): JComponent = JPanel(BorderLayout()).apply {
         border = JBUI.Borders.empty(12)
         val scroll = JBScrollPane(form).apply { border = JBUI.Borders.empty(); horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER }
@@ -123,7 +120,9 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
     }
     override fun createComponent(): JComponent {
         if (!goProjectStructureAvailable(project)) return GoComment("Go Project Structure is available in local Go projects.")
+        val root = JPanel(BorderLayout()).also { settingsRoot = it }
         reset()
+        if (recovery.active) return root
         val pages = linkedMapOf(
             "Project" to longPage(GoForm().apply {
                 field("Name:", JBLabel(goDisplayText(project.name)).apply { putClientProperty("html.disable", true) })
@@ -140,7 +139,9 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                 }); finish()
             }, modules, "Discovered modules"),
             "Workspace" to longPage(GoForm().apply { full(fields.workspacePage()); full(workspaceEditor); finish() }, workspace, "Saved workspace"),
-            "Dependencies" to page(fields.dependenciesPage(), dependencies, "Selected modules, library roots and diagnostics", dependencyNavigation()),
+            "Dependencies" to longPage(fields.dependenciesPage(), JPanel(BorderLayout(0, JBUI.scale(4))).apply {
+                add(dependencies, BorderLayout.CENTER); add(dependencyNavigation(), BorderLayout.SOUTH)
+            }, "Observations"),
             "Build" to longPage(fields.buildPage(), effectiveBuild, "Effective build environment"),
             "Environment" to longPage(GoForm().apply {
                 full(fields.environmentPage()); heading("Additional gopls semantic options (JSON)")
@@ -178,7 +179,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         }
         unsubscribe?.invoke()
         unsubscribe = project.getService(GoLibrarySynchronizer::class.java).observe(::render)
-        return JPanel(BorderLayout()).apply {
+        root.apply {
             add(JBScrollPane(navigation).apply { preferredSize = java.awt.Dimension(navigation.preferredSize.width + JBUI.scale(24), navigation.preferredSize.height) }, BorderLayout.WEST)
             add(JPanel(BorderLayout()).apply {
                 add(JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
@@ -189,14 +190,24 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
             }, BorderLayout.CENTER)
             preferredSize = JBUI.size(850, 560)
         }
+        return root
     }
-    override fun isModified(): Boolean = baseline?.let { initial ->
+    override fun isModified(): Boolean = if (recovery.active) recovery.modified else baseline?.let { initial ->
         registry.isModified() || roots.isModified() || fields.editing() || runCatching { fields.read() != initial }.getOrDefault(true)
     } ?: false
     override fun reset() {
         if (!goProjectStructureAvailable(project)) return
-        roots.reset()
-        reloadSettings()
+        if (recovery.active) { recovery.resetDraft(); return }
+        try {
+            // Decode before mutating any draft or native root editor.
+            ProbeSettings.coreDraft(project)
+            roots.reset()
+            reloadSettings()
+        } catch (e: GoStoredLayerFailure) {
+            baseline = null; unsubscribe?.invoke(); unsubscribe = null
+            recovery.showFailure(e)
+            settingsRoot?.apply { removeAll(); add(recovery, BorderLayout.CENTER); revalidate(); repaint() }
+        }
     }
     private fun reloadSettings() {
         val initial = ProbeSettings.coreDraft(project)
@@ -205,6 +216,8 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
     }
     override fun apply() {
         if (!goProjectStructureAvailable(project)) throw ConfigurationException("Go Project Structure is no longer available for this project.")
+        if (recovery.active) { recovery.apply(); return }
+        if (!TrustedProjects.isProjectTrusted(project)) throw ConfigurationException("Trust the project before applying Go settings that may execute local tools.")
         val initial = baseline ?: throw ConfigurationException("Reload Go settings before applying")
         val draft = try { fields.read() } catch (e: GoDraftValidation) {
             revealError?.invoke(e)
@@ -221,7 +234,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         if (effective.selection.isNotBlank() || effective.environment.any { (key, value) -> GoHost.current().key(key) == "GOROOT" && value != null }) {
             var valid = false
             val completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
-                try { valid = GoToolchain.invocation(effective, checkCanceled = { ProgressManager.checkCanceled() }) != null }
+                try { valid = GoToolchain.invocation(effective, checkCanceled = { ProgressManager.checkCanceled(); checkGoProjectToolTrust(project) }) != null }
                 catch (_: IllegalArgumentException) { valid = false }
                 catch (_: java.io.IOException) { valid = false }
             }, "Validate Go SDK and environment", true, project)
@@ -243,11 +256,14 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         try { registry.preflight(draft.selection) } catch (e: ConfigurationException) {
             revealError?.invoke(GoDraftValidation("SDKs", registry, IllegalArgumentException("Check SDK registrations"))); throw e
         }
+        if (!TrustedProjects.isProjectTrusted(project)) throw ConfigurationException("Project trust changed. Go settings were not applied.")
         val stagedRegistry = registry.stage(draft.selection)
         val stagedRoots = try { roots.stage() } catch (e: Exception) { stagedRegistry.dispose(); throw e }
         try {
+            if (!TrustedProjects.isProjectTrusted(project)) throw ConfigurationException("Project trust changed. Go settings were not applied.")
             try { stagedRegistry.commit() } catch (e: ConfigurationException) {
-                project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION)
+                runCatching { project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION) }.onFailure { e.addSuppressed(it) }
+                runCatching { reloadSettings() }.onFailure { e.addSuppressed(it) }
                 throw e
             }
             val diff = try {
@@ -256,29 +272,39 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                 runCatching { stagedRegistry.restore() }
                 val actual = runCatching { ProbeSettings.coreDraft(project) }.getOrNull()
                 val fields = actual?.let { goProjectCommitObservation(initial, draft, it) } ?: "configuration unavailable"
-                project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION)
-                throw ConfigurationException("Go Apply failed. SDK: ${stagedRegistry.observation()}; project: $fields. Reload actual values before editing.")
+                runCatching { project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION) }
+                val registryState = stagedRegistry.observation()
+                val recovery = runCatching { reloadSettings() }.isSuccess
+                throw ConfigurationException("Go Apply failed. SDK: $registryState; project: $fields. " +
+                    if (recovery) "The draft was reloaded from actual values." else "Reload actual values before editing.")
             }
             try { stagedRoots.commit() } catch (e: GoContentRootsEditor.CommitFailure) {
-                ProbeSettings.reconcileProjectCore(project, diff)
-                project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONTENT_ROOTS)
-                if (isDedicatedGoProject(project)) project.getService(GoLibrarySynchronizer::class.java).request()
+                runCatching { ProbeSettings.reconcileProjectCore(project, diff) }.onFailure { e.addSuppressed(it) }
+                runCatching { project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONTENT_ROOTS) }.onFailure { e.addSuppressed(it) }
+                runCatching { if (isDedicatedGoProject(project)) project.getService(GoLibrarySynchronizer::class.java).request() }.onFailure { e.addSuppressed(it) }
                 val registryState = stagedRegistry.observation()
                 // The core and SDK changes are already published. A retry must use the observed models.
                 val recovery = roots.reloadAfterFailure()
-                reloadSettings()
+                val reloaded = runCatching { reloadSettings() }.onFailure { e.addSuppressed(it) }.isSuccess
                 throw ConfigurationException("Go settings applied. SDK: $registryState. Native content-root commit failed. " +
                     "Models committed: ${e.committed}/${e.total}. Observed: ${e.observed}. " +
-                    "$recovery No source files were deleted.").apply { addSuppressed(e) }
+                    "$recovery ${if (reloaded) "Settings reloaded." else "Reload settings before retrying."} No source files were deleted.").apply { addSuppressed(e) }
             }
-            ProbeSettings.reconcileProjectCore(project, diff)
-            if (!diff.launcher && registry.isModified()) refreshGoSdk(project, restart = false, registryOnly = true)
+            try {
+                ProbeSettings.reconcileProjectCore(project, diff)
+                if (!diff.launcher && registry.isModified()) refreshGoSdk(project, restart = false, registryOnly = true)
+            } catch (e: Exception) {
+                runCatching { roots.reloadAfterFailure() }.onFailure { e.addSuppressed(it) }
+                val reloaded = runCatching { reloadSettings() }.onFailure { e.addSuppressed(it) }.isSuccess
+                throw ConfigurationException("Go settings were committed, but reconciliation failed. " +
+                    if (reloaded) "Actual settings reloaded." else "Reload settings before retrying.").apply { addSuppressed(e) }
+            }
         } finally { stagedRoots.dispose(); stagedRegistry.dispose() }
         reset()
     }
 
     override fun disposeUIResources() {
-        unsubscribe?.invoke(); unsubscribe = null; fields.dispose(); baseline = null; revealError = null
+        unsubscribe?.invoke(); unsubscribe = null; fields.dispose(); baseline = null; revealError = null; settingsRoot = null; recovery.clear()
         dependencyRevision++; pendingDependencies.set(null)
     }
     private fun render(snapshot: GoProjectSnapshot) {
@@ -288,24 +314,24 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         status.text = "Resolution: ${snapshot.status}" + (snapshot.diagnosticReport.groups.firstOrNull()?.let { " — ${it.description}" } ?: if (snapshot.failure != null) " — previous observation unavailable" else "")
         fun path(value: java.nio.file.Path?) = value?.let(::goDisplayNativePath) ?: "Unknown"
         val labels = goContextLabels(contexts.map { it.key })
-        fun row(vararg cells: String, detail: String = "", context: java.nio.file.Path? = null, contextColumn: Int = 0, identity: GoObservationKey, lazyDetail: (() -> String)? = null): GoObservationRow {
+        fun row(vararg cells: String, detail: String = "", context: java.nio.file.Path? = null, contextColumn: Int = 0, identity: GoObservationKey, lazyDetail: (() -> String)? = null, rawPaths: Map<Int, String> = emptyMap()): GoObservationRow {
             val visible = cells.toMutableList()
             val full = if (context == null) emptyMap() else mapOf(contextColumn to path(context))
             if (context != null) visible[contextColumn] = labels[context] ?: path(context)
-            return GoObservationRow(visible, detail, full, identity, lazyDetail)
+            return GoObservationRow(visible, detail, full, identity, lazyDetail, rawPaths + (context?.let { mapOf(contextColumn to it.toString()) } ?: emptyMap()))
         }
-        val toolchains = contexts.map { c -> row(path(c.key), c.toolchain?.version ?: "Unknown", c.status.name, path(c.toolchain?.root), context = c.key, identity = GoObservationKey("toolchain", c.key)) }
+        val toolchains = contexts.map { c -> row(path(c.key), c.toolchain?.version ?: "Unknown", c.status.name, path(c.toolchain?.root), context = c.key, identity = GoObservationKey("toolchain", c.key), rawPaths = c.toolchain?.root?.let { mapOf(3 to it.toString()) }.orEmpty()) }
         projectInfo.replace(toolchains)
-        sdks.replace(contexts.map { c -> row(path(c.key), c.toolchain?.version ?: "Unknown", path(c.toolchain?.root), c.status.name, context = c.key, identity = GoObservationKey("sdk", c.key)) })
+        sdks.replace(contexts.map { c -> row(path(c.key), c.toolchain?.version ?: "Unknown", path(c.toolchain?.root), c.status.name, context = c.key, identity = GoObservationKey("sdk", c.key), rawPaths = c.toolchain?.root?.let { mapOf(2 to it.toString()) }.orEmpty()) })
         modules.replace(contexts.flatMap { c ->
             val observed = c.mainModules.map { m -> row(goDisplayText(m.path), m.goVersion.ifBlank { "Unknown" }, path(c.key), c.status.name,
                 detail = "Directory: ${goDisplayText(m.dir)}\nContext: ${path(c.key)}\nDependencies: ${c.dependencies.size}", context = c.key, contextColumn = 2, identity = GoObservationKey("module", c.key, listOf(goAbsoluteHostPath(m.dir) ?: m.path))) }
             val observedDirs = c.mainModules.mapNotNull { goAbsoluteHostPath(it.dir) }.toSet()
-            observed + c.members.filterNot { it in observedDirs }.map { root -> row(path(root), "Unknown", path(c.key), c.status.name, context = c.key, contextColumn = 2, identity = GoObservationKey("module", c.key, listOf(root))) }
+            observed + c.members.filterNot { it in observedDirs }.map { root -> row(path(root), "Unknown", path(c.key), c.status.name, context = c.key, contextColumn = 2, identity = GoObservationKey("module", c.key, listOf(root)), rawPaths = mapOf(0 to root.toString())) }
         })
         workspace.replace(contexts.flatMap { c ->
-            listOf(row("Context", path(c.key), c.workspace?.let(::path) ?: "No observed workspace", detail = c.status.name, context = c.key, contextColumn = 1, identity = GoObservationKey("workspace-context", c.key))) +
-                c.workspaceUses.map { use -> row("Use", goDisplayText(use.diskPath), path(use.root), detail = "Workspace: ${path(c.workspace)}\nOriginal use: ${goDisplayText(use.diskPath)}\nRoot: ${path(use.root)}", identity = GoObservationKey("workspace-use", c.key, listOf(c.workspace, use.diskPath))) } +
+            listOf(row("Context", path(c.key), c.workspace?.let(::path) ?: "No observed workspace", detail = c.status.name, context = c.key, contextColumn = 1, identity = GoObservationKey("workspace-context", c.key), rawPaths = c.workspace?.let { mapOf(2 to it.toString()) }.orEmpty())) +
+                c.workspaceUses.map { use -> row("Use", goDisplayText(use.diskPath), path(use.root), detail = "Workspace: ${path(c.workspace)}\nOriginal use: ${goDisplayText(use.diskPath)}\nRoot: ${path(use.root)}", identity = GoObservationKey("workspace-use", c.key, listOf(c.workspace, use.diskPath)), rawPaths = mapOf(1 to use.diskPath, 2 to use.root.toString())) } +
                 c.workspaceReplacements.map { r -> row("Replace", goDisplayText("${r.oldPath} ${r.oldVersion}"), goDisplayText("${r.newPath} ${r.newVersion}"), detail = "Workspace: ${path(c.workspace)}", identity = GoObservationKey("workspace-replace", c.key, listOf(c.workspace, r.oldPath, r.oldVersion))) }
         })
         val revision = ++dependencyRevision
@@ -313,7 +339,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         dependencyPageLabel.text = "Updating observations…"
         previousDependencies.isEnabled = false; nextDependencies.isEnabled = false
         queueDependencies {
-            val prepared = buildList {
+            val prepared = try { buildList {
                 for (c in contexts) {
                     add(row("Context", if (c.completeBuildList) "Complete selected build list" else "Incomplete selected build list", "", path(c.key),
                         detail = "${c.status}; vendor=${c.vendorActive}", context = c.key, contextColumn = 3, identity = GoObservationKey("dependency-context", c.key)))
@@ -333,7 +359,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                 }, context = group.key.context, contextColumn = 3, identity = GoObservationKey("diagnostic", group.key.context, listOf(group.key))))
                 if (snapshot.diagnosticReport.omitted > 0) add(row("Diagnostic", "${snapshot.diagnosticReport.omitted} additional occurrences omitted", "", "Project", identity = GoObservationKey("diagnostic-omitted", null)))
                 val grouped = synchronizer.observedPresentations(snapshot)
-                for (entry in grouped) add(row("Library root", goDisplayText(entry.label), "", path(entry.root.directory), lazyDetail = { buildString {
+                for (entry in grouped) add(row("Library root", goDisplayText(entry.label), "", path(entry.root.directory), detail = buildString {
                     appendLine("Physical root: ${path(entry.root.directory)}")
                     for (binding in entry.bindings.sortedWith(compareBy({ it.context?.toString() }, { it.source.ordinal }, { it.module?.path }, { it.module?.version })).take(200)) {
                         appendLine("${binding.source}: ${goDisplayText(binding.root.label)}; context=${binding.context?.let(::path) ?: "configured SDK"}")
@@ -341,8 +367,16 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                         binding.module?.replacement?.let { appendLine("Replacement: ${goDisplayText(it.path)} ${goDisplayText(it.version)} ${goDisplayText(it.dir)}") }
                     }
                     if (entry.bindings.size > 200) appendLine("… additional bindings omitted")
-                } }, identity = GoObservationKey("library", null, listOf(entry.root.directory))))
-            }.sortedBy { if (it.cells.firstOrNull() in setOf("Status", "Diagnostic")) 0 else 1 }
+                }, identity = GoObservationKey("library", null, listOf(entry.root.directory)), rawPaths = mapOf(3 to entry.root.directory.toString())))
+            }.sortedBy { if (it.cells.firstOrNull() in setOf("Status", "Diagnostic")) 0 else 1 } } catch (e: Exception) {
+                com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
+                    if (!project.isDisposed && baseline != null && revision == dependencyRevision) {
+                        renderDependencyPage()
+                        dependencyPageLabel.text = "Observation update failed — previous entries (if any) retained"
+                    }
+                }
+                throw e
+            }
             com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
                 if (!project.isDisposed && baseline != null && revision == dependencyRevision) {
                     val selection = dependencies.selectedIdentity()

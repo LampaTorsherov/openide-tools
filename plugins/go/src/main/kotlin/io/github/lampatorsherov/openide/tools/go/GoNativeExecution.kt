@@ -16,6 +16,8 @@ import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
+internal data class GoInheritedCompileContext(val invocation: GoInvocation, val cwd: Path?)
+
 /** A fully resolved launch, constructed only for an explicit execution. */
 internal data class GoNativeInvocationPlan(
     val kind: GoExecutionKind, val invocation: GoInvocation, val cwd: Path,
@@ -23,6 +25,7 @@ internal data class GoNativeInvocationPlan(
     val runAfterBuild: Boolean = false, val runtimeCwd: Path = cwd, val runtimeEnvironment: Map<String, String> = invocation.environment,
     val output: String = "", val testOptions: List<String> = emptyList(), val benchmarkMode: Boolean = false,
     val delveSelection: String = "", val outputKind: GoOutputKind = GoOutputKind.FILE, val replaceOutput: Boolean = false,
+    val replacementConsent: String = "", val pickedPackage: GoPickedPackage? = null,
 ) {
     fun command(argv: List<String>, directory: Path = cwd, env: Map<String, String> = invocation.environment) =
         GeneralCommandLine(argv).withWorkDirectory(directory.toString())
@@ -31,6 +34,7 @@ internal data class GoNativeInvocationPlan(
         val intent = if (kind == GoExecutionKind.TOOL) GoCommandIntent.TOOL else when (args.firstOrNull()) {
             "env" -> GoCommandIntent.ENV
             "test" -> GoCommandIntent.TEST
+            "list" -> GoCommandIntent.PACKAGE_LIST
             "build" -> GoCommandIntent.BUILD
             else -> GoCommandIntent.TOOL
         }
@@ -56,6 +60,7 @@ internal class GoNativeExecution(private val project: Project, private val prepa
     private val active = AtomicReference<ProcessHandler?>()
     private val finished = AtomicBoolean()
     private val started = AtomicBoolean()
+    private val userStopped = AtomicBoolean()
     @Volatile private var artifact: GoBuildArtifact? = null
     @Volatile private var inputAllowed = false
     private fun worker(action: () -> Unit) { app.executeOnPooledThread { action() } }
@@ -84,7 +89,7 @@ internal class GoNativeExecution(private val project: Project, private val prepa
     private fun preflight(plan: GoNativeInvocationPlan) {
         val flags = StringBuilder()
         var overflow = false
-        launch(plan.go(listOf("env", "GOFLAGS")), capture = { text, type ->
+        launch(plan.go(listOf("env", "-json", "GOFLAGS", "GOOS", "GOARCH", "GOHOSTOS", "GOHOSTARCH", "GOWORK")), capture = { text, type ->
             if (type == ProcessOutputTypes.STDOUT) synchronized(flags) {
                 if (text.length > 65536 - flags.length) overflow = true else flags.append(text)
             }
@@ -92,18 +97,46 @@ internal class GoNativeExecution(private val project: Project, private val prepa
             if (exit != 0 || !allowed()) { fail("Go environment preflight failed or was canceled", if (exit == 0) 1 else exit); return@launch }
             val effective = synchronized(flags) {
                 require(!overflow) { "GOFLAGS exceeds validation limit" }
-                goEffectiveFlagList(flags.toString())
+                com.google.gson.JsonParser.parseString(flags.toString()).asJsonObject
             }
-            validateGoCompileFlags(plan.kind, effective + plan.flags)
-            compile(plan)
+            fun field(key: String) = effective.get(key)?.asString ?: throw IllegalArgumentException("Go environment preflight returned incomplete data")
+            validateGoCompileFlags(plan.kind, goEffectiveFlagList(field("GOFLAGS")) + plan.flags)
+            val platform = GoCompilePlatform(field("GOOS"), field("GOARCH"), field("GOHOSTOS"), field("GOHOSTARCH"))
+            require(!plan.runAfterBuild || platform.launchCompatible) {
+                "Go target ${platform.os}/${platform.arch} does not match the Go host ${platform.hostOs}/${platform.hostArch}; use build-only for cross-compilation"
+            }
+            val picked = plan.pickedPackage
+            if (picked == null) compile(plan, platform) else verifyPickedPackage(plan, platform, picked, field("GOWORK"))
         }
     }
 
-    private fun compile(plan: GoNativeInvocationPlan) {
+    /** Explicit Run only. Ask the same Go toolchain/environment for the selected
+     * package location. Do not infer identity from cached workspace observations. */
+    private fun verifyPickedPackage(plan: GoNativeInvocationPlan, platform: GoCompilePlatform, picked: GoPickedPackage, workspace: String) {
+        val json = StringBuilder()
+        var overflow = false
+        launch(plan.go(listOf("list", "-find", "-json=ImportPath,Dir") + plan.invocation.flags(GoCommandIntent.PACKAGE_LIST) + plan.targets), capture = { text, type ->
+            if (type == ProcessOutputTypes.STDOUT) synchronized(json) {
+                if (text.length > 65536 - json.length) overflow = true else json.append(text)
+            }
+        }) { exit ->
+            if (exit != 0 || !allowed()) { fail("Cannot verify the selected Go package; review the target and working directory"); return@launch }
+            val valid = synchronized(json) {
+                !overflow && runCatching {
+                    val data = com.google.gson.JsonParser.parseString(json.toString()).asJsonObject
+                    picked.matches(data.get("ImportPath").asString, data.get("Dir").asString, workspace)
+                }.getOrDefault(false)
+            }
+            require(valid) { "The selected Go package directory or workspace changed; select it again in Run settings" }
+            compile(plan, platform)
+        }
+    }
+
+    private fun compile(plan: GoNativeInvocationPlan, platform: GoCompilePlatform) {
         if (!allowed()) { finish(1); return }
         if (plan.runAfterBuild || plan.output.isNotBlank()) {
-            val suffix = if (plan.kind == GoExecutionKind.TEST) ".test${GoHost.current().executableSuffix}" else GoHost.current().executableSuffix
-            artifact = GoBuildArtifact.create(plan.cwd, plan.output, suffix, plan.outputKind, plan.replaceOutput)
+            val suffix = if (plan.kind == GoExecutionKind.TEST) ".test${platform.executableSuffix}" else platform.executableSuffix
+            artifact = GoBuildArtifact.create(plan.cwd, plan.output, suffix, plan.outputKind, plan.replaceOutput, plan.replacementConsent)
         }
         val owned = artifact
         launch(plan.compile(owned?.file), test = plan.kind == GoExecutionKind.TEST, benchmarkMode = plan.benchmarkMode, input = plan.kind == GoExecutionKind.TEST) { exit ->
@@ -112,9 +145,16 @@ internal class GoNativeExecution(private val project: Project, private val prepa
                 val binary = owned?.fresh()
                 require(binary != null && Files.isExecutable(binary)) { "Go did not build a runnable executable; select a main package or use build-only" }
             }
+            // Reserve the publication phase separately from the child process. Stop
+            // before reservation wins; once reserved, completed moves are retained.
+            if (!gate.reserve { !project.isDisposed && TrustedProjects.isProjectTrusted(project) }) { finish(1); return@launch }
+            if (owned?.output != null) notifyTextAvailable("Publishing Go output…\n", ProcessOutputTypes.SYSTEM)
             val published = owned?.publishAll()
+            if (!allowed()) {
+                if (owned?.output != null && !published.isNullOrEmpty()) notifyTextAvailable("Go execution stopped after output publication; published files were retained.\n", ProcessOutputTypes.STDERR)
+                finish(1); return@launch
+            }
             if (plan.runAfterBuild) {
-                if (!allowed()) { finish(1); return@launch }
                 val executable = requireNotNull(published).single()
                 launch(plan.command(listOf(executable.toString()) + plan.arguments, plan.runtimeCwd, plan.runtimeEnvironment),
                     input = true, done = ::finish)
@@ -126,7 +166,7 @@ internal class GoNativeExecution(private val project: Project, private val prepa
                        capture: ((String, Key<*>) -> Unit)? = null, done: (Int) -> Unit) {
         if (!allowed() || !gate.reserve()) { finish(1); return }
         val child = try {
-            if (test) GoTestProcess(command, benchmarkMode) else ProcessHandlerFactory.getInstance().createColoredProcessHandler(command)
+            if (test) GoTestProcess(command, benchmarkMode, userStopped::get) else ProcessHandlerFactory.getInstance().createColoredProcessHandler(command)
         } catch (_: Exception) {
             fail("Cannot start Go execution phase. Check executable, host compatibility and working directory."); return
         }
@@ -135,7 +175,11 @@ internal class GoNativeExecution(private val project: Project, private val prepa
                 if (capture == null) notifyTextAvailable(event.text, outputType) else capture(event.text, outputType)
             }
             override fun processTerminated(event: ProcessEvent) {
-                (child as? GoTestProcess)?.finishEvents()
+                (child as? GoTestProcess)?.finishEvents(when {
+                    userStopped.get() -> GoTestTerminalReason.USER_STOP
+                    event.exitCode != 0 -> GoTestTerminalReason.PROCESS_FAILURE
+                    else -> GoTestTerminalReason.EOF
+                })
                 if (!active.compareAndSet(child, null)) return
                 inputAllowed = false
                 worker { attempt { done(event.exitCode) } }
@@ -186,6 +230,7 @@ internal class GoNativeExecution(private val project: Project, private val prepa
         finally { notifyProcessTerminated(code) }
     }
     override fun destroyProcessImpl() {
+        userStopped.set(true)
         gate.stop()
         active.get()?.let { child -> worker { child.destroyProcess() } }
     }

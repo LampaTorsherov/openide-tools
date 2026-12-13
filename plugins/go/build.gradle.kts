@@ -1,4 +1,5 @@
 import groovy.json.JsonSlurper
+import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 
 plugins {
     kotlin("jvm")
@@ -22,15 +23,23 @@ repositories {
     intellijPlatform { defaultRepositories() }
 }
 
+// Optional native fixtures. Keep the existing host/product checks independent
+// of published JetBrains test artifacts (the pinned OpenIDE SDK is a local fork).
+val nativeChecks = providers.gradleProperty("goNativeChecks").map(String::toBoolean).orElse(false).get()
 dependencies {
     intellijPlatform {
         local(sdk.absolutePath)
         bundledPlugin("com.intellij.platform.testRunner")
         bundledPlugin("org.jetbrains.plugins.textmate")
+        if (nativeChecks) testFramework(TestFrameworkType.Platform)
     }
+    if (nativeChecks) testImplementation("junit:junit:4.13.2")
 }
 
-kotlin { jvmToolchain(25) }
+kotlin {
+    jvmToolchain(25)
+    if (nativeChecks) sourceSets.named("test") { kotlin.srcDir("src/nativeChecks/kotlin") }
+}
 
 intellijPlatform {
     pluginVerification { ides { local(sdk) } }

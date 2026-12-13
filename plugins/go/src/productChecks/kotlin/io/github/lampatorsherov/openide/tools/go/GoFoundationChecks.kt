@@ -16,6 +16,10 @@ object GoFoundationChecks {
         check(runCatching { goEnvironmentEdits(mapOf("X" to ""), listOf("X"), host) { true } }.isFailure)
         check(runCatching { goEnvironmentEdits(mapOf("Path" to ""), listOf("PATH"), GoHost.WINDOWS) { true } }.isFailure)
         check(runCatching { goEnvironmentEdits(mapOf("OWNED" to ""), emptyList(), host) { false } }.isFailure)
+        check(goEnvironmentRows(listOf("EMPTY" to "", "UNSET" to null, "SPACE" to " x "), host) { true } ==
+            mapOf("EMPTY" to "", "UNSET" to null, "SPACE" to " x "))
+        check(runCatching { goEnvironmentRows(listOf("X" to "a", "X" to "b"), host) { true } }.isFailure)
+        check(runCatching { goEnvironmentRows(listOf("Path" to "a", "PATH" to null), GoHost.WINDOWS) { true } }.isFailure)
         check(goCommitObservation("A", "B", "A") == "unchanged")
         check(goCommitObservation("A", "B", "B") == "requested")
         check(goCommitObservation("A", "B", "C") == "other")

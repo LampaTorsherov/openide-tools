@@ -31,6 +31,26 @@ object GoIndentChecks {
         check(native("var x = `abc", "") == null)
         check(native("/* open", "") == null)
         check(native("func f() {", "x", 1) == null)
+        val prefix = GoIndentPrefix()
+        val large = "// generated\n" + "var x = 1\n".repeat(8000) + "func f() {"
+        check(prefix.stateAt(large, large.length) == GoIndent.State.CODE)
+        check(GoIndent.nativeLineIndent(large + "\n", large.lastIndexOf('\n') + 1, large.length, large.length + 1, large.length + 1, large.length + 1, prefix) == "\t")
+        val changed = "/*" + large.drop(2)
+        prefix.invalidate(0)
+        check(GoIndent.isProtected(prefix.stateAt(changed, changed.length)))
+        prefix.invalidate(0)
+        val split = " ".repeat(4095) + "/* comment */" + " `raw\ntext` "
+        check(prefix.stateAt(split, 4096) == GoIndent.State.SLASH)
+        check(prefix.stateAt(split, 4097) == GoIndent.State.BLOCK)
+        check(prefix.stateAt(split, split.length) == GoIndent.State.CODE)
+        prefix.invalidate(4095)
+        val rawBoundary = " ".repeat(4095) + "`" + "x".repeat(70000)
+        check(prefix.stateAt(rawBoundary, rawBoundary.length) == GoIndent.State.RAW)
+        val huge = " ".repeat(600000) + "{"
+        val cold = GoIndentPrefix()
+        check(cold.stateAt(huge, huge.length) == null)
+        check(cold.stateAt(huge, huge.length) == null)
+        check(cold.stateAt(huge, huge.length) == GoIndent.State.CODE)
         println("Go indentation checks PASS")
     }
 }

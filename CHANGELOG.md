@@ -1,3 +1,26 @@
+## Go Tools — RA final source checkpoint (unaccepted)
+
+- Cache lexical prefix state across edits for large Go files, preserve bounded cold-path work and share the rules with TextMate.
+- Revalidate selected package identity in the actual Go execution context, request package names in resolver output and separate parent cwd inheritance from launch validation.
+- Improve adaptive composed fields, form sizing and recovery from partial settings publication; retain user-controlled local-only settings and explicit tool trust.
+- Add opt-in exact-platform native audit fixtures without changing the normal CI workflow. Native compilation, execution and acceptance remain open (see STATUS and SMOKE_TEST).
+
+## Go Tools — RA corrective checkpoint 2 (unaccepted)
+
+- Add explicit recovery for malformed or unsupported core settings layers, application Apply plan revalidation and best-effort write rollback with reconciliation reporting.
+- Separate package observation invalidation from dependency graph refresh, share exclusion filters and require explicit refresh for stale package picker data.
+- Separate test Stop from infrastructure failure; use a common bounded noninteractive process wait and cleanup contract with trust checks.
+- Replace unsupported environment controls with explicit Set/Unset rows, expose raw path copy, align hover text and measurement, use originating modal owners and require explicit package choice when observation is ambiguous.
+- Add independent regressions and native smoke cases. Four previously untouched RA cards remain open; see STATUS for partial fixes and verification limits.
+
+## Go Tools — RA corrective checkpoint 1 (unaccepted)
+
+- Bind output replacement approval to physical destination and directory identity; confirm the resolved output on a worker, and reserve publication separately from process launch. Reconfirm legacy approvals. Check effective GOOS/GOARCH before Run-after-build.
+- Protect workspace replacement operations against stale mappings, gate project-origin SDK checks on trust, diagnose unavailable local Run bindings, and reconcile settings after partial Apply failures.
+- Preserve excluded roots and invalidate observations with automatic refresh disabled. Separate inherited compile context, enforce run flag ownership, and improve package context selection.
+- Give SDK selection a full-width row, shorten long options with wrapped explanations, separate observed entries and details into tabs, surface background update failure and disable busy workspace controls.
+- Add output approval, execution, workspace and Unicode regression cases. Remaining RA items and native verification gates are listed in docs/STATUS.md.
+
 ## Go Tools — GT corrective candidate (unaccepted)
 
 - Prevent implicit manifest saves and stale workspace drop operations; require trust and bind replacement consent to a local absolute output destination.

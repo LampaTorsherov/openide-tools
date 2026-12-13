@@ -35,6 +35,10 @@ object GoWorkspaceChecks {
             checkDiscovery(setOf(root), emptySet(), setOf(a,b,nested))
             checkDiscovery(setOf(nested), emptySet(), setOf(nested))
             checkDiscovery(setOf(root), setOf(b), setOf(a,nested))
+            checkDiscovery(setOf(root), setOf(root), emptySet())
+            val empty = Files.createDirectory(temp.resolve("empty-context"))
+            checkDiscovery(setOf(empty), setOf(empty), emptySet())
+            checkDiscovery(setOf(empty), emptySet(), setOf(empty))
             // Exercise a different spelling of the same physical root where the host permits links.
             val alias = temp.resolve("project alias")
             if (runCatching { Files.createSymbolicLink(alias, root) }.isSuccess) {
@@ -130,7 +134,9 @@ object GoWorkspaceChecks {
             check(corruptSnapshot("list -m", "").status == GoResolutionStatus.FAILED)
             check(corruptSnapshot("list -deps", "[]").status == GoResolutionStatus.FAILED)
             Files.writeString(empty.resolve("main.go"), "package main\nfunc main() {}\n")
-            check(emptySnapshot().contexts.getValue(empty).mainPackages.containsKey("example.com/empty"))
+            val withPackage = emptySnapshot().contexts.getValue(empty)
+            check(withPackage.mainPackages.containsKey("example.com/empty"))
+            check(withPackage.mainPackageNames[empty] == setOf("main"))
             Files.delete(empty.resolve("main.go"))
             check(emptySnapshot().status == GoResolutionStatus.RESOLVED && emptySnapshot().contexts.getValue(empty).mainPackages.isEmpty())
             val external = create(temp.resolve("external"), "example.com/lib", "package lib\nconst X = 1\n")

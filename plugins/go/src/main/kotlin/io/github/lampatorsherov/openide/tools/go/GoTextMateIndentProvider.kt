@@ -29,7 +29,7 @@ class GoTextMateIndentProvider : LineIndentProvider, JoinedLinesSpacingCalculato
         val line = doc.getLineNumber(offset)
         if (line == 0) return LineIndentProvider.DO_NOT_ADJUST
         return GoIndent.nativeLineIndent(doc.charsSequence, doc.getLineStartOffset(line - 1), doc.getLineEndOffset(line - 1),
-            doc.getLineStartOffset(line), offset, doc.getLineEndOffset(line)) ?: LineIndentProvider.DO_NOT_ADJUST
+            doc.getLineStartOffset(line), offset, doc.getLineEndOffset(line), goDocumentIndent(doc)) ?: LineIndentProvider.DO_NOT_ADJUST
     }
 
     override fun getJoinedLinesSpacing(project: Project, editor: Editor, language: Language?, offset: Int): Int =

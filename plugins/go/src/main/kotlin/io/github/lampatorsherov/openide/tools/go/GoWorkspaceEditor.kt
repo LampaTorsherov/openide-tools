@@ -11,7 +11,6 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import java.awt.FlowLayout
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.concurrent.TimeUnit
 import javax.swing.*
 
 /** Explicit operations on a saved manifest; Go edits a private copy and native
@@ -19,6 +18,15 @@ import javax.swing.*
 internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt.BorderLayout()) {
     private var contexts = emptyList<GoResolutionContext>()
     private var busy = false
+    private fun setBusy(value: Boolean) { busy = value; updateActions() }
+    private fun updateActions() {
+        val enabled = !busy && !project.isDisposed && isDedicatedGoProject(project) && TrustedProjects.isProjectTrusted(project) && contexts.isNotEmpty()
+        components.filterIsInstance<GoActionPanel>().flatMap { it.components.toList() }.forEach {
+            it.isEnabled = enabled
+            (it as? JComponent)?.toolTipText = if (busy) "Workspace operation in progress" else if (enabled) null else "Requires a trusted dedicated Go project and an observed workspace"
+        }
+    }
+    private fun bounded(file: Path): ByteArray? = Files.newInputStream(file).use { it.readNBytes(1024 * 1024 + 1) }.takeIf { it.size <= 1024 * 1024 }
     init {
         add(JLabel("Edit saved go.work:"), java.awt.BorderLayout.NORTH)
         add(GoActionPanel().apply {
@@ -30,11 +38,7 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
     }
     fun observe(snapshot: GoProjectSnapshot) {
         contexts = snapshot.currentContexts.filter { it.workspace != null }.distinctBy { it.workspace }
-        val enabled = !project.isDisposed && isDedicatedGoProject(project) && TrustedProjects.isProjectTrusted(project) && contexts.isNotEmpty()
-        components.filterIsInstance<GoActionPanel>().flatMap { it.components.toList() }.forEach {
-            it.isEnabled = enabled
-            (it as? JComponent)?.toolTipText = if (enabled) null else "Requires a trusted dedicated Go project and an observed workspace"
-        }
+        updateActions()
     }
     private fun report(message: String) = Messages.showErrorDialog(project, message, "Go Workspace")
     private fun choose(prompt: String, choices: List<String>): String? {
@@ -56,6 +60,15 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
         fun unsaved() = documents.getCachedDocument(file)?.let { documents.isDocumentUnsaved(it) } == true
         if (!file.isValid || !file.isWritable || unsaved()) { report("Save the workspace document and make it writable before editing."); return }
         val stamp = file.modificationStamp
+        var confirmedBytes: ByteArray? = null
+        val readCompleted = com.intellij.openapi.progress.ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
+            confirmedBytes = runCatching { bounded(path) }.getOrNull()
+        }, "Read saved Go workspace", true, project)
+        val originalBytes = confirmedBytes
+        if (!readCompleted || project.isDisposed) return
+        if (originalBytes == null || !file.isValid || unsaved() || file.modificationStamp != stamp) {
+            report("Cannot read the unchanged workspace. Refresh before retrying."); return
+        }
         val operand = when (kind) {
             GoWorkspaceEditKind.USE -> input("Module directory (relative to go.work or absolute)")
             GoWorkspaceEditKind.DROP_USE -> choose("Choose original use path", context.workspaceUses.map { it.diskPath })
@@ -65,21 +78,27 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
         val replacement = if (kind == GoWorkspaceEditKind.REPLACE) input("New module path@version or local directory") ?: return else null
         val operation = GoWorkspaceEdit(kind, operand, replacement)
         if (runCatching { operation.arguments(path) }.isFailure) { report("Invalid workspace operation."); return }
-        val oldReplacement = if (kind == GoWorkspaceEditKind.DROP_REPLACE) context.workspaceReplacements.singleOrNull { versioned(it.oldPath, it.oldVersion) == operand }?.let { versioned(it.newPath, it.newVersion) } else null
-        if (Messages.showYesNoDialog(project, "Apply $kind $operand${(replacement ?: oldReplacement)?.let { " → $it" }.orEmpty()} to ${goDisplayNativePath(path)}? Unsaved Project Structure settings are not used.",
+        val expectedReplacement = context.workspaceReplacements.singleOrNull { versioned(it.oldPath, it.oldVersion) == operand }
+        val oldReplacement = expectedReplacement?.let { versioned(it.newPath, it.newVersion) }
+        val description = when (kind) {
+            GoWorkspaceEditKind.REPLACE -> "$operand: ${oldReplacement ?: "(no existing mapping)"} → $replacement"
+            GoWorkspaceEditKind.DROP_REPLACE -> "$operand: ${oldReplacement ?: "(missing mapping)"} → (remove)"
+            else -> "$kind $operand"
+        }
+        if (Messages.showYesNoDialog(project, "Apply $description to ${goDisplayNativePath(path)}? Unsaved Project Structure settings are not used.",
                 "Edit Go Workspace", Messages.getQuestionIcon()) != Messages.YES) return
         val config = runCatching { ProbeSettings.projectConfiguration(project) }.getOrNull() ?: return
         if (!file.isValid || unsaved() || file.modificationStamp != stamp) { report("Workspace changed; refresh before retrying."); return }
-        busy = true
+        setBusy(true)
         object : Task.Backgroundable(project, "Edit Go Workspace", true) {
             private var original: ByteArray? = null
             private var changed: ByteArray? = null
             override fun run(indicator: ProgressIndicator) {
                 if (project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return
-                val invocation = GoToolchain.invocation(config, checkCanceled = indicator::checkCanceled) ?: return
+                val invocation = GoToolchain.invocation(config, checkCanceled = { indicator.checkCanceled(); checkGoProjectToolTrust(project) }) ?: return
                 if (!TrustedProjects.isProjectTrusted(project) || !Files.isRegularFile(path)) return
-                fun bounded(file: Path): ByteArray? = Files.newInputStream(file).use { it.readNBytes(1024 * 1024 + 1) }.takeIf { it.size <= 1024 * 1024 }
                 val before = bounded(path) ?: return
+                if (!before.contentEquals(originalBytes)) return
                 original = before
                 val tmp = Files.createTempDirectory("go-work-edit-")
                 try {
@@ -92,20 +111,14 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
                             .directory(cwd.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).redirectOutput(stdout)
                             .apply { environment().clear(); environment().putAll(invocation.environment) }.start()
                         try {
-                            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
-                            while (!process.waitFor(100, TimeUnit.MILLISECONDS)) {
-                                indicator.checkCanceled()
-                                if (project.isDisposed || !TrustedProjects.isProjectTrusted(project) || System.nanoTime() >= deadline) return false
-                            }
-                            return process.exitValue() == 0
-                        } finally {
-                            if (process.isAlive) {
-                                process.descendants().use { it.forEach { child -> child.destroyForcibly() } }
-                                process.destroyForcibly(); process.waitFor(1, TimeUnit.SECONDS)
-                            }
-                        }
+                            val result = goWaitBounded(process, java.time.Duration.ofSeconds(30), {
+                                if (stdout == ProcessBuilder.Redirect.DISCARD) false else
+                                    stdout.file()?.toPath()?.let { Files.size(it) > 1024 * 1024 } ?: false
+                            }, { indicator.checkCanceled(); checkGoProjectToolTrust(project) })
+                            return result.exitCode == 0 && result.limit == null
+                        } finally { goStopBoundedProcess(process) }
                     }
-                    if (kind == GoWorkspaceEditKind.DROP_USE || kind == GoWorkspaceEditKind.DROP_REPLACE) {
+                    if (kind == GoWorkspaceEditKind.DROP_USE || kind == GoWorkspaceEditKind.DROP_REPLACE || kind == GoWorkspaceEditKind.REPLACE) {
                         val json = tmp.resolve("work.json")
                         if (!execute(listOf("work", "edit", "-json", staged.toString()), ProcessBuilder.Redirect.to(json.toFile()))) return
                         val observation = com.google.gson.JsonParser.parseString((bounded(json) ?: return).toString(Charsets.UTF_8)).asJsonObject
@@ -113,12 +126,14 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
                         val valid = if (kind == GoWorkspaceEditKind.DROP_USE) {
                             observation.get("Use")?.takeIf { it.isJsonArray }?.asJsonArray?.any { field(it.asJsonObject, "DiskPath") == operand } == true
                         } else {
-                            val expected = context.workspaceReplacements.singleOrNull { versioned(it.oldPath, it.oldVersion) == operand } ?: return
-                            observation.get("Replace")?.takeIf { it.isJsonArray }?.asJsonArray?.any {
-                                val old = it.asJsonObject.getAsJsonObject("Old"); val new = it.asJsonObject.getAsJsonObject("New")
-                                field(old, "Path") == expected.oldPath && field(old, "Version") == expected.oldVersion &&
-                                    field(new, "Path") == expected.newPath && field(new, "Version") == expected.newVersion
-                            } == true
+                            val mappings = observation.get("Replace")?.takeIf { it.isJsonArray }?.asJsonArray?.filter {
+                                val old = it.asJsonObject.getAsJsonObject("Old")
+                                versioned(field(old, "Path"), field(old, "Version")) == operand
+                            }.orEmpty()
+                            if (expectedReplacement == null) kind == GoWorkspaceEditKind.REPLACE && mappings.isEmpty()
+                            else mappings.size == 1 && mappings.single().asJsonObject.getAsJsonObject("New").let { new ->
+                                field(new, "Path") == expectedReplacement.newPath && field(new, "Version") == expectedReplacement.newVersion
+                            }
                         }
                         if (!valid) return
                     }
@@ -146,7 +161,7 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
                     project.getService(GoLibrarySynchronizer::class.java).request(explicit = true)
                 } catch (_: Exception) { report("Workspace changed while the operation was running or could not be written. Reload the actual file before retrying.") }
             }
-            override fun onFinished() { busy = false }
+            override fun onFinished() { setBusy(false) }
         }.queue()
     }
 }

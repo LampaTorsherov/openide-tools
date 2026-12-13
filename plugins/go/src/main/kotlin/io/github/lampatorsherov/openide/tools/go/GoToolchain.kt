@@ -6,14 +6,31 @@ import com.intellij.openapi.progress.ProgressManager
 import com.intellij.util.EnvironmentUtil
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.concurrent.ConcurrentHashMap
+import java.util.LinkedHashMap
+
+/** A project-origin check must be repeated at the actual spawn boundary. */
+internal fun checkGoProjectToolTrust(project: Project?) {
+    if (project != null && !project.isDefault && (project.isDisposed || !com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project)))
+        throw com.intellij.openapi.progress.ProcessCanceledException()
+}
 
 /** Local, bounded discovery and background SDK validation. No recursive traversal, installation or polling. */
 internal object GoToolchain {
     private val host = GoHost.current()
     private val suffix = host.executableSuffix
-    private data class ValidationKey(val stamp: GoSdkFileStamp, val environment: Map<String, String>)
-    private val validated = ConcurrentHashMap<Path, ValidationKey>()
+    private data class ValidationKey(val stamp: GoSdkFileStamp, val environmentDigest: String)
+    private val validated = object : LinkedHashMap<Path, ValidationKey>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Path, ValidationKey>?): Boolean = size > 128
+    }
+    private fun environmentDigest(inherited: Map<String, String>): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        fun field(s: String) {
+            val bytes = s.toByteArray(Charsets.UTF_8)
+            digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array()); digest.update(bytes)
+        }
+        inherited.toSortedMap().forEach { (key, value) -> field(key); field(value) }
+        return java.util.HexFormat.of().formatHex(digest.digest())
+    }
     // Same parent environment as native GeneralCommandLine CONSOLE; may block, so
     // callers must use background work. Never start a shell ourselves.
     fun parentEnvironment(): Map<String, String> = EnvironmentUtil.getEnvironmentMap()
@@ -21,10 +38,10 @@ internal object GoToolchain {
         checkCanceled()
         val stamp = goSdkFileStamp(binary) ?: return GoSdkValidation(null, GoSdkValidationFailure.INVALID_LAYOUT)
         val home = resolveGoSdkHome(binary, null, suffix) ?: return GoSdkValidation(null, GoSdkValidationFailure.INVALID_LAYOUT)
-        val key = ValidationKey(stamp, inherited.toMap())
-        if (validated[binary] == key) return GoSdkValidation(home)
+        val key = ValidationKey(stamp, environmentDigest(inherited))
+        if (synchronized(validated) { validated[binary] == key }) return GoSdkValidation(home)
         val result = validateGoSdkLauncher(binary, inherited, checkCanceled)
-        if (result.home != null && goSdkFileStamp(binary) == stamp) validated[binary] = key
+        if (result.home != null && goSdkFileStamp(binary) == stamp) synchronized(validated) { validated[binary] = key }
         return result
     }
     private fun selectSdk(explicit: String, inherited: Map<String, String>, checkCanceled: () -> Unit): String? {
@@ -52,10 +69,10 @@ internal object GoToolchain {
                 }?.toMap().orEmpty()
         } catch (_: Exception) { emptyMap() }
     }
-    fun go(project: Project? = null) = runCatching { invocation(ProbeSettings.projectConfiguration(project))?.executable }.getOrNull()
+    fun go(project: Project? = null) = runCatching { invocation(ProbeSettings.projectConfiguration(project)) { ProgressManager.checkCanceled(); checkGoProjectToolTrust(project) }?.executable }.getOrNull()
     fun gopls() = resolve("gopls", configuredGopls().orEmpty())
     fun delve(project: Project? = null, override: String = "") = resolve("dlv", ProbeSettings.delveSelection(project, override))
-    fun clear() { validated.clear() }
+    fun clear() { synchronized(validated) { validated.clear() } }
     fun invocation(config: GoProjectConfiguration, overrides: Map<String, String?> = emptyMap(),
                    checkCanceled: () -> Unit = { ProgressManager.checkCanceled() }): GoInvocation? {
         val inherited = parentEnvironment()

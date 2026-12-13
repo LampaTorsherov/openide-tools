@@ -15,6 +15,9 @@ internal fun encodeGoRunLocal(owner: String, revision: String, local: GoRunLocal
     addProperty("policy", local.policy)
     addProperty("dlv", local.delveSelection)
     addProperty("replaceDestination", local.replacementConsent)
+    local.pickedPackage?.let { picked -> add("pickedPackage", JsonObject().apply {
+        addProperty("name", picked.name); addProperty("directory", picked.directory); addProperty("workspace", picked.workspace)
+    }) }
     addProperty("compile", encodeGoConfigurationLayer(GoConfigurationLayer(environment = local.environment)))
     addProperty("runtime", encodeGoConfigurationLayer(GoConfigurationLayer(environment = local.runtimeEnvironment)))
     add("intent", JsonObject().apply { local.privateIntent.forEach { (key, value) -> addProperty(key, value) } })
@@ -26,7 +29,8 @@ internal fun decodeGoRunLocal(owner: String, revision: String, raw: String): GoR
         decodeGoConfigurationLayer(value.get("compile")?.asString.orEmpty()).environment,
         decodeGoConfigurationLayer(value.get("runtime")?.asString.orEmpty()).environment,
         value.getAsJsonObject("intent")?.entrySet()?.associate { it.key to it.value.asString }.orEmpty(),
-        value.get("dlv")?.asString.orEmpty(), value.get("replaceDestination")?.asString.orEmpty())
+        value.get("dlv")?.asString.orEmpty(), value.get("replaceDestination")?.asString.orEmpty(),
+        value.getAsJsonObject("pickedPackage")?.let { GoPickedPackage(it.get("name").asString, it.get("directory").asString, it.get("workspace").asString) })
 }.getOrNull()
 
 /** Native RunManager publication commits instance edits; live template Apply commits template edits. Serializing a template,

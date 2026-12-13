@@ -20,6 +20,12 @@ object GoLibrarySyncChecks {
             vendorRoot.resolveSibling("cache").resolve("main.go")))
             check(!isGoSourceStructureEvent(path, sources, listOf(excluded)))
 
+        for (name in listOf("pkg/mod/example.org/module/main.go", "cache/download/main.go", "node_modules/a/main.go"))
+            check(!isGoSourceStructureEvent(vendorRoot.resolve(name), sources, emptyList()))
+        check(!isGoLibrarySyncPath(vendorRoot.resolve("pkg/mod/example.org/module/go.mod"), sources))
+        check(!isGoVendorStructureEvent(vendorRoot.resolve("cache/download/vendor/a.go"), sources, false))
+        check(isGoLibrarySyncPath(vendorRoot.resolve("vendor/modules.txt"), sources))
+        check(isGoSourceStructureEvent(vendorRoot.resolve("pkg/main.go"), sources, emptyList()))
         check(goAutoLibrariesEnabled(""))
         check(goAutoLibrariesEnabled("true"))
         check(!goAutoLibrariesEnabled("false"))

@@ -114,9 +114,41 @@ internal object ProbeSettings {
         }
         return json.asJsonObject.entrySet().associate { it.key to decode(it.value) }
     }
-    fun applicationCoreLayer() = decodeGoConfigurationLayer(get("core.local"))
-    fun localCoreLayer(project: Project) = decodeGoConfigurationLayer(localProjectGet(project, "core.local"))
-    fun sharedCoreLayer(project: Project) = decodeGoConfigurationLayer(project.getService(GoSharedConfiguration::class.java).getState().json, shared = true)
+    fun applicationCoreLayer() = readGoStoredLayer(GoStoredLayer.APPLICATION, get("core.local"))
+    fun localCoreLayer(project: Project) = readGoStoredLayer(GoStoredLayer.PROJECT_LOCAL, localProjectGet(project, "core.local"))
+    fun sharedCoreLayer(project: Project) = readGoStoredLayer(GoStoredLayer.PROJECT_SHARED, project.getService(GoSharedConfiguration::class.java).getState().json)
+
+    /** Explicit recovery only; never silently replace a malformed value during reading/reset. */
+    fun resetStoredLayer(failure: GoStoredLayerFailure, project: Project? = null): Int {
+        when (failure.layer) {
+            GoStoredLayer.APPLICATION -> {
+                require(project == null && get("core.local") == failure.raw) { "Stored settings changed; reopen Go Settings." }
+                put("core.local", "")
+            }
+            GoStoredLayer.PROJECT_LOCAL -> {
+                require(project != null && !project.isDisposed && localProjectGet(project, "core.local") == failure.raw) { "Stored settings changed; reopen Project Structure." }
+                localProjectPut(project, "core.local", "")
+            }
+            GoStoredLayer.PROJECT_SHARED -> {
+                require(project != null && !project.isDisposed) { "Project was closed." }
+                val storage = project.getService(GoSharedConfiguration::class.java)
+                require(storage.getState().json == failure.raw) { "Stored settings changed; reopen Project Structure." }
+                storage.replace("")
+            }
+        }
+        val affected = if (project != null) listOf(project) else ProjectManager.getInstance().openProjects.toList()
+        var failed = 0
+        for (p in affected.filter { !it.isDisposed && isGoProject(it) }) {
+            try {
+                reconcileProjectCore(p, GoConfigurationDiff(true, true, true, true, false, true))
+            } catch (_: Exception) {
+                failed++
+                // The reset is already committed. No raw settings or exception text in diagnostics.
+                com.intellij.openapi.diagnostic.Logger.getInstance(ProbeSettings::class.java).warn("Go settings recovery: project reconciliation failed")
+            }
+        }
+        return failed
+    }
     fun projectConfiguration(project: Project? = null): GoProjectConfiguration = resolveGoConfiguration(goSelection(project),
         applicationCoreLayer(), project?.let(::sharedCoreLayer) ?: GoConfigurationLayer(), project?.let(::localCoreLayer) ?: GoConfigurationLayer()).copy(delveSelection = delveSelection(project))
 
@@ -179,18 +211,36 @@ internal object ProbeSettings {
         }
         val shared = project.getService(GoSharedConfiguration::class.java)
         val previousShared = shared.getState().json
+        val attempted = linkedMapOf<String, String>()
+        var sharedAttempted = false
         try {
-            writes.forEach { (key, value) -> localProjectPut(project, key, value) }
-            if (draft.shared != baseline.shared) shared.replace(sharedJson)
+            writes.forEach { (key, value) ->
+                val storageKey = requireNotNull(localProjectKey(project, key))
+                require(properties.getValue(storageKey) == previous[storageKey]) { "Go settings changed during Apply" }
+                attempted[storageKey] = value
+                localProjectPut(project, key, value)
+            }
+            if (draft.shared != baseline.shared) {
+                require(shared.getState().json == previousShared) { "Shared Go settings changed during Apply" }
+                sharedAttempted = true
+                shared.replace(sharedJson)
+            }
         } catch (failure: Exception) {
-            previous.forEach { (key, value) -> runCatching {
-                if (value == null) properties.unsetValue(key) else properties.setValue(key, value)
-            } }
-            runCatching { shared.replace(previousShared) }
+            attempted.entries.reversed().forEach { (key, written) -> runCatching {
+                if (properties.getValue(key) == written) {
+                    val value = previous[key]
+                    if (value == null) properties.unsetValue(key) else properties.setValue(key, value)
+                }
+            }.onFailure { failure.addSuppressed(it) } }
+            runCatching {
+                if (sharedAttempted && shared.getState().json == sharedJson) shared.replace(previousShared)
+            }.onFailure { failure.addSuppressed(it) }
             if (previous.any { (key, value) -> properties.getValue(key) != value } || shared.getState().json != previousShared) {
-                GoToolchain.clear()
-                if (isDedicatedGoProject(project)) refreshGoSdk(project, restart = true)
-                project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION)
+                runCatching {
+                    GoToolchain.clear()
+                    if (isDedicatedGoProject(project)) refreshGoSdk(project, restart = true)
+                    project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION)
+                }.onFailure { failure.addSuppressed(it) }
             }
             throw failure
         }
@@ -242,6 +292,8 @@ internal object ProbeSettings {
 
 class GoProbeConfigurable : Configurable {
     private val defaults = GoProjectDraftFields(null)
+    private val recovery = GoSettingsRecovery()
+    private var settingsRoot: JPanel? = null
     private var defaultBaseline = GoConfigurationLayer()
     private var globalBaseline = emptyMap<String, String>()
     private val go = JBTextField(40)
@@ -277,14 +329,18 @@ class GoProbeConfigurable : Configurable {
         listOf(go, gopls).forEach { it.document.addDocumentListener(listener) }
     }
     override fun getDisplayName() = "Go"
-    override fun createComponent(): JComponent = JBScrollPane(GoForm().apply {
+    override fun createComponent(): JComponent {
+        val root = JPanel(java.awt.BorderLayout()).also { settingsRoot = it }
+        reset()
+        if (recovery.active) return root
+        root.add(JBScrollPane(GoForm().apply {
         heading("Local tools")
         field("Go executable", executablePicker(go))
         field("gopls executable", executablePicker(gopls))
         full(GoComment("Delve executable (optional). Debug integration is planned, not implemented in this release.")); full(delve)
         full(GoActionPanel().apply {
             add(JButton("Detect Go and gopls").apply { addActionListener { detect(true) } })
-            add(JButton("Installation help").apply { addActionListener { installationHelp() } })
+            add(JButton("Installation help").apply { addActionListener { installationHelp(this) } })
         })
         full(status)
         heading("Application defaults (project overrides take precedence)")
@@ -305,8 +361,10 @@ class GoProbeConfigurable : Configurable {
         hints.forEach { (key, box) -> full(withGoHelp(box, hintDescriptions.getValue(key).second)) }
         heading("Advanced gopls settings (JSON)")
         full(goRowsScroll(advanced)); full(GoComment("Additional semantic options only; settings owned by visible controls are rejected."))
-        finish(); reset()
-    }).apply { border = com.intellij.util.ui.JBUI.Borders.empty(); horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER }
+        finish()
+        }).apply { border = com.intellij.util.ui.JBUI.Borders.empty(); horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER }, java.awt.BorderLayout.CENTER)
+        return root
+    }
     private fun detect(explicit: Boolean) {
         val ticket = ++generation
         val fields = listOf(go, gopls)
@@ -339,10 +397,15 @@ class GoProbeConfigurable : Configurable {
         "markers" to markers.isSelected.toString(), "moduleActions" to moduleActions.isSelected.toString(),
         "autoUnusedImports" to autoUnusedImports.isSelected.toString()
     ) + hints.map { (key, box) -> "hint.$key" to box.isSelected.toString() }.toMap()
-    override fun isModified() = defaults.editing() || runCatching { defaults.readLocal() != defaultBaseline }.getOrDefault(true) || editedFields() != globalBaseline
+    override fun isModified() = if (recovery.active) recovery.modified else defaults.editing() || runCatching { defaults.readLocal() != defaultBaseline }.getOrDefault(true) || editedFields() != globalBaseline
     override fun reset() {
         generation++
-        defaultBaseline = ProbeSettings.applicationCoreLayer()
+        if (recovery.active) { recovery.resetDraft(); return }
+        defaultBaseline = try { ProbeSettings.applicationCoreLayer() } catch (e: GoStoredLayerFailure) {
+            recovery.showFailure(e)
+            settingsRoot?.apply { removeAll(); add(recovery, java.awt.BorderLayout.CENTER); revalidate(); repaint() }
+            return
+        }
         globalBaseline = storedFields()
         defaults.reset(GoProjectCoreDraft("", true, defaultBaseline, GoConfigurationLayer(), ""))
         go.text = ProbeSettings.get("go"); gopls.text = configuredGopls().orEmpty(); delve.selection = ProbeSettings.get("dlv")
@@ -354,6 +417,7 @@ class GoProbeConfigurable : Configurable {
         advanced.text = ProbeSettings.get("advanced"); status.text = "Use Detect to validate installed tools."
     }
     override fun apply() {
+        if (recovery.active) { recovery.apply(); return }
         val current = storedFields()
         val edited = editedFields()
         val delta = edited.filter { (key, value) -> globalBaseline[key] != value }
@@ -403,9 +467,11 @@ class GoProbeConfigurable : Configurable {
         if (ProbeSettings.applicationCoreLayer() != currentDefaults || storedFields() != current || editedFields() != edited) throw ConfigurationException("Application settings changed; reload settings.")
         val defaultJson = encodeGoConfigurationLayer(nextDefaults)
         val openProjects = ProjectManager.getInstance().openProjects.filter { !it.isDisposed && isGoProject(it) }
+        val plannedDrafts = linkedMapOf<Project, GoProjectCoreDraft>()
         val previousProjects = openProjects.associateWith { project ->
             try {
                 val draft = ProbeSettings.coreDraft(project)
+                plannedDrafts[project] = draft
                 resolveGoConfiguration(draft.selection.ifBlank { selectedGo }, nextDefaults, draft.shared, draft.local)
             } catch (e: GoConfigurationValidation) {
                 val error = defaults.validation(e)
@@ -420,22 +486,51 @@ class GoProbeConfigurable : Configurable {
         val oldConfig = ProbeSettings.configuration()
         val oldMarkers = ProbeSettings.enabled("markers")
         val oldAutoUnusedImports = ProbeSettings.autoUnusedImports()
-        if (nextDefaults != currentDefaults) ProbeSettings.put("core.local", defaultJson)
-        delta.forEach { (key, value) -> if (key == "gopls") setConfiguredGopls(value) else ProbeSettings.put(key, value) }
+        // The modal validation above may dispatch events. No further modal loop is
+        // entered between this immutable plan check and plugin-owned writes.
+        if (ProbeSettings.applicationCoreLayer() != currentDefaults || storedFields() != current ||
+            plannedDrafts.any { (project, draft) -> !project.isDisposed && runCatching { ProbeSettings.coreDraft(project) }.getOrNull() != draft } ||
+            ProjectManager.getInstance().openProjects.any { !it.isDisposed && isGoProject(it) && it !in plannedDrafts })
+            throw ConfigurationException("Go settings or open projects changed; reload settings before applying.")
+        val writes = delta + if (nextDefaults != currentDefaults) mapOf("core.local" to defaultJson) else emptyMap()
+        fun readRaw(key: String) = if (key == "gopls") configuredGopls().orEmpty() else ProbeSettings.get(key)
+        fun writeRaw(key: String, value: String) { if (key == "gopls") setConfiguredGopls(value) else ProbeSettings.put(key, value) }
+        val rawBefore = writes.keys.associateWith(::readRaw)
+        var writeFailed = false
+        try { writes.forEach { (key, value) -> writeRaw(key, value) } } catch (_: Exception) {
+            writeFailed = true
+            // Best-effort rollback of only the writes owned by this Apply.
+            // Never replace a newer independently written value.
+            rawBefore.forEach { (key, value) -> if (readRaw(key) == writes[key]) runCatching { writeRaw(key, value) } }
+        }
+        val changedKeys = writes.keys.filter { readRaw(it) != rawBefore[it] }
         val pathsChanged = oldPaths != listOf(ProbeSettings.get("go"), configuredGopls().orEmpty())
         if (pathsChanged) GoToolchain.clear()
         val otherServerChanged = oldConfig != ProbeSettings.configuration() || oldPaths[1] != configuredGopls().orEmpty()
+        val reconciliationFailures = mutableListOf<String>()
         previousProjects.forEach { (project, previous) ->
             if (project.isDisposed || !isGoProject(project)) return@forEach
-            val diff = if (previous == null) GoConfigurationDiff(true, true, true, true, false) else
-                goConfigurationDiff(previous, ProbeSettings.projectConfiguration(project), true, true, otherServerChanged)
-            val sdkChanged = diff.launcher
-            if (oldAutoUnusedImports != ProbeSettings.autoUnusedImports()) GoEditorDecorations.resetAutoImports(project)
-            if (oldMarkers != ProbeSettings.enabled("markers") || otherServerChanged || sdkChanged) GoEditorDecorations.refresh(project)
-            if (sdkChanged && isDedicatedGoProject(project)) refreshGoSdk(project, restart = true)
-            else ProbeSettings.reconcileProjectCore(project, diff)
+            try {
+                val diff = if (previous == null) GoConfigurationDiff(true, true, true, true, false) else
+                    goConfigurationDiff(previous, ProbeSettings.projectConfiguration(project), true, true, otherServerChanged)
+                val sdkChanged = diff.launcher
+                if (oldAutoUnusedImports != ProbeSettings.autoUnusedImports()) GoEditorDecorations.resetAutoImports(project)
+                if (oldMarkers != ProbeSettings.enabled("markers") || otherServerChanged || sdkChanged) GoEditorDecorations.refresh(project)
+                if (sdkChanged && isDedicatedGoProject(project)) refreshGoSdk(project, restart = true)
+                else ProbeSettings.reconcileProjectCore(project, diff)
+            } catch (_: Exception) {
+                reconciliationFailures.add(goDisplayText(project.name))
+                // Fail closed on stale routing and continue with other projects.
+                runCatching { project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.settingsChanged(scheduleRefresh = false) }
+                runCatching { project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION) }
+            }
         }
         reset()
+        if (writeFailed || reconciliationFailures.isNotEmpty()) {
+            val writesStatus = if (writeFailed) "Application settings write failed; ${changedKeys.size} field(s) differ from the original values after rollback. " else "Application settings were saved. "
+            val projectStatus = if (reconciliationFailures.isEmpty()) "" else "Reconciliation failed in ${reconciliationFailures.size} project(s): ${reconciliationFailures.joinToString(limit = 5)}. "
+            throw ConfigurationException(writesStatus + projectStatus + "The settings draft was reloaded from stored values.")
+        }
     }
-    override fun disposeUIResources() { generation++; defaults.dispose() }
+    override fun disposeUIResources() { generation++; defaults.dispose(); settingsRoot = null; recovery.clear() }
 }

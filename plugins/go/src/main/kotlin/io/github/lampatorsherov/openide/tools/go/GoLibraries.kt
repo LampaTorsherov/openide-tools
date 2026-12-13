@@ -27,6 +27,7 @@ import com.intellij.openapi.roots.ModuleRootEvent
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.vfs.newvfs.events.VFileCopyEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileCreateEvent
+import com.intellij.openapi.vfs.newvfs.events.VFileContentChangeEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileDeleteEvent
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFileManager
@@ -75,6 +76,9 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     @Volatile private var watch = setOfNotNull(base)
     @Volatile private var currentTicket: GoLibrarySyncState.Ticket? = null
     private var settled = GoProjectSnapshot()
+    private val packageRevision = java.util.concurrent.atomic.AtomicLong()
+    @Volatile private var observedPackageRevision = -1L
+    fun packagesCurrent(): Boolean = observedPackageRevision == packageRevision.get()
     private val observers = linkedSetOf<(GoProjectSnapshot) -> Unit>()
     @Volatile var snapshot = settled
         private set(value) {
@@ -115,6 +119,8 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     private var requests = emptySet<LocalFileSystem.WatchRequest>()
     private var watchedExternal = emptySet<String>()
     private var contentSignature = contentRoots()
+    // Last resolver's configured/cache exclusions. Native excludes are read separately.
+    @Volatile private var observationExcludes = emptySet<Path>()
 
     /** Project settings and future Project Structure consume the snapshot, never change the launcher from it. */
     fun configuredSdkChanged(home: Path?) {
@@ -209,9 +215,16 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         })
     }
     private fun changed(events: List<VFileEvent>) {
-        if (closed || project.isDisposed || !ProbeSettings.autoLibraries(project)) return
+        if (closed || project.isDisposed) return
         val contextRoots = contentSignature.first + snapshot.workspaceRoots + snapshot.contexts.values.mapNotNull { it.workspace?.parent }
         val sourceRoots = contentSignature.first + snapshot.contexts.values.flatMap { it.editableRoots }
+        val excludes = contentSignature.second + observationExcludes
+        if (events.any { event -> event is VFileContentChangeEvent && event.fileSystem is LocalFileSystem &&
+                goAbsoluteHostPath(event.path)?.normalize()?.let { isGoSourceStructureEvent(it, sourceRoots, excludes) } == true }) {
+            // File content events are saved/refreshed VFS changes, not editor keystrokes.
+            // An arbitrary body edit need not resolve dependencies or restart gopls.
+            packageRevision.incrementAndGet()
+        }
         if (events.any { event -> runCatching {
             if (event.fileSystem !is com.intellij.openapi.vfs.LocalFileSystem) return@runCatching false
             val path = goAbsoluteHostPath(event.path)?.normalize() ?: return@runCatching false
@@ -224,17 +237,22 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
             // remove a complete module without an individual manifest event.
             paths.any candidate@{ candidate ->
                 if (candidate in snapshot.manifests) return@candidate true
-                if (contentSignature.second.any { candidate.startsWith(it) }) return@candidate false
+                if (excludes.any { candidate.startsWith(it) }) return@candidate false
                 isGoLibrarySyncPath(candidate, watch) ||
                     (event is VFileCreateEvent || event is VFileCopyEvent || event is VFileDeleteEvent || renamedOrMoved) &&
                         (isGoVendorStructureEvent(candidate, contextRoots, directoryEvent) ||
-                            !directoryEvent && isGoSourceStructureEvent(candidate, sourceRoots, contentSignature.second)) || directoryEvent && (
+                            !directoryEvent && isGoSourceStructureEvent(candidate, sourceRoots, excludes)) || directoryEvent && (
                     isGoVendorDirectoryEvent(candidate, contextRoots) || watch.any { it.startsWith(candidate) } ||
                     (event is VFileCreateEvent || event is VFileCopyEvent || event is VFileDeleteEvent || renamedOrMoved) && contentSignature.first.any { root ->
-                        candidate.startsWith(root) && root.relativize(candidate).none { it.toString() in setOf(".git", ".idea", ".hg", ".svn", "vendor", "node_modules") }
+                        candidate.startsWith(root) && !goIgnoredRelativeDirectory(root.relativize(candidate))
                     })
             }
-        }.getOrDefault(false) }) request(false)
+        }.getOrDefault(false) }) {
+            packageRevision.incrementAndGet()
+            // Preserve the last settled graph during automatic refresh. With
+            // automatic refresh disabled, invalidate without spawning Go.
+            if (ProbeSettings.autoLibraries(project)) request(false) else settingsChanged()
+        }
     }
     private fun eligible() = !closed && !project.isDisposed && base != null && isLocalProject(project) &&
         isDedicatedGoProject(project) && TrustedProjects.isProjectTrusted(project)
@@ -268,6 +286,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
             return
         }
         val explicit = state.hasExplicit && scheduleRefresh
+        if (invalidateObservation) packageRevision.incrementAndGet()
         state.invalidate()
         if (invalidateObservation) publishObservation(settled.stale())
         else snapshot = settled
@@ -303,9 +322,11 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         val (content, platformExcludes) = contentRoots()
         currentTicket = ticket
         val previous = settled
+        val packageTicket = packageRevision.get()
         snapshot = previous.copy(status = GoResolutionStatus.RESOLVING)
         object : Task.Backgroundable(project, "Refresh Go External Libraries", true) {
             private var resolved: GoProjectSnapshot? = null
+            private var resolvedExcludes = emptySet<Path>()
             private var failure = "Go project resolution failed."
             private var failureReport = singleReport(dir, GoQueryCause.UNKNOWN)
             private var reported = false
@@ -321,13 +342,15 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 try {
                     if (closed || currentTicket != ticket || project.isDisposed || !TrustedProjects.isProjectTrusted(project)) throw ProcessCanceledException()
                     progress.checkCanceled()
-                    val invocation = GoToolchain.invocation(config, checkCanceled = progress::checkCanceled) ?: throw GoQueryFailure("Go executable not found. Check the selected SDK.", diagnostic = GoQueryDiagnostic(dir, GoQueryOperation.ENV, GoQueryCause.START))
+                    val check = { progress.checkCanceled(); checkGoProjectToolTrust(project) }
+                    val invocation = GoToolchain.invocation(config, checkCanceled = check) ?: throw GoQueryFailure("Go executable not found. Check the selected SDK.", diagnostic = GoQueryDiagnostic(dir, GoQueryOperation.ENV, GoQueryCause.START))
                     val env = invocation.environment
                     val configuredExcludes = config.excludedRoots.map { dir.resolve(it).normalize() }
                     val cacheExcludes = listOf("GOMODCACHE", "GOCACHE", "GOROOT").mapNotNull { env[it]?.takeIf(String::isNotBlank)?.let { path -> runCatching { Path.of(path) }.getOrNull() } } +
                         env["GOPATH"].orEmpty().split(java.io.File.pathSeparator).filter(String::isNotBlank).mapNotNull { runCatching { Path.of(it).resolve("pkg/mod") }.getOrNull() }
                     var stage = System.nanoTime()
-                    val seeds = discoverGoContexts(content, platformExcludes + configuredExcludes + cacheExcludes, progress::checkCanceled)
+                    resolvedExcludes = (configuredExcludes + cacheExcludes).toSet()
+                    val seeds = discoverGoContexts(content, platformExcludes + resolvedExcludes, progress::checkCanceled)
                     discoveryMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - stage)
                     stage = System.nanoTime()
                     val resolver = GoWorkspaceResolver(GoQueryRunner { cwd, args ->
@@ -342,7 +365,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                                 GoQueryOperation.OTHER -> GoCommandIntent.TOOL
                             }
                             val command = invocation.command(intent, cwd, args)
-                            runGo(command.executable, command.cwd, command.environment, command.arguments, progress)
+                            runGo(command.executable, command.cwd, command.environment, command.arguments, check)
                         }
                         finally {
                             val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - commandStart)
@@ -350,7 +373,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                             val kind = goQueryCommandName(args)
                             commandTimings[kind] = (commandTimings[kind] ?: 0L) + elapsed
                         }
-                    }, invocation.packageFlags, progress::checkCanceled)
+                    }, invocation.packageFlags, check)
                     val queried = resolver.resolve(seeds)
                     val result = queried.copy(contexts = queried.contexts.mapValues { (_, context) ->
                         context.copy(environmentInputs = invocation.environmentInputs.filter { (key, value) -> key in context.effectiveEnvironment || value.unset })
@@ -404,6 +427,8 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                     publishNotice(snapshot, ticket.explicit)
                     return
                 }
+                observationExcludes = resolvedExcludes
+                observedPackageRevision = packageTicket
                 publishObservation(result)
                 watch = content + result.watchedRoots + setOf(dir)
                 updateWatchers(watch)
@@ -454,7 +479,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     }
 }
 
-private fun runGo(go: String, dir: Path, env: Map<String, String>, args: List<String>, indicator: ProgressIndicator): String {
+private fun runGo(go: String, dir: Path, env: Map<String, String>, args: List<String>, checkCanceled: () -> Unit): String {
     val command = goQueryCommandName(args)
     val operation = goQueryOperation(args)
     val prefix = "Go $command"
@@ -464,6 +489,7 @@ private fun runGo(go: String, dir: Path, env: Map<String, String>, args: List<St
             .redirectOutput(output.toFile())
         builder.environment().clear()
         builder.environment().putAll(env)
+        checkCanceled()
         val process = try { builder.start() } catch (_: java.io.IOException) {
             throw GoQueryFailure("$prefix could not start. Check the selected executable and working directory.",
                 diagnostic = GoQueryDiagnostic(dir, operation, GoQueryCause.START))
@@ -489,17 +515,12 @@ private fun runGo(go: String, dir: Path, env: Map<String, String>, args: List<St
             } catch (_: java.io.IOException) { /* Process stopped or stream closed. */ }
         }
         try {
-            process.outputStream.close()
-            val deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(2)
-            while (!process.waitFor(100, TimeUnit.MILLISECONDS)) {
-                indicator.checkCanceled()
-                if (System.nanoTime() >= deadline || Files.size(output) > MAX_OUTPUT || errorBytes.get() > MAX_OUTPUT)
-                    throw GoQueryFailure("$prefix exceeded the time or output limit.",
-                        diagnostic = GoQueryDiagnostic(dir, operation, GoQueryCause.LIMIT))
-            }
-            indicator.checkCanceled()
+            val result = goWaitBounded(process, java.time.Duration.ofMinutes(2),
+                { Files.size(output) > MAX_OUTPUT || errorBytes.get() > MAX_OUTPUT }, checkCanceled)
+            if (result.limit != null) throw GoQueryFailure("$prefix exceeded the time or output limit.",
+                diagnostic = GoQueryDiagnostic(dir, operation, if (result.limit == GoBoundedLimit.OUTPUT) GoQueryCause.OUTPUT_LIMIT else GoQueryCause.LIMIT))
             drain.join(1000)
-            indicator.checkCanceled()
+            checkCanceled()
             if (Files.size(output) > MAX_OUTPUT || errorBytes.get() > MAX_OUTPUT)
                 throw GoQueryFailure("$prefix exceeded the output limit.",
                     diagnostic = GoQueryDiagnostic(dir, operation, GoQueryCause.OUTPUT_LIMIT, process.exitValue()))
@@ -515,12 +536,9 @@ private fun runGo(go: String, dir: Path, env: Map<String, String>, args: List<St
             }
             return Files.readString(output)
         } finally {
-            if (process.isAlive) {
-                process.descendants().use { it.forEach { child -> child.destroyForcibly() } }
-                process.destroyForcibly()
-                process.waitFor(1, TimeUnit.SECONDS)
+            try { goStopBoundedProcess(process) } finally {
+                runCatching { process.errorStream.close() }; drain.interrupt()
             }
-            drain.interrupt()
         }
     } finally { runCatching { Files.deleteIfExists(output) } }
 }

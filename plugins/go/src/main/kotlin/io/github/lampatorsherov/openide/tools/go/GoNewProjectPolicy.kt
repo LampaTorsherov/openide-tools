@@ -97,13 +97,15 @@ internal fun goManifestQuote(value: String): String = buildString {
     append('"')
 }
 
+internal fun goManifestPath(path: Path): String = if (path.fileSystem.separator == "\\") path.toString().replace('\\', '/') else path.toString()
+
 internal fun goWorkspaceManifest(directive: String, members: List<Path>): String {
     require(goDirectiveValid(directive, GoProjectKind.WORKSPACE)) { "Invalid workspace Go directive" }
     return buildString {
         append("go $directive\n")
         if (members.isNotEmpty()) {
             append("\nuse (\n")
-            members.forEach { append("\t${goManifestQuote(it.toString())}\n") }
+            members.forEach { append("\t${goManifestQuote(goManifestPath(it))}\n") }
             append(")\n")
         }
     }

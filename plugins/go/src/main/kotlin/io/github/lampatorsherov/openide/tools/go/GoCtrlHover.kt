@@ -9,7 +9,7 @@ import com.intellij.openapi.editor.colors.EditorFontType
 import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.ui.awt.RelativePoint
-import com.intellij.ui.components.JBLabel
+import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.JBUI
 import com.intellij.openapi.editor.event.*
 import com.intellij.openapi.editor.markup.HighlighterLayer
@@ -123,12 +123,17 @@ internal class GoCtrlHover(private val editor: Editor, parent: Disposable) : Dis
         val font = editor.colorsScheme.getFont(EditorFontType.PLAIN)
         val gc = component.graphicsConfiguration
         val screenWidth = if (gc == null) component.width else gc.bounds.width - java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc).let { it.left + it.right }
-        val metrics = component.getFontMetrics(font)
-        val wrapped = goWrapDefinition(text, (screenWidth - JBUI.scale(64)).coerceAtLeast(1), metrics::stringWidth)
-        val area = JBLabel(goDefinitionHtml(wrapped)).apply {
-            isFocusable = false
+        val screenHeight = if (gc == null) component.height else gc.bounds.height - java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc).let { it.top + it.bottom }
+        val area = JBTextArea().apply {
+            isFocusable = false; isEditable = false; isOpaque = false
             this.font = font
+            foreground = javax.swing.UIManager.getColor("Label.foreground") ?: foreground
             border = JBUI.Borders.empty(8, 12)
+            val metrics = getFontMetrics(font)
+            val wrapped = goWrapDefinition(text, (screenWidth - JBUI.scale(64)).coerceAtLeast(1), metrics::stringWidth)
+            val limit = ((screenHeight - JBUI.scale(64)) / metrics.height.coerceAtLeast(1)).coerceAtLeast(1)
+            val lines = wrapped.lines()
+            this.text = if (lines.size <= limit) wrapped else (lines.take((limit - 1).coerceAtLeast(0)) + "…").joinToString("\n")
         }
         val popup = JBPopupFactory.getInstance().createComponentPopupBuilder(area, null)
             // The editor's own mouse/focus listeners cancel this hint. Do not
