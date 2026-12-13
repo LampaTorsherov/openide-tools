@@ -4,14 +4,25 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
 
+/** Installed SDK identity is a canonical directory, not inode equivalence of a
+ * launcher (two installations can share hard-linked binaries). Resolve aliases
+ * using the host filesystem; do not ask routed isSameFile to equate directories.
+ */
+internal fun goSameSdkHome(first: Path, second: Path): Boolean = first == second || runCatching {
+    val a = first.toRealPath()
+    val b = second.toRealPath()
+    a == b || a.toFile().canonicalFile == b.toFile().canonicalFile
+}.getOrDefault(false)
+
 /** Match the selected executable to an installed SDK, not an unrelated environment GOROOT. */
 internal fun resolveGoSdkHome(binary: Path, envRoot: Path?, suffix: String): Path? {
     val real = runCatching { binary.toRealPath() }.getOrDefault(binary)
-    val candidates = listOfNotNull(real.parent?.parent, binary.parent?.parent, envRoot)
+    // Prefer the actual chosen installation, even when bin/go is a symlink.
+    val candidates = listOfNotNull(binary.parent?.parent, real.parent?.parent, envRoot)
     return candidates.distinct().firstOrNull { root ->
         val goInRoot = root.resolve("bin/go$suffix")
         Files.isDirectory(root.resolve("src")) && Files.isRegularFile(goInRoot) && Files.isExecutable(goInRoot) &&
-            runCatching { Files.isSameFile(goInRoot, binary) }.getOrDefault(false)
+            runCatching { goInRoot.toRealPath() == real }.getOrDefault(false)
     }
 }
 
@@ -102,6 +113,6 @@ internal fun goSdkRootConflict(launcher: Path, configuredRoot: String?, suffix: 
     if (configuredRoot.isNullOrEmpty()) return false
     val root = goAbsoluteHostPath(configuredRoot) ?: return true
     return resolveGoSdkHome(launcher, root, suffix)?.let { home ->
-        !runCatching { Files.isSameFile(home, root) }.getOrDefault(false)
+        !goSameSdkHome(home, root)
     } ?: true
 }

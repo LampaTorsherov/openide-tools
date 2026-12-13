@@ -26,6 +26,17 @@ internal fun goDisplayText(text: String, escapeBackslash: Boolean = true): Strin
 }
 internal fun goDisplayNativePath(path: Path): String = goDisplayText(path.toString(), path.fileSystem.separator != "\\")
 internal fun goDisplayRelative(path: Path): String = path.joinToString("/") { goDisplayText(it.toString()) }
+/** Short context names, expanding collisions to native paths. */
+internal fun goContextLabels(paths: Collection<Path>): Map<Path, String> {
+    val initial = paths.distinct().associateWith { path ->
+        if (path.fileName?.toString() == "go.work") "${path.parent?.fileName ?: path.parent}/go.work"
+        else path.fileName?.toString() ?: path.toString()
+    }.mapValues { goDisplayText(it.value) }
+    val counts = initial.values.groupingBy { it }.eachCount()
+    val expanded = initial.mapValues { (path, label) -> if (counts.getValue(label) == 1) label else goDisplayNativePath(path) }
+    return if (expanded.values.toSet().size == expanded.size) expanded
+        else expanded.keys.sortedBy(Path::toString).mapIndexed { i, path -> path to "[${i + 1}] ${goDisplayNativePath(path)}" }.toMap()
+}
 internal data class GoPresentationAnchor(val root: Path, val label: String, val external: Boolean)
 internal data class GoTargetPresentationInput(val identity: String, val path: Path?, val line: Int, val column: Int)
 internal data class GoTargetPresentation(val label: String, val detail: String) {
@@ -51,7 +62,7 @@ internal fun goTargetPresentations(inputs: List<GoTargetPresentationInput>, anch
         GoTargetPresentation(label, detail)
     }
     val counts = rows.groupingBy { it.label }.eachCount()
-    val expanded = rows.mapIndexed { i, row -> if (counts.getValue(row.label) == 1) row else
+    val expanded = rows.map { row -> if (counts.getValue(row.label) == 1) row else
         row.copy(label = "${row.label} — ${row.detail}") }
     val collisions = expanded.indices.groupBy { expanded[it].label }
     val ordinals = collisions.values.filter { it.size > 1 }.flatMap { group ->

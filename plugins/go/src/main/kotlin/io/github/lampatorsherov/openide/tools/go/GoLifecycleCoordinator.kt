@@ -171,12 +171,12 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
     }
 
     @Suppress("UnstableApiUsage")
-    private fun openGoFiles(): List<VirtualFile> = ReadAction.compute<List<VirtualFile>, RuntimeException> {
+    private fun openGoFiles(): List<VirtualFile> = ReadAction.computeBlocking<List<VirtualFile>, RuntimeException> {
         val files = FileEditorManager.getInstance(project).openFiles.toList()
         files.filter { isGoFile(it) && TrustedFiles.isTrusted(it, project) }.distinct()
     }
 
-    private fun hasDemand(descriptor: GoLspDescriptor, files: List<VirtualFile>): Boolean = ReadAction.compute<Boolean, RuntimeException> {
+    private fun hasDemand(descriptor: GoLspDescriptor, files: List<VirtualFile>): Boolean = ReadAction.computeBlocking<Boolean, RuntimeException> {
         files.any { file -> descriptor.roots.any { root -> root.isValid && VfsUtilCore.isAncestor(root, file, true) } }
     }
 

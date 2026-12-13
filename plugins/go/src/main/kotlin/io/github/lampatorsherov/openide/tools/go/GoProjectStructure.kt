@@ -84,8 +84,11 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
     private fun longPage(form: JComponent, observed: JComponent, caption: String): JComponent = JPanel(BorderLayout()).apply {
         border = JBUI.Borders.empty(12)
         val scroll = JBScrollPane(form).apply { border = JBUI.Borders.empty(); horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER }
-        add(JSplitPane(JSplitPane.VERTICAL_SPLIT, scroll, section(caption, observed)).apply {
-            border = JBUI.Borders.empty(); resizeWeight = 0.62; isContinuousLayout = true
+        // Editing and inspection each get the full available height. Do not nest
+        // independently scrolling views in an unthemed Swing splitter.
+        add(JTabbedPane().apply {
+            addTab("Settings", scroll)
+            addTab(caption, observed)
         }, BorderLayout.CENTER)
     }
     override fun createComponent(): JComponent {
@@ -218,39 +221,45 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         val contexts = snapshot.contexts.values
         status.text = "Resolution: ${snapshot.status}"
         fun path(value: java.nio.file.Path?) = value?.let(::goDisplayNativePath) ?: "Unknown"
-        fun row(vararg cells: String, detail: String = "") = GoObservationRow(cells.toList(), detail)
-        val toolchains = contexts.map { c -> row(path(c.key), c.toolchain?.version ?: "Unknown", c.status.name, path(c.toolchain?.root)) }
+        val labels = goContextLabels(contexts.map { it.key })
+        fun row(vararg cells: String, detail: String = "", context: java.nio.file.Path? = null, contextColumn: Int = 0): GoObservationRow {
+            val visible = cells.toMutableList()
+            val full = if (context == null) emptyMap() else mapOf(contextColumn to path(context))
+            if (context != null) visible[contextColumn] = labels[context] ?: path(context)
+            return GoObservationRow(visible, detail, full)
+        }
+        val toolchains = contexts.map { c -> row(path(c.key), c.toolchain?.version ?: "Unknown", c.status.name, path(c.toolchain?.root), context = c.key) }
         projectInfo.replace(toolchains)
-        sdks.replace(contexts.map { c -> row(path(c.key), c.toolchain?.version ?: "Unknown", path(c.toolchain?.root), c.status.name) })
+        sdks.replace(contexts.map { c -> row(path(c.key), c.toolchain?.version ?: "Unknown", path(c.toolchain?.root), c.status.name, context = c.key) })
         modules.replace(contexts.flatMap { c ->
             val observed = c.mainModules.map { m -> row(goDisplayText(m.path), m.goVersion.ifBlank { "Unknown" }, path(c.key), c.status.name,
-                detail = "Directory: ${goDisplayText(m.dir)}\nContext: ${path(c.key)}\nDependencies: ${c.dependencies.size}") }
+                detail = "Directory: ${goDisplayText(m.dir)}\nContext: ${path(c.key)}\nDependencies: ${c.dependencies.size}", context = c.key, contextColumn = 2) }
             val observedDirs = c.mainModules.mapNotNull { goAbsoluteHostPath(it.dir) }.toSet()
-            observed + c.members.filterNot { it in observedDirs }.map { root -> row(path(root), "Unknown", path(c.key), c.status.name) }
+            observed + c.members.filterNot { it in observedDirs }.map { root -> row(path(root), "Unknown", path(c.key), c.status.name, context = c.key, contextColumn = 2) }
         })
         workspace.replace(contexts.flatMap { c ->
-            listOf(row("Context", path(c.key), c.workspace?.let(::path) ?: "No observed workspace", detail = c.status.name)) +
+            listOf(row("Context", path(c.key), c.workspace?.let(::path) ?: "No observed workspace", detail = c.status.name, context = c.key, contextColumn = 1)) +
                 c.workspaceUses.map { use -> row("Use", goDisplayText(use.diskPath), path(use.root), detail = "Workspace: ${path(c.workspace)}\nOriginal use: ${goDisplayText(use.diskPath)}\nRoot: ${path(use.root)}") } +
                 c.workspaceReplacements.map { r -> row("Replace", goDisplayText("${r.oldPath} ${r.oldVersion}"), goDisplayText("${r.newPath} ${r.newVersion}"), detail = "Workspace: ${path(c.workspace)}") }
         })
         dependencyRows = buildList {
             for (c in contexts) {
                 add(row("Context", if (c.completeBuildList) "Complete selected build list" else "Incomplete selected build list", "", path(c.key),
-                    detail = "${c.status}; vendor=${c.vendorActive}"))
+                    detail = "${c.status}; vendor=${c.vendorActive}", context = c.key, contextColumn = 3))
                 for (d in c.dependencies) {
                     val m = d.module
                     add(row(d.source?.name ?: "Unknown source", goDisplayText(m.path), goDisplayText(m.version), path(c.key), detail = buildString {
                         appendLine("Status: ${c.status}; ${if (m.indirect) "indirect" else "directness not asserted"}")
                         m.replacement?.let { appendLine("Replacement: ${goDisplayText(it.path)} ${goDisplayText(it.version)}") }
                         appendLine("Root: ${path(d.root)}")
-                    }))
+                    }, context = c.key, contextColumn = 3))
                 }
             }
             if (snapshot.failure != null) add(row("Status", "Previous observation is stale or unavailable", "", "Project"))
             for (group in snapshot.diagnosticReport.groups) add(row("Diagnostic", group.description, "", group.key.context?.let(::path) ?: "Project", detail = buildString {
                 appendLine("Bounded diagnostic facts, not a complete command transcript.")
                 group.occurrences.forEach { occurrence -> appendLine("${occurrence.operation}: ${path(occurrence.directory)} (exit=${occurrence.exitCode ?: "not available"})") }
-            }))
+            }, context = group.key.context, contextColumn = 3))
             if (snapshot.diagnosticReport.omitted > 0) add(row("Diagnostic", "${snapshot.diagnosticReport.omitted} additional occurrences omitted", "", "Project"))
             val grouped = project.getService(GoLibrarySynchronizer::class.java).observedPresentations(snapshot)
             for (entry in grouped) add(row("Library root", goDisplayText(entry.label), "", path(entry.root.directory), detail = buildString {
@@ -270,7 +279,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                 val safe = key in setOf("GOOS", "GOARCH", "CGO_ENABLED") && value?.matches(Regex("[A-Za-z0-9_]+")) == true
                 val input = c.environmentInputs[key]
                 row(path(c.key), key, if (value == null) "Unknown" else if (safe) value else "Observed (masked)",
-                    (input?.origin?.label ?: GoEnvironmentOrigin.UNKNOWN.label) + if (input?.unset == true) " (unset)" else "")
+                    (input?.origin?.label ?: GoEnvironmentOrigin.UNKNOWN.label) + if (input?.unset == true) " (unset)" else "", context = c.key)
             }
         }
         effectiveBuild.replace(environmentRows(true)); effectiveEnv.replace(environmentRows(false))

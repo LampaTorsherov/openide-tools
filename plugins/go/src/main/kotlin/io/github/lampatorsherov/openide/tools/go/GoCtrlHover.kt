@@ -197,7 +197,7 @@ internal class GoCtrlHover(private val editor: Editor, parent: Disposable) : Dis
                                         // For the SDK documentation pseudo-package, the
                                         // server-confirmed source declaration itself is a
                                         // useful presentation even when hover is unavailable.
-                                        val source = if (isGoBuiltinSource(project, file)) ReadAction.compute<String?, RuntimeException> {
+                                        val source = if (isGoBuiltinSource(project, file)) ReadAction.computeBlocking<String?, RuntimeException> {
                                             val line = symbol.selectionRange.start.line
                                             if (doc.modificationStamp != request.stamp || line !in 0 until doc.lineCount) null
                                             else doc.charsSequence.subSequence(doc.getLineStartOffset(line),

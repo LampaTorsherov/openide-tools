@@ -1,5 +1,15 @@
 # Smoke tests
 
+## dev.36.2.3 corrective gate (before T04)
+
+- [ ] Distinct SDK 1.26.12 vs 1.27.5: stage via folder chooser; Cancel leaves registry unchanged, Apply adds exactly one registration; real duplicate/alias and invalid directory rejected; Detect never registers; no unrelated Java SDK mutations.
+- [ ] Create empty go.mod in Empty project: RESOLVED with main module and no packages; create first Go file, await automatic observation of package, delete last file, await empty resolved state, recreate. No manual Refresh or restart required by the user. Confirm unchanged Refresh remains no-op and ordinary source content edits do not schedule structural resolution. Actual dependency graph changes may legitimately reconcile LSP.
+- [ ] Build/Environment edit and observation tabs: resize, light/dark, inspect full paths via tooltip/details, preset/custom target settings and previous Apply/Cancel semantics. Exclude chooser starts at selected content root. Go Settings first; New actions contiguous in desired order.
+- [ ] Wizard: invalid module path then change to Workspace; stale validation clears, inapplicable rows hidden, no horizontal overflow; incompatible workspace Go version rejected, correct version accepted, member files unchanged. Advanced edits Cancel/OK. No directory created on Cancel or rejection.
+- [ ] Numeric literals, true/false, user constants and variables upright by default in both schemes, including before semantic tokens and after restart; user explicitly selected italic remains respected. Non-Go TextMate highlighting unchanged. Inspect log for factory/link/indentation errors.
+- [ ] New Go File/Test File opens without write-access editor-opening warning; package name, Undo, editor selection and Go semantic features remain correct. CI confirms remaining warnings; D10 routing hint and external-only recovery still monitored.
+
+
 ## dev.36.2.2 corrective gate
 
 - [ ] File menu: Go Project Structure immediately after Settings, not below Exit; keyboard shortcut, one action, unrelated Java project unaffected.

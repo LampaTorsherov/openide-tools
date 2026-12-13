@@ -305,8 +305,8 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
     private val sdk = GoSdkSelection(runProject, "Inherit project SDK")
     private val delve = GoDelveEditor(runProject) { ProbeSettings.delveSelection(runProject) }
     private val policy = GoToolchainField()
-    private val environment = GoEnvironmentEditor { GoHost.current().key(it) != "GOTOOLCHAIN" }
-    private val runtimeEnvironment = GoEnvironmentEditor { true }
+    private val environment = GoEnvironmentEditor(runProject) { GoHost.current().key(it) != "GOTOOLCHAIN" }
+    private val runtimeEnvironment = GoEnvironmentEditor(runProject) { true }
     private val testMode = JComboBox(GoTestMode.entries.toTypedArray())
     private val pattern = JBTextField(34)
     private val includeTests = JBCheckBox("Include regular tests in benchmark run")

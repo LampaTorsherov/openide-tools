@@ -1,5 +1,15 @@
 # Status
 
+## dev.36.2.3 — corrective candidate (T01–T03)
+
+- Base: dev.36.2.2 plus CI fixes 1 and 2. CI passed per user. Manual checklists T01/T01-R/T02/T03 report 62/64 PASS; T03.7 and T03.15 failed; T03.6 must be repeated with a genuinely valid new SDK. These are checklist counts, not acceptance of 92 normative cases. T04–T08 remain pending. D11/D14 passed their tested scenarios; D10 cold restart passed once without using the persisted routing hint, so hint effectiveness remains unverified.
+- D18: compare installed SDK directories by host-native canonical identity, validate the chosen home, and prefer that installation over an unrelated GOROOT; preserve real aliases but do not conflate distinct installations via launcher file equivalence. Actual routed Windows provider root cause remains unproven.
+- D21/D22: a successful empty package-list stream is legal; missing required module metadata and non-object JSON remain errors. Source creation/deletion/copy/rename/move under content or editable roots enters existing coalesced synchronization, excluding ordinary content edits, ignored trees and excluded directories. Actual native VFS dispatch and recovery need runtime proof.
+- D12/D17/D19: Build and Environment use separate edit/observation tabs rather than competing scroll panes. Compact context labels retain full paths in details/tooltips. Typed suggestions are not target whitelists. Wizard uses conditional rows and a stable plan validator/inline message, updates validation on edits, keeps Advanced a private draft. Root chooser starts at selected content root or project; SDK chooser remembers last selection for editor lifetime. D15/D20 request native settings weight and adjacent New actions. Native layout/ordering still require acceptance.
+- D07: optional TextMate integration delegates its lexer and all other scope attributes; only known Go lexical literal scopes use existing configurable Go semantic attribute keys rather than generic merged keys. No scheme mutation or global font override. Actual provider precedence, light/dark, user-customized font and unrelated TextMate files require target proof.
+- D16: migrate blocking read-action calls to the equivalent named API, native process listener and project-aware environment component; remove unchecked map conversions and defer file opening to the next EDT turn outside the write command. Upgrade shared CI action majors. Some pinned-platform internals/deprecated native overrides remain explicitly tracked in API_AUDIT; no global suppression or warnings-as-errors until target CI confirms the remaining baseline. Exact SDK compile and native acceptance NOT_RUN.
+
+
 ## dev.36.2.2 — corrective candidate
 
 - dev.36.2.1 CI passed according to user. T01 screenshots confirmed menu placement below Exit and inadequate Project Structure UI. T01 log showed an extra cold-start replacement after first snapshot and unchanged refreshes without replacement, plus TextMate indentation regex errors. Full acceptance is not established.

@@ -67,7 +67,7 @@ internal class GoVisionRevision(private val project: Project) : Disposable {
     private fun relevant(file: VirtualFile): Boolean {
         if (closed || project.isDisposed || !file.isValid) return false
         if (!file.isDirectory && !goVisionRelevantName(file.name)) return false
-        return ReadAction.compute<Boolean, RuntimeException> {
+        return ReadAction.computeBlocking<Boolean, RuntimeException> {
             !closed && !project.isDisposed && file.isValid && ProjectFileIndex.getInstance(project).isInProject(file)
         }
     }

@@ -174,8 +174,8 @@ private fun clearConfiguredSdkRoots(sdk: Sdk) {
 }
 
 /** Only our dedicated modules are eligible. No conversion of existing JVM or mixed projects. */
-internal fun isDedicatedGoProject(project: Project): Boolean = ReadAction.compute<Boolean, RuntimeException> {
-    if (project.isDisposed || project.isDefault) return@compute false
+internal fun isDedicatedGoProject(project: Project): Boolean = ReadAction.computeBlocking<Boolean, RuntimeException> {
+    if (project.isDisposed || project.isDefault) return@computeBlocking false
     val modules = ModuleManager.getInstance(project).modules
     modules.isNotEmpty() && modules.all { ModuleType.get(it).id == GO_MODULE }
 }

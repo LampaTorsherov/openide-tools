@@ -1,7 +1,7 @@
 package io.github.lampatorsherov.openide.tools.go
 
 import com.intellij.execution.configurations.GeneralCommandLine
-import com.intellij.execution.process.ProcessAdapter
+import com.intellij.execution.process.ProcessListener
 import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessHandler
 import com.intellij.execution.process.ProcessHandlerFactory
@@ -130,7 +130,7 @@ internal class GoNativeExecution(private val project: Project, private val prepa
         } catch (_: Exception) {
             fail("Cannot start Go execution phase. Check executable, host compatibility and working directory."); return
         }
-        child.addProcessListener(object : ProcessAdapter() {
+        child.addProcessListener(object : ProcessListener {
             override fun onTextAvailable(event: ProcessEvent, outputType: Key<*>) {
                 if (capture == null) notifyTextAvailable(event.text, outputType) else capture(event.text, outputType)
             }

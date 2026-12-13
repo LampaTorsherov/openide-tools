@@ -65,7 +65,7 @@ internal fun goSdkLaunchers(inherited: Map<String, String>, host: GoHost = GoHos
     for (dir in dirs) {
         val candidate = dir.resolve("go${host.executableSuffix}")
         if (goUsableExecutable(candidate) && result.none { existing ->
-                existing == candidate || runCatching { Files.isSameFile(existing, candidate) }.getOrDefault(false)
+                existing == candidate || runCatching { existing.toRealPath() == candidate.toRealPath() }.getOrDefault(false)
             }) result.add(candidate)
     }
     return result

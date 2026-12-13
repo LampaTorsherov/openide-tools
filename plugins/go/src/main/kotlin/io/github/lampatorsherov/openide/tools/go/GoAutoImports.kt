@@ -175,7 +175,7 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
         // an otherwise valid edit. Resume on focus, not by polling the editor.
         if (!active(project)) return
         if (editorBusy(candidate.end)) return
-        if (!ReadAction.compute<Boolean, RuntimeException> { ProjectFileIndex.getInstance(project).isInContent(file) }) { pending = null; return }
+        if (!ReadAction.computeBlocking<Boolean, RuntimeException> { ProjectFileIndex.getInstance(project).isInContent(file) }) { pending = null; return }
         val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
             .singleOrNull { it.state.toString().equals("Running", true) }
         if (client == null) return

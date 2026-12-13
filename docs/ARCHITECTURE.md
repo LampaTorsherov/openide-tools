@@ -1,5 +1,10 @@
 # Architecture
 
+## dev.36.2.3 corrective contracts
+
+The installed SDK directory is distinct from a launcher file identity. The SDK registry preflights the selected home and compares canonical directories; ordinary discovery remains PATH/GOROOT-only and never registers. A successful package query may yield zero packages; required module-list metadata is still mandatory. Structural source-file VFS events under editable roots share the existing resolver scheduler; normal text content edits do not add a synchronization trigger. No second index, watcher, timer or resolver is introduced. TextMate continues to own Go lexing; a narrow highlighter delegate maps known literal scope attributes onto the same user-configurable keys as gopls semantic tokens. Project configuration and effective observation remain separate views of the same draft/snapshot contracts.
+
+
 ## dev.36.2.2 — corrective boundaries
 
 Project Structure keeps one Configurable and one draft across seven native-style navigation pages. Observations are typed rows; selected detail is read-only. Wizard advanced settings operate on a separate draft. The last confirmed routing-root hint is machine-local, size bounded and tied to local topology/metadata and structural inputs; it is not an authoritative resolver or semantic index. Fixed native descriptor roots still require replacement for a genuine routing change. Go TextMate indent queries reuse the existing lexical GoIndent rule with no PSI mutation; other TextMate files retain their native provider.

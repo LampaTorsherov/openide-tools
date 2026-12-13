@@ -57,6 +57,12 @@ object GoChoiceFieldChecks {
             envMode.selectedIndex = 0
             check(env.read().isEmpty())
             layout()
+            val target = GoTypedEnvironmentField("GOARCH", listOf("amd64", "arm64"), true)
+            panel.add(target)
+            for (edit in listOf(emptyMap(), mapOf("GOARCH" to null), mapOf("GOARCH" to ""),
+                mapOf("GOARCH" to "amd64"), mapOf("GOARCH" to "future-arch"))) {
+                target.reset(edit); layout(); check(target.read() == edit)
+            }
         }
         println("Go choice field checks PASS")
     }

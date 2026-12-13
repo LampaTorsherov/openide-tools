@@ -1,5 +1,14 @@
 # OpenIDE Go / Remote SSH — P0 research
 
+## dev.36.2.3 — corrective platform hygiene
+
+- Pinned branch `idea/263.7307.200`: [ReadAction](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/core-api/src/com/intellij/openapi/application/ReadAction.java) old blocking compute delegates to computeBlocking; preserve existing lock/exception semantics. This is not a conversion to cancellable non-blocking read actions. [ProcessListener](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/util/src/com/intellij/execution/process/ProcessListener.java) supplies default callbacks; [EnvironmentVariablesComponent](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution-impl/src/com/intellij/execution/configuration/EnvironmentVariablesComponent.java) accepts Project. Target binary compile must still confirm signatures.
+- Native template creation with openFile=false, then EDT invocation of open/select after the write command; no change to file creation/undo semantics. Wizard uses native DSL conditional visibility, validation-on-input (cheap clearing) and complete creation plan only on Apply. No tool subprocess from input-change validation.
+- TextMate: optional native factory adapter, first language factory for `textmate`; reuse its lexer and delegate non-Go/other scopes. Mapping only known numeric/predeclared literal scopes to the existing Go color keys. Native extension ordering and actual merged attribute behavior are runtime gates, not inferred proof.
+- Residual API debt: internal LSP client enumeration/start-stop bridge (GoLifecycleCoordinator), native language wizard builder setup (GoNewProjectWizard), native project opening (GoProjectModel). Retain the existing narrow INVISIBLE_REFERENCE boundaries on the pinned target, because a public equivalent with proven behavior has not been established. Do not replace with reflection or suppress more warnings. Other remaining deprecations may include native SDK, chooser, Code Vision, BeforeRunTask/XML lifecycle and disposal contracts; confirm exact warning list with new CI before another migration. No claim of zero warnings or allWarningsAsErrors yet.
+- CI action majors updated to checkout 5, setup-java 5, setup-go 6, setup-gradle 5, upload-artifact 6, retaining SDK acquisition/runner matrix/check and artifact names. Native CI output required to assess dependency-origin warnings.
+
+
 ## dev.36.2.2 — corrective UI and TextMate
 
 - Native FileMainSettingsGroup after ShowSettings follows platform Project Structure action placement (upstream action lists and earlier IntelliJ source confirm anchor; actual OpenIDE menu must be inspected). ContextHelpLabel.create(String) is present in pinned 263.

@@ -172,7 +172,7 @@ class GoEditorDecorations : EditorFactoryListener {
         }
         fun displayEntries(kind: GoLensKind): List<Pair<TextRange, CodeVisionEntry>> {
             val snapshot = displays[kind] ?: return emptyList()
-            return com.intellij.openapi.application.ReadAction.compute<List<Pair<TextRange, CodeVisionEntry>>, RuntimeException> {
+            return com.intellij.openapi.application.ReadAction.computeBlocking<List<Pair<TextRange, CodeVisionEntry>>, RuntimeException> {
                 if (closed || editor.isDisposed) emptyList() else GoVisionQueries.entries(editor, kind, snapshot.result,
                     snapshot.hits.mapNotNull { anchor ->
                         anchorOffset(anchor.range, anchor.text, anchor.prefix)?.let { anchor.hit to it }

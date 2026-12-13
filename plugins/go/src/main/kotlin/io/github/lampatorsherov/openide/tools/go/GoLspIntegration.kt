@@ -81,11 +81,11 @@ internal fun isGoFile(file: VirtualFile): Boolean =
     file.isValid && !file.isDirectory && file.isInLocalFileSystem && (file.extension == "go" || file.name in setOf("go.mod", "go.sum", "go.work", "go.work.sum"))
 
 private val GO_DIAGNOSTIC_LOG = Logger.getInstance("openide.go.diagnostics.range")
-internal fun isGoProject(project: Project): Boolean = ReadAction.compute<Boolean, RuntimeException> {
-    if (project.isDisposed) return@compute false
-    if (ModuleManager.getInstance(project).modules.any { ModuleType.get(it).id == GO_MODULE }) return@compute true
-    val root = goAbsoluteHostPath(project.basePath)?.let { LocalFileSystem.getInstance().findFileByNioFile(it) } ?: return@compute false
-    if (root.findChild("go.mod") != null || root.findChild("go.work") != null) return@compute true
+internal fun isGoProject(project: Project): Boolean = ReadAction.computeBlocking<Boolean, RuntimeException> {
+    if (project.isDisposed) return@computeBlocking false
+    if (ModuleManager.getInstance(project).modules.any { ModuleType.get(it).id == GO_MODULE }) return@computeBlocking true
+    val root = goAbsoluteHostPath(project.basePath)?.let { LocalFileSystem.getInstance().findFileByNioFile(it) } ?: return@computeBlocking false
+    if (root.findChild("go.mod") != null || root.findChild("go.work") != null) return@computeBlocking true
     // Existing ordinary/mixed projects keep their native model. Use the platform
     // filename index for nested Go manifests, not a second index/tree traversal.
     nestedGoManifestDirectories(project).isNotEmpty()
@@ -159,7 +159,7 @@ internal fun desiredGoDescriptor(project: Project, captureBootstrap: Boolean = f
     val snapshot = if (isDedicatedGoProject(project)) project.getService(GoLibrarySynchronizer::class.java).snapshot else null
     val seed = if (snapshot?.contexts.orEmpty().isEmpty() || captureBootstrap || captureHint) {
         // Index + opened-file ancestry, never a second recursive discovery pass.
-        val (directories, excludes) = ReadAction.compute<Pair<Set<Path>, Set<Path>>, RuntimeException> {
+        val (directories, excludes) = ReadAction.computeBlocking<Pair<Set<Path>, Set<Path>>, RuntimeException> {
             val roots = project.getBaseDirectories().filter { it.isValid && it.isInLocalFileSystem }
             val modules = ModuleManager.getInstance(project).modules.map { com.intellij.openapi.roots.ModuleRootManager.getInstance(it) }
             fun paths(files: Collection<VirtualFile>) = files.mapNotNull { runCatching { it.toNioPath() }.getOrNull() }.toSet()
@@ -205,7 +205,7 @@ internal fun desiredGoDescriptor(project: Project, captureBootstrap: Boolean = f
 /** IDE routing roots and actual Go workspace roots are distinct. Never add stdlib/deps to workspaceFolders. */
 internal data class GoLspRoots(val workspace: List<VirtualFile>, val routing: List<VirtualFile>,
                               val contexts: Map<Path, GoLspContextState>)
-private fun goLspRoots(project: Project, configuredHome: Path?, snapshot: GoProjectSnapshot?, seed: GoLocalSessionSeed?, hinted: List<VirtualFile> = emptyList()): GoLspRoots = ReadAction.compute<GoLspRoots, RuntimeException> {
+private fun goLspRoots(project: Project, configuredHome: Path?, snapshot: GoProjectSnapshot?, seed: GoLocalSessionSeed?, hinted: List<VirtualFile> = emptyList()): GoLspRoots = ReadAction.computeBlocking<GoLspRoots, RuntimeException> {
     val base = project.getBaseDirectories().filter { it.isValid && it.isInLocalFileSystem }
     val dedicated = isDedicatedGoProject(project)
     val fs = LocalFileSystem.getInstance()
@@ -226,7 +226,7 @@ private fun goLspRoots(project: Project, configuredHome: Path?, snapshot: GoProj
     // A contained member/library is already covered by its ancestor routing root.
     // Workspace folders remain independent of this coverage reduction.
     val routing = candidates.filter { root -> generateSequence(root.parent) { it.parent }.none { it in candidates } }.sortedBy { it.url }
-    return@compute GoLspRoots(workspace, routing, snapshot?.lspContextState().orEmpty())
+    return@computeBlocking GoLspRoots(workspace, routing, snapshot?.lspContextState().orEmpty())
 }
 
 /** No build-only flags, labels, generation, or process id in this equality. */
@@ -371,8 +371,8 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
             override fun getTextAttributesKey(tokenType: String, tokenModifiers: List<String>): TextAttributesKey? =
                 goSemanticKind(tokenType, tokenModifiers)?.let(GoColors.semantic::get)
                     ?: super.getTextAttributesKey(tokenType, tokenModifiers)
-            override fun shouldAskServerForSemanticTokens(file: PsiFile): Boolean =
-                probeConfiguration["semanticTokens"] == true && file.virtualFile?.let { isGoFile(it) && it.extension == "go" } == true
+            override fun shouldAskServerForSemanticTokens(psiFile: PsiFile): Boolean =
+                probeConfiguration["semanticTokens"] == true && psiFile.virtualFile?.let { isGoFile(it) && it.extension == "go" } == true
         }
         override val formattingCustomizer: LspFormattingCustomizer = object : LspFormattingSupport() {
             // Go has a canonical formatter. Prefer gopls even when the file's

@@ -6,6 +6,7 @@
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lsp</depends>
     <depends>com.intellij.platform.testRunner</depends>
+    <depends optional="true" config-file="go-textmate.xml">org.jetbrains.plugins.textmate</depends>
     <depends optional="true" config-file="go-java-actions.xml">com.intellij.java</depends>
     <extensions defaultExtensionNs="com.intellij.platform.lsp">
         <integrationProvider implementation="io.github.lampatorsherov.openide.tools.go.GoLspIntegrationProvider"/>
@@ -14,7 +15,7 @@
         <internalFileTemplate name="Go Empty"/>
         <internalFileTemplate name="Go Application"/>
         <internalFileTemplate name="Go Test"/>
-        <applicationConfigurable groupId="root" id="openide.tools.go" displayName="Go" instance="io.github.lampatorsherov.openide.tools.go.GoProbeConfigurable"/>
+        <applicationConfigurable groupId="root" groupWeight="1000" id="openide.tools.go" displayName="Go" instance="io.github.lampatorsherov.openide.tools.go.GoProbeConfigurable"/>
         <projectConfigurable id="openide.tools.go.project" parentId="openide.tools.go" displayName="Go Project Structure" nonDefaultProject="true" instance="io.github.lampatorsherov.openide.tools.go.GoProjectConfigurable"/>
         <additionalTextAttributes scheme="Default" file="colorSchemes/GoDefault.xml"/>
         <additionalTextAttributes scheme="Darcula" file="colorSchemes/GoDarcula.xml"/>
@@ -54,17 +55,17 @@
             <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
             <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift S"/>
         </action>
-        <action id="OpenIDETools.GoNewModuleManifest" class="io.github.lampatorsherov.openide.tools.go.GoNewModuleManifestAction" text="Go Module" description="Create go.mod in the selected directory" icon="/icons/goModule.svg">
-            <add-to-group group-id="NewGroup" anchor="last"/>
-        </action>
-        <action id="OpenIDETools.GoNewWorkspaceManifest" class="io.github.lampatorsherov.openide.tools.go.GoNewWorkspaceManifestAction" text="Go Workspace File" description="Create go.work in the selected directory" icon="/icons/goWorkspace.svg">
-            <add-to-group group-id="NewGroup" anchor="last"/>
-        </action>
         <action id="OpenIDETools.GoNewFile" class="io.github.lampatorsherov.openide.tools.go.GoNewFileAction" text="Go File" description="Create a Go source file" icon="/icons/goFile.svg">
             <add-to-group group-id="NewGroup" anchor="first"/>
         </action>
         <action id="OpenIDETools.GoNewTestFile" class="io.github.lampatorsherov.openide.tools.go.GoNewTestFileAction" text="Go Test File" description="Create a Go test source file" icon="/icons/goTestFile.svg">
             <add-to-group group-id="NewGroup" anchor="after" relative-to-action="OpenIDETools.GoNewFile"/>
+        </action>
+        <action id="OpenIDETools.GoNewModuleManifest" class="io.github.lampatorsherov.openide.tools.go.GoNewModuleManifestAction" text="Go Module" description="Create go.mod in the selected directory" icon="/icons/goModule.svg">
+            <add-to-group group-id="NewGroup" anchor="after" relative-to-action="OpenIDETools.GoNewTestFile"/>
+        </action>
+        <action id="OpenIDETools.GoNewWorkspaceManifest" class="io.github.lampatorsherov.openide.tools.go.GoNewWorkspaceManifestAction" text="Go Workspace File" description="Create go.work in the selected directory" icon="/icons/goWorkspace.svg">
+            <add-to-group group-id="NewGroup" anchor="after" relative-to-action="OpenIDETools.GoNewModuleManifest"/>
         </action>
         <action id="GotoDeclaration" class="io.github.lampatorsherov.openide.tools.go.GoDeclarationOrUsages" overrides="true" text="Go to Declaration or Usages"/>
         <action id="OpenIDETools.GoRefreshLibraries" class="io.github.lampatorsherov.openide.tools.go.GoRefreshLibrariesAction" text="Refresh Go External Libraries" description="Resolve downloaded dependency sources using the configured Go environment">

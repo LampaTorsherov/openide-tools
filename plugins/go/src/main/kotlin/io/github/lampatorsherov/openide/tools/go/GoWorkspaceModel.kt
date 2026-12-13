@@ -62,7 +62,16 @@ private fun absolutePath(value: String): Path? = runCatching {
 private fun JsonObject.string(key: String) = get(key)?.takeUnless { it.isJsonNull }?.asString.orEmpty()
 private fun JsonObject.bool(key: String) = get(key)?.takeUnless { it.isJsonNull }?.asBoolean == true
 private fun JsonObject.objects(key: String) = get(key)?.takeIf { it.isJsonArray }?.asJsonArray?.map { it.asJsonObject }.orEmpty()
-private fun objects(output: String) = JsonStreamParser(output).asSequence().map { it.asJsonObject }.toList()
+private fun objects(output: String, allowEmpty: Boolean = false): List<JsonObject> {
+    if (output.isBlank()) {
+        if (allowEmpty) return emptyList()
+        throw com.google.gson.JsonSyntaxException("Missing Go metadata")
+    }
+    return JsonStreamParser(output).asSequence().map {
+        if (!it.isJsonObject) throw com.google.gson.JsonSyntaxException("Expected Go metadata object")
+        it.asJsonObject
+    }.toList()
+}
 internal fun decodeGoModule(json: JsonObject): GoListedModule = GoListedModule(json.string("Path"), json.string("Version"), json.string("Dir"),
     json.bool("Main"), json.getAsJsonObject("Replace")?.let(::decodeGoModule), json.bool("Indirect"), json.string("GoVersion"))
 
@@ -232,7 +241,7 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
             }
             try {
                 // Limit JSON fields, but keep the test import graph and the actual Go-selected source locations.
-                packages.addAll(objects(runner.run(member, listOf("list", "-deps", "-test", "-json=Dir,ImportPath,Module,Standard") + goFlagsFor(GoCommandIntent.PACKAGE_LIST, flags) + "./...")))
+                packages.addAll(objects(runner.run(member, listOf("list", "-deps", "-test", "-json=Dir,ImportPath,Module,Standard") + goFlagsFor(GoCommandIntent.PACKAGE_LIST, flags) + "./..."), allowEmpty = true))
             } catch (e: GoQueryFailure) { record(e, member, GoQueryOperation.PACKAGE_LIST) }
         }
         var vendor = packages.any { p -> absolutePath(p.string("Dir"))?.startsWith(vendorRoot) == true }

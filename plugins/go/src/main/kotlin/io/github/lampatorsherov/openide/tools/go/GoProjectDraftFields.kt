@@ -19,7 +19,7 @@ internal val GO_BUILD_ENV = setOf("GOOS", "GOARCH", "GOAMD64", "GOARM", "GOARM64
 
 /** Native editor for Set values, explicit Unset list, absence = inherit.
  * Values remain masked outside the explicitly opened native editor. */
-internal class GoEnvironmentEditor(private val accepts: (String) -> Boolean) : JPanel(BorderLayout()) {
+internal class GoEnvironmentEditor(private val project: Project?, private val accepts: (String) -> Boolean) : JPanel(BorderLayout()) {
     private var values: Map<String, String?> = emptyMap()
     private val summary = JBTextField().apply { isEditable = false }
     init {
@@ -36,7 +36,7 @@ internal class GoEnvironmentEditor(private val accepts: (String) -> Boolean) : J
     fun read(): Map<String, String?> = goEnvironmentEdits(values.mapNotNull { (k, v) -> v?.let { k to it } }.toMap(),
         values.filterValues { it == null }.keys, GoHost.current(), accepts)
     private fun edit() {
-        val native = com.intellij.execution.configuration.EnvironmentVariablesComponent()
+        val native = com.intellij.execution.configuration.EnvironmentVariablesComponent(project)
         native.setEnvs(values.mapNotNull { (k, v) -> v?.let { k to it } }.toMap())
         native.setPassParentEnvs(true)
         val rows = DefaultTableModel(arrayOf("Unset variable"), 0)
@@ -102,6 +102,7 @@ internal class GoSdkSelection(private val project: Project?, private val inherit
         }
     }
     private var discovered = emptyList<String>()
+    private var lastSdkDirectory: com.intellij.openapi.vfs.VirtualFile? = null
     var selection: String
         get() = (selector.selectedItem as? Choice)?.launcher.orEmpty()
         set(value) { reload(value) }
@@ -125,8 +126,12 @@ internal class GoSdkSelection(private val project: Project?, private val inherit
             add(JButton("+").apply {
                 toolTipText = "Select installed Go SDK directory"
                 addActionListener {
+                    val initial = lastSdkDirectory?.takeIf { it.isValid } ?: goAbsoluteHostPath(selection)?.parent?.parent?.let {
+                        com.intellij.openapi.vfs.LocalFileSystem.getInstance().findFileByNioFile(it)
+                    }
                     val folder = com.intellij.openapi.fileChooser.FileChooser.chooseFile(
-                        com.intellij.openapi.fileChooser.FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle("Choose Go SDK directory"), project, null)
+                        com.intellij.openapi.fileChooser.FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle("Choose Go SDK directory"), project, initial)
+                    if (folder != null) lastSdkDirectory = folder
                     folder?.takeIf { it.isInLocalFileSystem }?.let { goAbsoluteHostPath(it.path) }
                         ?.resolve("bin/go${GoHost.current().executableSuffix}")?.let { selection = it.toString() }
                 }
@@ -151,6 +156,7 @@ internal class GoSdkSelection(private val project: Project?, private val inherit
         reload(initial)
         selector.showPopup()
     }
+    fun onChanged(callback: () -> Unit) { selector.addActionListener { callback() } }
     fun dispose() = Unit
 }
 
@@ -167,15 +173,16 @@ internal class GoProjectDraftFields(project: Project?) {
     val overrideResolutionFlags = JBCheckBox("Override resolution flags (one argument per line)")
     val overrideBuildFlags = JBCheckBox("Override build-only flags (one argument per line)")
     private val typedBuild = linkedMapOf(
-        "GOOS" to GoTypedEnvironmentField("GOOS"), "GOARCH" to GoTypedEnvironmentField("GOARCH"),
-        "CGO_ENABLED" to GoTypedEnvironmentField("CGO_ENABLED", listOf("1", "0")),
+        "GOOS" to GoTypedEnvironmentField("GOOS", listOf("linux", "windows", "darwin", "freebsd", "android", "ios", "js", "wasip1"), true),
+        "GOARCH" to GoTypedEnvironmentField("GOARCH", listOf("amd64", "arm64", "386", "arm", "riscv64", "ppc64le", "s390x", "wasm"), true),
+        "CGO_ENABLED" to GoTypedEnvironmentField("CGO_ENABLED", listOf("1", "0"), true),
         "CC" to GoTypedEnvironmentField("CC"), "CXX" to GoTypedEnvironmentField("CXX"),
         "GOEXPERIMENT" to GoTypedEnvironmentField("GOEXPERIMENT"))
     private val tags = JBTextField(32)
     private val overrideTags = JBCheckBox("Set -tags explicitly in the resolution override")
-    val buildEnv = GoEnvironmentEditor { GoHost.current().key(it) in GO_BUILD_ENV && GoHost.current().key(it) !in typedBuild }
+    val buildEnv = GoEnvironmentEditor(project) { GoHost.current().key(it) in GO_BUILD_ENV && GoHost.current().key(it) !in typedBuild }
     val workEnv = GoTypedEnvironmentField("GOWORK", listOf("auto", "off"))
-    val environment = GoEnvironmentEditor { GoHost.current().key(it) !in GO_BUILD_ENV + setOf("GOWORK", "GOTOOLCHAIN") }
+    val environment = GoEnvironmentEditor(project) { GoHost.current().key(it) !in GO_BUILD_ENV + setOf("GOWORK", "GOTOOLCHAIN") }
     val advanced = JBTextArea(5, 36)
     private var baseline = GoProjectCoreDraft("", true, GoConfigurationLayer(), GoConfigurationLayer(), "")
     init {

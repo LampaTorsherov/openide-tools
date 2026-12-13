@@ -1,4 +1,12 @@
 
+
+## dev.36.2.3 — corrective candidate
+
+- Preserve distinct SDK installations while rejecting actual aliases; accept empty Go package observations without accepting missing required module metadata; synchronize on source structural changes.
+- Separate Build/Environment configuration and effective observations, shorten context labels, condition Wizard fields/validation by project type, use contextual file chooser locations and requested native menu ordering.
+- Map known Go TextMate literal scopes to configurable Go attributes without modifying other schemes or languages; defer native file editor opening outside the write command.
+- Migrate confirmed platform APIs, checked JSON map conversions, and update CI action majors. Remaining internal/deprecated boundaries and runtime gates are recorded in STATUS/API_AUDIT/SMOKE_TEST.
+
 ## dev.36.2.2 — UI and startup corrective candidate (unaccepted)
 
 - Place Go Project Structure beside Settings; replace the seven horizontal tabs and diagnostic dumps with sidebar navigation, structured read-only observations, compact SDK selection and native help. Group secondary wizard settings in a private Cancel-safe dialog; improve Settings and Run editor shared controls.

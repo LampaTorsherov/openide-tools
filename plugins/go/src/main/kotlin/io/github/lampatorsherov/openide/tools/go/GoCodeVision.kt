@@ -77,7 +77,7 @@ internal object GoVisionQueries {
         if (!current() || !goSessionCurrent(project, client) || targets.any { it.source?.current() != true }) {
             goTargetsOutdated(project, editor); return
         }
-        val anchors = com.intellij.openapi.application.ReadAction.compute<List<GoPresentationAnchor>, RuntimeException> {
+        val anchors = com.intellij.openapi.application.ReadAction.computeBlocking<List<GoPresentationAnchor>, RuntimeException> {
             val base = project.basePath?.let(::goAbsoluteHostPath)
             val content = com.intellij.openapi.roots.ProjectRootManager.getInstance(project).contentRoots
                 .mapNotNull { root -> runCatching { root.toNioPath() }.getOrNull() }
@@ -201,7 +201,7 @@ internal object GoVisionQueries {
                 val resolved = targets?.let(resolver::resolve)
                 // A stale/incomplete result is not zero; omit this declaration until a real event.
                 if (resolved != null && current() && (kind == GoLensKind.USAGES || resolved.isNotEmpty())) {
-                    val offset = com.intellij.openapi.application.ReadAction.compute<Int?, RuntimeException> {
+                    val offset = com.intellij.openapi.application.ReadAction.computeBlocking<Int?, RuntimeException> {
                         if (document.modificationStamp != view.stamp || !goTargetPositionValid(pos.line, pos.character, document.lineCount) {
                                 document.getLineEndOffset(it) - document.getLineStartOffset(it)
                             }) null else document.getLineStartOffset(pos.line) + pos.character

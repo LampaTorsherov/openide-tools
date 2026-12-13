@@ -6,6 +6,12 @@ import org.w3c.dom.Element
 
 object GoVisualChecks {
     @JvmStatic fun main(args: Array<String>) {
+        check(goLexicalLiteralKind(listOf("constant.numeric.integer.go", "source.go")) == GoSemanticKind.NUMBER)
+        check(goLexicalLiteralKind(listOf("constant.language.boolean.go", "source.go")) == GoSemanticKind.PREDECLARED_CONSTANT)
+        check(goLexicalLiteralKind(listOf("constant.numeric.go", "source.python")) == null)
+        check(goLexicalLiteralKind(listOf("constant.numeric.go", "string.quoted.go", "source.go")) == null)
+        check(goLexicalLiteralKind(listOf("variable.other.go", "source.go")) == null)
+        check(goLexicalLiteralKind(listOf("constant.numeric.go", "invalid.illegal.go", "source.go")) == null)
         val many = (0..1078).toList()
         val pages = goObservationPage(many, 0, 100).count
         check(pages == 11 && (0 until pages).flatMap { goObservationPage(many, it, 100).items } == many)
@@ -15,6 +21,11 @@ object GoVisualChecks {
         fun path(vararg parts: String) = Path.of(System.getProperty("java.io.tmpdir"), "go-visual", *parts)
         val root = path("project")
         val ext = path("external")
+        val labels = goContextLabels(listOf(root.resolve("a"), ext.resolve("a"), root.resolve("b"), root.resolve("go.work")))
+        check(labels.getValue(root.resolve("b")) == "b")
+        check(labels.getValue(root.resolve("go.work")) == "project/go.work")
+        check(labels.values.toSet().size == labels.size)
+        check(labels.getValue(root.resolve("a")) == goDisplayNativePath(root.resolve("a")))
         val anchors = listOf(GoPresentationAnchor(root, "", false), GoPresentationAnchor(ext, "example.org/lib@v1.0.0", true))
         val input = listOf(GoTargetPresentationInput("a", root.resolve("a/main.go"), 0, 3),
             GoTargetPresentationInput("b", root.resolve("b/main.go"), 5, 2),

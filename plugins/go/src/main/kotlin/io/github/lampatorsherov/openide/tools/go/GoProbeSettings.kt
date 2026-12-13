@@ -99,7 +99,6 @@ internal object ProbeSettings {
     fun hintEnabled(key: String): Boolean = get("hint.$key").ifBlank {
         if (key == "parameterNames" || key == "assignVariableTypes") enabled("hints").toString() else "false"
     } == "true"
-    @Suppress("UNCHECKED_CAST")
     fun parseObject(value: String): Map<String, Any> {
         if (value.isBlank()) return emptyMap()
         val json = JsonParser.parseString(value)
@@ -110,7 +109,7 @@ internal object ProbeSettings {
             v.isJsonPrimitive -> v.asJsonPrimitive.let { if (it.isBoolean) it.asBoolean else if (it.isNumber) it.asBigDecimal else it.asString }
             else -> throw IllegalArgumentException("Null settings are not supported; omit the key to inherit")
         }
-        return decode(json) as Map<String, Any>
+        return json.asJsonObject.entrySet().associate { it.key to decode(it.value) }
     }
     fun applicationCoreLayer() = decodeGoConfigurationLayer(get("core.local"))
     fun localCoreLayer(project: Project) = decodeGoConfigurationLayer(localProjectGet(project, "core.local"))
@@ -222,8 +221,11 @@ internal object ProbeSettings {
             other.forEach { (key, value) ->
                 val existing = into[key]
                 if (existing is Map<*, *> && value is Map<*, *>) {
-                    val nested = (existing as Map<String, Any>).toMutableMap()
-                    merge(nested, value as Map<String, Any>); into[key] = nested
+                    fun checkedMap(map: Map<*, *>): Map<String, Any> = map.entries.associate { (k, v) ->
+                        requireNotNull(k as? String) to requireNotNull(v)
+                    }
+                    val nested = checkedMap(existing).toMutableMap()
+                    merge(nested, checkedMap(value)); into[key] = nested
                 } else into[key] = value
             }
         }

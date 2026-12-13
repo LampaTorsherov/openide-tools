@@ -62,8 +62,13 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
     private fun draft() = (0 until entries.size()).map(entries::getElementAt)
     fun reset() { baseline = current(); entries.clear(); baseline.forEach(entries::addElement) }
     fun isModified() = draft() != baseline
+    private var lastSdkDirectory: com.intellij.openapi.vfs.VirtualFile? = null
     private fun addSdk() {
-        val file = FileChooser.chooseFile(FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle("Choose Go SDK directory"), project, null) ?: return
+        val initial = lastSdkDirectory?.takeIf { it.isValid } ?: (list.selectedValue ?: draft().firstOrNull())?.home?.let {
+            com.intellij.openapi.vfs.LocalFileSystem.getInstance().findFileByPath(it.replace(java.io.File.separatorChar, '/'))
+        }
+        val file = FileChooser.chooseFile(FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle("Choose Go SDK directory"), project, initial) ?: return
+        lastSdkDirectory = file
         val selectedHome = goAbsoluteHostPath(file.path)?.takeIf { file.isInLocalFileSystem } ?: return
         val launcher = selectedHome.resolve("bin/go${GoHost.current().executableSuffix}")
         val existingHomes = draft().mapNotNull { goAbsoluteHostPath(it.home) }
@@ -71,7 +76,9 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
         var duplicate = false
         val completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
             val home = validateGoSdkLauncher(launcher, GoToolchain.parentEnvironment(), checkCanceled = { ProgressManager.checkCanceled() }).home ?: return@Runnable
-            duplicate = existingHomes.any { goSameHostFile(it, home) }
+            // The chosen directory must actually identify the validated launcher.
+            if (!goSameSdkHome(selectedHome, home)) return@Runnable
+            duplicate = existingHomes.any { goSameSdkHome(it, home) }
             if (duplicate) return@Runnable
             val version = SdkType.findInstance(GoSdkType::class.java).getVersionString(home.toString())
             candidate = Entry(null, "Go ${version ?: home}", home.toString(), version)
@@ -114,7 +121,7 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
                     ProgressManager.checkCanceled()
                     val home = goAbsoluteHostPath(entry.home) ?: return@all false
                     val result = validateGoSdkLauncher(home.resolve("bin/go${GoHost.current().executableSuffix}"), inherited) { ProgressManager.checkCanceled() }
-                    if (result.home == null || !goSameHostFile(home, result.home) || homes.any { goSameHostFile(it, home) } ||
+                    if (result.home == null || !goSameSdkHome(home, result.home) || homes.any { goSameSdkHome(it, home) } ||
                         SdkType.findInstance(GoSdkType::class.java).getVersionString(home.toString()) != entry.version) false
                     else { homes.add(home); true }
                 }

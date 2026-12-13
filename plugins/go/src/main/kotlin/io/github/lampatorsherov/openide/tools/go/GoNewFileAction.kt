@@ -50,7 +50,7 @@ open class GoNewFileAction(private val test: Boolean = false) : DumbAwareAction(
         object : Task.Backgroundable(project, "Prepare Go file", true) {
             private var pkg = goDefaultPackage(dir.name)
             override fun run(indicator: ProgressIndicator) {
-                val candidates = ReadAction.compute<List<VirtualFile>, RuntimeException> {
+                val candidates = ReadAction.computeBlocking<List<VirtualFile>, RuntimeException> {
                     if (!dir.isValid) emptyList() else dir.children.asSequence()
                         .filter { it.isValid && !it.isDirectory && it.extension == "go" &&
                             !it.name.startsWith('.') && !it.name.startsWith('_') }
@@ -59,7 +59,7 @@ open class GoNewFileAction(private val test: Boolean = false) : DumbAwareAction(
                 }
                 for (file in candidates) {
                     indicator.checkCanceled()
-                    val cached = ReadAction.compute<String?, RuntimeException> {
+                    val cached = ReadAction.computeBlocking<String?, RuntimeException> {
                         if (!file.isValid) null else FileDocumentManager.getInstance().getCachedDocument(file)?.charsSequence?.take(16384)?.toString()
                     }
                     val header = cached ?: try {
@@ -94,10 +94,21 @@ open class GoNewFileAction(private val test: Boolean = false) : DumbAwareAction(
                             val base = goNewFileBase(name, test) ?: throw IncorrectOperationException("Invalid Go file name")
                             if (templateName == APPLICATION_TEMPLATE && base.endsWith("_test")) throw IncorrectOperationException("An application cannot use a _test.go filename")
                             val template = FileTemplateManager.getInstance(project).getInternalTemplate(templateName)
-                            return CreateFileFromTemplateAction.createFileFromTemplate(base, template, directory, null, true,
+                            return CreateFileFromTemplateAction.createFileFromTemplate(base, template, directory, null, false,
                                 emptyMap<String, String>(), mapOf("GO_PACKAGE" to if (templateName == APPLICATION_TEMPLATE) "main" else pkg))
                         }
-                    }) { created -> view.selectElement(created) }
+                    }) { created ->
+                    // The native creator may invoke its callback before leaving the write command.
+                    // Select/open only on the next EDT turn, after write access is released.
+                    com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
+                        if (!project.isDisposed && created.isValid) {
+                            created.containingFile?.virtualFile?.takeIf { it.isValid }?.let {
+                                com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).openFile(it, true)
+                            }
+                            view.selectElement(created)
+                        }
+                    }
+                }
             }
         }.queue()
     }

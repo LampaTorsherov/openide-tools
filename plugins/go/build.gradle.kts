@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "io.github.lampatorsherov.openide.tools"
-version = "0.2.0-dev.36.2.2"
+version = "0.2.0-dev.36.2.3"
 
 val sdkHome = providers.gradleProperty("openideHome")
     .orElse(providers.environmentVariable("OPENIDE_HOME"))
@@ -26,6 +26,7 @@ dependencies {
     intellijPlatform {
         local(sdk.absolutePath)
         bundledPlugin("com.intellij.platform.testRunner")
+        bundledPlugin("org.jetbrains.plugins.textmate")
     }
 }
 

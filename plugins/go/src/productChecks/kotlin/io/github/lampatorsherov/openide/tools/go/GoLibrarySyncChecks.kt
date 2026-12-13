@@ -10,6 +10,15 @@ object GoLibrarySyncChecks {
         check(!isGoVendorStructureEvent(vendorRoot.resolve("vendor/example.org/lib/README"), listOf(vendorRoot), false))
         check(!isGoVendorStructureEvent(vendorRoot.resolve(".git/vendor/lib/main.go"), listOf(vendorRoot), false))
         check(!isGoVendorStructureEvent(vendorRoot.resolve("src/main.go"), listOf(vendorRoot), false))
+        val external = vendorRoot.resolveSibling("external")
+        val excluded = vendorRoot.resolve("excluded")
+        val sources = listOf(vendorRoot, external)
+        for (path in listOf(vendorRoot.resolve("main.go"), external.resolve("lib_test.go")))
+            check(isGoSourceStructureEvent(path, sources, listOf(excluded)))
+        for (path in listOf(vendorRoot.resolve("vendor/lib/main.go"), vendorRoot.resolve(".idea/main.go"),
+            excluded.resolve("main.go"), vendorRoot.resolve("README"), vendorRoot.resolve("_ignored.go"),
+            vendorRoot.resolveSibling("cache").resolve("main.go")))
+            check(!isGoSourceStructureEvent(path, sources, listOf(excluded)))
 
         check(goAutoLibrariesEnabled(""))
         check(goAutoLibrariesEnabled("true"))

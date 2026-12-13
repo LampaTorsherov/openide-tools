@@ -95,8 +95,8 @@ private fun sdkKind(sdk: com.intellij.openapi.projectRoots.Sdk?) = when {
     else -> "other"
 }
 
-private fun projectSnapshot(project: Project): String = ReadAction.compute<String, RuntimeException> {
-    if (project.isDisposed) return@compute "SKIP: disposed project"
+private fun projectSnapshot(project: Project): String = ReadAction.computeBlocking<String, RuntimeException> {
+    if (project.isDisposed) return@computeBlocking "SKIP: disposed project"
     buildString {
         appendLine("Project SDK type: ${sdkKind(ProjectRootManager.getInstance(project).projectSdk)}")
         val modules = ModuleManager.getInstance(project).modules

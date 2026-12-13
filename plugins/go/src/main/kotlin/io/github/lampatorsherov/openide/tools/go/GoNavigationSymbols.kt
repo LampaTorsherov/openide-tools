@@ -26,8 +26,8 @@ internal fun goFunctionSymbolAt(client: LspClient, file: VirtualFile, position: 
 
 /** builtin.go is documentation for the universe, not an ordinary importable
  * Go package. Only recognize it under the selected SDK's actual source root. */
-internal fun isGoBuiltinSource(project: Project, file: VirtualFile): Boolean = ReadAction.compute<Boolean, RuntimeException> {
-    if (project.isDisposed || file.name != "builtin.go") return@compute false
+internal fun isGoBuiltinSource(project: Project, file: VirtualFile): Boolean = ReadAction.computeBlocking<Boolean, RuntimeException> {
+    if (project.isDisposed || file.name != "builtin.go") return@computeBlocking false
     project.getServiceIfCreated(GoLibraryProjection::class.java)?.libraries.orEmpty().filter { it.presentation.root.standard }
         .any { it.root.findFileByRelativePath("builtin/builtin.go") == file }
 }

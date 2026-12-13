@@ -39,7 +39,7 @@ internal object GoColors {
 }
 
 class GoColorSettingsPage : ColorSettingsPage {
-    override fun getDisplayName() = "Go (semantic tokens)"
+    override fun getDisplayName() = "Go"
     override fun getIcon(): javax.swing.Icon = GoIcons.FILE
     override fun getHighlighter() = PlainSyntaxHighlighter()
     override fun getDemoText() = """package <PACKAGE>demo</PACKAGE>

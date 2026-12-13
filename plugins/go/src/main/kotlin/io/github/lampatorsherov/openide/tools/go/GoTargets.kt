@@ -46,7 +46,7 @@ internal class GoTargetResolver(private val client: LspClient) {
         if (!Files.isRegularFile(path)) return null
         val file = client.descriptor.findFileByUri(uri)?.takeIf { it.isValid }
             ?: LocalFileSystem.getInstance().refreshAndFindFileByNioFile(path) ?: return null
-        return ReadAction.compute<GoTargetSource?, RuntimeException> {
+        return ReadAction.computeBlocking<GoTargetSource?, RuntimeException> {
             if (!file.isValid || file.isDirectory || !file.isInLocalFileSystem) null else {
                 val document = FileDocumentManager.getInstance().getCachedDocument(file)
                 GoTargetSource(file, file.url, file.modificationStamp, document?.modificationStamp)
@@ -59,7 +59,7 @@ internal class GoTargetResolver(private val client: LspClient) {
             if (target.line < 0 || target.column < 0) return@goResolveComplete null
             // If already open, reject impossible coordinates now; unopened files
             // are checked against the actual document before a jump.
-            val valid = ReadAction.compute<Boolean, RuntimeException> {
+            val valid = ReadAction.computeBlocking<Boolean, RuntimeException> {
                 val doc = FileDocumentManager.getInstance().getCachedDocument(source.file)
                 source.current() && (doc == null || goTargetPositionValid(target.line, target.column, doc.lineCount) {
                     doc.getLineEndOffset(it) - doc.getLineStartOffset(it)
@@ -133,7 +133,7 @@ internal fun goNavigateTarget(project: Project, editor: Editor, client: LspClien
     if (cached != null) { finish(cached); return }
     val app = ApplicationManager.getApplication()
     app.executeOnPooledThread {
-        val document = ReadAction.compute<Document?, RuntimeException> {
+        val document = ReadAction.computeBlocking<Document?, RuntimeException> {
             if (project.isDisposed || !file.isValid || !source.current()) null else manager.getDocument(file)
         }
         app.invokeLater { finish(document) }

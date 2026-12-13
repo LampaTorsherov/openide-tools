@@ -35,7 +35,15 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
         private val kind = JComboBox(GoProjectKind.entries.toTypedArray())
         private val modulePath = JBTextField(32).apply { emptyText.text = "Project name" }
         private val directive = JBTextField(20).apply { emptyText.text = "From selected SDK" }
-        private val members = JBTextArea(3, 32)
+        private val members = JBTextArea(3, 32).apply { lineWrap = true; wrapStyleWord = false }
+        private val validation = JBTextArea(2, 32).apply {
+            isEditable = false
+            isOpaque = false
+            lineWrap = true
+            wrapStyleWord = true
+            foreground = com.intellij.ui.JBColor.RED
+            isVisible = false
+        }
         private val sample = JBCheckBox("Add sample main.go", true)
         private fun selectedKind() = kind.selectedItem as GoProjectKind
         init {
@@ -46,28 +54,51 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
                 directive.isEnabled = selectedKind() != GoProjectKind.EMPTY
                 members.isEnabled = selectedKind() == GoProjectKind.WORKSPACE
             }
-            kind.addActionListener { update() }; update()
+            kind.addActionListener { update(); clearValidation() }; update()
         }
+        private var revalidatePlan: (() -> Unit)? = null
+        private fun clearValidation() { validation.text = ""; validation.isVisible = false }
+        private fun inputChanged() { clearValidation(); revalidatePlan?.invoke() }
         override fun setupUI(builder: Panel) {
-            builder.row("Project type:") { cell(kind).align(AlignX.FILL) }
-            builder.row("Module path:") { cell(modulePath).align(AlignX.FILL).validationOnApply {
-                if (selectedKind() == GoProjectKind.MODULE && goNewModulePath(modulePath.text, base.name) == null)
-                    error("Enter a valid Go module path") else null
+            builder.row("Project type:") { cell(kind).align(AlignX.FILL).resizableColumn().validationRequestor { validate: () -> Unit ->
+                revalidatePlan = validate
+            }.validationOnInput { null }.validationOnApply {
+                try { prepareCreation(context.project); clearValidation(); null }
+                catch (e: WizardInputException) {
+                    validation.text = e.description
+                    validation.isVisible = true
+                    // This is a whole-plan check, not an error on an unrelated button.
+                    // The inline message has no floating component anchor that can disappear.
+                    error(validation.text)
+                }
             } }
-            builder.row("Go directive:") { cell(directive).validationOnApply {
-                if (selectedKind() != GoProjectKind.EMPTY && directive.text.isNotBlank() && !goDirectiveValid(directive.text.trim(), selectedKind()))
-                    error("Invalid Go directive for this project type") else null
-            } }
-            builder.row("Workspace members:") { cell(JBScrollPane(members)).align(AlignX.FILL).comment("Optional existing module directories, one absolute path per line.") }
-            builder.row { cell(sample) }
+            val moduleRow = builder.row("Module path:") { cell(modulePath).align(AlignX.FILL).resizableColumn() }
+            val directiveRow = builder.row("Go directive:") { cell(directive) }
+            val workspaceRow = builder.row("Workspace members:") {
+                cell(JBScrollPane(members).apply { horizontalScrollBarPolicy = javax.swing.JScrollPane.HORIZONTAL_SCROLLBAR_NEVER }).align(AlignX.FILL).resizableColumn()
+                    .comment("Existing module directories, one absolute path per line.")
+            }
+            val sampleRow = builder.row { cell(sample) }
             builder.row("Go SDK:") { cell(fields.sdk).align(AlignX.FILL) }
             builder.row("Toolchain policy:") { cell(fields.toolchain).align(AlignX.FILL).comment(GO_TOOLCHAIN_HELP) }
-            builder.row {
-                cell(javax.swing.JButton("Advanced Go settings…").apply { addActionListener { editAdvanced() } }).validationOnApply {
-                    try { prepareCreation(context.project); null }
-                    catch (e: ConfigurationException) { error(e.message ?: "Invalid Go creation plan") }
-                }
+            builder.row { cell(javax.swing.JButton("Advanced Go settings…").apply { addActionListener { editAdvanced(); inputChanged() } }) }
+            builder.row { cell(validation).align(AlignX.FILL) }
+            fun updateRows() {
+                moduleRow.visible(selectedKind() == GoProjectKind.MODULE)
+                sampleRow.visible(selectedKind() == GoProjectKind.MODULE)
+                directiveRow.visible(selectedKind() != GoProjectKind.EMPTY)
+                workspaceRow.visible(selectedKind() == GoProjectKind.WORKSPACE)
             }
+            kind.addActionListener { updateRows(); inputChanged() }; updateRows()
+            val listener = object : javax.swing.event.DocumentListener {
+                override fun insertUpdate(e: javax.swing.event.DocumentEvent) = inputChanged()
+                override fun removeUpdate(e: javax.swing.event.DocumentEvent) = inputChanged()
+                override fun changedUpdate(e: javax.swing.event.DocumentEvent) = inputChanged()
+            }
+            listOf(modulePath.document, directive.document, members.document).forEach { it.addDocumentListener(listener) }
+            sample.addActionListener { inputChanged() }
+            fields.sdk.onChanged(::inputChanged)
+            fields.toolchain.onChanged(::inputChanged)
         }
         /** A private secondary draft. Cancel cannot mutate the wizard's choices. */
         private fun editAdvanced() {
@@ -86,7 +117,7 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
                         addTab("Build", JBScrollPane(secondary.buildPage()))
                         addTab("Environment", secondary.environmentPage())
                         addTab("Tools", GoForm().apply { field("Delve (optional):", secondary.delve); finish() })
-                        preferredSize = com.intellij.util.ui.JBUI.size(620, 420)
+                        preferredSize = com.intellij.util.ui.JBUI.size(590, 320)
                     }
                     override fun doOKAction() {
                         draftResult = try { secondary.read() } catch (_: IllegalArgumentException) {
@@ -98,20 +129,23 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
                 if (dialog.showAndGet()) fields.reset(requireNotNull(dialog.draftResult))
             } finally { secondary.dispose() }
         }
+        private class WizardInputException(val description: String) : ConfigurationException(description)
         private fun prepareCreation(project: Project?): GoCreationPlan {
             val draft = try { fields.read() } catch (_: IllegalArgumentException) {
-                throw ConfigurationException("Invalid Go project configuration.")
+                throw WizardInputException("Invalid Go project configuration.")
             }
             val type = selectedKind()
             val path = if (type == GoProjectKind.MODULE) goNewModulePath(modulePath.text, base.name)
-                ?: throw ConfigurationException("Invalid Go module path.") else ""
+                ?: throw WizardInputException("Invalid Go module path.") else ""
             val explicit = directive.text.trim()
+            if (type != GoProjectKind.EMPTY && explicit.isNotEmpty() && !goDirectiveValid(explicit, type))
+                throw WizardInputException("Invalid Go directive.")
             val memberPaths = if (type == GoProjectKind.WORKSPACE) members.text.lineSequence().filter { it.isNotBlank() }.map {
-                goAbsoluteHostPath(it) ?: throw ConfigurationException("Workspace member must be an absolute local path.")
+                goAbsoluteHostPath(it) ?: throw WizardInputException("Workspace member must be an absolute local path.")
             }.toList() else emptyList()
             val addSample = sample.isSelected && type == GoProjectKind.MODULE
             val location = try { Path.of(base.path).resolve(base.name).toString() } catch (_: Exception) {
-                throw ConfigurationException("Invalid project location.")
+                throw WizardInputException("Invalid project location.")
             }
             val configuration = resolveGoConfiguration(draft.selection.ifBlank { ProbeSettings.goSelection() }, ProbeSettings.applicationCoreLayer(), draft.shared, draft.local)
             var plan: GoCreationPlan? = null
@@ -131,7 +165,7 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
                   catch (_: java.io.IOException) { failure = "Cannot read local Go project or workspace member metadata." }
             }, "Validate Go project", true, project)
             if (!completed) throw com.intellij.openapi.progress.ProcessCanceledException()
-            return plan ?: throw ConfigurationException(failure ?: "Cannot validate Go project creation.")
+            return plan ?: throw WizardInputException(failure ?: "Cannot validate Go project creation.")
         }
         override fun setupProject(project: Project) {
             // Native metadata may have changed after validation; check again before publishing.

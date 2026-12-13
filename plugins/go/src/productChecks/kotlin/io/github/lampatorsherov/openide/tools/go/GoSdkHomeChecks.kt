@@ -21,6 +21,13 @@ object GoSdkHomeChecks {
             val incomplete = install(dir.resolve("Incomplete Go"), false)
             check(resolveGoSdkHome(selected, other.parent.parent, suffix)?.let { Files.isSameFile(it, selected.parent.parent) } == true)
             check(resolveGoSdkHome(other, selected.parent.parent, suffix)?.let { Files.isSameFile(it, other.parent.parent) } == true)
+            check(goSameSdkHome(selected.parent.parent, selected.parent.parent.resolve(".")))
+            check(!goSameSdkHome(selected.parent.parent, other.parent.parent))
+            val alias = dir.resolve("alias")
+            if (runCatching { Files.createSymbolicLink(alias, selected.parent.parent); true }.getOrDefault(false)) {
+                check(goSameSdkHome(alias, selected.parent.parent))
+                check(!goSameSdkHome(alias, other.parent.parent))
+            }
             check(resolveGoSdkHome(incomplete, other.parent.parent, suffix) == null)
             check(resolveGoSdkHome(dir.resolve("missing/go$suffix"), other.parent.parent, suffix) == null)
             println("Go SDK home checks PASS")

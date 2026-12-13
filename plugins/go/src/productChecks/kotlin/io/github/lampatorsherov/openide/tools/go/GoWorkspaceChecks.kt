@@ -116,6 +116,23 @@ object GoWorkspaceChecks {
             return goPath(dir)
         }
         try {
+            val empty = goPath(Files.createDirectories(temp.resolve("empty")))
+            Files.writeString(empty.resolve("go.mod"), "module example.com/empty\ngo 1.23.0\n")
+            fun emptySnapshot() = GoWorkspaceResolver(GoQueryRunner { cwd, args -> command(cwd, args) }, emptyList()) {}.resolve(setOf(empty))
+            val noPackages = emptySnapshot()
+            check(noPackages.status == GoResolutionStatus.RESOLVED && noPackages.contexts.getValue(empty).mainPackages.isEmpty())
+            check(noPackages.contexts.getValue(empty).completeBuildList && noPackages.contexts.getValue(empty).mainModules.single().path == "example.com/empty")
+            // An empty successful package stream is legal; a missing module list
+            // or non-object metadata is not evidence of a resolved context.
+            fun corruptSnapshot(operation: String, replacement: String) = GoWorkspaceResolver(GoQueryRunner { cwd, args ->
+                if (goQueryCommandName(args) == operation) replacement else command(cwd, args)
+            }, emptyList()) {}.resolve(setOf(empty))
+            check(corruptSnapshot("list -m", "").status == GoResolutionStatus.FAILED)
+            check(corruptSnapshot("list -deps", "[]").status == GoResolutionStatus.FAILED)
+            Files.writeString(empty.resolve("main.go"), "package main\nfunc main() {}\n")
+            check(emptySnapshot().contexts.getValue(empty).mainPackages.containsKey("example.com/empty"))
+            Files.delete(empty.resolve("main.go"))
+            check(emptySnapshot().status == GoResolutionStatus.RESOLVED && emptySnapshot().contexts.getValue(empty).mainPackages.isEmpty())
             val external = create(temp.resolve("external"), "example.com/lib", "package lib\nconst X = 1\n")
             val project = Files.createDirectories(temp.resolve("project"))
             val a = create(project.resolve("a"), "example.com/a", "package a\nimport \"example.com/lib\"\nvar _ = lib.X\n", "require example.com/lib v1.0.0\nreplace example.com/lib => ../../external\n")

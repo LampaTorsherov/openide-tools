@@ -49,7 +49,7 @@ class GoRefreshLibrariesAction : AnAction() {
         val p = e.project
         val visible = p != null && isLocalProject(p) && isDedicatedGoProject(p)
         e.presentation.isEnabledAndVisible = visible
-        e.presentation.isEnabled = visible && p != null && TrustedProjects.isProjectTrusted(p)
+        e.presentation.isEnabled = p?.let { visible && TrustedProjects.isProjectTrusted(it) } == true
     }
     override fun actionPerformed(e: AnActionEvent) {
         val p = e.project ?: return
@@ -114,7 +114,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         }
     }
 
-    private fun contentRoots(): Pair<Set<Path>, Set<Path>> = ReadAction.compute<Pair<Set<Path>, Set<Path>>, RuntimeException> {
+    private fun contentRoots(): Pair<Set<Path>, Set<Path>> = ReadAction.computeBlocking<Pair<Set<Path>, Set<Path>>, RuntimeException> {
         val models = ModuleManager.getInstance(project).modules.map { ModuleRootManager.getInstance(it) }
         val roots = models.flatMap { it.contentRoots.toList() }.mapNotNull { runCatching { it.toNioPath().toAbsolutePath().normalize() }.getOrNull() }.toSet()
         val excluded = models.flatMap { it.excludeRoots.toList() }.mapNotNull { runCatching { it.toNioPath().toAbsolutePath().normalize() }.getOrNull() }.toSet()
@@ -198,6 +198,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     private fun changed(events: List<VFileEvent>) {
         if (closed || project.isDisposed || !ProbeSettings.autoLibraries(project)) return
         val contextRoots = contentSignature.first + snapshot.workspaceRoots + snapshot.contexts.values.mapNotNull { it.workspace?.parent }
+        val sourceRoots = contentSignature.first + snapshot.contexts.values.flatMap { it.editableRoots }
         if (events.any { event -> runCatching {
             if (event.fileSystem !is com.intellij.openapi.vfs.LocalFileSystem) return@runCatching false
             val path = goAbsoluteHostPath(event.path)?.normalize() ?: return@runCatching false
@@ -211,7 +212,8 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
             paths.any { candidate ->
                 candidate in snapshot.manifests || isGoLibrarySyncPath(candidate, watch) ||
                     (event is VFileCreateEvent || event is VFileCopyEvent || event is VFileDeleteEvent || renamedOrMoved) &&
-                        isGoVendorStructureEvent(candidate, contextRoots, directoryEvent) || directoryEvent && (
+                        (isGoVendorStructureEvent(candidate, contextRoots, directoryEvent) ||
+                            !directoryEvent && isGoSourceStructureEvent(candidate, sourceRoots, contentSignature.second)) || directoryEvent && (
                     isGoVendorDirectoryEvent(candidate, contextRoots) || watch.any { it.startsWith(candidate) } ||
                     (event is VFileCreateEvent || event is VFileCopyEvent || renamedOrMoved) && contentSignature.first.any { root ->
                         candidate.startsWith(root) && root.relativize(candidate).none { it.toString() in setOf(".git", ".idea", "vendor", "node_modules") }

@@ -27,3 +27,16 @@ internal fun goSemanticKind(type: String, modifiers: List<String>): GoSemanticKi
         else -> null
     }
 }
+
+/** Translate only known lexical literal scopes from the Go grammar. Do not
+ * infer declaration or reference semantics, or mask embedded/error scopes. */
+internal fun goLexicalLiteralKind(scopes: List<String>): GoSemanticKind? {
+    fun String.isScope(prefix: String) = this == prefix || startsWith("$prefix.")
+    if ("source.go" !in scopes || scopes.any { it.isScope("source") && it != "source.go" ||
+            it.isScope("string") || it.isScope("comment") || it.isScope("invalid") }) return null
+    return when {
+        scopes.any { it.isScope("constant.numeric") || it.isScope("constant.number") } -> GoSemanticKind.NUMBER
+        scopes.any { it.isScope("constant.language") } -> GoSemanticKind.PREDECLARED_CONSTANT
+        else -> null
+    }
+}

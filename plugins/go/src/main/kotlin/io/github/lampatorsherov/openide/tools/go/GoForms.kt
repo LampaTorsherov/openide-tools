@@ -80,7 +80,7 @@ internal fun installationHelp() {
 
 /** Read-only observation view. Paths and diagnostic values remain data, never HTML.
  * Selection is preserved when the observation is unchanged or the row survives. */
-internal data class GoObservationRow(val cells: List<String>, val detail: String = "")
+internal data class GoObservationRow(val cells: List<String>, val detail: String = "", val fullCells: Map<Int, String> = emptyMap())
 internal class GoObservationTable(vararg columns: String, details: Boolean = false) : JPanel(BorderLayout(0, JBUI.scale(6))) {
     private var rows = emptyList<GoObservationRow>()
     private val model = object : javax.swing.table.AbstractTableModel() {
@@ -94,13 +94,21 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
         setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
         emptyText.text = "No observations available"
         fillsViewportHeight = true
+        columns.forEachIndexed { index, name ->
+            columnModel.getColumn(index).preferredWidth = JBUI.scale(when (name) {
+                "Context", "Version", "Go", "Status", "Kind" -> 95
+                "Module", "Module / item", "Location / replacement", "GOROOT" -> 260
+                else -> 170
+            })
+        }
         setDefaultRenderer(Any::class.java, object : javax.swing.table.DefaultTableCellRenderer() {
             override fun getTableCellRendererComponent(table: JTable, value: Any?, selected: Boolean, focus: Boolean, row: Int, column: Int): Component {
                 putClientProperty("html.disable", true)
                 val result = super.getTableCellRendererComponent(table, value, selected, focus, row, column)
                 text = value?.toString().orEmpty()
                 // Swing tooltip strings are HTML-capable; plain escaped value only.
-                toolTipText = "<html>" + text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</html>"
+                val full = row.takeIf { it >= 0 && it < table.rowCount }?.let { rows.getOrNull(table.convertRowIndexToModel(it)) }?.fullCells?.get(table.convertColumnIndexToModel(column)) ?: text
+                toolTipText = "<html>" + full.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</html>"
                 return result
             }
         })
@@ -120,7 +128,7 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
     }
     private fun selected() = table.selectedRow.takeIf { it >= 0 }?.let { rows.getOrNull(table.convertRowIndexToModel(it)) }
     private fun updateDetails() {
-        detail.text = selected()?.let { (it.cells + it.detail).filter(String::isNotBlank).joinToString("\n") }.orEmpty()
+        detail.text = selected()?.let { (it.cells.mapIndexed { index, value -> it.fullCells[index] ?: value } + it.detail).filter(String::isNotBlank).joinToString("\n") }.orEmpty()
         detail.caretPosition = 0
     }
     fun replace(next: List<GoObservationRow>) {

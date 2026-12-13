@@ -88,6 +88,18 @@ internal fun isGoVendorStructureEvent(path: Path, roots: Collection<Path>, direc
     return generateSequence(path) { it.parent }.any { isGoVendorDirectoryEvent(it, roots) }
 }
 
+/** A source file may change the observed package set without any manifest edit.
+ * Call only for real create/delete/rename/move/copy events, not content changes.
+ * External editable roots are supplied by the existing resolver, never cache roots.
+ */
+internal fun isGoSourceStructureEvent(path: Path, roots: Collection<Path>, excludes: Collection<Path>): Boolean {
+    val name = path.fileName?.toString() ?: return false
+    if (!name.endsWith(".go") || name.startsWith('.') || name.startsWith('_')) return false
+    if (excludes.any { path.startsWith(it) }) return false
+    return roots.any { root -> path.startsWith(root) && path != root &&
+        root.relativize(path).toList().dropLast(1).none { it.toString() in setOf(".git", ".idea", ".hg", ".svn", "vendor", "node_modules") } }
+}
+
 /** Only public command names, not flag values, paths or inherited environment. */
 internal fun goQueryCommandName(args: List<String>): String = when (args.firstOrNull()) {
     "env" -> "env"

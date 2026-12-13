@@ -64,8 +64,10 @@ internal class GoContentRootsEditor(private val project: Project) : JPanel(Borde
             rows.addElement(Row(root)); root.excludes.sorted().forEach { rows.addElement(Row(root, it)) }
         }
     }
-    private fun chooseDirectory(title: String): VirtualFile? = FileChooser.chooseFile(
-        FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle(title), project, null)
+    private fun chooseDirectory(title: String, initial: VirtualFile? = project.basePath?.let {
+        com.intellij.openapi.vfs.LocalFileSystem.getInstance().findFileByPath(it.replace(java.io.File.separatorChar, '/'))
+    }): VirtualFile? = FileChooser.chooseFile(
+        FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle(title), project, initial)
         ?.takeIf { it.isValid && it.isDirectory && it.isInLocalFileSystem && goAbsoluteHostPath(it.path) != null }
     private fun report(message: String) = Messages.showErrorDialog(project, message, "Go Content Roots")
     fun addRoot(requireManifest: Boolean) {
@@ -85,7 +87,7 @@ internal class GoContentRootsEditor(private val project: Project) : JPanel(Borde
     private fun exclude() {
         val root = list.selectedValue?.root ?: run { report("Select a content root first."); return }
         val file = VirtualFileManager.getInstance().findFileByUrl(root.url) ?: run { report("The content root is unavailable."); return }
-        val child = chooseDirectory("Choose directory to exclude") ?: return
+        val child = chooseDirectory("Choose directory to exclude", file) ?: return
         if (!VfsUtilCore.isAncestor(file, child, true)) { report("Choose a directory below the selected content root."); return }
         draft.remove(root); draft.add(root.copy(excludes = root.excludes + child.url)); render()
     }
