@@ -160,6 +160,12 @@ class ReportTests(unittest.TestCase):
                         self.write(path, {'runId': 'fixture-run', 'modules': ['example.invalid/acceptance', 'example.invalid/member'], 'registeredSdk': 'fixture', 'vendorTransition': True, 'cancel': True, 'conflict': True, 'addAndRemoveUse': True})
                     else:
                         (self.root / path).write_bytes(b'test-only')
+        if rf.SDK in report.expected_cases(suite):
+            for i, sdk_index in enumerate(rf.SDK_CLICK_SEQUENCE, 1):
+                self.write(f'execution-traces/{rf.SDK}-row-{i}-click.json',
+                           dict(runId='fixture-run', attempt=i, sdkIndex=sdk_index, aimedRow=sdk_index,
+                                pressedRows=[sdk_index], releasedRows=[sdk_index],
+                                selectedRows=[sdk_index], currentRow=sdk_index))
         for id in report.MINIMUM_GEOMETRY:
             if id in report.expected_cases(suite):
                 self.write(f'execution-traces/{id}-fixture-reachability.json', {'runId': 'fixture-run', 'targets': 1, 'reached': 1})
@@ -696,6 +702,26 @@ class ReportTests(unittest.TestCase):
             self.assertFalse(self.evaluate('all')['success'])
         self.write(path, original)
         self.assertTrue(self.evaluate('all')['success'])
+
+    def test_r28_d_requires_exact_physical_selection_sequence(self):
+        self.fill_ide('ui')
+        path = f'execution-traces/{rf.SDK}-row-3-click.json'
+        original = json.loads((self.root / path).read_text())
+        for mutate in (lambda d: d.update(releasedRows=[0]),
+                       lambda d: d.update(pressedRows=[]),
+                       lambda d: d.update(selectedRows=[0]),
+                       lambda d: d.update(sdkIndex=0),
+                       lambda d: d.update(runId='other-run')):
+            data = dict(original); mutate(data)
+            self.write(path, data)
+            self.assertFalse(self.evaluate('ui')['success'])
+        (self.root / path).unlink()
+        self.assertFalse(self.evaluate('ui')['success'])
+        self.write(path, original)
+        self.assertTrue(self.evaluate('ui')['success'])
+        extra = f'execution-traces/{rf.SDK}-row-10-click.json'
+        self.write(extra, original)
+        self.assertFalse(self.evaluate('ui')['success'])
 
     def test_r28_d_all_kind_options_need_real_draft_reset_and_cancel(self):
         self.fill_ide('all')

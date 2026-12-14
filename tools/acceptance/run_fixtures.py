@@ -20,6 +20,8 @@ SCREENSHOTS = {
 }
 SUFFIX = {SDK: 'sdk', BINDINGS: 'binding', **{case: 'run' for case in KINDS}}
 VERSIONS = ['go1.27.5', 'go1.26.0']
+# Physical selections in U15; draftSecondary checks retention after Use selected.
+SDK_CLICK_SEQUENCE = (0, 0, 1, 0, 1, 1, 0, 1, 1)
 GUARDS = ('activePrimary', 'draftSecondary', 'stillReferencedPrimary', 'switchCancelled',
           'activeSecondary', 'removalCancelled')
 COMPILE = [['GO_R28_COMPILE', 'r28-compile-canary'], ['GO_R28_UNSET', None]]
@@ -82,6 +84,15 @@ def _valid_initial(kind, state, *, share=False):
             and _absolute(delve) and _path(delve).endswith('/r28-missing-dlv')
             and _uuid(local_id) and _uuid(revision) and state.get('share') is share
             and state == run_state(kind, sdk, delve, local_id, revision, share=share))
+
+
+def valid_sdk_click(data, run_id, attempt, sdk_index):
+    row = data.get('aimedRow')
+    return (data.get('runId') == run_id and type(data.get('attempt')) is int
+            and data['attempt'] == attempt and type(data.get('sdkIndex')) is int
+            and data['sdkIndex'] == sdk_index and type(row) is int and row >= 0
+            and data.get('pressedRows') == [row] and data.get('releasedRows') == [row]
+            and data.get('selectedRows') == [row] and data.get('currentRow') == row)
 
 
 def valid_sdk_evidence(data):

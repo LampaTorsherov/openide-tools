@@ -419,7 +419,7 @@ class GoNativeAuditTest : BasePlatformTestCase() {
                     val portableXml = Element("configuration").also(shared::writeExternal)
                     assertEquals("true", portableXml.getAttributeValue("goShareIntent"))
                     assertEquals(changedTarget, portableXml.getAttributeValue("goTarget"))
-                    assertFalse(org.jdom.output.XMLOutputter().outputString(portableXml).contains("GO_AUDIT_FIXTURE"))
+                    assertFalse(com.intellij.openapi.util.JDOMUtil.writeElement(portableXml).contains("GO_AUDIT_FIXTURE"))
                     instanceEditor.applyTo(source)
                     assertTrue(source.shareIntent)
                     assertEquals(revision(shared), revision(source))

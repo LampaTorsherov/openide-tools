@@ -1,3 +1,7 @@
+## Go Tools — R28-G stabilization 14 (CI_PENDING)
+
+- At 8f2fe4c, all six profiles finished 311/312; U15 Light/200% failed on a redundant click of the selected secondary SDK after Use selected. Verify selection retention and removal protection directly; keep strict physical-input checks for real selection actions and record per-event geometry. Remove eleven compiler warnings in the acceptance companion and the same deprecated XML call in the native companion. No production changes.
+
 ## Go Tools — R28-G stabilization 13 (CI_PENDING)
 
 - At d7451c1, Build/hosts and Native 7/7 passed, Integration 27/27, UI 1 PASS and 24 NOT_RUN after the runner failed reading a transiently missing progress marker. Publish companion JSON atomically and tolerate missing progress snapshots without refreshing the watchdog or bypassing record validation. No product changes; U10 and the full matrix remain open.

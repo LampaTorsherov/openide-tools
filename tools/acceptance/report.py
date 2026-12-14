@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 from editor_fixtures import FIXTURE_ID, valid_editor_evidence
 from project_fixtures import SCREENSHOTS as PROJECT_SCREENSHOTS, valid_project_evidence
-from run_fixtures import SCREENSHOTS as RUN_SCREENSHOTS, SUFFIX as RUN_SUFFIX, valid_run_evidence
+from run_fixtures import SCREENSHOTS as RUN_SCREENSHOTS, SUFFIX as RUN_SUFFIX, valid_run_evidence, SDK_CLICK_SEQUENCE, valid_sdk_click
 
 from focus_fixtures import SCREENSHOTS as FOCUS_SCREENSHOTS, valid_focus_evidence
 from r28_fixtures import SCREENSHOTS as F_SCREENSHOTS, valid_evidence as valid_f_evidence
@@ -308,6 +308,25 @@ def read_ide(report, suite):
                     errors.append(f'{id}: invalid scenario evidence {path}')
             except (OSError, ValueError, TypeError) as error:
                 errors.append(f'{id}: {path}: {error}')
+    # All actual U15 selections must have independent physical press/release
+    # evidence. The draftSecondary guard deliberately observes retention, not a
+    # second click of an already selected SDK.
+    sdk_case = 'U15-sdk-registry-switch'
+    if records.get(sdk_case, {}).get('status') == 'PASS':
+        paths = {p.name: p for p in (report / 'execution-traces').glob(sdk_case + '-row-*-click.json')}
+        expected_clicks = {f'{sdk_case}-row-{i}-click.json': (i, sdk_index)
+                           for i, sdk_index in enumerate(SDK_CLICK_SEQUENCE, 1)}
+        if set(paths) != set(expected_clicks):
+            errors.append(f'{sdk_case}: missing or extra physical selection traces')
+        for name, (attempt, sdk_index) in expected_clicks.items():
+            if name not in paths:
+                continue
+            try:
+                data = json_file(paths[name])
+                if not valid_sdk_click(data, run_id, attempt, sdk_index):
+                    errors.append(f'{sdk_case}: invalid physical selection evidence {name}')
+            except (OSError, ValueError, TypeError) as error:
+                errors.append(f'{sdk_case}: {name}: {error}')
     # Reachability traces are emitted for each capture group (top/bottom + anchors).
     # A reported PASS cannot omit a reachability trace or hide a missing target.
     for id in ('U02-project-structure', 'U03-global-settings', 'U04-run-build', 'U05-run-test', 'U06-run-tool', 'U08-populated-project', 'U09-new-project-wizard',

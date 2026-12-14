@@ -475,7 +475,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             // invocation contaminate the remainder of the suite.
             editorFixtureRestorationFailed = true
             edt {
-                (LookupManager.getActiveLookup(editor) as? LookupEx)?.hideLookup(true)
+                LookupManager.getActiveLookup(editor)?.hideLookup(true)
                 editorPopups(editor).filter { it !in existingPopups }.forEach { it.cancel() }
                 check(editorPopups(editor).all { it in existingPopups }) { "Fixture editor popup survived cleanup: $name" }
                 if (!editor.isDisposed) {
@@ -687,7 +687,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         editorAction("CodeCompletion", file, editor)
         var items = emptyList<String>()
         await("native completion popup with both cross-file Go fields", 30) { edt {
-            val lookup = LookupManager.getActiveLookup(editor) as? LookupEx ?: return@edt false
+            val lookup = LookupManager.getActiveLookup(editor) ?: return@edt false
             items = lookup.items.map { it.lookupString }
             lookup.isCompletion && lookup.component.isShowing && items.containsAll(listOf("R28Alpha", "R28Alpine"))
         } }
@@ -1219,7 +1219,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         editorAction("CodeCompletion", file, editor)
         var items = emptyList<String>()
         await("native unimported http member completion", 45) { edt {
-            val lookup = LookupManager.getActiveLookup(editor) as? LookupEx ?: return@edt false
+            val lookup = LookupManager.getActiveLookup(editor) ?: return@edt false
             items = lookup.items.map { it.lookupString }
             lookup.isCompletion && lookup.component.isShowing && items.containsAll(listOf("StatusTeapot", "StatusTemporaryRedirect"))
         } }
@@ -1597,7 +1597,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
         }
         val original = selected.configuration as GoExecutionConfiguration
-        val before = edt { org.jdom.output.XMLOutputter().outputString(runXml(original)) }
+        val before = edt { com.intellij.openapi.util.JDOMUtil.writeElement(runXml(original)) }
         val beforeLocal = edt { original.local }
         val exits = java.util.concurrent.ConcurrentLinkedQueue<Int>()
         val executed = java.util.concurrent.ConcurrentLinkedQueue<GoExecutionConfiguration>()
@@ -1633,7 +1633,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     selectors.singleOrNull()?.accessibleContext?.accessibleName?.startsWith("${selected.name},") == true
                 } else {
                     find<com.intellij.openapi.actionSystem.impl.ActionButton>(mainWindow()) {
-                        it.accessibleContext?.accessibleName == "Run '${selected.name}'"
+                        it.accessibleContext.accessibleName == "Run '${selected.name}'"
                     }.size == 1
                 }
             }
@@ -1700,7 +1700,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             check(profile !== original && profile.buildOnly && profile.arguments.isEmpty() && profile.runtimeDirectory.isEmpty())
             check(profile.buildIntent() == original.buildIntent() && Files.isRegularFile(outputFile) && Files.size(outputFile) > 0)
             check(!Files.exists(marker)) { "Hammer executed the selected Run configuration" }
-            val unchanged = edt { org.jdom.output.XMLOutputter().outputString(runXml(original)) == before && original.local == beforeLocal && !original.buildOnly &&
+            val unchanged = edt { com.intellij.openapi.util.JDOMUtil.writeElement(runXml(original)) == before && original.local == beforeLocal && !original.buildOnly &&
                 manager.allSettings.toSet() == baseline + selected }
             check(unchanged) { "Hammer mutated the saved Run configuration or added a persistent configuration" }
             writeJson(traces.resolve("$activeCase-r28-f2.json"), mapOf("runId" to runId, "toolbarActions" to ids,
@@ -2028,7 +2028,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
         }
         val cfg = settings.configuration as GoExecutionConfiguration
-        val original = edt { org.jdom.output.XMLOutputter().outputString(runXml(cfg)) }
+        val original = edt { com.intellij.openapi.util.JDOMUtil.writeElement(runXml(cfg)) }
         var proof: Map<String, Any>? = null
         try {
             withR28RunShell(name) { dialog ->
@@ -2053,7 +2053,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 proof = data + mapOf("debugRunner" to false)
                 screenshot("$activeCase-test-options", null)
             }
-            val unchanged = edt { org.jdom.output.XMLOutputter().outputString(runXml(cfg)) == original }
+            val unchanged = edt { com.intellij.openapi.util.JDOMUtil.writeElement(runXml(cfg)) == original }
             check(unchanged)
             writeJson(traces.resolve("$activeCase-r28-f2.json"), requireNotNull(proof) + mapOf("runId" to runId, "originalUnchanged" to unchanged))
         } finally { edt { manager.removeConfiguration(settings) } }
@@ -2546,7 +2546,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val parent = requireNotNull(fs.refreshAndFindFileByNioFile(base))
                 parent.refresh(false, true)
                 file = requireNotNull(fs.refreshAndFindFileByNioFile(manifest))
-                file!!.refresh(false, false)
+                file.refresh(false, false)
                 ProbeSettings.applyProjectCore(project, draft, baseline)
                 sync.request(explicit = true)
             }
@@ -3172,13 +3172,22 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val pressed = mutableListOf<Int>()
             val released = mutableListOf<Int>()
             val selections = mutableListOf<List<Int>>()
+            val mouseEvents = mutableListOf<Map<String, Any?>>()
+            fun recordMouse(phase: String, e: java.awt.event.MouseEvent, rows: MutableList<Int>) {
+                if (e.button != java.awt.event.MouseEvent.BUTTON1) return
+                val hit = list.locationToIndex(e.point)
+                rows.add(hit)
+                mouseEvents.add(mapOf("phase" to phase, "row" to hit,
+                    "local" to listOf(e.x, e.y), "screen" to listOf(e.xOnScreen, e.yOnScreen),
+                    "origin" to list.takeIf { it.isShowing }?.locationOnScreen?.let { listOf(it.x, it.y) },
+                    "targetBounds" to row()?.let { list.getCellBounds(it, it) }?.let { listOf(it.x, it.y, it.width, it.height) },
+                    "viewports" to generateSequence(list.parent) { it.parent }.filterIsInstance<JViewport>().map {
+                        listOf(it.viewPosition.x, it.viewPosition.y)
+                    }.toList()))
+            }
             val listener = object : java.awt.event.MouseAdapter() {
-                override fun mousePressed(e: java.awt.event.MouseEvent) {
-                    if (e.button == java.awt.event.MouseEvent.BUTTON1) pressed.add(list.locationToIndex(e.point))
-                }
-                override fun mouseReleased(e: java.awt.event.MouseEvent) {
-                    if (e.button == java.awt.event.MouseEvent.BUTTON1) released.add(list.locationToIndex(e.point))
-                }
+                override fun mousePressed(e: java.awt.event.MouseEvent) = recordMouse("press", e, pressed)
+                override fun mouseReleased(e: java.awt.event.MouseEvent) = recordMouse("release", e, released)
             }
             val selectionListener = javax.swing.event.ListSelectionListener { selections.add(list.selectedIndices.toList()) }
             ui { list.addMouseListener(listener); list.addListSelectionListener(selectionListener) }
@@ -3217,6 +3226,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     list.removeMouseListener(listener); list.removeListSelectionListener(selectionListener)
                     mapOf("runId" to runId, "attempt" to attempt, "sdkIndex" to index,
                         "aimedRow" to aimed?.first, "pressedRows" to pressed.toList(), "releasedRows" to released.toList(),
+                        "aimedScreen" to aimed?.second?.let { listOf(it.x, it.y) }, "mouseEvents" to mouseEvents.toList(),
                         "selectionEvents" to selections.toList(), "selectedRows" to list.selectedIndices.toList(),
                         "currentRow" to row(), "dialogActive" to dialog.isActive, "loading" to settingsLoading(dialog),
                         "visibleRect" to list.visibleRect.let { listOf(it.x, it.y, it.width, it.height) },
@@ -3239,11 +3249,19 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 click(button)
             }
         }
+        fun assertProtectedSelection(dialog: Dialog, list: JList<*>, index: Int, label: String) {
+            val remove = removeControl(dialog)
+            val prefix = "${sdks[index].name} — "
+            // Assert the actual selected SDK as well as the guard. Use selected
+            // must not change the row that was already physically selected.
+            fun selectedAndProtected() = list.selectedValuesList.singleOrNull()?.toString()?.startsWith(prefix) == true && !remove.isEnabled
+            await("reference-protected SDK $label", 15) { ui { selectedAndProtected() } }
+            guards[label] = ui { selectedAndProtected() }
+            check(guards.getValue(label))
+        }
         fun protected(dialog: Dialog, list: JList<*>, index: Int, label: String) {
             select(list, index)
-            val remove = removeControl(dialog)
-            await("reference-protected SDK $label", 15) { ui { !remove.isEnabled } }
-            guards[label] = ui { !remove.isEnabled }
+            assertProtectedSelection(dialog, list, index, label)
         }
         fun removeSecondary(dialog: Dialog, list: JList<*>) {
             select(list, 1)
@@ -3290,7 +3308,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             settings(false, "cancel-switch") { dialog, list ->
                 protected(dialog, list, 0, "activePrimary")
                 use(dialog, list, 1)
-                protected(dialog, list, 1, "draftSecondary")
+                // The preceding use() has already physically selected this row.
+                // Verify its selection survived the button action, not a second click.
+                assertProtectedSelection(dialog, list, 1, "draftSecondary")
                 protected(dialog, list, 0, "stillReferencedPrimary")
             }
             guards["switchCancelled"] = ProbeSettings.coreDraft(project).selection == launchers[0]
@@ -3609,7 +3629,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             await("original local storage", 20) { edt { runLocalRaw(original()).isNotBlank() } }
             val old = edt { runStoredState(original()) }
             val oldRaw = edt { runLocalRaw(original()) }
-            val privateXml = edt { org.jdom.output.XMLOutputter().outputString(runXml(original())) }
+            val privateXml = edt { com.intellij.openapi.util.JDOMUtil.writeElement(runXml(original())) }
             val originalManaged = edt { original().type.isManaged }
             var editorSwitch: Map<String, Any?> = emptyMap()
             withR28RunShell(name) { dialog ->
@@ -3682,7 +3702,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val copied = copy.configuration as GoExecutionConfiguration
             val copiedState = edt { runStoredState(copied) }
             val copiedRaw = edt { runLocalRaw(copied) }
-            val copyXml = edt { org.jdom.output.XMLOutputter().outputString(runXml(copied)) }
+            val copyXml = edt { com.intellij.openapi.util.JDOMUtil.writeElement(runXml(copied)) }
             writeJson(traces.resolve("$activeCase-copy-diagnostic.json"), mapOf("runId" to runId,
                 "differentId" to (copiedState["id"] != old["id"]), "differentRevision" to (copiedState["revision"] != old["revision"]),
                 "sharing" to (copiedState["share"] == true), "bindingPresent" to copiedRaw.isNotBlank(),

@@ -1,3 +1,7 @@
+## R28-G fourteenth correction (CI_PENDING)
+
+U15: after physically selecting the secondary SDK and invoking Use selected, assert that the same SDK remains selected and Remove is disabled without another click. All nine other physical row selections must still prove the exact press and release row; the report must reject missing, extra and incorrect traces. Inspect per-event coordinates, list origin and viewport offsets on any discrepancy. Verify all existing switch, cancellation, reference protection, real SDK resolution and removal proofs. The six profiles of 8f2fe4c had one U15 failure on Light/200%; do not carry forward previous revision PASS as same-revision acceptance. Verify compiler output: only the four documented production warnings should remain, and the companion XML checks must continue to validate serialization and local-binding canaries.
+
 ## R28-G thirteenth correction (CI_PENDING)
 
 The companion publishes JSON with an atomic same-directory move. The runner must survive a missing progress snapshot without changing the last checkpoint or the 90s/240s idle deadlines, continue observing completed cases, and reject malformed or unreadable records. Run all 52 IDE scenarios again; U10 was not reached in d7451c1, so require its existing preview-click evidence. Complete all six profiles on the same revision only after the default lane passes. No changes to product behavior or dependency cache.
