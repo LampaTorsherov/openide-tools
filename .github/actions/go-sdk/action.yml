@@ -1,5 +1,5 @@
 name: Acquire cached exact Go SDK
-description: Reuse setup-go's installed toolchain and completion marker across jobs
+description: Reuse exact Linux toolchains; let setup-go manage Windows tool-cache aliases
 inputs:
   version:
     description: Exact Go patch version
@@ -9,6 +9,9 @@ runs:
   steps:
     - uses: actions/cache/restore@v5
       id: sdk
+      # Windows hosted runners may use C:/D: tool-cache aliases and junctions.
+      # Restoring this tree conflicts with setup-go v6 installation/link creation.
+      if: runner.os == 'Linux'
       with:
         path: ${{ runner.tool_cache }}/go/${{ inputs.version }}
         key: go-toolchain-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}
@@ -22,7 +25,7 @@ runs:
         GOTOOLCHAIN: local
       run: test "$(go env GOVERSION)" = "go$EXPECTED_GO_VERSION"
     - uses: actions/cache/save@v5
-      if: steps.sdk.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && (github.ref_name == 'dev' || github.ref_name == github.event.repository.default_branch)
+      if: runner.os == 'Linux' && steps.sdk.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && (github.ref_name == 'dev' || github.ref_name == github.event.repository.default_branch)
       with:
         path: ${{ runner.tool_cache }}/go/${{ inputs.version }}
         key: ${{ steps.sdk.outputs.cache-primary-key }}

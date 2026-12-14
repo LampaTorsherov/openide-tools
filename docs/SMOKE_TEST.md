@@ -1,3 +1,7 @@
+## Windows Go tool-cache isolation (CI_PENDING)
+
+On Windows, verify both custom Go SDK cache steps are skipped, setup-go v6 succeeds with the exact requested version, and independent Go host checks actually execute. On Linux, retain exact SDK cache hits and version checks. Do not restore or delete Windows runner-managed tool-cache paths. The old custom Windows cache entry is unused and can expire normally.
+
 ## R28-G eleventh correction (CI_PENDING)
 
 U15 must reveal the exact SDK row in all ancestor viewports before the single physical click; observe no programmatic row selection and verify actual press/release, selected row, switch and removal contracts. Regress nested clipped rows (first and later rows) with the geometry self-check. Warm the dependency caches with the default lane, then complete the six-profile matrix on the same revision.

@@ -1,5 +1,9 @@
 # Status
 
+## R28-G — Windows Go tool-cache isolation (CI_PENDING)
+
+At `7a56e001ee8db176ab8f1be7d84670f16058053d`, Build and Linux host checks passed; Windows host failed in setup-go v6 after restoring the custom Windows Go SDK cache, with EEXIST creating C:/D: hostedtoolcache links (including a D:-to-D: link). Windows host checks did not execute. Linux exact Go SDK and OpenIDE archive caches were real hits; the latter was SHA-256 verified. Limit custom Go tool-cache restore and save to Linux, keep exact setup-go and version checks mandatory on all hosts. Windows uses setup-go's native tool-cache only; stale custom Windows entries are ignored. No product or acceptance changes. Native/Integration status is not available in the supplied Build log archive. Windows runtime verification pending.
+
 ## R28-G — eleventh stabilization correction (CI_PENDING)
 
 At `7b65d8fea630f671bf7496b03e31254ac685bd81`, Build and Native 7/7 passed, Dark/100% and Dark/150% passed 52/52, Dark/200% passed 51/52. I17 passed all three with both lenses observed. U15 timed out before its first click: SDK page outer scroll position 367, list bounds y=-85 and visible height 25 of 216; dialog active, no loading overlay, no press/release or selection event. Inner ensureIndexIsVisible did not reveal the row through the outer page. Use the existing nested viewport reveal helper with an exact row rectangle; preserve hit checks, single physical input and evidence, add nested Swing regression fixture. No production changes. Includes dependency cache follow-up. Baseline reconstructed from ae5a49a and G.5–G.10; exact SDK acceptance and cache hits pending.

@@ -102,6 +102,20 @@ class BuildTests(unittest.TestCase):
                 check_plugin(folder, 'demo')
 
 
+class GoToolCachePolicyTests(unittest.TestCase):
+    def test_only_linux_manages_external_go_tool_cache(self):
+        action = (ROOT / '.github/actions/go-sdk/action.yml').read_text()
+        restore = action.split('- uses: actions/cache/restore@v5', 1)[1].split('- uses:', 1)[0]
+        setup = action.split('- uses: actions/setup-go@v6', 1)[1].split('- uses:', 1)[0]
+        save = action.split('- uses: actions/cache/save@v5', 1)[1]
+        self.assertIn("if: runner.os == 'Linux'\n", restore)
+        self.assertIn("if: runner.os == 'Linux' && steps.sdk.outputs.cache-hit != 'true'", save)
+        self.assertNotIn('if:', setup)
+        self.assertIn('go-version: ${{ inputs.version }}', setup)
+        self.assertIn('GOTOOLCHAIN: local', setup)
+        self.assertIn('test "$(go env GOVERSION)" = "go$EXPECTED_GO_VERSION"', setup)
+
+
 class AcquisitionTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory(prefix='openide acquisition ')
