@@ -116,7 +116,12 @@ class GoNativeAuditTest : BasePlatformTestCase() {
             assertEquals(originalTypes, initial.associateWith { com.intellij.openapi.module.ModuleType.get(it).id })
             assertSame(sdk, roots.projectSdk)
         } finally {
-            added?.takeIf { it in manager.modules }?.let { module -> com.intellij.openapi.application.WriteAction.run<RuntimeException> { manager.disposeModule(module) } }
+            added?.takeIf { it in manager.modules }?.let { module -> com.intellij.openapi.application.WriteAction.run<RuntimeException> {
+                val model = manager.getModifiableModel()
+                var committed = false
+                try { model.disposeModule(module); model.commit(); committed = true }
+                finally { if (!committed) model.dispose() }
+            } }
             dir.toFile().deleteRecursively()
         }
         assertEquals(initial, manager.modules.toSet())

@@ -144,11 +144,31 @@ internal class GoSettingsHost(private val initial: () -> Dimension) : JPanel(Bor
 /** Natural-height controls; let the enclosing IDE settings dialog own scrolling. */
 internal class GoForm : JPanel(), Scrollable, GoWidthAware {
     private val viewportBinding = GoViewportWidthBinding(this)
+    private val focusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+    private val focusReveal = java.beans.PropertyChangeListener { event ->
+        val owner = event.newValue as? JComponent ?: return@PropertyChangeListener
+        if (!SwingUtilities.isDescendingFrom(owner, this)) return@PropertyChangeListener
+        // Only the nearest GoForm owns this focus transition. Do not retain
+        // a focus owner or move focus; reveal it after the platform layout.
+        if (generateSequence(owner.parent) { it.parent }.filterIsInstance<GoForm>().firstOrNull() !== this) return@PropertyChangeListener
+        SwingUtilities.invokeLater {
+            if (!isShowing || !owner.isShowing || focusManager.focusOwner !== owner || !SwingUtilities.isDescendingFrom(owner, this)) return@invokeLater
+            val target = generateSequence(owner as Component) { it.parent }.takeWhile { it !== this }
+                .filterIsInstance<JComboBox<*>>().firstOrNull() ?: owner
+            target.scrollRectToVisible(Rectangle(0, 0, target.width, target.height))
+            for (viewport in generateSequence(target.parent) { it.parent }.filterIsInstance<JViewport>()) {
+                val view = viewport.view as? JComponent ?: continue
+                view.scrollRectToVisible(SwingUtilities.convertRectangle(target, Rectangle(0, 0, target.width, target.height), view))
+            }
+        }
+    }
     override fun addNotify() {
         super.addNotify()
         viewportBinding.attach()
+        focusManager.addPropertyChangeListener("focusOwner", focusReveal)
     }
     override fun removeNotify() {
+        focusManager.removePropertyChangeListener("focusOwner", focusReveal)
         viewportBinding.detach()
         super.removeNotify()
     }

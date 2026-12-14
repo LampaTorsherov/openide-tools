@@ -309,9 +309,22 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
                 }, "Verify saved Go workspace", true, project)
                 if (!completed || !verified) { report("Workspace changed after preview; refresh and retry. No changes were published."); return }
                 try {
+                    // Publish through the native text document, not a binary VFS
+                    // replacement (which can reload the editor and invalidate Undo).
+                    // The Go command and preview still operate on the exact bytes.
+                    fun text(bytes: ByteArray): String = com.intellij.openapi.util.text.StringUtil.convertLineSeparators(
+                        file.charset.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString())
+                    val originalText = text(before)
+                    val changedText = text(after)
+                    val document = requireNotNull(documents.getDocument(file)) { "Workspace text document unavailable" }
                     WriteCommandAction.runWriteCommandAction(project, "Edit Go Workspace", null, Runnable {
                         check(TrustedProjects.isProjectTrusted(project) && file.isValid && file.isWritable && !unsaved() && file.modificationStamp == stamp)
-                        file.setBinaryContent(after)
+                        check(document.isWritable && document.text == originalText)
+                        document.setText(changedText)
+                        // Save with the file's native encoding and line separator.
+                        // A save must not turn this into an external document reload.
+                        documents.saveDocument(document)
+                        check(!documents.isDocumentUnsaved(document))
                     })
                     // Native VFS event plus explicit user refresh through the existing owner.
                     project.getService(GoLibrarySynchronizer::class.java).request(explicit = true)

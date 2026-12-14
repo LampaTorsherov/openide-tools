@@ -1,5 +1,14 @@
 # Status
 
+## R28-G — first stabilization correction (CI_PENDING)
+
+CI revision `08cffed02d19d94c1ff3de415a1533e208afe557`: Build/host jobs succeeded (7/7); Native 6/7; Integration 25/27 and UI 18/25 (43/52 overall), no IDE infrastructure errors or NOT_RUN. The original 19 FA scenarios all passed; 24/33 new IDE cases passed. The mixed-project native failure occurs while disposing its added module in fixture cleanup (`FacetManagerFactoryImpl: Module is disposed`). I12 and U10 logged UndoManagerImpl assertions after direct action dispatch. U16 showed the native indexing placeholder, U17/U18 selected the wrong popup rows, U22 acquired focus outside the visible viewport. I25 did not find the hammer and U23 did not observe the notification dialog; their exact causes remain unconfirmed. U19's combined assertion did not distinguish ID, share intent or storage.
+
+- Dispatch Undo/Redo through the real active keymap after observing availability for the selected FileEditor. Publish saved workspace edits via the text Document inside the existing guarded write command and save through native FileDocumentManager, preserving native encoding/line separator rather than forcing raw staged bytes over the editor. Keep exact-byte conflict checks before publication and U10 Undo/Redo assertions.
+- Wait for a smart project before new RunManager/notification operations, use a real frame DataContext for the notification handler, select and activate the intended native Modify options row, and require the actual focus owner to become reachable without test-side per-Tab scrolling. GoForm reveals its actual focused child and unregisters its focus listener when detached. Use a modifiable native module model for the mixed fixture removal. Temporarily enable the main toolbar if hidden, restore it in cleanup; do not inject a hammer. Add targeted diagnostics for missing toolbar, notification invocation errors and copied binding invariants. U19 diagnosis remains pending; no speculative local-binding change.
+- No scenarios or assertions removed, no global timeout increased, no new error suppression. Target Build/Native/Integration/UI remain CI_PENDING; all 55 independent Python acceptance contracts and 11 CI infrastructure contracts pass locally. Workspace text saving and focus changes require target IDE proof, as do the toolbar, notification and Copy paths.
+
+
 ## R28-F2 — targeted closure of uncovered requirements (CI_PENDING)
 
 Candidate A–F2 over `55b3784708170838fdc50158bf30f06e3768fe64`. 27 Integration + 25 UI = 52 IDE scenarios, seven Native methods, 312 IDE outcomes across the six Linux profiles. Fixture identity `single-module-editor-project-sdk-run-focus-v8`. No previous CI PASS transferred.

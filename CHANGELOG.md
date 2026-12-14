@@ -1,3 +1,7 @@
+## Go Tools — R28-G stabilization 1 (CI_PENDING)
+
+- First expanded lane: 43/52 IDE cases, 6/7 Native, build green. Use native keyboard Undo/Redo and document-based workspace publication, reveal focused form fields, remove mixed fixture module using the native modifiable model, improve RunManager popup selection/index readiness and notification action context, enable/restore native toolbar preference in the fixture, and diagnose individual Copy/local-binding assertions. All scenarios remain enabled. Target confirmation pending.
+
 ## Go Tools — R28 acceptance expansion F2 (CI_PENDING)
 
 - Add I25–I27 for actual native toolbar Build, failed compilation preserving the old executable, and external-editor-only workspace membership/session transition. Add U23–U25 for actual resolution notification actions/recovery, native icon evidence, and unsupported Test/Debug capability boundaries. Add a mixed-project native model guard and optional Java descriptor assertion. All 92 original requirements now have direct links, but 91 remain partial; visual approval and target acceptance remain open. No production changes.

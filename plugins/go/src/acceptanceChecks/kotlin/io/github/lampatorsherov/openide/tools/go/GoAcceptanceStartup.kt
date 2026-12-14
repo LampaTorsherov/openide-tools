@@ -576,6 +576,35 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
      * Each action is dispatched once, never retried until the expected text appears. */
     private fun editorAction(id: String, file: VirtualFile, editor: Editor) {
         await("editor focus before $id", 10) { edt { editor.contentComponent.isFocusOwner } }
+        if (id == IdeActions.ACTION_UNDO || id == IdeActions.ACTION_REDO) {
+            await("native $id available for the selected FileEditor", 10) { edt {
+                val selected = FileEditorManager.getInstance(project).selectedEditor as? com.intellij.openapi.fileEditor.TextEditor
+                val undo = com.intellij.openapi.command.undo.UndoManager.getInstance(project)
+                selected?.editor === editor && editor.contentComponent.isFocusOwner &&
+                    (if (id == IdeActions.ACTION_UNDO) undo.isUndoAvailable(selected) else undo.isRedoAvailable(selected))
+            } }
+            val shortcut = edt {
+                check(!editor.isDisposed && file.isValid && FileDocumentManager.getInstance().getFile(editor.document) == file)
+                com.intellij.openapi.keymap.KeymapManager.getInstance().activeKeymap.getShortcuts(id)
+                    .filterIsInstance<com.intellij.openapi.actionSystem.KeyboardShortcut>()
+                    .firstOrNull { it.secondKeyStroke == null && it.firstKeyStroke.keyCode != 0 && !it.firstKeyStroke.isOnKeyRelease }
+                    ?: error("No single-stroke keyboard shortcut for $id")
+            }
+            val stroke = shortcut.firstKeyStroke
+            val mask = goNavigationModifiers(stroke.modifiers)
+            val keys = listOf(InputEvent.CTRL_DOWN_MASK to java.awt.event.KeyEvent.VK_CONTROL,
+                InputEvent.META_DOWN_MASK to java.awt.event.KeyEvent.VK_META,
+                InputEvent.SHIFT_DOWN_MASK to java.awt.event.KeyEvent.VK_SHIFT,
+                InputEvent.ALT_DOWN_MASK to java.awt.event.KeyEvent.VK_ALT,
+                InputEvent.ALT_GRAPH_DOWN_MASK to java.awt.event.KeyEvent.VK_ALT_GRAPH)
+                .filter { mask and it.first != 0 }.map { it.second }
+            try {
+                keys.forEach(robot::keyPress)
+                try { robot.keyPress(stroke.keyCode) } finally { robot.keyRelease(stroke.keyCode) }
+            } finally { keys.asReversed().forEach(robot::keyRelease) }
+            robot.waitForIdle()
+            return
+        }
         edt {
             check(!editor.isDisposed && file.isValid && editor.contentComponent.isFocusOwner)
             val context = DataManager.getInstance().getDataContext(editor.contentComponent)
@@ -1239,6 +1268,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val executed = java.util.concurrent.ConcurrentLinkedQueue<GoExecutionConfiguration>()
         val handlers = java.util.concurrent.ConcurrentLinkedQueue<ProcessHandler>()
         val connection = project.messageBus.connect()
+        val settings = com.intellij.ide.ui.UISettings.getInstance()
+        val toolbarWasVisible = edt { settings.showMainToolbar }
         try {
             connection.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
                 override fun processStarted(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
@@ -1256,10 +1287,20 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             fun buildButtons() = find<com.intellij.openapi.actionSystem.impl.ActionButton>(mainWindow()) { button ->
                 button.isShowing && actionManager.getId(button.action) in setOf("OpenIDETools.GoBuild", "CompileDirty", "CompileProject", "Compile")
             }
-            await("single visible enabled native Go hammer", 30) { ui {
-                val buttons = buildButtons()
-                buttons.size == 1 && buttons.single().action === action && buttons.single().isEnabled
-            } }
+            try {
+                edt { if (!toolbarWasVisible) { settings.showMainToolbar = true; settings.fireUISettingsChanged() } }
+                await("single visible enabled native Go hammer", 30) { ui {
+                    val buttons = buildButtons()
+                    buttons.size == 1 && buttons.single().action === action && buttons.single().isEnabled
+                } }
+            } catch (failure: Throwable) {
+                val state = ui { mapOf("dedicated" to isDedicatedGoProject(project), "toolbarWasVisible" to toolbarWasVisible,
+                    "toolbarContext" to action.toolbarContext, "menuContext" to action.menuContext,
+                    "buttons" to find<com.intellij.openapi.actionSystem.impl.ActionButton>(mainWindow()) { true }.map {
+                        mapOf("id" to actionManager.getId(it.action), "enabled" to it.isEnabled) }) }
+                writeJson(traces.resolve("$activeCase-toolbar-diagnostic.json"), state)
+                throw failure
+            }
             val ids = ui { buildButtons().map { actionManager.getId(it.action) } }
             screenshot("$activeCase-toolbar", null)
             clickComponent(ui { buildButtons().single() })
@@ -1284,6 +1325,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 handlers.filterNot { it.isProcessTerminated }.forEach { it.destroyProcess() }
                 manager.removeConfiguration(selected)
                 manager.selectedConfiguration = prior?.takeIf { it in manager.allSettings }
+                if (settings.showMainToolbar != toolbarWasVisible) {
+                    settings.showMainToolbar = toolbarWasVisible; settings.fireUISettingsChanged()
+                }
             }
             await("hammer process cleanup", 30) { handlers.all { it.isProcessTerminated } }
             Files.deleteIfExists(outputFile)
@@ -1465,15 +1509,22 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             for ((actionName, page) in listOf("Show details" to "Dependencies", "Go settings" to "SDKs")) {
                 val existing = visibleWindows()
                 val action = edt { warning.actions.single { it.templatePresentation.text == actionName } }
+                await("smart project before notification $actionName", 30) { edt { !com.intellij.openapi.project.DumbService.isDumb(project) } }
                 val task = postModal {
-                    val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
+                    val frame = requireNotNull(com.intellij.openapi.wm.WindowManager.getInstance().getFrame(project))
+                    val context = DataManager.getInstance().getDataContext(frame)
+                    check(context.getData(CommonDataKeys.PROJECT) === project) { "Notification action has no project context" }
+                    check(!warning.isExpired) { "Notification expired before $actionName" }
                     com.intellij.notification.Notification.fire(warning, action, context)
                 }
                 var dialog: Dialog? = null
-                await("native notification $actionName opens $page", 30) { ui {
-                    dialog = GoAcceptanceModalGuard.newDialogs(existing).singleOrNull { navigation(it, pages) != null }
-                    dialog?.let { navigation(it, pages)?.selectedValue == page } == true
-                } }
+                await("native notification $actionName opens $page", 30) {
+                    if (task.isDone) task.get()
+                    ui {
+                        dialog = GoAcceptanceModalGuard.newDialogs(existing).singleOrNull { navigation(it, pages) != null }
+                        dialog?.let { navigation(it, pages)?.selectedValue == page } == true
+                    }
+                }
                 val opened = requireNotNull(dialog)
                 activeDialog = opened
                 screenshot("$activeCase-${if (page == "SDKs") "settings" else "details"}", ui { Rectangle(opened.locationOnScreen, opened.size) })
@@ -2805,16 +2856,20 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         if (capturePopup) screenshot("$activeCase-modify-options", null)
         val item = ui { menuItem() }
         if (item != null) clickComponent(item) else {
-            val point = ui {
-                val (list, index) = requireNotNull(row())
+            val (list, index) = ui { requireNotNull(row()) }
+            ui {
+                check(list.isEnabled)
+                list.selectedIndex = index
                 list.ensureIndexIsVisible(index)
-                val bounds = requireNotNull(list.getCellBounds(index, index)).intersection(list.visibleRect)
-                check(bounds.width > 0 && bounds.height > 0 && list.isEnabled)
-                val p = list.locationOnScreen
-                java.awt.Point(p.x + bounds.x + bounds.width / 2, p.y + bounds.y + bounds.height / 2)
+                list.requestFocusInWindow()
             }
-            robot.mouseMove(point.x, point.y)
-            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+            await("native option row selected: $name", 10) { ui {
+                val focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner
+                list.isShowing && list.selectedIndex == index && optionRows(list, name) == listOf(index) &&
+                    (focus === list || focus != null && SwingUtilities.isDescendingFrom(focus, list))
+            } }
+            try { robot.keyPress(java.awt.event.KeyEvent.VK_ENTER) }
+            finally { robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER) }
             robot.waitForIdle()
         }
         await("native fragment $name visible=$expected", 15) { ui { visible() == expected } }
@@ -2834,6 +2889,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val existing = visibleWindows()
         var shell: Dialog? = null
         try {
+            await("smart project before RunManager $name", 45) { edt { !com.intellij.openapi.project.DumbService.isDumb(project) } }
             edt { manager.selectedConfiguration = manager.allSettings.single { it.name == name } }
             val action = edt { checkNotNull(ActionManager.getInstance().getAction("editRunConfigurations")) }
             val task = postModal {
@@ -3034,7 +3090,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val share = ui { find<JCheckBox>(dialog) { it.text == "Share portable run settings" }.single() }
                 check(!ui { share.isSelected })
                 click(share)
+                check(ui { share.isSelected }) { "Native sharing checkbox did not toggle" }
                 nativeApplyRun(dialog)
+                check(ui { share.isSelected }) { "Native Apply reset the sharing checkbox" }
                 screenshot("$activeCase-copy", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
             }
             val copy = edt { manager.allSettings.single { it.name !in baseline && it.name != name && it.configuration is GoExecutionConfiguration } }
@@ -3042,7 +3100,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val copiedState = edt { runStoredState(copied) }
             val copiedRaw = edt { runLocalRaw(copied) }
             val copyXml = edt { org.jdom.output.XMLOutputter().outputString(runXml(copied)) }
-            check(copiedState["id"] != old["id"] && copiedState["share"] == true && copiedRaw.isNotBlank() && copiedRaw != oldRaw)
+            writeJson(traces.resolve("$activeCase-copy-diagnostic.json"), mapOf("runId" to runId,
+                "differentId" to (copiedState["id"] != old["id"]), "differentRevision" to (copiedState["revision"] != old["revision"]),
+                "sharing" to (copiedState["share"] == true), "bindingPresent" to copiedRaw.isNotBlank(),
+                "differentBinding" to (copiedRaw != oldRaw), "bindingIssue" to edt { copied.hasLocalBindingIssue() }))
+            check(copiedState["id"] != old["id"]) { "Native Copy reused the original local ID" }
+            check(copiedState["share"] == true) { "Native Copy did not publish sharing intent" }
+            check(copiedRaw.isNotBlank()) { "Native Copy has no persisted local binding" }
+            check(copiedRaw != oldRaw) { "Native Copy reused the original raw binding" }
             check(edt { runStoredState(original()) == old && runLocalRaw(original()) == oldRaw })
             val restored = edt {
                 val fresh = manager.createConfiguration(copy.name, factory(GoExecutionKind.BUILD)).configuration as GoExecutionConfiguration
@@ -3120,13 +3185,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val current = ui {
                     val focus = requireNotNull(owner())
                     check(SwingUtilities.getWindowAncestor(focus) === dialog && focus.isShowing && focus.isEnabled) { "$label: focus escaped the active dialog" }
-                    val index = targetIndex(focus)
-                    if (index >= 0) {
-                        val component = targets[index]
-                        check(GoAcceptanceGeometry.hitTarget(dialog, component)) { "$label: focused control is not visible/reachable: ${descriptions[index]}" }
-                    }
                     focus
                 }
+                val reached = ui { targetIndex(current) }
+                if (reached >= 0) await("$label: focused control visible/reachable: ${descriptions[reached]}", 5) { ui {
+                    owner() === current && GoAcceptanceGeometry.hitTarget(dialog, targets[reached])
+                } }
                 if (current === anchor) {
                     val order = visited.distinct()
                     check(order.toSet() == targets.indices.toSet()) { "$label: skipped focus targets ${targets.indices.filter { it !in order }.map(descriptions::get)}" }
