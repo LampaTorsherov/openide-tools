@@ -901,6 +901,16 @@ class LauncherTests(unittest.TestCase):
             stream.writestr('sdk/product-info.json', '{}')
         self.assertEqual(dest / 'sdk', native_sdk.extract_windows(archive, dest))
 
+    def test_native_sdk_cache_requires_exact_digest(self):
+        import hashlib
+        archive = self.root / 'cached-native-sdk.zip'
+        sha = hashlib.sha256(b'archive').hexdigest()
+        self.assertFalse(native_sdk.matches_digest(archive, sha))
+        archive.write_bytes(b'archive')
+        self.assertTrue(native_sdk.matches_digest(archive, sha.upper()))
+        archive.write_bytes(b'corrupt')
+        self.assertFalse(native_sdk.matches_digest(archive, sha))
+
     def test_native_sdk_requires_https_and_checksum(self):
         for url, sha in (('http://example.invalid/sdk.zip', 'a'*64), ('https://example.invalid/sdk.zip', 'wrong')):
             with self.assertRaises(ValueError):

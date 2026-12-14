@@ -107,12 +107,13 @@ internal object GoAcceptanceGeometry {
             generateSequence(c.parent) { it.parent }.none { it is JComboBox<*> || it is JTable || it is JScrollBar }
     }.toList()
 
-    fun reveal(target: JComponent) {
-        // Propagate through all viewport ancestors, including nested Settings hosts.
-        target.scrollRectToVisible(Rectangle(0, 0, target.width, target.height))
+    fun reveal(target: JComponent, region: Rectangle = Rectangle(0, 0, target.width, target.height)) {
+        // Propagate the requested region through every viewport, not merely the
+        // inner list/table scroll pane. Recompute coordinates after each scroll.
+        target.scrollRectToVisible(Rectangle(region))
         for (viewport in generateSequence(target.parent) { it.parent }.filterIsInstance<JViewport>()) {
             val view = viewport.view as? JComponent ?: continue
-            val area = SwingUtilities.convertRectangle(target, Rectangle(0, 0, target.width, target.height), view)
+            val area = SwingUtilities.convertRectangle(target, region, view)
             view.scrollRectToVisible(area)
         }
     }

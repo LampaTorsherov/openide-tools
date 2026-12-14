@@ -3135,7 +3135,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 // Native Settings can still be laying out or covered after page selection.
                 // Resolve the row by identity, not a stale model index or list-center hit.
                 await("visible unobstructed SDK row", 10) {
-                    ui { row()?.let { list.ensureIndexIsVisible(it) } }
+                    ui {
+                        row()?.let { r ->
+                            list.ensureIndexIsVisible(r)
+                            list.getCellBounds(r, r)?.let { GoAcceptanceGeometry.reveal(list, it) }
+                        }
+                    }
                     robot.waitForIdle()
                     val candidate = ui { target() } ?: return@await false
                     robot.mouseMove(candidate.second.x, candidate.second.y)
@@ -3160,7 +3165,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     mapOf("runId" to runId, "attempt" to attempt, "sdkIndex" to index,
                         "aimedRow" to aimed?.first, "pressedRows" to pressed.toList(), "releasedRows" to released.toList(),
                         "selectionEvents" to selections.toList(), "selectedRows" to list.selectedIndices.toList(),
-                        "currentRow" to row(), "dialogActive" to dialog.isActive, "loading" to settingsLoading(dialog))
+                        "currentRow" to row(), "dialogActive" to dialog.isActive, "loading" to settingsLoading(dialog),
+                        "visibleRect" to list.visibleRect.let { listOf(it.x, it.y, it.width, it.height) },
+                        "cellBounds" to row()?.let { list.getCellBounds(it, it) }?.let { listOf(it.x, it.y, it.width, it.height) },
+                        "viewports" to generateSequence(list.parent) { it.parent }.filterIsInstance<JViewport>().map {
+                            listOf(it.viewPosition.x, it.viewPosition.y, it.extentSize.width, it.extentSize.height)
+                        }.toList())
                 }
                 writeJson(traces.resolve("$activeCase-row-$attempt-click.json"), evidence)
             }

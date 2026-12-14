@@ -1,0 +1,33 @@
+name: Acquire cached exact Linux OpenIDE SDK
+description: Restore verified archive bytes and extract a fresh SDK for each job
+inputs:
+  log:
+    description: Optional SDK acquisition diagnostic log
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/restore@v5
+      id: archive
+      with:
+        path: ${{ runner.temp }}/openide-downloads
+        key: openide-sdk-archive-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/fetch-sdk.sh', '.github/actions/openide-sdk/action.yml') }}
+    - shell: bash
+      env:
+        # Vendor SHA-256 observed in the successful a66b23c CI SDK acquisition.
+        OPENIDE_EXPECTED_SHA256: a0beb170d708a5e1ac0d534fd8fb4596bc2ce9c51ad6599b864ddeb60bafc2df
+        OPENIDE_DOWNLOAD_CACHE: ${{ runner.temp }}/openide-downloads
+        SDK_FETCH_LOG: ${{ inputs.log }}
+      run: |
+        set -euo pipefail
+        if [[ -n "$SDK_FETCH_LOG" ]]; then
+          bash tools/fetch-sdk.sh 2>&1 | tee "$SDK_FETCH_LOG"
+        else
+          bash tools/fetch-sdk.sh
+        fi
+    - uses: actions/cache/save@v5
+      if: steps.archive.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && (github.ref_name == 'dev' || github.ref_name == github.event.repository.default_branch)
+      with:
+        path: ${{ runner.temp }}/openide-downloads
+        key: ${{ steps.archive.outputs.cache-primary-key }}

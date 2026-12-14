@@ -7,5 +7,11 @@ if [[ ! -s "$source_list" ]]; then
     exit 1
 fi
 apt_options=(-o Acquire::Retries=3 -o "Dir::Etc::sourcelist=$source_list" -o Dir::Etc::sourceparts=-)
+# Cache only package archives. Always refresh signed package metadata and
+# let APT select and verify the current versions and dependencies.
+if [[ -n "${APT_ARCHIVE_CACHE:-}" ]]; then
+    mkdir -p "$APT_ARCHIVE_CACHE"
+    apt_options+=(-o "Dir::Cache::archives=$APT_ARCHIVE_CACHE" -o APT::Keep-Downloaded-Packages=true)
+fi
 sudo apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update -qq
 sudo apt-get "${apt_options[@]}" install -y --no-install-recommends xvfb xauth openbox imagemagick fonts-dejavu-core

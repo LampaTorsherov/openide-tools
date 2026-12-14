@@ -1,0 +1,17 @@
+name: Acquire cached pinned gopls fixture
+description: Validate exact gopls and Go build metadata before use
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/restore@v5
+      id: gopls
+      with:
+        path: ${{ runner.temp }}/go-acceptance-bin
+        key: gopls-fixture-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ci/install_gopls.py') }}
+    - shell: bash
+      run: python tools/ci/install_gopls.py
+    - uses: actions/cache/save@v5
+      if: steps.gopls.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && (github.ref_name == 'dev' || github.ref_name == github.event.repository.default_branch)
+      with:
+        path: ${{ runner.temp }}/go-acceptance-bin
+        key: ${{ steps.gopls.outputs.cache-primary-key }}

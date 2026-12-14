@@ -121,13 +121,15 @@ assert '--fail' in args and '--show-error' in args and '--location' in args
 assert option('--proto-redir') == '=https' and args[-1].startswith('https://download.openide.ru/')
 assert option('--connect-timeout') == '20' and option('--retry') == '3'
 assert option('--max-time') == option('--retry-max-time') == ('60' if sidecar else '600')
+if os.getenv('NO_NETWORK') == 'yes':
+    sys.exit(99)
 if os.getenv('SIMULATE_TIMEOUT') == 'yes' and not sidecar:
     sys.exit(28)
 shutil.copyfile(Path(os.environ['RUNNER_TEMP']) / ('hash' if sidecar else 'archive'), option('--output'))
 """)
         curl.chmod(0o755)
 
-    def acquire(self, *, code='IC', build='263.7307.200.5', digest=None, timeout=False):
+    def acquire(self, *, code='IC', build='263.7307.200.5', digest=None, timeout=False, cache=False, no_network=False, pinned=None):
         data = json.dumps({'productCode': code, 'buildNumber': build}).encode()
         archive = self.work / 'archive'
         with tarfile.open(archive, 'w:gz') as tar:
@@ -139,6 +141,9 @@ shutil.copyfile(Path(os.environ['RUNNER_TEMP']) / ('hash' if sidecar else 'archi
         return subprocess.run(['bash', str(ROOT / 'tools/fetch-sdk.sh')], cwd=self.work, text=True, capture_output=True,
                               env={**os.environ, 'RUNNER_TEMP': str(self.work), 'GITHUB_ENV': str(self.environment),
                                    'SIMULATE_TIMEOUT': 'yes' if timeout else 'no',
+                                   'NO_NETWORK': 'yes' if no_network else 'no',
+                                   'OPENIDE_DOWNLOAD_CACHE': str(self.work / 'cache') if cache else '',
+                                   'OPENIDE_EXPECTED_SHA256': pinned or '',
                                    'PATH': str(self.work) + os.pathsep + os.environ['PATH']}, timeout=15)
 
     def test_verified_sdk(self):
@@ -157,4 +162,45 @@ shutil.copyfile(Path(os.environ['RUNNER_TEMP']) / ('hash' if sidecar else 'archi
 
     def test_timeout_preserves_failure(self):
         self.assertEqual(self.acquire(timeout=True).returncode, 28)
+        self.assertFalse(self.environment.exists())
+
+    def test_cache_hit_needs_no_vendor_and_extracts_fresh_sdk(self):
+        first = self.acquire(cache=True)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        home1 = self.environment.read_text().strip().split('=', 1)[1]
+        self.environment.unlink()
+        second = self.acquire(cache=True, no_network=True)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertIn('cache hit', second.stdout)
+        home2 = self.environment.read_text().strip().split('=', 1)[1]
+        self.assertNotEqual(home1, home2)
+        self.assertTrue((Path(home2) / 'product-info.json').is_file())
+
+    def test_corrupt_archive_falls_back_to_vendor(self):
+        self.assertEqual(self.acquire(cache=True).returncode, 0)
+        cached = self.work / 'cache' / 'openIDE-263.7307.200.5.tar.gz'
+        cached.write_bytes(b'corrupt')
+        self.environment.unlink()
+        result = self.acquire(cache=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('cache miss or invalid', result.stdout)
+        self.assertEqual(self.acquire(cache=True, no_network=True).returncode, 0)
+
+    def test_wrong_pinned_digest_never_publishes_cache(self):
+        result = self.acquire(cache=True, pinned='0' * 64)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.environment.exists())
+        self.assertFalse((self.work / 'cache').exists())
+
+    def test_wrong_product_never_publishes_cache(self):
+        result = self.acquire(cache=True, code='IU')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.environment.exists())
+        self.assertFalse((self.work / 'cache').exists())
+
+    def test_cache_hit_with_wrong_pin_fails_closed_when_vendor_unavailable(self):
+        self.assertEqual(self.acquire(cache=True).returncode, 0)
+        self.environment.unlink()
+        result = self.acquire(cache=True, pinned='0' * 64, no_network=True)
+        self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.environment.exists())

@@ -70,10 +70,39 @@ object GoAcceptanceGeometryChecks {
                 check(GoAcceptanceGeometry.inspect(empty).violations.any { "Empty" in it && "no usable area" in it })
             } finally { window.dispose() }
         }
+        checkNestedRowReveal()
         checkVisualQuality()
         checkViewportWidthBinding()
         checkModalRecovery()
         println("Go acceptance geometry self-check PASS")
+    }
+
+    /** An SDK row can be in its own viewport but hidden by the page viewport. */
+    private fun checkNestedRowReveal() {
+        SwingUtilities.invokeAndWait {
+            val window = JFrame("Nested SDK row fixture")
+            try {
+                val list = JList(Array(12) { "SDK $it" }).apply { fixedCellHeight = 24 }
+                val inner = JScrollPane(list).apply { setBounds(10, 40, 220, 100) }
+                val body = JPanel(null).apply { preferredSize = Dimension(250, 650); add(inner) }
+                val outer = JScrollPane(body)
+                window.contentPane = outer; window.setSize(300, 240); window.isVisible = true; window.validate()
+                for (row in listOf(0, 9)) {
+                    outer.viewport.viewPosition = java.awt.Point(0, 350)
+                    list.ensureIndexIsVisible(row)
+                    val cell = requireNotNull(list.getCellBounds(row, row))
+                    check(cell.intersection(list.visibleRect).isEmpty) { "Nested clipping fixture is not hidden" }
+                    GoAcceptanceGeometry.reveal(list, cell)
+                    val visible = cell.intersection(list.visibleRect)
+                    check(!visible.isEmpty) { "Nested row remained hidden" }
+                    val point = java.awt.Point(visible.x + visible.width / 2, visible.y + visible.height / 2)
+                    check(list.locationToIndex(point) == row && GoAcceptanceGeometry.hitTarget(window, list, point)) {
+                        "Revealed nested row is not a usable hit target"
+                    }
+                    check(list.isSelectionEmpty) { "Reveal must not select a row" }
+                }
+            } finally { window.dispose() }
+        }
     }
 
     /** Positive and independent negative controls for contrast, alignment and row density. */

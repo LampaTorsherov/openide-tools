@@ -1,3 +1,11 @@
+## Go Tools — R28-G stabilization 11 (CI_PENDING)
+
+- At 7b65d8f, I17 passed in all three dark profiles; U15 at 200% failed before the click because the outer SDK page viewport hid the list. Reveal the exact row through every viewport, retain single physical click and selection checks, record viewport evidence. Includes the independent CI dependency cache patch.
+
+## Go Tools — R28-G CI dependency caches (CI_PENDING)
+
+- Share verified OpenIDE download archives across Linux Build/Native/Integration and cache explicit Windows archive separately; keep fresh extraction. Cache exact Go SDKs, validated gopls executable and desktop .deb files. Explicit Gradle write policy for dev/default branch; retain existing checks and clean acceptance state. Save fixture caches before test execution, not on successful acceptance only. No production changes.
+
 ## Go Tools — R28-G stabilization 10 (CI_PENDING)
 
 - At a66b23c, correct Ctrl-hover input was followed by a 44px target displacement during asynchronous Code Vision publication. Wait for both real visible usage lenses before a single gesture, preserve all hover/dismissal assertions and require the layout evidence. Dark/200% SDK acquisition timed out before IDE launch. No production changes.

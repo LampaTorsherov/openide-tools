@@ -36,16 +36,6 @@ def main():
         if (primary == secondary or go_output('env', 'GOVERSION') != 'go1.27.5'
                 or go_output('env', 'GOVERSION', executable=str(executable)) != 'go1.26.0'):
             raise ValueError('Expected two distinct installed fixture SDKs')
-        bin_dir = Path(os.environ['RUNNER_TEMP']) / 'go-acceptance-bin'
-        bin_dir.mkdir()
-        with (args.report / 'gopls-install.log').open('w', encoding='utf-8') as log:
-            subprocess.run(['go', 'install', 'golang.org/x/tools/gopls@v0.25.0'],
-                           env={**os.environ, 'GOTOOLCHAIN': 'local', 'GOBIN': str(bin_dir)},
-                           timeout=420, check=True, stdout=log, stderr=subprocess.STDOUT)
-        gopls = bin_dir / ('gopls.exe' if os.name == 'nt' else 'gopls')
-        (args.report / 'go-version.txt').write_text(go_output('version') + '\n', encoding='utf-8')
-        (args.report / 'gopls-version.txt').write_text(subprocess.check_output([str(gopls), 'version'], text=True, timeout=30), encoding='utf-8')
-        append_env('GITHUB_PATH', str(bin_dir))
     else:
         sdk = json.loads((args.report / 'native-sdk.json').read_text(encoding='utf-8'))
         if sdk.get('platform') != platform.system() or sdk.get('arch') != platform.machine():

@@ -1,3 +1,11 @@
+## R28-G eleventh correction (CI_PENDING)
+
+U15 must reveal the exact SDK row in all ancestor viewports before the single physical click; observe no programmatic row selection and verify actual press/release, selected row, switch and removal contracts. Regress nested clipped rows (first and later rows) with the geometry self-check. Warm the dependency caches with the default lane, then complete the six-profile matrix on the same revision.
+
+## R28-G CI cache verification (CI_PENDING)
+
+After G.10 plus the cache follow-up, run the default lane once to populate caches, then dispatch other same-revision profiles. Confirm SDK acquisition reports `OpenIDE SDK archive cache hit (SHA-256 verified)` on a warm Linux runner with the pinned SHA-256, fresh extracted IDE and no vendor curl requests. Verify setup-go uses restored exact SDKs, gopls logs `gopls fixture cache hit` and retains version reports, and APT retains normal signed package resolution. Build, Native and Integration/UI must still actually run. Cache misses/evictions may download again; a cold parallel run is not evidence that caching failed. Check `gh cache list --ref refs/heads/dev --limit 100` and logs. Experimental Windows desktop cache is verified only by an actual Windows desktop run.
+
 ## R28-G tenth correction (CI_PENDING)
 
 I17 must wait for actual visible `1 usage` / `0 usages` Code Vision entries in `r28_hover.go` before its sole modifier-held move, then require unchanged hit target and both installed hyperlink and definition, followed by dismissal. The independent evidence includes `usageLensesBeforeHover`. The separate decoration readiness budget matches I15; the hover budget stays 30s. Re-run Dark/150% and the infrastructure-blocked Dark/200% plus the default profile, then complete the six-profile matrix on this revision. SDK download failures are NOT_RUN, never scenario PASS or product FAIL.

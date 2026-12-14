@@ -29,10 +29,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '9.7.0'
-      - uses: actions/setup-go@v6
+          cache-read-only: ${{ github.event_name == 'pull_request' || (github.ref_name != 'dev' && github.ref_name != github.event.repository.default_branch) }}
+      - uses: ./.github/actions/go-sdk
         with:
-          go-version: ${{ env.GO_HOST_VERSION }}
-          cache: false
+          version: ${{ env.GO_HOST_VERSION }}
       - name: Run independent Go host checks
         shell: bash
         run: |
@@ -69,13 +69,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '9.7.0'
+          cache-read-only: ${{ github.event_name == 'pull_request' || (github.ref_name != 'dev' && github.ref_name != github.event.repository.default_branch) }}
       - name: Test build checks and SDK acquisition
         run: python3 -B -m unittest discover -s tools/ci -v
       - name: Acquire exact OpenIDE SDK
         id: sdk
         timeout-minutes: 15
-        shell: bash
-        run: bash tools/fetch-sdk.sh
+        uses: ./.github/actions/openide-sdk
       - name: Build and check both plugins
         id: compile
         shell: bash

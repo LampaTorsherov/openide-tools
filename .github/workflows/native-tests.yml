@@ -6,6 +6,7 @@ on:
       - 'plugins/go/**'
       - 'tools/acceptance/**'
       - 'tools/fetch-sdk.sh'
+      - '.github/actions/**'
       - '**.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/native-tests.yml'
@@ -24,11 +25,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '9.7.0'
+          cache-read-only: ${{ github.event_name == 'pull_request' || (github.ref_name != 'dev' && github.ref_name != github.event.repository.default_branch) }}
       - name: Validate acceptance runner and report contracts
         run: python3 -B -m unittest discover -s tools/acceptance -p 'test_*.py' -v
       - name: Acquire exact OpenIDE SDK
         timeout-minutes: 15
-        run: bash tools/fetch-sdk.sh
+        uses: ./.github/actions/openide-sdk
       - name: Native platform tests (exact SDK; no fallback to another IDE)
         id: native
         timeout-minutes: 18

@@ -27,9 +27,20 @@ class HttpsRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def download(url, sha256, target):
+def validate_source(url, sha256):
     if urllib.parse.urlsplit(url).scheme != 'https' or not re.fullmatch(r'[0-9a-fA-F]{64}', sha256):
         raise ValueError('Require HTTPS and an explicit vendor SHA-256')
+
+
+def matches_digest(archive, sha256):
+    if not archive.is_file():
+        return False
+    with archive.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest() == sha256.lower()
+
+
+def download(url, sha256, target):
+    validate_source(url, sha256)
     digest = hashlib.sha256()
     with urllib.request.build_opener(HttpsRedirect()).open(url, timeout=60) as response, target.open('xb') as stream:
         if urllib.parse.urlsplit(response.geturl()).scheme != 'https':
@@ -84,6 +95,7 @@ def main():
     parser.add_argument('--sha256', required=True)
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--archive-cache', type=Path)
     args = parser.parse_args()
     args.work = args.work.resolve()
     args.work.mkdir(parents=True, exist_ok=False)
@@ -91,14 +103,26 @@ def main():
     if system not in ('Windows', 'Darwin'):
         parser.error('Native SDK preparation is only for the Windows/macOS lane')
     archive = args.work / ('openide.zip' if system == 'Windows' else 'openide.dmg')
-    download(args.url, args.sha256, archive)
+    validate_source(args.url, args.sha256)
+    cached = (args.archive_cache / archive.name) if args.archive_cache else None
+    if cached is not None and matches_digest(cached, args.sha256):
+        print('Native SDK archive cache hit (SHA-256 verified)')
+        archive = cached
+    else:
+        print('Native SDK archive cache miss or invalid; downloading from vendor')
+        download(args.url, args.sha256, archive)
     dest = args.work / 'sdk'; dest.mkdir()
     sdk = extract_windows(archive, dest) if system == 'Windows' else extract_mac(archive, dest)
     launcher, vm, java = select_launcher(sdk)
     args.output.write_text(json.dumps({'sdk': str(sdk), 'launcher': str(launcher), 'java': str(java),
                                        'vmOptions': str(vm), 'platform': system, 'arch': platform.machine(),
                                        'archiveSha256': args.sha256.lower()}, indent=2), encoding='utf-8')
-    archive.unlink()
+    if archive != cached:
+        if cached is not None:
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(archive), str(cached))
+        else:
+            archive.unlink()
     print('Exact native SDK validated:', sdk)
 
 

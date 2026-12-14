@@ -61,3 +61,16 @@ if os.environ.get('APT_FAIL_UPDATE') == '1' and 'update' in sys.argv:
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('missing or empty', result.stderr)
                 self.assertEqual(self.calls(), [])
+
+    def test_cache_only_changes_archive_directory_not_source_validation(self):
+        cache = self.root / 'cached debs'
+        self.env['APT_ARCHIVE_CACHE'] = str(cache)
+        result = self.run_bootstrap()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(cache.is_dir())
+        for call in self.calls():
+            self.assertIn(f'Dir::Cache::archives={cache}', call)
+            self.assertIn('APT::Keep-Downloaded-Packages=true', call)
+            self.assertIn(f'Dir::Etc::sourcelist={self.sources}', call)
+        self.assertIn('update', self.calls()[0])
+        self.assertIn('install', self.calls()[1])
