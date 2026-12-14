@@ -530,6 +530,10 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
         outputKind.addActionListener { clearReplacementConsent() }
         targetKind.addActionListener { clearReplacementConsent(); setPickedPackage(null) }
         replaceOutput.addActionListener { confirmReplacement() }
+        // Sharing changes both portable XML and the private local intent. Do
+        // not rely solely on the recursive native component watcher, especially
+        // for the editor manufactured for a newly copied configuration.
+        share.addActionListener { fireEditorStateChanged() }
         val cwdChanges = object : javax.swing.event.DocumentListener {
             override fun insertUpdate(e: javax.swing.event.DocumentEvent) { clearReplacementConsent(); setPickedPackage(null); refreshDirectoryPreview() }
             override fun removeUpdate(e: javax.swing.event.DocumentEvent) { clearReplacementConsent(); setPickedPackage(null); refreshDirectoryPreview() }

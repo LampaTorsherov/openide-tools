@@ -401,6 +401,28 @@ class GoNativeAuditTest : BasePlatformTestCase() {
                     assertEquals(changedTarget, source.target)
                     assertEquals(revision(first), revision(source))
                     assertEquals(revision(source), revision(snapshot()))
+                    // A sharing-only edit must reach a fresh native snapshot,
+                    // without making the source public or leaking local values.
+                    val sharing = fields(instanceEditor.component).filterIsInstance<javax.swing.JCheckBox>()
+                        .single { it.text == "Share portable run settings" }
+                    assertFalse(sharing.isSelected)
+                    val privateRevision = revision(source)
+                    sharing.doClick()
+                    val shared = snapshot(); val sharedAgain = snapshot()
+                    assertFalse(source.shareIntent)
+                    assertTrue(shared.shareIntent)
+                    assertEquals(source.localId, shared.localId)
+                    assertFalse(privateRevision == revision(shared))
+                    assertEquals(revision(shared), revision(sharedAgain))
+                    assertEquals(source.local.environment, shared.local.environment)
+                    assertTrue(shared.local.privateIntent.isEmpty())
+                    val portableXml = Element("configuration").also(shared::writeExternal)
+                    assertEquals("true", portableXml.getAttributeValue("goShareIntent"))
+                    assertEquals(changedTarget, portableXml.getAttributeValue("goTarget"))
+                    assertFalse(org.jdom.output.XMLOutputter().outputString(portableXml).contains("GO_AUDIT_FIXTURE"))
+                    instanceEditor.applyTo(source)
+                    assertTrue(source.shareIntent)
+                    assertEquals(revision(shared), revision(source))
                     assertEquals(saved, ProbeSettings.get(key))
                 } finally { Disposer.dispose(instanceEditor) }
             } finally {

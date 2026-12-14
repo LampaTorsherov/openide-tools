@@ -1,5 +1,6 @@
 package io.github.lampatorsherov.openide.tools.go
 
+import com.intellij.openapi.actionSystem.ActionToolbar
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.diagnostic.Logger
@@ -47,7 +48,7 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
             }
         }
         list.accessibleContext.accessibleName = "Registered Go SDKs"
-        add(ToolbarDecorator.createDecorator(list)
+        val registryPanel = ToolbarDecorator.createDecorator(list)
             .setAddActionName("Add Go SDK")
             .setRemoveActionName("Remove selected Go SDKs")
             .setAddAction { addSdk() }
@@ -56,7 +57,8 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
             .disableUpDownActions()
             .setPreferredSize(JBUI.size(480, 108))
             .setMinimumSize(java.awt.Dimension(JBUI.scale(120), maxOf(JBUI.scale(108), list.getFontMetrics(list.font).height * 3 + JBUI.scale(12))))
-            .createPanel(), BorderLayout.CENTER)
+            .createPanel()
+        add(registryPanel, BorderLayout.CENTER)
         add(GoComment("Registered Go SDKs (changes apply on OK / Apply)"), BorderLayout.NORTH)
         val use = JButton("Use selected").apply {
             addActionListener { list.selectedValuesList.singleOrNull()?.let(::launcher)?.let { selection.selection = it } }
@@ -66,15 +68,41 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
             use.isEnabled = list.selectedIndices.size == 1 && chosen != null && chosen != selection.selection
             use.toolTipText = if (use.isEnabled) "Use this SDK for the project" else "Select a different Go SDK"
         }
-        list.addListSelectionListener { updateUse() }
-        selection.onChanged { updateUse() }
+        // The native toolbar may retain a presentation calculated for the previous
+        // selection (notably when the same dialog page is reopened). Request a
+        // normal action update, never force-enable a guarded Remove action.
+        var updateQueued = false
+        fun updateActions() {
+            updateUse()
+            if (updateQueued) return
+            updateQueued = true
+            SwingUtilities.invokeLater {
+                updateQueued = false
+                if (registryPanel.isShowing) {
+                    fun visit(component: java.awt.Component) {
+                        if (component is ActionToolbar) component.updateActionsAsync()
+                        if (component is java.awt.Container) component.components.forEach(::visit)
+                    }
+                    visit(registryPanel)
+                }
+            }
+        }
+        list.addListSelectionListener { updateActions() }
+        selection.onChanged { updateActions() }
         updateUse()
         add(GoActionPanel().apply { add(use) }, BorderLayout.SOUTH)
     }
-    private fun removableSelection(): Boolean {
+    /** Read-only reason codes also used by the acceptance companion; do not
+     * expose configured paths or local values in diagnostic output. */
+    internal fun removalBlockers(): List<String> {
         val chosen = list.selectedValuesList
-        return chosen.isNotEmpty() && chosen.none { launcher(it) == selection.selection || referenced(it, selection.selection) }
+        if (chosen.isEmpty()) return listOf("no-selection")
+        return chosen.flatMap { entry ->
+            val draft = if (launcher(entry) == selection.selection) listOf("draft-launcher") else emptyList()
+            draft + referenceReasons(entry, selection.selection)
+        }.distinct()
     }
+    private fun removableSelection(): Boolean = removalBlockers().isEmpty()
     private fun removeSelected() {
         if (!removableSelection()) return
         val removing = list.selectedValuesList
@@ -128,9 +156,10 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
         updateSelectionDraft()
     }
     private fun removed() = baseline.filter { it !in draft() }
-    private fun referenced(entry: Entry, draftSelection: String): Boolean {
-        val sdk = entry.sdk ?: return false
-        val home = goAbsoluteHostPath(entry.home)?.normalize() ?: return true
+    private fun referenced(entry: Entry, draftSelection: String): Boolean = referenceReasons(entry, draftSelection).isNotEmpty()
+    private fun referenceReasons(entry: Entry, draftSelection: String): List<String> {
+        val sdk = entry.sdk ?: return emptyList()
+        val home = goAbsoluteHostPath(entry.home)?.normalize() ?: return listOf("invalid-home")
         val launcher = home.resolve("bin/go${GoHost.current().executableSuffix}")
         val fs = com.intellij.openapi.vfs.LocalFileSystem.getInstance()
         val bound = fs.findFileByNioFile(launcher)
@@ -138,12 +167,16 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
             val file = fs.findFileByNioFile(candidate)
             if (bound != null && file != null) bound == file else candidate == launcher
         } == true
-        if (matches(draftSelection) || matches(ProbeSettings.get("go"))) return true
-        return ProjectManager.getInstance().openProjects.any { p ->
-            !p.isDisposed && (ProjectRootManager.getInstance(p).projectSdk == sdk ||
-                ModuleManager.getInstance(p).modules.any { ModuleRootManager.getInstance(it).sdk == sdk } ||
-                matches(ProbeSettings.localProjectGet(p, "go")))
-        }
+        return buildList {
+            if (matches(draftSelection)) add("draft-launcher")
+            if (matches(ProbeSettings.get("go"))) add("application-launcher")
+            for (p in ProjectManager.getInstance().openProjects.filterNot { it.isDisposed }) {
+                val prefix = if (p === project) "current-project" else "other-project"
+                if (ProjectRootManager.getInstance(p).projectSdk == sdk) add("$prefix-sdk")
+                if (ModuleManager.getInstance(p).modules.any { ModuleRootManager.getInstance(it).sdk == sdk }) add("$prefix-module-sdk")
+                if (matches(ProbeSettings.localProjectGet(p, "go"))) add("$prefix-launcher")
+            }
+        }.distinct()
     }
     fun preflight(draftSelection: String) {
         if (!isModified()) return

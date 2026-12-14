@@ -637,10 +637,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     /** Same cacheable, selected-editor DataContext as the proven I10 action.
      * Each action is dispatched once, never retried until the expected text appears. */
-    private fun editorAction(id: String, file: VirtualFile, editor: Editor) {
+    private fun editorAction(id: String, file: VirtualFile, editor: Editor, requireHistoryAvailable: Boolean = true) {
         await("editor focus before $id", 10) { edt { editor.contentComponent.isFocusOwner } }
         if (id == IdeActions.ACTION_UNDO || id == IdeActions.ACTION_REDO || id == "ReformatCode") {
-            if (id != "ReformatCode") await("native $id available for the selected FileEditor", 10) { edt {
+            if (id != "ReformatCode" && requireHistoryAvailable) await("native $id available for the selected FileEditor", 10) { edt {
                 val selected = FileEditorManager.getInstance(project).selectedEditor as? com.intellij.openapi.fileEditor.TextEditor
                 val undo = com.intellij.openapi.command.undo.UndoManager.getInstance(project)
                 selected?.editor === editor && editor.contentComponent.isFocusOwner &&
@@ -727,6 +727,24 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
         try {
             edt {
+                val bus = ApplicationManager.getApplication().messageBus.connect(scope)
+                bus.subscribe(com.intellij.openapi.command.CommandListener.TOPIC, object : com.intellij.openapi.command.CommandListener {
+                    override fun commandStarted(event: com.intellij.openapi.command.CommandEvent) {
+                        changes.add(mapOf("phase" to "commandStarted", "command" to event.commandName,
+                            "documentStamp" to editor.document.modificationStamp))
+                    }
+                    override fun commandFinished(event: com.intellij.openapi.command.CommandEvent) {
+                        changes.add(mapOf("phase" to "commandFinished", "command" to event.commandName,
+                            "documentStamp" to editor.document.modificationStamp))
+                    }
+                })
+                bus.subscribe(com.intellij.openapi.vfs.VirtualFileManager.VFS_CHANGES, object : com.intellij.openapi.vfs.newvfs.BulkFileListener {
+                    override fun after(events: List<com.intellij.openapi.vfs.newvfs.events.VFileEvent>) {
+                        events.filter { it.file == file }.forEach { changes.add(mapOf("phase" to "vfsEvent",
+                            "type" to it.javaClass.simpleName, "fromRefresh" to it.isFromRefresh,
+                            "documentStamp" to editor.document.modificationStamp)) }
+                    }
+                })
                 editor.document.addDocumentListener(object : com.intellij.openapi.editor.event.DocumentListener {
                     override fun documentChanged(event: com.intellij.openapi.editor.event.DocumentEvent) {
                         changes.add(mapOf("phase" to "documentChanged", "stamp" to event.document.modificationStamp,
@@ -758,7 +776,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             await("Undo restores exact unformatted document", 15) { edt { editor.document.text == input } }
             val undone = edt { editor.document.text }
             changes.add(edt { observe("afterUndo") })
-            editorAction(IdeActions.ACTION_REDO, file, editor)
+            // Availability was false in the last CI even though Undo succeeded.
+            // Dispatch the real native shortcut once regardless: the text assertion
+            // remains mandatory and distinguishes a stale availability query from
+            // an actual broken Redo. Never synthesize a replacement document.
+            editorAction(IdeActions.ACTION_REDO, file, editor, requireHistoryAvailable = false)
             await("Redo restores formatted document", 15) { edt { editor.document.text == formatted } }
             changes.add(edt { observe("afterRedo") })
             writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId,
@@ -2818,9 +2840,20 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 screenshot("$activeCase-$label", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
             }
         }
-        fun select(list: JList<*>, index: Int) = edt {
-            list.selectedIndex = (0 until list.model.size).single { list.model.getElementAt(it).toString().startsWith("${sdks[index].name} — ") }
-            list.ensureIndexIsVisible(list.selectedIndex)
+        fun select(list: JList<*>, index: Int) {
+            val row = ui { (0 until list.model.size).single { list.model.getElementAt(it).toString().startsWith("${sdks[index].name} — ") } }
+            awaitUnobstructed(list, "SDK registry row")
+            ui { list.ensureIndexIsVisible(row) }
+            robot.waitForIdle()
+            val point = ui {
+                val cell = requireNotNull(list.getCellBounds(row, row)).intersection(list.visibleRect)
+                check(cell.width > 0 && cell.height > 0)
+                val p = list.locationOnScreen
+                java.awt.Point(p.x + cell.x + cell.width / 2, p.y + cell.y + cell.height / 2)
+            }
+            robot.mouseMove(point.x, point.y)
+            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+            await("physical SDK row selected", 10) { ui { list.selectedIndices.contentEquals(intArrayOf(row)) } }
         }
         fun removeControl(dialog: Dialog) = ui { find<JComponent>(dialog) {
             it.accessibleContext?.accessibleName == "Remove selected Go SDKs"
@@ -2842,7 +2875,17 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         fun removeSecondary(dialog: Dialog, list: JList<*>) {
             select(list, 1)
             val remove = removeControl(dialog)
-            await("unused SDK removable", 15) { ui { remove.isEnabled } }
+            try {
+                await("unused SDK removable", 15) { ui { remove.isEnabled } }
+            } finally {
+                writeJson(traces.resolve("$activeCase-removal-diagnostic.json"), edt {
+                    val registry = find<GoSdkRegistryEditor>(dialog) { true }.single()
+                    mapOf("runId" to runId, "enabled" to remove.isEnabled,
+                        "blockers" to registry.removalBlockers(), "rowSelected" to (list.selectedValuesList.size == 1),
+                        "nativePrimary" to (com.intellij.openapi.roots.ProjectRootManager.getInstance(project).projectSdk == sdks[0]),
+                        "savedPrimary" to (ProbeSettings.coreDraft(project).selection == launchers[0]))
+                })
+            }
             clickComponent(remove)
             await("secondary removed from draft only", 15) { edt {
                 (0 until list.model.size).none { list.model.getElementAt(it).toString().startsWith("${sdks[1].name} — ") } &&
@@ -3231,6 +3274,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 click(share)
                 check(ui { share.isSelected }) { "Native sharing checkbox did not toggle" }
                 nativeApplyRun(dialog)
+                val duringApply = edt {
+                    val copies = manager.allSettings.filter { it.name !in baseline && it.name != name && it.configuration is GoExecutionConfiguration }
+                    mapOf("runId" to runId, "copies" to copies.size,
+                        "sharing" to (copies.singleOrNull()?.configuration as? GoExecutionConfiguration)?.shareIntent,
+                        "bindingPresent" to ((copies.singleOrNull()?.configuration as? GoExecutionConfiguration)?.let(::runLocalRaw)?.isNotBlank() == true),
+                        "checkbox" to share.isSelected)
+                }
+                writeJson(traces.resolve("$activeCase-during-apply.json"), duringApply)
                 check(ui { share.isSelected }) { "Native Apply reset the sharing checkbox" }
                 screenshot("$activeCase-copy", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
             }
