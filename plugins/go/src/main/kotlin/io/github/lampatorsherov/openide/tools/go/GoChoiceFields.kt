@@ -130,7 +130,7 @@ internal class GoTypedEnvironmentField(private val key: String, suggestions: Lis
         val active = mode.selectedIndex == 1
         inherited.text = if (mode.selectedIndex == 2) "Remove inherited variable" else inheritedPreview
         inherited.toolTipText = inherited.text
-        inherited.foreground = javax.swing.UIManager.getColor("Label.infoForeground") ?: javax.swing.UIManager.getColor("Label.disabledForeground") ?: inherited.foreground
+        inherited.foreground = javax.swing.UIManager.getColor("Label.foreground") ?: inherited.foreground
         (cards.layout as java.awt.CardLayout).show(cards, if (active) "value" else "inherited")
         preset.isEnabled = active
         preset.isVisible = active && choices.isNotEmpty()

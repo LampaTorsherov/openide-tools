@@ -100,6 +100,12 @@ object GoChoiceFieldChecks {
             try {
                 for (laf in javax.swing.UIManager.getInstalledLookAndFeels().filter { it.name in setOf("Metal", "Nimbus") }) {
                     javax.swing.UIManager.setLookAndFeel(laf.className)
+                    // An inherited value is readable information, not a disabled
+                    // control. In particular Islands Dark's disabled color is faint.
+                    javax.swing.SwingUtilities.updateComponentTreeUI(env)
+                    env.reset(emptyMap())
+                    val preview = children(env).filterIsInstance<javax.swing.JLabel>().single { it.text == "Go / host default (not observed here)" }
+                    check(preview.foreground.rgb == javax.swing.UIManager.getColor("Label.foreground").rgb)
                     for (field in listOf(policy, target)) {
                         javax.swing.SwingUtilities.updateComponentTreeUI(field)
                         for (width in listOf(200, 280, 540, 200)) {

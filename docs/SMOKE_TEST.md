@@ -1,5 +1,10 @@
 # Smoke tests
 
+## FA checkpoint 5 CI correction 11 — compact navigation
+
+- Retain the native Project Structure list and all seven pages. At wide widths use the original vertically scrollable sidebar; when its width would leave less than 180 scaled logical pixels for the page, use a single horizontally scrollable list above the full-width page. Repeated shrink/expand must preserve selection and draft, all cells must be fully reachable, and the settings viewport must retain positive height.
+- Keep U02's real pointer selection and the 900×640 → 690×520 → 540×420 → 900×640 sequence. In compact mode additionally assert that every visible page GoForm fits its actual viewport, including Details. Do not mask overflow by altering form minima, window minima, geometry thresholds or disabling scroll checks. Verify all six same-revision theme/scale profiles. Native/IDE execution is delegated to CI.
+
 ## FA checkpoint 5 CI correction 9 — modal case isolation
 
 - U06: real focused Space press/release, verify actual button press (or opened modal) before release, modal Cancel/OK, same-count change event and unchanged saved draft before Apply. No fallback click or direct action if keyboard activation fails. Capture failures before disposing the owner; disarm an abandoned press before focus loss.

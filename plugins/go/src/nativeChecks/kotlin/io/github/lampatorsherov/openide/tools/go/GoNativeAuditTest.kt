@@ -194,6 +194,35 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         repeat(4) { visit(navScroll) }
         nav.ensureIndexIsVisible(6)
         assertTrue("last navigation row must be visible", nav.visibleRect.contains(nav.getCellBounds(6, 6)))
+        // Recreate the 2.0-scale stress allocation: a 496px host, a ~230px
+        // sidebar, and a form with a genuine minimum wider than 266px.
+        val compactNav = javax.swing.JList(arrayOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")).apply {
+            fixedCellWidth = 186; fixedCellHeight = 40; visibleRowCount = 7; selectedIndex = 5
+        }
+        val compactDraft = JBTextField("retained workspace draft", 12)
+        val compactForm = GoForm().apply {
+            full(compactDraft)
+            full(javax.swing.JPanel().apply { minimumSize = Dimension(300, 60); preferredSize = Dimension(300, 60) })
+            finish()
+        }
+        val compactPage = goFormScroll(compactForm)
+        val responsive = GoProjectNavigationLayout(compactNav, compactPage) { 360 }
+        for (width in listOf(836, 496, 836, 496)) {
+            responsive.setSize(width, 247)
+            repeat(4) { visit(responsive) }
+            val narrow = width == 496
+            assertEquals(if (narrow) javax.swing.JList.HORIZONTAL_WRAP else javax.swing.JList.VERTICAL, compactNav.layoutOrientation)
+            assertEquals(5, compactNav.selectedIndex)
+            assertEquals("retained workspace draft", compactDraft.text)
+            assertTrue("page must retain a real viewport", compactPage.viewport.extentSize.height > 0)
+            assertTrue("sidebar must not force horizontal form overflow", compactForm.width <= compactPage.viewport.extentSize.width)
+            if (narrow) assertEquals(width, compactPage.width)
+            // Every row must be reachable on both axes with the same model.
+            for (index in 0 until compactNav.model.size) {
+                compactNav.ensureIndexIsVisible(index)
+                assertTrue("navigation row $index is clipped", compactNav.visibleRect.contains(compactNav.getCellBounds(index, index)))
+            }
+        }
         val draft = JBTextField("retained draft", 12)
         val settings = GoForm().apply { field("Value", draft); full(JButton("Another action")); finish() }
         val observations = GoObservationTable("Module", "Context", details = true)

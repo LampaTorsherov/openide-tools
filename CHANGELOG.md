@@ -1,3 +1,8 @@
+## Go Tools — FA checkpoint 5 CI correction 11 (unaccepted)
+
+- Reflow the existing Project Structure navigation list into a scrollable top row when the sidebar would leave insufficient page width; restore the sidebar on expansion. Preserve the selection, draft, cards and listeners without changing dialog minima. Fix the remaining 2.0-scale Workspace overflow and address related narrow-page width advisories. Use the enabled label foreground for inherited environment values.
+- Strengthen U02 to require entire navigation cells to be visible before actual pointer dispatch and verify compact page widths. Add native resize/selection/draft regression and independent inherited-preview contrast check. All target checks remain CI_PENDING.
+
 ## Go Tools — FA checkpoint 5 CI correction 10 (unaccepted)
 
 - Give Project Structure navigation its own vertical viewport and scroll wrapped page actions together with editable fields or observations. Preserve the same draft, page selection, explicit refresh, details and validation navigation; never shrink a table viewport to zero to fit the dialog. Measure observations at the allocated width with a bounded native table viewport and reachable selected-entry details. Wrap the SDK registration caption instead of letting it impose a fixed minimum width.

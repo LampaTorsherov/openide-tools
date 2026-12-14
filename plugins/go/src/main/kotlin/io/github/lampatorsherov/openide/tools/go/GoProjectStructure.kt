@@ -40,20 +40,73 @@ internal fun showGoProjectStructure(project: Project, page: String = "Project") 
     ShowSettingsUtil.getInstance().editConfigurable(project, "GoTools.ProjectStructure", configurable, true)
 }
 
-/** The navigation list needs its own real viewport: at high UI scale even
- * seven native list rows do not fit in the short Settings shell. Reserve the
- * scrollbar's width so showing it cannot clip the row labels. */
-internal fun goProjectNavigationScroll(navigation: JList<*>): JScrollPane = object : JBScrollPane(navigation) {
+/** Measure the widest native row independently of the current list orientation.
+ * In compact mode the preferred width of the whole list is a horizontal strip,
+ * not the width required by the restored sidebar. */
+private fun goProjectNavigationWidth(navigation: JList<String>): Int {
+    val cellWidth = navigation.fixedCellWidth.takeIf { it > 0 } ?: (0 until navigation.model.size).maxOfOrNull { index ->
+        navigation.cellRenderer.getListCellRendererComponent(navigation, navigation.model.getElementAt(index), index, false, false).preferredSize.width
+    } ?: 0
+    return cellWidth + navigation.insets.left + navigation.insets.right
+}
+
+/** A short sidebar must scroll vertically. A narrow dialog uses the same
+ * native list as a single horizontally scrollable row, reserving scrollbar
+ * space so the overlay scrollbar cannot cover the navigation labels. */
+internal fun goProjectNavigationScroll(navigation: JList<String>): JScrollPane = object : JBScrollPane(navigation) {
     override fun getPreferredSize(): java.awt.Dimension {
         val natural = super.getPreferredSize()
-        val list = viewport?.view as? JList<*> ?: return natural
-        natural.width = list.preferredSize.width + (verticalScrollBar?.preferredSize?.width ?: 0) + insets.left + insets.right
+        if (viewport?.view == null) return natural
+        if (navigation.layoutOrientation == JList.HORIZONTAL_WRAP) {
+            natural.height = navigation.preferredSize.height + (horizontalScrollBar?.preferredSize?.height ?: 0) + insets.top + insets.bottom
+        }
+        natural.width = goProjectNavigationWidth(navigation) + (verticalScrollBar?.preferredSize?.width ?: 0) + insets.left + insets.right
         return natural
     }
 }.apply {
     border = JBUI.Borders.empty(8, 4, 0, 4)
     horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
     verticalScrollBarPolicy = JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED
+}
+
+/** The sidebar must not permanently consume most of a narrow HiDPI dialog.
+ * Reflow the existing list above the page before taking away its usable width.
+ * The model, selection, listeners, drafts and card hierarchy are not recreated. */
+internal class GoProjectNavigationLayout(private val navigation: JList<String>, content: JComponent,
+                                         private val minimumPageWidth: () -> Int = { JBUI.scale(180) }) : JPanel(BorderLayout()) {
+    private val scroll = goProjectNavigationScroll(navigation)
+    private var compact = false
+    private val expandedRows = navigation.visibleRowCount
+    init {
+        add(scroll, BorderLayout.WEST)
+        add(content, BorderLayout.CENTER)
+    }
+    override fun doLayout() {
+        val sidebarWidth = goProjectNavigationWidth(navigation) + scroll.verticalScrollBar.preferredSize.width +
+            scroll.insets.left + scroll.insets.right
+        val available = width - insets.left - insets.right
+        val nextCompact = available > 0 && available - sidebarWidth < minimumPageWidth()
+        val changed = nextCompact != compact
+        if (changed) {
+            compact = nextCompact
+            navigation.layoutOrientation = if (compact) JList.HORIZONTAL_WRAP else JList.VERTICAL
+            navigation.visibleRowCount = if (compact) 1 else expandedRows
+            scroll.horizontalScrollBarPolicy = if (compact) JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED else JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
+            scroll.verticalScrollBarPolicy = if (compact) JScrollPane.VERTICAL_SCROLLBAR_NEVER else JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED
+            scroll.border = if (compact) JBUI.Borders.empty(0, 4, 0, 4) else JBUI.Borders.empty(8, 4, 0, 4)
+            (layout as BorderLayout).apply {
+                removeLayoutComponent(scroll)
+                addLayoutComponent(scroll, if (compact) BorderLayout.NORTH else BorderLayout.WEST)
+            }
+        }
+        super.doLayout()
+        if (changed) {
+            scroll.doLayout()
+            scroll.viewport.doLayout()
+            scroll.viewport.viewPosition = java.awt.Point(0, 0)
+            if (navigation.selectedIndex >= 0) navigation.ensureIndexIsVisible(navigation.selectedIndex)
+        }
+    }
 }
 
 /** Scroll actions and content together. A wrapped action row must not steal
@@ -207,14 +260,13 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         unsubscribe?.invoke()
         unsubscribe = project.getService(GoLibrarySynchronizer::class.java).observe(::render)
         root.apply {
-            add(goProjectNavigationScroll(navigation), BorderLayout.WEST)
-            add(JPanel(BorderLayout()).apply {
+            add(GoProjectNavigationLayout(navigation, JPanel(BorderLayout()).apply {
                 add(JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
                     border = JBUI.Borders.empty(10, 12, 4, 12)
                     add(heading, BorderLayout.NORTH); add(status, BorderLayout.CENTER)
                 }, BorderLayout.NORTH)
                 add(cards, BorderLayout.CENTER)
-            }, BorderLayout.CENTER)
+            }), BorderLayout.CENTER)
         }
         return root
     }

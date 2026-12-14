@@ -597,18 +597,32 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     val point = edt {
                         val bounds = requireNotNull(nav.getCellBounds(i, i))
                         val visible = bounds.intersection(nav.visibleRect)
-                        check(visible.height == bounds.height && visible.width > 0) { "Navigation row $page is not reachable after scrolling" }
+                        check(visible.height == bounds.height && visible.width == bounds.width && visible.width > 0) { "Navigation row $page is not reachable after scrolling" }
                         nav.locationOnScreen.let { java.awt.Point(it.x + visible.x + visible.width / 2, it.y + visible.y + visible.height / 2) }
                     }
                     robot.mouseMove(point.x, point.y)
                     robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
                     await("select $page", 5) { edt { nav.selectedIndex == i } }
                     val label = "$activeCase-step$step-$width-$height-$page"
+                    fun checkCompactPage() {
+                        if (edt { nav.layoutOrientation == JList.HORIZONTAL_WRAP }) {
+                            allProblems.addAll(edt {
+                                find<JViewport>(dialog) { it.view?.javaClass?.simpleName == "GoForm" }.mapNotNull { viewport ->
+                                    val extent = viewport.extentSize.width
+                                    val viewWidth = viewport.view.width
+                                    if (extent > 0 && viewWidth <= extent + 2) null
+                                    else "$label: compact navigation leaves a horizontally overflowing page ($viewWidth / $extent)"
+                                }
+                            })
+                        }
+                    }
                     allProblems.addAll(captureTabs(label, dialog))
+                    checkCompactPage()
                     val details = edt { find<JToggleButton>(dialog) { it.text == "Details" }.singleOrNull() }
                     if (details != null) {
                         click(details)
                         allProblems.addAll(captureTabs("$label-details", dialog))
+                        checkCompactPage()
                         click(details)
                     }
                 }
