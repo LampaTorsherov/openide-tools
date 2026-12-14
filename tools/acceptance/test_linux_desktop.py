@@ -30,8 +30,8 @@ if os.environ.get('APT_FAIL_UPDATE') == '1' and 'update' in sys.argv:
         self.env = dict(os.environ, PATH=f'{self.root}{os.pathsep}{os.environ["PATH"]}', APT_CALL_LOG=str(self.log), APT_FAIL_UPDATE='0')
         self.script = Path(__file__).with_name('install_linux_desktop.sh')
 
-    def run_bootstrap(self):
-        return subprocess.run(['bash', str(self.script), str(self.sources)], env=self.env,
+    def run_bootstrap(self, *args):
+        return subprocess.run(['bash', str(self.script), *args, str(self.sources)], env=self.env,
                               capture_output=True, text=True, timeout=10)
 
     def calls(self):
@@ -74,3 +74,18 @@ if os.environ.get('APT_FAIL_UPDATE') == '1' and 'update' in sys.argv:
             self.assertIn(f'Dir::Etc::sourcelist={self.sources}', call)
         self.assertIn('update', self.calls()[0])
         self.assertIn('install', self.calls()[1])
+
+    def test_download_phase_refreshes_metadata_and_does_not_install(self):
+        result = self.run_bootstrap('--download-only')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.calls()), 2)
+        self.assertIn('update', self.calls()[0])
+        self.assertIn('--download-only', self.calls()[1])
+        self.assertNotIn('--no-download', self.calls()[1])
+
+    def test_install_phase_uses_prepared_archives_without_network(self):
+        result = self.run_bootstrap('--install-only')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.calls()), 1)
+        self.assertIn('install', self.calls()[0])
+        self.assertIn('--no-download', self.calls()[0])
