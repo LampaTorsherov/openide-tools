@@ -1,3 +1,7 @@
+## R28-G tenth correction (CI_PENDING)
+
+I17 must wait for actual visible `1 usage` / `0 usages` Code Vision entries in `r28_hover.go` before its sole modifier-held move, then require unchanged hit target and both installed hyperlink and definition, followed by dismissal. The independent evidence includes `usageLensesBeforeHover`. The separate decoration readiness budget matches I15; the hover budget stays 30s. Re-run Dark/150% and the infrastructure-blocked Dark/200% plus the default profile, then complete the six-profile matrix on this revision. SDK download failures are NOT_RUN, never scenario PASS or product FAIL.
+
 ## R28-G ninth correction (CI_PENDING)
 
 I17 is the only failing scenario across the six profiles at 24d85e2. Re-run the failing profiles first; check `I17-editor-hover-input-diagnostic.json` for actual editor mouse offset/modifiers, focus/viewport events and independent underline/definition observations. `I17-editor-hover-while-active-failure.png` is captured before modifier release and fixture cleanup. One modifier-held target move, no retry after dispatch; both underline and definition and their dismissal remain mandatory. Final full matrix must be collected on the resulting revision.

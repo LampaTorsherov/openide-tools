@@ -1040,6 +1040,24 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             editor.contentComponent.requestFocusInWindow()
         }
         val component = editor.contentComponent
+        // The native top Code Vision inlays occupy editor rows. A correct
+        // mouse event dispatched before their publication can be invalidated
+        // when the declaration and call move under the stationary pointer.
+        val usageAnchors = listOf(text.indexOf(symbol) to "1 usage",
+            text.indexOf("r28HoverProbe") to "0 usages")
+        val expectedLenses = usageAnchors.map { it.second }
+        fun installedUsageLenses(): List<String> {
+            val inlays = editor.inlayModel.getBlockElementsInRange(0, editor.document.textLength) +
+                editor.inlayModel.getAfterLineEndElementsInRange(0, editor.document.textLength)
+            return usageAnchors.mapNotNull { (offset, title) ->
+                val line = editor.document.getLineNumber(offset)
+                inlays.asSequence().filter { it.isValid && editor.document.getLineNumber(it.offset) == line }
+                    .filter { it.bounds?.intersects(editor.scrollingModel.visibleArea) == true }
+                    .mapNotNull { it.getUserData(CodeVisionListData.KEY) }
+                    .flatMap { it.visibleLens.asSequence() }.filterIsInstance<ClickableTextCodeVisionEntry>()
+                    .firstOrNull { it.providerId == "openide.go.usages" && it.text == title }?.text
+            }
+        }
         // All coordinates are editor/Swing user coordinates; never multiply
         // them by the requested UI scale. Verify the actual hit and recipient.
         fun anchor(): java.awt.Point? {
@@ -1067,6 +1085,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         var sawUnderline = false
         var sawDefinition = false
         var point: java.awt.Point? = null
+        var lensesBeforeHover = emptyList<String>()
         var last: Map<String, Any?> = emptyMap()
         fun record(event: Map<String, Any?>) {
             if (events.size < 128) events.add(event + ("nanoTime" to System.nanoTime()))
@@ -1099,13 +1118,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             return mapOf("focus" to component.isFocusOwner, "anchor" to anchor()?.let { listOf(it.x, it.y) },
                 "pointer" to java.awt.MouseInfo.getPointerInfo()?.location?.let { listOf(it.x, it.y) },
                 "targetReceived" to received, "underlineCount" to links.size,
+                "visibleUsageLenses" to installedUsageLenses(),
                 "definitions" to popups.map { it.text })
         }
         fun diagnostic() = edt {
             mapOf("runId" to runId, "target" to point?.let { listOf(it.x, it.y) }, "keys" to keys,
                 "expectedModifiers" to mask, "start" to start, "end" to end, "received" to received,
                 "sawUnderline" to sawUnderline, "sawDefinition" to sawDefinition,
-                "lastWhileHeld" to last, "events" to events.toList())
+                "lastWhileHeld" to last, "usageLensesBeforeHover" to lensesBeforeHover, "events" to events.toList())
         }
         edt {
             editor.addEditorMouseMotionListener(motion)
@@ -1114,10 +1134,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
         try {
             try {
+                // Wait for real installed decorations, as in I15, rather
+                // than a guessed delay or disabling Code Vision in this case.
+                await("published native Code Vision in hover fixture", 60) { edt {
+                    installedUsageLenses() == expectedLenses
+                } }
                 var previous: java.awt.Point? = null
                 await("stable visible focused hover anchor", 10) { edt {
                     val current = anchor()
-                    val stable = current != null && current == previous
+                    val stable = current != null && current == previous && installedUsageLenses() == expectedLenses
                     previous = current
                     stable
                 } }
@@ -1129,19 +1154,26 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     robot.mouseMove(candidate.second.x, candidate.second.y)
                     robot.waitForIdle()
                     val stable = edt { anchor() == candidate.first &&
-                        java.awt.MouseInfo.getPointerInfo()?.location == candidate.second }
+                        java.awt.MouseInfo.getPointerInfo()?.location == candidate.second && installedUsageLenses() == expectedLenses }
                     if (stable) point = candidate.first
                     stable
                 }
                 val aimed = requireNotNull(point)
                 keys.forEach { robot.keyPress(it) }
                 robot.waitForIdle()
-                check(edt { anchor() == aimed }) { "Hover anchor moved after modifier press" }
+                edt {
+                    lensesBeforeHover = installedUsageLenses()
+                    check(anchor() == aimed && lensesBeforeHover == expectedLenses) {
+                        "Hover anchor or native Code Vision changed after modifier press"
+                    }
+                }
                 robot.mouseMove(aimed.x, aimed.y)
                 robot.waitForIdle()
                 await("Ctrl-hover native underline and definition", 30) { edt {
                     last = observe()
-                    if (!received) return@edt false
+                    if (!received || anchor() != aimed ||
+                        java.awt.MouseInfo.getPointerInfo()?.location != aimed ||
+                        installedUsageLenses() != expectedLenses) return@edt false
                     val popup = definitions().singleOrNull() ?: return@edt false
                     val highlighter = underlines().firstOrNull() ?: return@edt false
                     shown = mapOf("start" to highlighter.startOffset, "end" to highlighter.endOffset, "signature" to popup.text)
@@ -1160,7 +1192,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             await("modifier release clears definition and hyperlink", 15) { edt { underlines().isEmpty() && definitions().isEmpty() } }
             val remaining = edt { mapOf("remainingHyperlinks" to underlines().size, "remainingDefinitions" to definitions().size) }
             screenshot("$activeCase-dismissed", null)
-            writeJson(traces.resolve("$activeCase-editor.json"), requireNotNull(shown) + remaining + mapOf("runId" to runId, "keys" to keys))
+            writeJson(traces.resolve("$activeCase-editor.json"), requireNotNull(shown) + remaining + mapOf("runId" to runId, "keys" to keys, "usageLensesBeforeHover" to lensesBeforeHover))
         } finally {
             try {
                 writeJson(traces.resolve("$activeCase-input-diagnostic.json"), diagnostic())

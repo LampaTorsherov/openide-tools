@@ -94,7 +94,8 @@ class ReportTests(unittest.TestCase):
                         elif id == 'I17-editor-hover':
                             start = ef.EDITOR_FIXTURES['r28_hover.go'].rindex('r28HoverTarget')
                             proof = dict(start=start, end=start + len('r28HoverTarget'), keys=[17],
-                                         signature='func r28HoverTarget() int', remainingHyperlinks=0, remainingDefinitions=0)
+                                         signature='func r28HoverTarget() int', usageLensesBeforeHover=['1 usage', '0 usages'],
+                                         remainingHyperlinks=0, remainingDefinitions=0)
                         elif id == 'I18-editor-import-completion':
                             proof = dict(action='CodeCompletion', items=['StatusTeapot', 'StatusTemporaryRedirect'],
                                          before=ef.IMPORT_COMPLETION_BEFORE, after=ef.IMPORT_COMPLETION_AFTER[0])
@@ -523,6 +524,8 @@ class ReportTests(unittest.TestCase):
                 ('I15-editor-relations', 'observations', []),
                 ('I16-editor-semantic-colors', 'observations', []),
                 ('I17-editor-hover', 'remainingHyperlinks', 1),
+                ('I17-editor-hover', 'usageLensesBeforeHover', ['1 usage']),
+                ('I17-editor-hover', 'usageLensesBeforeHover', None),
                 ('I18-editor-import-completion', 'after', ef.IMPORT_COMPLETION_BEFORE),
                 ('I19-editor-inlay-lifecycle', 'phases', ef.hint_expected()[:-1]),
                 ('I20-editor-relation-navigation', 'observations', [])):

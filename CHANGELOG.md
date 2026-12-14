@@ -1,3 +1,7 @@
+## Go Tools — R28-G stabilization 10 (CI_PENDING)
+
+- At a66b23c, correct Ctrl-hover input was followed by a 44px target displacement during asynchronous Code Vision publication. Wait for both real visible usage lenses before a single gesture, preserve all hover/dismissal assertions and require the layout evidence. Dark/200% SDK acquisition timed out before IDE launch. No production changes.
+
 ## Go Tools — R28-G stabilization 8 (CI_PENDING)
 
 - At ea26d70, Build/hosts and Native 7/7 passed, Integration 27/27, UI 24/25. I12 accepted WITHOUT_FORMATTING. U15 failed selecting primary after secondary. Stabilize the exact physical SDK row hit target and record mouse/selection evidence, retaining all original model and removal assertions. No production changes.

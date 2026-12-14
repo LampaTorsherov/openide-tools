@@ -196,6 +196,7 @@ def valid_editor_evidence(case, data):
         return (data.get('start') == start and data.get('end') == start + len('r28HoverTarget')
                 and isinstance(keys, list) and bool(keys) and all(type(k) is int and k in (16, 17, 18, 157, 65406) for k in keys)
                 and len(set(keys)) == len(keys)
+                and data.get('usageLensesBeforeHover') == ['1 usage', '0 usages']
                 and isinstance(signature, str) and 'func r28HoverTarget() int' in signature
                 and type(data.get('remainingHyperlinks')) is int and data['remainingHyperlinks'] == 0
                 and type(data.get('remainingDefinitions')) is int and data['remainingDefinitions'] == 0)
