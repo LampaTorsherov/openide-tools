@@ -1,5 +1,9 @@
 # Status
 
+## FA checkpoint 5 CI correction 3 — acceptance compilation rerun pending
+
+Acceptance workflow log on `9057b1709bac0789aab1bccd45ca638db509e1e2`: production distribution built, but `compileAcceptanceChecksKotlin` failed at `GoAcceptanceStartup.kt:802` because the clipboard read generic type was not inferred. All 19 IDE cases were NOT_RUN; five report infrastructure errors followed the incomplete startup. Specify `getContents<String>` and preserve the original exact-value assertion. Owner reports Build and all six Native methods passed after correction 2; no IDE acceptance result yet. Target compilation and execution remain delegated to CI.
+
 ## FA checkpoint 5 CI correction 2 — Native rerun pending
 
 Native report on `54672a0a2fd45b84718e0294b773fee390c0833d`: target main/test compilation completed, five of six Native methods passed. `testGlobalSettingsDraftDoesNotPublish` failed in `GoAdvancedJson` construction because the inherited Swing accessibility field was accessed before lazy initialization. Invoke the getter explicitly and assert the accessible name in the existing regression. The aggregate infrastructure failure is the consequence of Gradle exit 1, not a second failed Native method. Integration/UI results not supplied; exact-target execution remains delegated to CI.

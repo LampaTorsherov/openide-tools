@@ -799,7 +799,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 await("selection retained across refresh", 10) { edt { table.rowCount == 1 && table.selectedRow == 0 && view.selectedIdentity() == target.identity && detail.text.contains("Refreshed ${target.detail}") } }
                 edt { table.changeSelection(0, 1, false, false)
                     table.actionMap.get("go.copyObservation").actionPerformed(java.awt.event.ActionEvent(table, 0, "copy")) }
-                await("copy original observation path", 5) { edt { com.intellij.openapi.ide.CopyPasteManager.getInstance().getContents(java.awt.datatransfer.DataFlavor.stringFlavor) == "raw-${size - 1}" } }
+                await("copy original observation path", 5) { edt {
+                    com.intellij.openapi.ide.CopyPasteManager.getInstance()
+                        .getContents<String>(java.awt.datatransfer.DataFlavor.stringFlavor) == "raw-${size - 1}"
+                } }
                 edt { filter.text = "" }
                 await("restored unfiltered selection", 10) { edt { table.rowCount == size && table.selectedRow >= 0 && table.getValueAt(table.selectedRow, 0) == target.cells[0] } }
             }

@@ -1,3 +1,7 @@
+## Go Tools — FA checkpoint 5 CI correction 3 (unaccepted)
+
+- Specify the clipboard read type in the observation copy acceptance assertion so the acceptance companion compiles; retain the exact raw-path assertion.
+
 ## Go Tools — FA checkpoint 5 CI correction 2 (unaccepted)
 
 - Initialize Advanced JSON accessibility through the Swing getter rather than the inherited nullable field; retain the accessible name and assert it in the existing Native settings regression.
