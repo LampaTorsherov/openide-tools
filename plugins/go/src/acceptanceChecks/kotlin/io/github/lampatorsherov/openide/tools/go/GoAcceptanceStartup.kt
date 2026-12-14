@@ -1021,7 +1021,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val start = text.lastIndexOf(symbol)
         val end = start + symbol.length
         check(start > text.indexOf(symbol))
-        val keys = edt {
+        val (keys, mask) = edt {
             val shortcut = com.intellij.openapi.keymap.KeymapManager.getInstance().activeKeymap.getShortcuts("GotoDeclaration")
                 .filterIsInstance<com.intellij.openapi.actionSystem.MouseShortcut>()
                 .firstOrNull { it.button == 1 && it.clickCount == 1 && goNavigationModifiers(it.modifiers) != 0 }
@@ -1032,23 +1032,27 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 InputEvent.SHIFT_DOWN_MASK to java.awt.event.KeyEvent.VK_SHIFT,
                 InputEvent.ALT_DOWN_MASK to java.awt.event.KeyEvent.VK_ALT,
                 InputEvent.ALT_GRAPH_DOWN_MASK to java.awt.event.KeyEvent.VK_ALT_GRAPH)
-                .filter { mask and it.first != 0 }.map { it.second }.also { check(it.isNotEmpty()) }
+                .filter { mask and it.first != 0 }.map { it.second }.also { check(it.isNotEmpty()) } to mask
         }
         edt {
             editor.caretModel.moveToOffset(start + 1)
             editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
             editor.contentComponent.requestFocusInWindow()
         }
-        await("visible focused hover anchor", 10) { edt {
+        val component = editor.contentComponent
+        // All coordinates are editor/Swing user coordinates; never multiply
+        // them by the requested UI scale. Verify the actual hit and recipient.
+        fun anchor(): java.awt.Point? {
+            if (editor.isDisposed || !component.isFocusOwner) return null
+            val window = SwingUtilities.getWindowAncestor(component) ?: return null
+            if (!window.isActive) return null
             val p = editor.offsetToXY(start + 1)
-            p.translate(1, editor.lineHeight / 2)
-            editor.contentComponent.isFocusOwner && editor.scrollingModel.visibleArea.contains(p)
-        } }
-        val point = edt {
-            val p = editor.offsetToXY(start + 1)
-            p.translate(1, editor.lineHeight / 2)
-            SwingUtilities.convertPointToScreen(p, editor.contentComponent)
-            p
+            val next = editor.offsetToXY(start + 2)
+            p.translate(maxOf(1, (next.x - p.x) / 2), editor.lineHeight / 2)
+            if (!editor.scrollingModel.visibleArea.contains(p) ||
+                !GoAcceptanceGeometry.hitTarget(window, component, p)) return null
+            SwingUtilities.convertPointToScreen(p, component)
+            return p
         }
         val existing = edt { editorPopups(editor).toSet() }
         fun underlines() = editor.markupModel.allHighlighters.filter { it.isValid && it.startOffset == start && it.endOffset == end &&
@@ -1058,19 +1062,98 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             area.text.contains("func $symbol() int")
         } }.distinct()
         var shown: Map<String, Any?>? = null
+        val events = mutableListOf<Map<String, Any?>>()
+        var received = false
+        var sawUnderline = false
+        var sawDefinition = false
+        var point: java.awt.Point? = null
+        var last: Map<String, Any?> = emptyMap()
+        fun record(event: Map<String, Any?>) {
+            if (events.size < 128) events.add(event + ("nanoTime" to System.nanoTime()))
+        }
+        val motion = object : com.intellij.openapi.editor.event.EditorMouseMotionListener {
+            override fun mouseMoved(e: com.intellij.openapi.editor.event.EditorMouseEvent) {
+                val m = e.mouseEvent
+                val correct = e.area == com.intellij.openapi.editor.event.EditorMouseEventArea.EDITING_AREA &&
+                    e.isOverText && e.collapsedFoldRegion == null && e.inlay == null &&
+                    e.offset in start until end && goNavigationModifiers(m.modifiersEx) == mask
+                if (correct) received = true
+                record(mapOf("event" to "move", "offset" to e.offset, "area" to e.area.toString(),
+                    "overText" to e.isOverText, "inlay" to (e.inlay != null), "folded" to (e.collapsedFoldRegion != null),
+                    "modifiers" to m.modifiersEx, "screen" to listOf(m.xOnScreen, m.yOnScreen), "targetHit" to correct))
+            }
+        }
+        val focus = object : java.awt.event.FocusAdapter() {
+            override fun focusLost(e: java.awt.event.FocusEvent) { record(mapOf("event" to "focusLost")) }
+            override fun focusGained(e: java.awt.event.FocusEvent) { record(mapOf("event" to "focusGained")) }
+        }
+        val scroll = com.intellij.openapi.editor.event.VisibleAreaListener {
+            val r = editor.scrollingModel.visibleArea
+            record(mapOf("event" to "visibleArea", "bounds" to listOf(r.x, r.y, r.width, r.height)))
+        }
+        fun observe(): Map<String, Any?> {
+            val links = underlines()
+            val popups = definitions()
+            if (links.isNotEmpty()) sawUnderline = true
+            if (popups.isNotEmpty()) sawDefinition = true
+            return mapOf("focus" to component.isFocusOwner, "anchor" to anchor()?.let { listOf(it.x, it.y) },
+                "pointer" to java.awt.MouseInfo.getPointerInfo()?.location?.let { listOf(it.x, it.y) },
+                "targetReceived" to received, "underlineCount" to links.size,
+                "definitions" to popups.map { it.text })
+        }
+        fun diagnostic() = edt {
+            mapOf("runId" to runId, "target" to point?.let { listOf(it.x, it.y) }, "keys" to keys,
+                "expectedModifiers" to mask, "start" to start, "end" to end, "received" to received,
+                "sawUnderline" to sawUnderline, "sawDefinition" to sawDefinition,
+                "lastWhileHeld" to last, "events" to events.toList())
+        }
+        edt {
+            editor.addEditorMouseMotionListener(motion)
+            component.addFocusListener(focus)
+            editor.scrollingModel.addVisibleAreaListener(scroll)
+        }
         try {
             try {
-                // Move from another position so the modifier-held move is observable.
-                robot.mouseMove(point.x, point.y + edt { editor.lineHeight })
+                var previous: java.awt.Point? = null
+                await("stable visible focused hover anchor", 10) { edt {
+                    val current = anchor()
+                    val stable = current != null && current == previous
+                    previous = current
+                    stable
+                } }
+                // Park without modifiers and flush the real move before
+                // pressing the key. Revalidate after layout/pointer changes.
+                await("parked pointer and stable hover anchor", 10) {
+                    val candidate = edt { anchor()?.let { it to java.awt.Point(it.x, it.y + editor.lineHeight) } }
+                        ?: return@await false
+                    robot.mouseMove(candidate.second.x, candidate.second.y)
+                    robot.waitForIdle()
+                    val stable = edt { anchor() == candidate.first &&
+                        java.awt.MouseInfo.getPointerInfo()?.location == candidate.second }
+                    if (stable) point = candidate.first
+                    stable
+                }
+                val aimed = requireNotNull(point)
                 keys.forEach { robot.keyPress(it) }
-                robot.mouseMove(point.x, point.y)
+                robot.waitForIdle()
+                check(edt { anchor() == aimed }) { "Hover anchor moved after modifier press" }
+                robot.mouseMove(aimed.x, aimed.y)
+                robot.waitForIdle()
                 await("Ctrl-hover native underline and definition", 30) { edt {
+                    last = observe()
+                    if (!received) return@edt false
                     val popup = definitions().singleOrNull() ?: return@edt false
                     val highlighter = underlines().firstOrNull() ?: return@edt false
                     shown = mapOf("start" to highlighter.startOffset, "end" to highlighter.endOffset, "signature" to popup.text)
                     true
                 } }
                 screenshot("$activeCase-hover", null)
+            } catch (failure: Throwable) {
+                // Capture BEFORE modifier release and fixture cleanup: the
+                // generic case-level screenshot sees the reopened main.go.
+                runCatching { edt { last = observe() } }.onFailure { failure.addSuppressed(it) }
+                runCatching { screenshot("$activeCase-while-active-failure", null) }.onFailure { failure.addSuppressed(it) }
+                throw failure
             } finally {
                 keys.asReversed().forEach { robot.keyRelease(it) }
             }
@@ -1079,7 +1162,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             screenshot("$activeCase-dismissed", null)
             writeJson(traces.resolve("$activeCase-editor.json"), requireNotNull(shown) + remaining + mapOf("runId" to runId, "keys" to keys))
         } finally {
-            edt { editorPopups(editor).filter { it !in existing }.forEach { it.cancel() } }
+            try {
+                writeJson(traces.resolve("$activeCase-input-diagnostic.json"), diagnostic())
+            } finally {
+                edt {
+                    editor.removeEditorMouseMotionListener(motion)
+                    component.removeFocusListener(focus)
+                    editor.scrollingModel.removeVisibleAreaListener(scroll)
+                    editorPopups(editor).filter { it !in existing }.forEach { it.cancel() }
+                }
+            }
         }
     }
 

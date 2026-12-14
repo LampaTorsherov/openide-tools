@@ -1,3 +1,7 @@
+## R28-G ninth correction (CI_PENDING)
+
+I17 is the only failing scenario across the six profiles at 24d85e2. Re-run the failing profiles first; check `I17-editor-hover-input-diagnostic.json` for actual editor mouse offset/modifiers, focus/viewport events and independent underline/definition observations. `I17-editor-hover-while-active-failure.png` is captured before modifier release and fixture cleanup. One modifier-held target move, no retry after dispatch; both underline and definition and their dismissal remain mandatory. Final full matrix must be collected on the resulting revision.
+
 ## R28-G eighth correction (CI_PENDING)
 
 Dark/100% first. U15 requires one actual press/release on the intended SDK row and its selected identity before existing Use/Remove checks. Inspect `U15-sdk-registry-switch-row-*-click.json` for click routing and selection events; no retry or programmatic selection fallback. I12 passed WITHOUT_FORMATTING at ea26d70; keep both valid Redo modes and all other gates. Other profiles and original 92-case closure remain separate.
