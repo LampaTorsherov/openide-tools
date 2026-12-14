@@ -2973,20 +2973,73 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 screenshot("$activeCase-$label", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
             }
         }
+        var selectionAttempt = 0
         fun select(list: JList<*>, index: Int) {
-            val row = ui { (0 until list.model.size).single { list.model.getElementAt(it).toString().startsWith("${sdks[index].name} — ") } }
-            awaitUnobstructed(list, "SDK registry row")
-            ui { list.ensureIndexIsVisible(row) }
-            robot.waitForIdle()
-            val point = ui {
-                val cell = requireNotNull(list.getCellBounds(row, row)).intersection(list.visibleRect)
-                check(cell.width > 0 && cell.height > 0)
-                val p = list.locationOnScreen
-                java.awt.Point(p.x + cell.x + cell.width / 2, p.y + cell.y + cell.height / 2)
+            val attempt = ++selectionAttempt
+            val prefix = "${sdks[index].name} — "
+            val dialog = ui { requireNotNull(SwingUtilities.getWindowAncestor(list) as? Dialog) }
+            fun row(): Int? = (0 until list.model.size).filter {
+                list.model.getElementAt(it).toString().startsWith(prefix)
+            }.singleOrNull()
+            fun target(): Pair<Int, java.awt.Point>? {
+                if (!dialog.isActive || settingsLoading(dialog) || !list.isShowing || !list.isEnabled) return null
+                val r = row() ?: return null
+                val cell = list.getCellBounds(r, r)?.intersection(list.visibleRect) ?: return null
+                if (cell.isEmpty) return null
+                val local = java.awt.Point(cell.x + cell.width / 2, cell.y + cell.height / 2)
+                if (list.locationToIndex(local) != r || !GoAcceptanceGeometry.hitTarget(dialog, list, local)) return null
+                return r to SwingUtilities.convertPoint(list, local, dialog).let {
+                    java.awt.Point(dialog.locationOnScreen.x + it.x, dialog.locationOnScreen.y + it.y)
+                }
             }
-            robot.mouseMove(point.x, point.y)
-            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
-            await("physical SDK row selected", 10) { ui { list.selectedIndices.contentEquals(intArrayOf(row)) } }
+            val pressed = mutableListOf<Int>()
+            val released = mutableListOf<Int>()
+            val selections = mutableListOf<List<Int>>()
+            val listener = object : java.awt.event.MouseAdapter() {
+                override fun mousePressed(e: java.awt.event.MouseEvent) {
+                    if (e.button == java.awt.event.MouseEvent.BUTTON1) pressed.add(list.locationToIndex(e.point))
+                }
+                override fun mouseReleased(e: java.awt.event.MouseEvent) {
+                    if (e.button == java.awt.event.MouseEvent.BUTTON1) released.add(list.locationToIndex(e.point))
+                }
+            }
+            val selectionListener = javax.swing.event.ListSelectionListener { selections.add(list.selectedIndices.toList()) }
+            ui { list.addMouseListener(listener); list.addListSelectionListener(selectionListener) }
+            var aimed: Pair<Int, java.awt.Point>? = null
+            try {
+                awaitUnobstructed(list, "SDK registry row")
+                // Native Settings can still be laying out or covered after page selection.
+                // Resolve the row by identity, not a stale model index or list-center hit.
+                await("visible unobstructed SDK row", 10) {
+                    ui { row()?.let { list.ensureIndexIsVisible(it) } }
+                    robot.waitForIdle()
+                    val candidate = ui { target() } ?: return@await false
+                    robot.mouseMove(candidate.second.x, candidate.second.y)
+                    robot.waitForIdle()
+                    val stable = ui { target() == candidate && java.awt.MouseInfo.getPointerInfo()?.location == candidate.second }
+                    if (stable) aimed = candidate
+                    stable
+                }
+                val expected = requireNotNull(aimed).first
+                robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+                robot.waitForIdle()
+                check(ui { pressed == listOf(expected) && released == listOf(expected) }) {
+                    "Physical SDK row click did not reach the intended row"
+                }
+                await("physical SDK row selected", 10) { ui {
+                    val current = row()
+                    current != null && list.selectedIndices.contentEquals(intArrayOf(current))
+                } }
+            } finally {
+                val evidence = ui {
+                    list.removeMouseListener(listener); list.removeListSelectionListener(selectionListener)
+                    mapOf("runId" to runId, "attempt" to attempt, "sdkIndex" to index,
+                        "aimedRow" to aimed?.first, "pressedRows" to pressed.toList(), "releasedRows" to released.toList(),
+                        "selectionEvents" to selections.toList(), "selectedRows" to list.selectedIndices.toList(),
+                        "currentRow" to row(), "dialogActive" to dialog.isActive, "loading" to settingsLoading(dialog))
+                }
+                writeJson(traces.resolve("$activeCase-row-$attempt-click.json"), evidence)
+            }
         }
         fun removeControl(dialog: Dialog) = ui { find<JComponent>(dialog) {
             it.accessibleContext?.accessibleName == "Remove selected Go SDKs"

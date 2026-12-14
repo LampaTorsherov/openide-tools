@@ -77,7 +77,7 @@ internal object GoAcceptanceGeometry {
 
     /** A usable point must hit the actual control or its child, not an overlapping sibling.
      * This tests the Swing hierarchy after scrolling; external modal windows are checked by the caller. */
-    fun hitTarget(root: Component, target: JComponent): Boolean {
+    fun hitTarget(root: Component, target: JComponent, localPoint: java.awt.Point? = null): Boolean {
         if (!target.isShowing || !target.isEnabled || root !is Container) return false
         val rect = target.visibleRect
         if (rect.width < minOf(8, target.width) || rect.height < minOf(8, target.height) || rect.isEmpty) return false
@@ -86,7 +86,9 @@ internal object GoAcceptanceGeometry {
         // still reject a real covering child of the glass pane (or a foreign glass pane).
         val pane = (root as? RootPaneContainer)?.rootPane
         val scope = pane?.layeredPane ?: root
-        val point = SwingUtilities.convertPoint(target, rect.x + rect.width / 2, rect.y + rect.height / 2, scope)
+        val atTarget = localPoint ?: java.awt.Point(rect.x + rect.width / 2, rect.y + rect.height / 2)
+        if (!rect.contains(atTarget)) return false
+        val point = SwingUtilities.convertPoint(target, atTarget, scope)
         val glass = pane?.glassPane
         if (glass is Container && glass.isShowing) {
             val at = SwingUtilities.convertPoint(scope, point, glass)

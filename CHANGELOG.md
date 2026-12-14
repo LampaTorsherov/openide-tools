@@ -1,3 +1,7 @@
+## Go Tools — R28-G stabilization 8 (CI_PENDING)
+
+- At ea26d70, Build/hosts and Native 7/7 passed, Integration 27/27, UI 24/25. I12 accepted WITHOUT_FORMATTING. U15 failed selecting primary after secondary. Stabilize the exact physical SDK row hit target and record mouse/selection evidence, retaining all original model and removal assertions. No production changes.
+
 ## Go Tools — R28-G stabilization 7 (CI_PENDING)
 
 - At d70793b, Build/Windows/Linux passed, Native 7/7, Integration 26/27, UI 25/25. I25 recorded one actual hammer press and one successful build. I12 native transparent formatting still lacks standalone Redo, but typed Undo/Redo, grouped Undo, typing-only Redo and repeat formatting succeeded. Accept both native Redo modes equally, require real typing/history controls in either mode, and report WITH_FORMATTING or WITHOUT_FORMATTING as observations, not exceptions. No production changes.

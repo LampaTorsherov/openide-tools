@@ -1,5 +1,9 @@
 # Status
 
+## R28-G — eighth stabilization correction (CI_PENDING)
+
+CI revision `ea26d704affc8d84e84834ccdec1452bc8616079`: build and Linux/Windows hosts PASS, Native 7/7, Integration 27/27, UI 24/25, no NOT_RUN or infrastructure errors. I12 PASS with WITHOUT_FORMATTING; typed `142` restored and repeat formatting exact. I25/U19 PASS. U15 alone failed when returning from secondary to primary SDK, before Use selected: failure screenshot still highlights secondary. No mouse recipient recorded, so product vs test cause is not proven. The test now waits for an active, uncovered native dialog and exact row hit target; resolves row identity and rechecks coordinates after moving the pointer; dispatches exactly one physical click and verifies both press/release and selected SDK identity. Per-attempt traces record click recipients and selection changes even on failure. No retries of dispatched clicks, no production changes or guard relaxation. Baseline reconstructed from ae5a49a plus G.5/G.6/dual G.7 patches; target compile/runtime pending.
+
 ## R28-G — seventh correction (CI_PENDING)
 
 CI revision `d70793b425ab68f173116e1bfbff1314b160ae25`: Build and both host checks PASS; Native 7/7; Integration 26/27; UI 25/25; no infrastructure errors or NOT_RUN. I25 `click-diagnostic.json` reports renderedSelection=true, pressesOnHammer=1, started=1, exitCodes=[0]. I12 alone failed: fresh standalone Redo remains unavailable after exact formatting Undo; real typing Undo and Redo pass, formatting after typing passes, grouped Undo restores original input, grouped Redo restores exact typed but unformatted text, and repeat Reformat Code restores formatted typed text. No loss of typed text demonstrated in this fixture.

@@ -1,3 +1,7 @@
+## R28-G eighth correction (CI_PENDING)
+
+Dark/100% first. U15 requires one actual press/release on the intended SDK row and its selected identity before existing Use/Remove checks. Inspect `U15-sdk-registry-switch-row-*-click.json` for click routing and selection events; no retry or programmatic selection fallback. I12 passed WITHOUT_FORMATTING at ea26d70; keep both valid Redo modes and all other gates. Other profiles and original 92-case closure remain separate.
+
 ## R28-G seventh correction (CI_PENDING)
 
 Dark/100% first. I12 must verify exact format and Undo, dispatch real standalone Redo and record exact input or formatted output. In both modes require real typing/Undo/Redo, post-typing formatting, Undo (grouped or separate), Redo restoring exact typed text with or without formatting, and final exact formatted bytes. Both modes are PASS; summary.json/report.html record WITH_FORMATTING or WITHOUT_FORMATTING. No build/stack-specific exception. I25 and all other gates unchanged. After a successful lane, test the other five same-revision profiles; original R28 acceptance remains separate.
