@@ -115,6 +115,7 @@ class GoNativeAuditTest : BasePlatformTestCase() {
             config.enableSearch("advanced gopls JSON")!!.run()
             assertEquals("Advanced", tabs.getTitleAt(tabs.selectedIndex))
             val json = children(component).filterIsInstance<GoAdvancedJson>().single()
+            assertEquals("Advanced gopls JSON", json.accessibleContext.accessibleName)
             val raw = "  {\n  \"uiFixture\": true\n}  \n"
             json.resetRaw(raw)
             assertEquals(raw, json.text)

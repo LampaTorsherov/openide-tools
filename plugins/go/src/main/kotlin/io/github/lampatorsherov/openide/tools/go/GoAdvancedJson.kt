@@ -25,7 +25,8 @@ internal class GoAdvancedJson : JBTextArea(6, 32) {
     init {
         font = Font(Font.MONOSPACED, Font.PLAIN, font.size)
         lineWrap = true; wrapStyleWord = false
-        accessibleContext.accessibleName = "Advanced gopls JSON"
+        // Invoke Swing's lazy getter, not the inherited uninitialized field.
+        getAccessibleContext().accessibleName = "Advanced gopls JSON"
         toolTipText = "JSON object, for example {}. Blank uses defaults."
         document.addUndoableEditListener { if (!resetting) undo.addEdit(it.edit) }
         document.addDocumentListener(object : DocumentListener {

@@ -1,5 +1,9 @@
 # Status
 
+## FA checkpoint 5 CI correction 2 — Native rerun pending
+
+Native report on `54672a0a2fd45b84718e0294b773fee390c0833d`: target main/test compilation completed, five of six Native methods passed. `testGlobalSettingsDraftDoesNotPublish` failed in `GoAdvancedJson` construction because the inherited Swing accessibility field was accessed before lazy initialization. Invoke the getter explicitly and assert the accessible name in the existing regression. The aggregate infrastructure failure is the consequence of Gradle exit 1, not a second failed Native method. Integration/UI results not supplied; exact-target execution remains delegated to CI.
+
 ## FA checkpoint 5 CI correction 1 — rerun pending
 
 CI run 133001677419 on `b7009b4bc95f3f33372679539774344e197854c5`: all six Go host jobs and the build failed on the missing `Path` import in `GoRunUiChecks.kt`; main Go and Remote Kotlin compilation completed. Remove the additional unnecessary safe call in `GoPackagePicker.kt` without changing refresh behavior. Keep the four existing platform compiler warnings. Native and Integration/UI results were not included in this archive; no acceptance claim.

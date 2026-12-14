@@ -1,3 +1,7 @@
+## Go Tools — FA checkpoint 5 CI correction 2 (unaccepted)
+
+- Initialize Advanced JSON accessibility through the Swing getter rather than the inherited nullable field; retain the accessible name and assert it in the existing Native settings regression.
+
 ## Go Tools — FA checkpoint 5 CI correction 1 (unaccepted)
 
 - Restore the missing Path import in Run UI product checks; remove a redundant safe call in the package picker observer. Preserve existing platform warning allowances.
