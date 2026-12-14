@@ -1,3 +1,7 @@
+## Go Tools — R28-G CI runner policy (CI_PENDING)
+
+- Reduce automatic host checks from six jobs to two (Linux and Windows, Go 1.27.5); remove macOS runner scheduling and legacy Go 1.23.2 host lanes. Keep the exact SDK Build, Linux Native/Integration/UI and secondary SDK fixture unchanged. Experimental native desktop workflow is Windows-only. No production changes; reduced platform/version evidence is explicit in the R28 registry.
+
 ## Go Tools — R28-G stabilization 3 (CI_PENDING)
 
 - At 3b24a82, Build/Native 7/7 each; first IDE attempt failed on an unrelated Microsoft APT repository, retry had 11 PASS, 10 FAIL and 31 NOT_RUN. I12's Undo applied two document changes in the same command; I13–I21 exhausted the same 150s readiness wait and I22 was interrupted. Start I12 with unformatted source already on disk and no prior editor history, retaining exact format/Undo/Redo assertions. Normalize package observations explicitly at disposable editor-fixture boundaries only; source saves intentionally stale the package observation without scheduling dependency work. Record readiness predicates and fail closed if the shared baseline cannot be restored. Publish live scenario results, capture a separate dump after 90s without a checkpoint, stop after 240s, preserve completed case failures on interruption. Scope Linux desktop APT to standard signed Ubuntu sources. No production changes; target confirmation pending.

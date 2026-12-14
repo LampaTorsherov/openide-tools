@@ -1,14 +1,9 @@
-name: Go native desktop acceptance (experimental)
+name: Go Windows desktop acceptance (experimental)
 on:
   workflow_dispatch:
     inputs:
-      target:
-        description: Native graphical runner (not WSL or headless)
-        type: choice
-        options: [windows, macos]
-        required: true
       sdk_url:
-        description: Official exact OpenIDE 263.7307.200.5 native ZIP (Windows) or DMG (macOS arm64) URL
+        description: Official exact OpenIDE 263.7307.200.5 Windows x64 ZIP URL
         type: string
         required: true
       sdk_sha256:
@@ -74,7 +69,7 @@ jobs:
           retention-days: 1
   acceptance:
     needs: package
-    runs-on: ${{ inputs.target == 'windows' && 'windows-2025' || 'macos-15' }}
+    runs-on: windows-2025
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v5
@@ -137,7 +132,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: go-native-desktop-report-${{ inputs.target }}-${{ inputs.suite }}-scale-${{ inputs.scale }}-${{ inputs.theme }}
+          name: go-native-desktop-report-windows-${{ inputs.suite }}-scale-${{ inputs.scale }}-${{ inputs.theme }}
           path: build/acceptance-report/
           if-no-files-found: error
           retention-days: 14

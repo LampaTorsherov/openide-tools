@@ -15,9 +15,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        go: ['1.23.2', '1.27.5']
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      GO_HOST_VERSION: '1.27.5'
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -30,7 +31,7 @@ jobs:
           gradle-version: '9.7.0'
       - uses: actions/setup-go@v6
         with:
-          go-version: ${{ matrix.go }}
+          go-version: ${{ env.GO_HOST_VERSION }}
           cache: false
       - name: Run independent Go host checks
         shell: bash
@@ -38,7 +39,7 @@ jobs:
           set -euo pipefail
           java -version
           go version
-          test "$(go env GOVERSION)" = 'go${{ matrix.go }}'
+          test "$(go env GOVERSION)" = 'go${{ env.GO_HOST_VERSION }}'
           GO_CHECK_EXECUTABLE="$(python -c 'import shutil; print(shutil.which("go") or "")')"
           test -n "$GO_CHECK_EXECUTABLE"
           GO_CHECK_DELVE_FIXTURE="$(python -c 'import os, pathlib; print(pathlib.Path(os.environ["RUNNER_TEMP"]) / "Go Delve fixture.exe")')"
@@ -50,7 +51,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: host-reports-${{ matrix.os }}-go${{ matrix.go }}
+          name: host-reports-${{ matrix.os }}-go${{ env.GO_HOST_VERSION }}
           path: |
             tools/go-checks/build/reports/problems/
             host-gradle.log

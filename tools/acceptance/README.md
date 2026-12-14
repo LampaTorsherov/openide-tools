@@ -1,3 +1,7 @@
+## CI runner policy (R28-G)
+
+Push Build now has two independent host lanes (Linux and Windows, Go 1.27.5) and the existing exact OpenIDE Linux build. The old Go 1.23.2 host matrix and all macOS runner scheduling are disabled to reduce CI cost and avoid runner starvation. This is a reduced verification scope, not a change to minimum supported Go versions or portable product code. Native platform checks and the complete Linux Integration/UI suite remain unchanged, including the second real Go SDK 1.26.0 used by SDK switching. Experimental Windows desktop acceptance is manual only. Missing/cancelled jobs are not PASS; retain available reports and per-job logs independently.
+
 ## R28-G runner progress and editor-fixture isolation
 
 Each companion case start/completion and bounded wait start/success publishes a same-run progress checkpoint; the runner prints the active case and completed records to CI stdout. No polling heartbeat resets the idle budget. After 90s without a new checkpoint capture a separate `runner-idle-*.png` and `threads-*-idle-*.txt`; after 240s stop the lane and retain final evidence. Existing individual waits and the overall budget are unchanged. Interrupted cases stay NOT_RUN; completed FAILs are retained and harness errors are separate. A failed shared editor readiness barrier aborts dependent cases. Only disposable editor-fixture setup/teardown may request an explicit refresh when source saves stale otherwise-resolved package observations; actual automatic refresh/unchanged refresh assertions still use strict readiness without intervention. I12 starts from unformatted on-disk input, not a synthetic write command that could be grouped with formatting Undo. Exact formatted/Undo/Redo text remains mandatory; formatting after prior user edits is a separate outstanding variant.
@@ -20,19 +24,19 @@ Current registry: 46 IDE scenarios (24 Integration + 22 UI), six Native tests; s
 
 Current registry: 42 IDE cases (20 Integration + 22 UI), six Native tests. Linux six-profile matrix = 252 results. U20–U22 test real Home/End and Tab/Shift+Tab cycles on the selected Project, global and RunManager forms at 900x640. Record nonfocusable controls separately; do not infer exhaustive accessibility. Require actual focus owner, complete target coverage, visible hit targets, reversed order, preserved settings, screenshots, solid text contrast ≥ 4.5, side-by-side label alignment and six-scaled-pixel form row spacing. Existing geometry gates retained; no pixel goldens. Stage F must still map the full 92-case plan.
 
-### Experimental native desktop lane (Windows/macOS)
+### Experimental native desktop lane (Windows only)
 
-The ordinary `integration-tests.yml` push lane remains Ubuntu/Xvfb. `native-desktop-acceptance.yml` is manual only, runs the same companion on `windows-2025` or `macos-15`, and requires the **official archive URL and SHA-256 for the exact build and runner architecture** (Windows x64 ZIP, macOS arm64 DMG). No guessed vendor file names, unpinned fallback, system-wide installation, WSL or headless substitutes. The packaging job builds portable product/companion ZIPs using the pinned Linux SDK. The native job verifies the downloaded archive, actual product-info build/OS/arch, distinct Go SDKs, and real mouse, Tab, reverse Tab and screenshot permissions before running the same suite. Exact native SDK availability and hosted interactive desktop permissions remain unverified; failure to acquire or operate the native desktop is an infrastructure failure, not PASS or proof of a product defect. The Windows Job Object and macOS process-group launch also require real runner validation. Do not launch the native matrix until the Linux candidate is stabilized.
+The ordinary `integration-tests.yml` push lane remains Ubuntu/Xvfb. `native-desktop-acceptance.yml` is manual only, runs the same companion on `windows-2025`, and requires the **official archive URL and SHA-256 for the exact build and runner architecture** (Windows x64 ZIP). No guessed vendor file names, unpinned fallback, system-wide installation, WSL or headless substitutes. The packaging job builds portable product/companion ZIPs using the pinned Linux SDK. The native job verifies the downloaded archive, actual product-info build/OS/arch, distinct Go SDKs, and real mouse, Tab, reverse Tab and screenshot permissions before running the same suite. Exact native SDK availability and hosted interactive desktop permissions remain unverified; failure to acquire or operate the native desktop is an infrastructure failure, not PASS or proof of a product defect. The Windows Job Object also requires real runner validation. Do not launch the native matrix until the Linux candidate is stabilized. macOS CI is intentionally disabled; existing portable launcher code is retained, but macOS results must not be inferred from other hosts.
 
 Dispatch after the required archive details are available:
 
 ```sh
 gh workflow run native-desktop-acceptance.yml --ref dev \
-  -f target=windows -f sdk_url="$OFFICIAL_SDK_URL" -f sdk_sha256="$OFFICIAL_SDK_SHA256" \
+  -f sdk_url="$OFFICIAL_SDK_URL" -f sdk_sha256="$OFFICIAL_SDK_SHA256" \
   -f suite=all -f scale=1.0 -f theme=dark
 ```
 
-Use `target=macos` with the corresponding arm64 DMG. Download `go-native-desktop-report-*`, not the short-lived internal package artifact. Native reports require actual OS/arch and desktop-prerequisite evidence. Aggregate separately, for example `python3 tools/acceptance/matrix.py --reports /path/to/acceptance --revision "$(git rev-parse HEAD)" --platform Windows` (`Darwin` for macOS, default `Linux`). Never combine different OSes or architectures into one six-profile PASS. All target runs are CI_PENDING/NOT_RUN.
+Download `go-native-desktop-report-*`, not the short-lived internal package artifact. Native reports require actual OS/arch and desktop-prerequisite evidence. Aggregate separately, for example `python3 tools/acceptance/matrix.py --reports /path/to/acceptance --revision "$(git rev-parse HEAD)" --platform Windows` (default `Linux`). Never combine different OSes or architectures into one six-profile PASS. All target runs are CI_PENDING/NOT_RUN.
 
 ## R28 SDK and RunManager acceptance expansion D (CI_PENDING)
 

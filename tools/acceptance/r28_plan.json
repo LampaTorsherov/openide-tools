@@ -1418,7 +1418,7 @@
         "native-desktop-acceptance.yml"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Host matrix Linux/Windows/macOS and optional desktop workflow. Missing current same-SHA results and ARM availability/runtime evidence."
+      "assessment": "Reduced host matrix Linux/Windows on Go 1.27.5 and optional Windows desktop workflow. macOS CI disabled by owner; legacy Go host lanes removed. Missing current same-SHA results, macOS, legacy Go and ARM runtime evidence; no all-host PASS."
     },
     {
       "id": "I21-01",

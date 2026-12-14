@@ -1,5 +1,9 @@
 # Status
 
+## R28-G — reduced CI runner matrix (CI_PENDING)
+
+Owner requested removal of macOS runner scheduling after repeated unavailable runners. Build host checks now run the complete independent suite on Linux and Windows with Go 1.27.5 only; the exact SDK build remains separate (three jobs total instead of seven). Go 1.23.2 automatic host lanes are removed. Experimental graphical CI is Windows-only and manual. Linux Native and all 52 IDE scenarios, including the second Go 1.26.0 SDK fixture, remain unchanged. No production platform support or SDK validation policy changed. CP07-T remains PARTIAL: macOS, legacy Go, additional architectures and same-revision evidence are not established. Earlier CI results are historical; cancelled/missing jobs are not evidence of PASS.
+
 ## R28-G — third stabilization correction (CI_PENDING)
 
 CI revision `3b24a827d51245fdcdc625a5cb58b9c9c56927f1`: Build 7/7 and Native 7/7 (including heavy mixed fixture). First IDE attempt blocked by HTTP 403 from Microsoft APT repository; retry ran I01–I11 successfully, I12 failed, I13–I21 timed out (150s each), I22 interrupted by suite watchdog. 11 PASS, 10 FAIL, 31 NOT_RUN; runner 1501.9s. Thread dump has an idle EDT and suite thread in awaitEditorSession; gopls remained running until watchdog termination. This was a cascade of unmet shared preconditions, not a proven deadlock. I12 journal shows Undo restored unformatted text then reverted to formatted text within the same native Undo command. Grouping with synthetic fixture preparation is a plausible cause, not proven platform internals.
