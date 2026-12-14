@@ -1,5 +1,10 @@
 # Smoke tests
 
+## FA checkpoint 5 CI correction 7 — fragment viewport reflow
+
+- Standalone geometry self-check: width-aware child inside a non-Scrollable cached parent; 686→536→898 viewport widths, actual child bounds, width-dependent heights and listener removal. The unbound negative control reproduces the stale 686-wide parent at extent 536.
+- Retain U04/U05/U06 native RunManager profiles and 900×640→690×520→540×420→900×640 stress fixture, geometry and reachability assertions. Do not mask overflow with horizontal scrolling or a larger minimum dialog size. Exact-target Native and IDE checks delegated to CI.
+
 ## FA checkpoint 5 — stage V and FA-0 gates
 
 - Geometry: actual Swing hit point, scroll reveal, top/bottom/semantic anchors and run-bound reachability traces; require at least one measured control per applicable case. Negative fixtures include occluded action, oversized +/- and stretched Edit, fixed form and disabled scroll. Focus association/keyboard Environment opening retained; exhaustive traversal/alignment/density remains open.

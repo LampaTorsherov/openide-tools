@@ -1,3 +1,8 @@
+## Go Tools — FA checkpoint 5 CI correction 7 (unaccepted)
+
+- Invalidate only the enclosing layout chain on real viewport-width changes, after Swing layout completes, so native fragment hosts remeasure even when their children still have the previous bounds. Detach the listener with the form; no polling, new platform APIs or forced dialog dimensions.
+- Add a standalone cached-parent shrink/reflow/expand and listener-lifecycle regression to the geometry self-check. Keep the existing U04/U05 width and reachability gates unchanged.
+
 ## Go Tools — FA checkpoint 5 CI correction 6 (unaccepted)
 
 - Lay out the newly installed glass pane before testing obstruction and verify that the fixture actually covers the button. Preserve both the obstruction and unobstructed-hit assertions; no changes to the hit-testing engine or product code.

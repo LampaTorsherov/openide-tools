@@ -90,7 +90,7 @@ if (providers.gradleProperty("goAcceptanceChecks").map(String::toBoolean).orElse
     tasks.register<JavaExec>("goAcceptanceGeometryChecks") {
         dependsOn(acceptanceChecks.compileTaskProvider)
         classpath = files(acceptanceChecks.output.allOutputs,
-            acceptanceChecks.runtimeDependencyFiles)
+            sourceSets.main.get().output, acceptanceChecks.runtimeDependencyFiles)
         mainClass.set("io.github.lampatorsherov.openide.tools.go.GoAcceptanceGeometryChecks")
     }
     val acceptanceJar = tasks.register<Jar>("goAcceptanceJar") {

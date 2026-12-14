@@ -70,6 +70,61 @@ object GoAcceptanceGeometryChecks {
                 check(GoAcceptanceGeometry.inspect(empty).violations.any { "Empty" in it && "no usable area" in it })
             } finally { window.dispose() }
         }
+        checkViewportWidthBinding()
         println("Go acceptance geometry self-check PASS")
+    }
+
+    /** The native fragment host is not Scrollable and caches child sizes.
+     * Exercise the same width/height dependency through a standard Swing
+     * cached layout, with no product or IDE startup needed. */
+    private fun checkViewportWidthBinding() {
+        lateinit var viewport: JViewport
+        lateinit var wrapper: JPanel
+        lateinit var form: JPanel
+        lateinit var binding: GoViewportWidthBinding
+        var originalListeners = 0
+        SwingUtilities.invokeAndWait {
+            viewport = JViewport().apply { setSize(686, 393) }
+            form = object : JPanel() {
+                override fun getPreferredSize(): Dimension {
+                    val available = viewport.extentSize.width - 19
+                    return Dimension(available, if (available < 600) 800 else 715)
+                }
+                override fun getMinimumSize() = Dimension(156, 100)
+            }
+            wrapper = JPanel().apply {
+                layout = BoxLayout(this, BoxLayout.Y_AXIS)
+                border = BorderFactory.createEmptyBorder(0, 5, 0, 14)
+                add(form)
+            }
+            viewport.view = wrapper
+            originalListeners = viewport.changeListeners.size
+            binding = GoViewportWidthBinding(form).also { it.attach() }
+        }
+        try {
+            for (width in listOf(686, 536, 898)) {
+                SwingUtilities.invokeAndWait {
+                    viewport.setSize(width, 393)
+                    check(form.preferredSize.width == width - 19)
+                }
+                // The binding schedules invalidation after the resize/layout event.
+                SwingUtilities.invokeAndWait {
+                    val expectedHeight = if (width - 19 < 600) 800 else 715
+                    check(wrapper.preferredSize == Dimension(width, expectedHeight)) {
+                        "Cached fragment host did not remeasure at $width: ${wrapper.preferredSize}"
+                    }
+                    viewport.doLayout(); wrapper.doLayout()
+                    check(wrapper.width == width && form.width == width - 19) {
+                        "Fragment width did not follow viewport: ${form.width} / $width"
+                    }
+                    check(form.height == expectedHeight) { "Wrapped fragment height was stale: ${form.height}" }
+                }
+            }
+        } finally {
+            SwingUtilities.invokeAndWait {
+                binding.detach()
+                check(viewport.changeListeners.size == originalListeners) { "Viewport listener leaked" }
+            }
+        }
     }
 }

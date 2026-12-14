@@ -141,6 +141,15 @@ internal class GoSettingsHost(private val initial: () -> Dimension) : JPanel(Bor
 
 /** Natural-height controls; let the enclosing IDE settings dialog own scrolling. */
 internal class GoForm : JPanel(), Scrollable, GoWidthAware {
+    private val viewportBinding = GoViewportWidthBinding(this)
+    override fun addNotify() {
+        super.addNotify()
+        viewportBinding.attach()
+    }
+    override fun removeNotify() {
+        viewportBinding.detach()
+        super.removeNotify()
+    }
     private fun rows() = components.filter { it.isVisible }
     private fun naturalWidth() = (rows().maxOfOrNull { it.preferredSize.width } ?: 0) + insets.left + insets.right
     private fun minimumWidth() = (rows().maxOfOrNull { it.minimumSize.width } ?: 0) + insets.left + insets.right
@@ -164,12 +173,12 @@ internal class GoForm : JPanel(), Scrollable, GoWidthAware {
         }
     }
     override fun getPreferredSize(): Dimension {
-        val natural = naturalWidth()
-        val available = viewportWidth() ?: width.takeIf { it > 0 } ?: natural
+        val viewport = viewportWidth()
+        val available = viewport ?: width.takeIf { it > 0 } ?: naturalWidth()
         val measured = preferredAtWidth(maxOf(available, minimumWidth()))
         // Non-viewport hosts may use preferred width to pack a dialog; a nested
         // form should never demand the width left over from a previous layout.
-        if (viewportWidth() == null && parent !is JViewport) measured.width = natural
+        if (viewport == null && parent !is JViewport) measured.width = naturalWidth()
         return measured
     }
     override fun getMinimumSize(): Dimension = preferredAtWidth(minimumWidth())
