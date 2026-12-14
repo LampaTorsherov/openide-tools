@@ -1,5 +1,11 @@
 # Smoke tests
 
+## FA checkpoint 5 CI correction 9 — modal case isolation
+
+- U06: real focused Space press/release, verify actual button press (or opened modal) before release, modal Cancel/OK, same-count change event and unchanged saved draft before Apply. No fallback click or direct action if keyboard activation fails. Capture failures before disposing the owner; disarm an abandoned press before focus loss.
+- Standalone Swing regression must reproduce the old armed-press action on focusLost and prove disarmed recovery does not invoke it; newly shown/recycled child dialogs are closed without disposing a pre-existing owner. Canceled queued modal invocation must not open late; completed invocation remains completed.
+- All native modal launch tasks must complete or be canceled before the next case, and recovery must restore non-modal dispatch within the existing dispatcher budget. Failed recovery records the failing case and a harness exception; later cases remain NOT_RUN instead of running with stale modality. U08 keeps synchronous fixture VFS lookup/refresh within the bounded dispatcher and retains all content/conflict assertions. CI runs all actual Native and IDE scenarios.
+
 ## FA checkpoint 5 CI correction 8 — I04/I10 session readiness
 
 - I04 must observe exactly one running initialized client and capture its initialization metadata in the same EDT operation. I10 follows the real mutating Tool and Before Launch cases; wait for current resolved observations, current projection, no pending resolver refresh or lifecycle reconciliation and a single initialized running session, using the existing 150s initialization budget. If the diagnostic request's session/snapshot/vision epoch changes before dispatch, discard that preflight and observe readiness again. The registered GotoDeclaration action itself is invoked exactly once, with the original 30s destination assertion. Record preflight attempts and whether the action was dispatched; do not restart gopls or trigger a refresh from the test. The deterministic lifecycle policy check must reject readiness during replacement, stop and pending native start, then accept the reconciled client. Native and Integration/UI verification remain delegated to CI.

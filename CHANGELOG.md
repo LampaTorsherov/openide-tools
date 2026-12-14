@@ -1,3 +1,8 @@
+## Go Tools — FA checkpoint 5 CI correction 9 (unaccepted)
+
+- Preserve the real Environment keyboard action and verify the native pressed state before release. On failure unarm the abandoned press before moving focus; identify newly shown dialogs, including recycled windows. Track queued native modal launches and cancel only those not entered. Close test-owned child dialogs on failure, verify non-modal dispatch and abort with recorded failure if isolation cannot be restored. Keep synchronous fixture VFS lookup inside the bounded dispatcher. No production changes or assertion/timeout relaxation.
+- Extend the standalone Swing self-check with the focusLost negative control, disarmed recovery, hidden/reopened dialog discovery, child-only disposal and canceled queued opener. Keep all existing I10 and geometry checks.
+
 ## Go Tools — FA checkpoint 5 CI correction 8 (unaccepted)
 
 - Capture the initialized native client and I04 evidence together. In I10, wait for the real resolver to finish and a single initialized running client; fence the diagnostic definition query and action dispatch against session, snapshot and editor revision changes. Preserve a single real GotoDeclaration invocation and the existing destination assertion. Expose a read-only lifecycle reconciliation observation and cover stop/start acknowledgement in the pure policy check; no product behavior changes.

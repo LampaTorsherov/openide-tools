@@ -75,6 +75,35 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private val failures = mutableListOf<String>()
     private var activeCase = "startup"
     private var activeDialog: Dialog? = null
+    private val modalLaunches = mutableListOf<GoAcceptanceModalLaunch<*>>()
+
+    /** Keep ownership of non-modal invocations even if discovery of their window times out. */
+    private fun <T> postModal(action: () -> T): FutureTask<T> {
+        val launch = GoAcceptanceModalLaunch(action)
+        modalLaunches.add(launch)
+        ApplicationManager.getApplication().invokeLater(launch, ModalityState.nonModal())
+        return launch.task
+    }
+
+    private fun visibleWindows(): Set<Window> = ui { GoAcceptanceModalGuard.visibleWindows() }
+
+    /** Failure recovery only. Never let a queued opener or orphaned child modal
+     * leak into the next case's VFS/model work. All waits are bounded. */
+    private fun recoverWindows(existing: Set<Window>) {
+        ui {
+            modalLaunches.forEach { it.cancelUnstarted() }
+            GoAcceptanceModalGuard.closeNewDialogs(existing)
+        }
+        awaitNonModal()
+        check(ui { GoAcceptanceModalGuard.newDialogs(existing).isEmpty() }) { "Acceptance modal survived recovery" }
+        check(modalLaunches.all { it.task.isDone }) { "Acceptance dialog invocation survived recovery" }
+    }
+
+    private fun awaitNonModal() {
+        val barrier = FutureTask(Callable { Unit })
+        ApplicationManager.getApplication().invokeLater(barrier, ModalityState.nonModal())
+        try { barrier.get(30, TimeUnit.SECONDS) } finally { if (!barrier.isDone) barrier.cancel(false) }
+    }
     private val screens = output.resolve("screenshots")
     private val geometry = output.resolve("geometry")
     private val traces = output.resolve("execution-traces")
@@ -123,24 +152,44 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         activeCase = id
         val start = System.nanoTime()
         println("GO ACCEPTANCE START $id")
-        var error: String? = null
+        var failure: Throwable? = null
+        var recoveryFailure: Throwable? = null
+        var existing: Set<Window>? = null
+        check(modalLaunches.isEmpty()) { "Previous case did not release its modal invocations" }
         try {
+            val baseline = visibleWindows()
+            existing = baseline
             action()
+            // A Swing window disappearing is not necessarily the end of its
+            // platform modal invocation. Observe non-modal dispatch before the next UI case.
+            if (id.startsWith("U")) awaitNonModal()
+            val remaining = ui { GoAcceptanceModalGuard.newDialogs(baseline).map { it.title } }
+            check(remaining.isEmpty()) { "Acceptance case left open dialogs: $remaining" }
+            check(modalLaunches.all { it.task.isDone }) { "Acceptance case left pending dialog invocations" }
         } catch (e: Throwable) {
-            error = e.stackTraceToString()
-            failures.add(id)
-            // Screen evidence is still useful if the EDT is blocked.
+            failure = e
+            // Capture before changing focus or disposing a possibly obstructing window.
             runCatching { screenshot("$id-desktop-failure", null) }
-            runCatching { capture("$id-failure", activeDialog ?: edt { mainWindow() }, checkGeometry = false) }
+            runCatching { capture("$id-failure", activeDialog ?: ui { mainWindow() }, checkGeometry = false) }
+            try {
+                recoverWindows(checkNotNull(existing) { "No case window baseline" })
+            } catch (cleanup: Throwable) {
+                e.addSuppressed(cleanup)
+                recoveryFailure = cleanup
+                runCatching { screenshot("$id-recovery-failure", null) }
+            }
         } finally {
-            val dialog = activeDialog
             activeDialog = null
-            if (dialog != null) runCatching { edt { if (dialog.isShowing) dialog.dispose() } }
-            writeJson(cases.resolve("$id.json"), mapOf("runId" to runId, "id" to id, "status" to if (error == null) "PASS" else "FAIL",
-                "seconds" to (System.nanoTime() - start) / 1e9, "error" to error))
-            println("GO ACCEPTANCE ${if (error == null) "PASS" else "FAIL"} $id")
+            modalLaunches.clear()
+            if (failure != null) failures.add(id)
+            writeJson(cases.resolve("$id.json"), mapOf("runId" to runId, "id" to id, "status" to if (failure == null) "PASS" else "FAIL",
+                "seconds" to (System.nanoTime() - start) / 1e9, "error" to failure?.stackTraceToString()))
+            println("GO ACCEPTANCE ${if (failure == null) "PASS" else "FAIL"} $id")
         }
-        return error == null
+        // If isolation cannot be restored, stop the suite with a recorded case failure
+        // and a harness error instead of entering a synchronous VFS wait behind a modal.
+        recoveryFailure?.let { throw IllegalStateException("Cannot safely continue after $id", it) }
+        return failure == null
     }
 
     private fun environment() {
@@ -216,8 +265,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     }
 
     private fun openGoSource(): VirtualFile {
-        val file = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(root.resolve("project/main.go")))
-        edt { OpenFileDescriptor(project, file).navigate(true) }
+        val file = edt {
+            requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(root.resolve("project/main.go"))).also {
+                OpenFileDescriptor(project, it).navigate(true)
+            }
+        }
         await("source opened and selected", 60) { edt {
             val manager = FileEditorManager.getInstance(project)
             manager.openFiles.contains(file) && manager.selectedFiles.contains(file) && manager.selectedTextEditor != null
@@ -640,13 +692,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     c.dependencies.any { it.module.path == "example.invalid/dependency" && it.source == if (vendor) GoSourceKind.VENDOR else GoSourceKind.LOCAL } }
         }
         fun refresh() {
-            val fs = LocalFileSystem.getInstance()
-            val file = requireNotNull(fs.refreshAndFindFileByNioFile(manifest))
-            val parent = requireNotNull(file.parent)
             val expectedBytes = Files.readAllBytes(manifest)
-            // refreshAndFindFileByNioFile can return an already cached VirtualFile. A real
-            // refresh is required after the fixture's external writes and vendor moves.
+            // Keep the entire synchronous VFS lookup/refresh inside the bounded,
+            // modality-aware test dispatcher; a pooled-thread lookup can wait forever
+            // for a VFS event that cannot be published behind a leaked modal.
             edt {
+                val file = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(manifest))
+                val parent = requireNotNull(file.parent)
+                // A cached VirtualFile is not evidence that external writes are visible.
                 parent.refresh(false, false)
                 file.refresh(false, false)
                 check(file.contentsToByteArray().contentEquals(expectedBytes)) { "Fixture VFS manifest is stale" }
@@ -716,7 +769,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 edt { table("Kind", "Entry", "Location / replacement").clearSelection(); check(!remove.isEnabled) }
                 check(captureTabs("$activeCase-workspace", dialog).isEmpty())
                 fun addPreview(): Dialog {
-                    val existing = edt { Window.getWindows().toSet() }
+                    val existing = visibleWindows()
                     click(add)
                     val form = awaitDialog("Add Workspace Module", existing)
                     edt { find<JTextField>(form) { it.isEditable }.single().text = extra.toString() }
@@ -756,7 +809,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     if (row != null) t.setRowSelectionInterval(row, row)
                     row != null && remove.isEnabled
                 } }
-                val existing = edt { Window.getWindows().toSet() }
+                val existing = visibleWindows()
                 click(remove)
                 val drop = awaitWorkspacePreview(existing)
                 click(dialogButton(drop, "OK"))
@@ -814,11 +867,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val existing = ui { Window.getWindows().filter { it.isShowing }.toSet() }
         val action = ui { requireNotNull(ActionManager.getInstance().getAction("NewProject")) }
         val before = Files.list(root.resolve("project")).use { stream -> stream.map(Path::toString).sorted().toList() }
-        val task = FutureTask(Callable {
+        val task = postModal {
             val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
             action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
-        })
-        ApplicationManager.getApplication().invokeLater(task, ModalityState.nonModal())
+        }
         var wizard: Dialog? = null
         try {
             await("native New Project wizard with Go language", 45) {
@@ -863,7 +915,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             screenshot("$activeCase-workspace", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
             select(GoProjectKind.EMPTY)
             check(ui { !sample.isShowing })
-            val beforeAdvanced = ui { Window.getWindows().toSet() }
+            val beforeAdvanced = visibleWindows()
             click(ui { find<JButton>(dialog) { it.text == "Advanced Go settings…" }.single() })
             val advanced = awaitDialog("Advanced Go Project Settings", beforeAdvanced)
             val tabs = ui { find<JTabbedPane>(advanced) { it.tabCount == 6 }.single() }
@@ -883,13 +935,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             await("wizard advanced cancel", 15) { ui { !advanced.isShowing && kind.selectedItem == GoProjectKind.EMPTY } }
             click(dialogButton(dialog, "Cancel"))
             task.get(30, TimeUnit.SECONDS)
+            await("native wizard closed", 15) { ui { !dialog.isShowing } }
             check(Files.list(root.resolve("project")).use { stream -> stream.map(Path::toString).sorted().toList() } == before) { "Canceled wizard changed fixture project entries" }
         } catch (e: Throwable) {
             runCatching { screenshot("$activeCase-wizard-desktop-failure", null) }
             runCatching { wizard?.let { capture("$activeCase-wizard-failure", it, false) } }
+            runCatching { recoverWindows(existing) }.exceptionOrNull()?.let(e::addSuppressed)
             throw e
         } finally {
-            ui { Window.getWindows().filterIsInstance<Dialog>().filter { it !in existing && it.isShowing }.reversed().forEach { it.dispose() } }
             activeDialog = null
         }
     }
@@ -1058,23 +1111,46 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val changes = java.util.concurrent.atomic.AtomicInteger()
                 edt { editor.addSettingsEditorListener { changes.incrementAndGet() } }
                 fun editValue(value: String, accept: Boolean) {
-                    val existing = edt { Window.getWindows().toSet() }
-                    edt { edit.scrollRectToVisible(Rectangle(0, 0, edit.width, edit.height)); edit.requestFocusInWindow() }
-                    await("environment Edit keyboard focus", 10) { edt { edit.isFocusOwner } }
-                    robot.keyPress(java.awt.event.KeyEvent.VK_SPACE); robot.keyRelease(java.awt.event.KeyEvent.VK_SPACE)
-                    var modal: Dialog? = null
-                    await("environment overrides modal", 15) {
-                        modal = edt { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { it !in existing && it.isShowing && it.title == "Environment Overrides" } }
-                        modal != null
+                    val existing = visibleWindows()
+                    try {
+                        ui {
+                            GoAcceptanceGeometry.reveal(edit)
+                            dialog.toFront()
+                            edit.requestFocusInWindow()
+                        }
+                        await("environment Edit keyboard focus", 10) { ui { dialog.isActive && edit.isShowing && edit.isEnabled && edit.isFocusOwner } }
+                        // Observe the actual native press before releasing it. A fast
+                        // Robot press/release can otherwise leave an armed JButton,
+                        // whose focusLost handler fires Edit during fixture disposal.
+                        robot.keyPress(java.awt.event.KeyEvent.VK_SPACE)
+                        try {
+                            await("environment Edit Space press", 5) { ui {
+                                (edit.model.isArmed && edit.model.isPressed) ||
+                                    GoAcceptanceModalGuard.newDialogs(existing).any { it.title == "Environment Overrides" }
+                            } }
+                        } catch (e: Throwable) {
+                            ui { GoAcceptanceModalGuard.disarm(edit) }
+                            throw e
+                        } finally {
+                            robot.keyRelease(java.awt.event.KeyEvent.VK_SPACE)
+                        }
+                        val window = awaitDialog("Environment Overrides", existing, 15)
+                        ui {
+                            val table = find<JTable>(window) { it.rowCount == 1 && it.getValueAt(0, 0) == "GO_ACCEPTANCE_UI" }.single()
+                            table.setValueAt(value, 0, 2)
+                        }
+                        click(dialogButton(window, if (accept) "OK" else "Cancel"))
+                        await("environment modal closed", 10) { ui { !window.isShowing && !edit.model.isPressed } }
+                    } catch (e: Throwable) {
+                        runCatching { screenshot("$activeCase-environment-${if (accept) "accept" else "cancel"}-failure", null) }
+                        // Disarm before focus is moved by disposing any window. Failure
+                        // cleanup must never turn a stale key press into a new Edit action.
+                        ui {
+                            GoAcceptanceModalGuard.disarm(edit)
+                            GoAcceptanceModalGuard.closeNewDialogs(existing)
+                        }
+                        throw e
                     }
-                    val window = requireNotNull(modal)
-                    edt {
-                        val table = find<JTable>(window) { it.rowCount == 1 && it.getValueAt(0, 0) == "GO_ACCEPTANCE_UI" }.single()
-                        table.setValueAt(value, 0, 2)
-                    }
-                    val button = edt { find<AbstractButton>(window) { it.text?.replace("&", "")?.trim() == if (accept) "OK" else "Cancel" }.single() }
-                    click(button)
-                    await("environment modal closed", 10) { edt { !window.isShowing } }
                 }
                 editValue("not committed", false)
                 edt { editor.applyTo(cfg); check(cfg.local.environment["GO_ACCEPTANCE_UI"] == "fixture") }
@@ -1089,7 +1165,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 else check(cfg.local.environment["GO_ACCEPTANCE_UI"] == "same count changed") { "Same-count environment edit lost" }
             }
             check(errors.isEmpty()) { errors.joinToString("\n") }
-        } finally { edt { dialog.dispose(); Disposer.dispose(editor) }; activeDialog = null }
+        } finally {
+            edt { GoAcceptanceModalGuard.disarmButtons(dialog); dialog.dispose(); Disposer.dispose(editor) }
+            activeDialog = null
+        }
     }
 
     /** Open via the platform's registered action, not an imitation of the shell. */
@@ -1111,17 +1190,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 manager.selectedConfiguration = entry
             }
         }
-        val existing = edt { Window.getWindows().toSet() }
+        val existing = visibleWindows()
         val action = edt { checkNotNull(ActionManager.getInstance().getAction("editRunConfigurations")) }
-        val task = FutureTask(Callable {
+        val task = postModal {
             val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
             action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
-        })
+        }
         var shell: Dialog? = null
         try {
-            ApplicationManager.getApplication().invokeLater(task, ModalityState.nonModal())
             await("native RunManager $kind $profile", 45) {
-                shell = edt { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { window ->
+                shell = ui { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { window ->
                     window !in existing && window.isShowing && window.isModal && find<JTextField>(window) {
                         it.accessibleContext.accessibleName in setOf("Go target input", "Go target directory", "Go command input")
                     }.isNotEmpty()
@@ -1198,6 +1276,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         } catch (e: Throwable) {
             runCatching { shell?.let { capture("$activeCase-native-$profile-failure", it, false) } }
             runCatching { screenshot("$activeCase-native-$profile-desktop-failure", null) }
+            runCatching { recoverWindows(existing) }.exceptionOrNull()?.let(e::addSuppressed)
             throw e
         } finally {
             edt {
@@ -1215,12 +1294,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val choose = edt { find<JButton>(owner) { it.text == "Choose…" }.single().also {
             it.scrollRectToVisible(Rectangle(0, 0, it.width, it.height))
         } }
-        val existing = edt { Window.getWindows().toSet() }
-        click(choose)
+        val existing = visibleWindows()
         var modal: Dialog? = null
         try {
+            click(choose)
             await("package picker modal", 15) {
-                modal = edt { Window.getWindows().filterIsInstance<Dialog>().singleOrNull {
+                modal = ui { Window.getWindows().filterIsInstance<Dialog>().singleOrNull {
                     it !in existing && it.isShowing && it.isModal && it.title == "Choose Go Package"
                 } }
                 modal != null
@@ -1243,13 +1322,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             await("selected package published to native draft", 15) { edt {
                 !picker.isShowing && find<JTextField>(owner) { it.accessibleContext.accessibleName == "Go target input" }.singleOrNull()?.text == query
             } }
-        } finally { edt { modal?.takeIf { it.isShowing }?.dispose() } }
+        } catch (e: Throwable) {
+            runCatching { screenshot("$activeCase-package-picker-failure", null) }
+            ui { GoAcceptanceModalGuard.closeNewDialogs(existing) }
+            throw e
+        }
     }
 
     private fun withRegisteredSettings(name: String, match: (Dialog) -> Boolean, test: (Dialog) -> Unit) {
         val existing = ui { Window.getWindows().filter { it.isShowing }.toSet() }
-        val result = FutureTask(Callable { ShowSettingsUtil.getInstance().showSettingsDialog(project, name) })
-        ApplicationManager.getApplication().invokeLater(result, ModalityState.nonModal())
+        val result = postModal { ShowSettingsUtil.getInstance().showSettingsDialog(project, name) }
         var dialog: Dialog? = null
         try {
             await("registered Settings $name", 45) {
@@ -1268,39 +1350,33 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             runCatching {
                 // Cleanup even if the matching content never materialized. Do not retain
                 // a live floating Settings window into the following acceptance case.
-                ui { Window.getWindows().filterIsInstance<Dialog>().filter { it !in existing && it.isShowing }.reversed().forEach { it.dispose() } }
-                result.get(30, TimeUnit.SECONDS)
+                recoverWindows(existing)
             }
             throw e
         } finally { activeDialog = null }
     }
 
     private fun withSettings(config: com.intellij.openapi.options.Configurable, key: String, match: (Dialog) -> Boolean, test: (Dialog) -> Unit) {
-        val existing = edt { Window.getWindows().toSet() }
-        val result = FutureTask(Callable { ShowSettingsUtil.getInstance().editConfigurable(project, key, config, true) })
-        ApplicationManager.getApplication().invokeLater(result, ModalityState.nonModal())
+        val existing = visibleWindows()
+        val result = postModal { ShowSettingsUtil.getInstance().editConfigurable(project, key, config, true) }
         var dialog: Dialog? = null
-        await("native settings dialog $key", 45) {
-            dialog = edt { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { it !in existing && it.isShowing && match(it) } }
-            dialog != null
-        }
-        val owned = requireNotNull(dialog)
-        activeDialog = owned
         try {
+            await("native settings dialog $key", 45) {
+                dialog = ui { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { it !in existing && it.isShowing && match(it) } }
+                dialog != null
+            }
+            val owned = requireNotNull(dialog)
+            activeDialog = owned
             test(owned)
             val cancel = edt { find<AbstractButton>(owned) { it.text?.replace("&", "")?.trim() == "Cancel" }.singleOrNull() }
             click(checkNotNull(cancel) { "Native Cancel button not found" })
             check(!result.get(30, TimeUnit.SECONDS)) { "Cancel unexpectedly applied the dialog" }
         } catch (e: Throwable) {
             runCatching { screenshot("$activeCase-settings-desktop-failure", null) }
-            runCatching { capture("$activeCase-settings-failure", owned, false) }
-            // On failure only: unwind newly opened nested dialogs before the fixture
-            // finally block changes SDKs or other model data. A disposed dialog is not a PASS.
-            runCatching {
-                edt { Window.getWindows().filterIsInstance<Dialog>().filter { it !in existing && it !== owned && it.isShowing }.reversed().forEach { it.dispose() } }
-                edt { if (owned.isShowing) owned.dispose() }
-                result.get(30, TimeUnit.SECONDS)
-            }
+            runCatching { dialog?.let { capture("$activeCase-settings-failure", it, false) } }
+            // This also handles timeout before the first matching dialog is discovered.
+            // Cancel an unstarted opener and unwind any child before fixture model writes.
+            runCatching { recoverWindows(existing) }.exceptionOrNull()?.let(e::addSuppressed)
             throw e
         } finally { activeDialog = null }
     }

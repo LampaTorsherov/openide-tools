@@ -71,7 +71,51 @@ object GoAcceptanceGeometryChecks {
             } finally { window.dispose() }
         }
         checkViewportWidthBinding()
+        checkModalRecovery()
         println("Go acceptance geometry self-check PASS")
+    }
+
+    /** Reproduce the actual U06 stack: a stuck armed press fires on focus loss.
+     * Recovery must neither invoke the action nor dispose a pre-existing window. */
+    private fun checkModalRecovery() {
+        SwingUtilities.invokeAndWait {
+            val window = JFrame("Modal recovery fixture")
+            val owner = JDialog(window, "Existing owner", false)
+            val nested = JDialog(owner, "Late child", false)
+            val hidden = JDialog(owner, "Reused hidden window", false)
+            try {
+                window.setSize(300, 240); window.isVisible = true
+                owner.setSize(200, 150); owner.isVisible = true
+                val baseline = GoAcceptanceModalGuard.visibleWindows()
+                val button = JButton("Edit").apply { setUI(javax.swing.plaf.basic.BasicButtonUI()) }
+                var actions = 0
+                button.addActionListener { actions++ }
+                fun press() { button.model.isArmed = true; button.model.isPressed = true }
+                fun loseFocus() {
+                    val event = java.awt.event.FocusEvent(button, java.awt.event.FocusEvent.FOCUS_LOST)
+                    button.focusListeners.forEach { it.focusLost(event) }
+                }
+                press(); loseFocus()
+                check(actions == 1) { "Negative control did not reproduce action on focus loss" }
+                press(); GoAcceptanceModalGuard.disarm(button); loseFocus()
+                check(actions == 1 && !button.model.isArmed && !button.model.isPressed) { "Recovery fired the abandoned Edit" }
+                nested.contentPane.add(button)
+                nested.setSize(140, 100); nested.isVisible = true
+                hidden.setSize(140, 100); hidden.isVisible = true
+                check(GoAcceptanceModalGuard.newDialogs(baseline).toSet() == setOf(nested, hidden)) { "Hidden/reopened dialog was not discovered" }
+                press()
+                GoAcceptanceModalGuard.closeNewDialogs(baseline)
+                loseFocus()
+                check(actions == 1 && owner.isShowing && GoAcceptanceModalGuard.newDialogs(baseline).isEmpty()) { "Recovery leaked a child, fired an action or closed its owner" }
+                val pending = GoAcceptanceModalLaunch { actions++ }
+                pending.cancelUnstarted()
+                pending.run() // The platform may deliver the already canceled invocation later.
+                check(pending.task.isCancelled && actions == 1) { "Canceled modal opener ran after recovery" }
+                val running = GoAcceptanceModalLaunch { actions++ }
+                running.run(); running.cancelUnstarted()
+                check(running.task.isDone && !running.task.isCancelled && actions == 2) { "Completed modal invocation was canceled" }
+            } finally { hidden.dispose(); nested.dispose(); owner.dispose(); window.dispose() }
+        }
     }
 
     /** The native fragment host is not Scrollable and caches child sizes.
