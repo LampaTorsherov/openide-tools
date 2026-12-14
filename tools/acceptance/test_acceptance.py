@@ -255,7 +255,9 @@ class ReportTests(unittest.TestCase):
                 return ET.tostring(item, encoding='unicode')
             return dict(original=original, copy=copied, restored=copied, stale=dict(bindingIssue=True, compile=[], runtime=[], sdk='', delve=''),
                         privateXml=xml(original), sharedXml=xml(copied), copyDeleted=True, copyStorageRemoved=True,
-                        originalAfterDelete=original, managerRestored=True)
+                        originalAfterDelete=original, managerRestored=True,
+                        editorSwitch=dict(copies=1, sharing=True, bindingPresent=True, checkbox=True,
+                                          sourceDetached=True, copyAttached=True, differentEditor=True, originalUnchanged=True))
         raise ValueError(f'Unknown D fixture {case}')
 
     def evaluate(self, suite):
@@ -654,7 +656,14 @@ class ReportTests(unittest.TestCase):
                 lambda d: d.update(privateXml=d['privateXml'].replace(' />', ' goTarget="." />')),
                 lambda d: d.update(copyStorageRemoved=False),
                 lambda d: d['originalAfterDelete'].update(sdk=''),
-                lambda d: d.update(managerRestored=False)):
+                lambda d: d.update(managerRestored=False),
+                lambda d: d.pop('editorSwitch'),
+                lambda d: d['editorSwitch'].update(sourceDetached=False),
+                lambda d: d['editorSwitch'].update(copyAttached=False),
+                lambda d: d['editorSwitch'].update(differentEditor=False),
+                lambda d: d['editorSwitch'].update(sharing=False),
+                lambda d: d['editorSwitch'].update(originalUnchanged=False),
+                lambda d: d['editorSwitch'].update(copies=True)):
             data = json.loads(json.dumps(original)); mutate(data)
             self.write(path, data)
             self.assertFalse(self.evaluate('all')['success'])

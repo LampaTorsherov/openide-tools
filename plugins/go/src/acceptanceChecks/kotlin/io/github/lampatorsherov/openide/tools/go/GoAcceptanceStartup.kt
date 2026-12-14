@@ -719,11 +719,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         fun observe(phase: String): Map<String, Any?> {
             val selected = FileEditorManager.getInstance(project).selectedEditor as? com.intellij.openapi.fileEditor.TextEditor
             val undo = com.intellij.openapi.command.undo.UndoManager.getInstance(project)
+            val processor = com.intellij.openapi.command.CommandProcessor.getInstance()
             return mapOf("phase" to phase, "text" to editor.document.text,
                 "selected" to (selected?.editor === editor), "focused" to editor.contentComponent.isFocusOwner,
                 "undoAvailable" to (selected != null && undo.isUndoAvailable(selected)),
                 "redoAvailable" to (selected != null && undo.isRedoAvailable(selected)),
-                "command" to com.intellij.openapi.command.CommandProcessor.getInstance().currentCommandName)
+                "command" to processor.currentCommandName,
+                "undoTransparent" to processor.isUndoTransparentActionInProgress,
+                "undoInProgress" to undo.isUndoInProgress, "redoInProgress" to undo.isRedoInProgress)
         }
         try {
             edt {
@@ -747,8 +750,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 })
                 editor.document.addDocumentListener(object : com.intellij.openapi.editor.event.DocumentListener {
                     override fun documentChanged(event: com.intellij.openapi.editor.event.DocumentEvent) {
+                        val processor = com.intellij.openapi.command.CommandProcessor.getInstance()
                         changes.add(mapOf("phase" to "documentChanged", "stamp" to event.document.modificationStamp,
-                            "text" to event.document.text, "command" to com.intellij.openapi.command.CommandProcessor.getInstance().currentCommandName))
+                            "text" to event.document.text, "command" to processor.currentCommandName,
+                            "hasCommand" to (processor.currentCommand != null),
+                            "commandProjectMatches" to (processor.currentCommandProject === project),
+                            "undoTransparent" to processor.isUndoTransparentActionInProgress,
+                            "edt" to ApplicationManager.getApplication().isDispatchThread,
+                            // Observe the actual writer, including asynchronous native LSP publication.
+                            // Only this disposable fixture is observed; no arbitrary document data.
+                            "writerStack" to Thread.currentThread().stackTrace.take(64).map { it.toString() }))
                     }
                 }, scope)
             }
@@ -781,7 +792,51 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             // remains mandatory and distinguishes a stale availability query from
             // an actual broken Redo. Never synthesize a replacement document.
             editorAction(IdeActions.ACTION_REDO, file, editor, requireHistoryAvailable = false)
-            await("Redo restores formatted document", 15) { edt { editor.document.text == formatted } }
+            try {
+                await("Redo restores formatted document", 15) { edt { editor.document.text == formatted } }
+            } catch (failure: IllegalStateException) {
+                changes.add(edt { observe("failedFreshRedo") })
+                runCatching { screenshot("$activeCase-fresh-redo-failure", null) }
+                    .onFailure { failure.addSuppressed(it) }
+                // Diagnostic only: this never replaces the failed fresh-history assertion.
+                // An actual typed edit in the same editor distinguishes a broken native
+                // history/keymap from formatting-specific history loss. Then observe the
+                // same formatter with a real preceding edit rather than synthetic history.
+                try {
+                    val controlInput = input.replace("42", "142")
+                    val controlFormatted = expected.replace("42", "142")
+                    edt {
+                        check(editor.document.text == input)
+                        check(editor.contentComponent.isFocusOwner)
+                        editor.selectionModel.removeSelection()
+                        editor.caretModel.moveToOffset(input.indexOf("42"))
+                    }
+                    robot.keyPress(java.awt.event.KeyEvent.VK_1)
+                    robot.keyRelease(java.awt.event.KeyEvent.VK_1)
+                    robot.waitForIdle()
+                    await("diagnostic real typed edit", 10) { edt { editor.document.text == controlInput } }
+                    changes.add(edt { observe("controlTyped") })
+                    editorAction(IdeActions.ACTION_UNDO, file, editor)
+                    await("diagnostic Undo typed edit", 15) { edt { editor.document.text == input } }
+                    changes.add(edt { observe("controlTypedUndo") })
+                    editorAction(IdeActions.ACTION_REDO, file, editor)
+                    await("diagnostic Redo typed edit", 15) { edt { editor.document.text == controlInput } }
+                    changes.add(edt { observe("controlTypedRedo") })
+                    editorAction("ReformatCode", file, editor)
+                    await("diagnostic format after real edit", 30) { edt { editor.document.text == controlFormatted } }
+                    changes.add(edt { observe("controlFormat") })
+                    editorAction(IdeActions.ACTION_UNDO, file, editor)
+                    await("diagnostic Undo format after real edit", 15) { edt { editor.document.text == controlInput } }
+                    changes.add(edt { observe("controlFormatUndo") })
+                    editorAction(IdeActions.ACTION_REDO, file, editor, requireHistoryAvailable = false)
+                    await("diagnostic Redo format after real edit", 15) { edt { editor.document.text == controlFormatted } }
+                    changes.add(edt { observe("controlFormatRedo") })
+                } catch (diagnostic: Exception) {
+                    changes.add(mapOf("phase" to "controlFailure", "error" to diagnostic.toString()))
+                    failure.addSuppressed(diagnostic)
+                }
+                throw failure
+            }
             changes.add(edt { observe("afterRedo") })
             writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId,
                 "action" to "ReformatCode", "before" to input, "after" to formatted, "undo" to undone,
@@ -3238,6 +3293,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val oldRaw = edt { runLocalRaw(original()) }
             val privateXml = edt { org.jdom.output.XMLOutputter().outputString(runXml(original())) }
             val originalManaged = edt { original().type.isManaged }
+            var editorSwitch: Map<String, Any?> = emptyMap()
             withR28RunShell(name) { dialog ->
                 val tree = ui { find<JTree>(dialog) { it.selectionPath != null }.single() }
                 val selected = ui { requireNotNull(tree.selectionPath) }
@@ -3265,24 +3321,43 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                             "hitTarget" to button?.let { GoAcceptanceGeometry.hitTarget(dialog, it) })
                     })
                 }
+                fun showingShare() = find<JCheckBox>(dialog) { it.text == "Share portable run settings" }.singleOrNull()
+                val sourceShare = ui { requireNotNull(showingShare()).also { check(!it.isSelected) } }
                 clickComponent(ui { requireNotNull(copyButton()) })
-                await("native Copy selected", 15) { ui { tree.selectionPath != null && tree.selectionPath != selected &&
-                    find<JCheckBox>(dialog) { it.text == "Share portable run settings" }.size == 1 } }
+                // Native RunConfigurable changes its tree selection before its delayed
+                // right-panel replacement. A selected copy plus one visible checkbox
+                // does NOT establish that the checkbox belongs to the copy.
+                await("native Copy editor replaces original editor", 15) { ui {
+                    tree.selectionPath != null && tree.selectionPath != selected && !sourceShare.isShowing &&
+                        showingShare()?.let { it !== sourceShare && it.isShowing && it.isEnabled } == true
+                } }
+                val (copyNode, share) = ui { requireNotNull(tree.selectionPath).lastPathComponent to requireNotNull(showingShare()) }
+                fun copyEditorCurrent() = tree.selectionPath?.lastPathComponent === copyNode &&
+                    !sourceShare.isShowing && showingShare() === share && share.isShowing
                 check(edt { runStoredState(original()) == old && runLocalRaw(original()) == oldRaw })
-                val share = ui { find<JCheckBox>(dialog) { it.text == "Share portable run settings" }.single() }
-                check(!ui { share.isSelected })
+                check(ui { copyEditorCurrent() && !share.isSelected })
                 click(share)
-                check(ui { share.isSelected }) { "Native sharing checkbox did not toggle" }
+                check(ui { copyEditorCurrent() && share.isSelected }) { "Sharing edit did not reach the attached copy editor" }
+                screenshot("$activeCase-sharing-draft", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
                 nativeApplyRun(dialog)
                 val duringApply = edt {
                     val copies = manager.allSettings.filter { it.name !in baseline && it.name != name && it.configuration is GoExecutionConfiguration }
                     mapOf("runId" to runId, "copies" to copies.size,
                         "sharing" to (copies.singleOrNull()?.configuration as? GoExecutionConfiguration)?.shareIntent,
                         "bindingPresent" to ((copies.singleOrNull()?.configuration as? GoExecutionConfiguration)?.let(::runLocalRaw)?.isNotBlank() == true),
-                        "checkbox" to share.isSelected)
+                        "checkbox" to (showingShare()?.isSelected == true), "sourceDetached" to !sourceShare.isShowing,
+                        "copyAttached" to (tree.selectionPath?.lastPathComponent === copyNode &&
+                            showingShare()?.let { it !== sourceShare && it.isShowing } == true),
+                        "differentEditor" to (sourceShare !== share),
+                        "originalUnchanged" to (runStoredState(original()) == old && runLocalRaw(original()) == oldRaw))
                 }
                 writeJson(traces.resolve("$activeCase-during-apply.json"), duringApply)
-                check(ui { share.isSelected }) { "Native Apply reset the sharing checkbox" }
+                check(duringApply["copyAttached"] == true && duringApply["checkbox"] == true) { "Copied configuration is not selected with sharing enabled after Apply" }
+                check(duringApply["copies"] == 1 && duringApply["sharing"] == true && duringApply["bindingPresent"] == true) {
+                    "Native Apply did not publish the copied configuration's sharing and binding"
+                }
+                check(duringApply["originalUnchanged"] == true) { "Native Copy Apply changed the original configuration" }
+                editorSwitch = duringApply - "runId"
                 screenshot("$activeCase-copy", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
             }
             val copy = edt { manager.allSettings.single { it.name !in baseline && it.name != name && it.configuration is GoExecutionConfiguration } }
@@ -3325,7 +3400,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 ProbeSettings.localProjectGet(project, copyKey).isBlank() && runLocalRaw(original()) == oldRaw
             } }
             proof = mapOf("runId" to runId, "original" to old, "copy" to copiedState, "restored" to restored, "stale" to stale,
-                "privateXml" to privateXml, "sharedXml" to copyXml, "copyDeleted" to edt { copy !in manager.allSettings },
+                "privateXml" to privateXml, "sharedXml" to copyXml, "editorSwitch" to editorSwitch,
+                "copyDeleted" to edt { copy !in manager.allSettings },
                 "copyStorageRemoved" to edt { ProbeSettings.localProjectGet(project, copyKey).isBlank() },
                 "originalAfterDelete" to edt { runStoredState(original()) })
             screenshot("$activeCase-after-delete", null)

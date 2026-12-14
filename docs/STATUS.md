@@ -1,5 +1,13 @@
 # Status
 
+## R28-G — fifth stabilization correction (CI_PENDING)
+
+CI revision `ae5a49a53cedc350a3fae263a3187e62415c5807`: all three build jobs PASS, Native 7/7, Integration 26/27, UI 24/25; 50/52 IDE, zero NOT_RUN or infrastructure errors, 242.7s. U15 passed. I12 native Reformat command completes before the formatted document write; Undo restores the input exactly, then both history availability flags are false and the actual Redo shortcut does not modify the document. No target-file VFS change explains this. U19 shows a checked sharing control but false persisted copy intent immediately after Apply; independent identity/binding evidence and the native snapshot regression pass. Comparable upstream delays right-panel replacement after tree selection; the prior test could edit the old panel, but actual stale-component identity was not recorded.
+
+- U19 waits for source checkbox detachment and a distinct visible enabled copy checkbox, verifies selected node and component identity before/after toggling, captures draft screenshot, then requires actual copied model sharing and unchanged original immediately after native Apply. Independent validator rejects absent/false switch evidence; existing copy/privacy/stale-revision/deletion assertions retained.
+- I12 remains open. Record writer stack, command presence/project and transparent/undo/redo state. On failed mandatory fresh Redo capture the original failure screen, then attempt real typed edit Undo/Redo and native formatting Undo/Redo following that edit as diagnostics only; never convert the original failure into PASS. No exact native LSP implementation available locally; no speculative production workaround.
+- No production code, existing operation budgets or host matrix changes. Exact vendor compilation and native execution pending. The 92-case registry remains 91 PARTIAL / 1 COMPLETE_DESIGN, not release acceptance.
+
 ## R28-G — reduced CI runner matrix (CI_PENDING)
 
 Owner requested removal of macOS runner scheduling after repeated unavailable runners. Build host checks now run the complete independent suite on Linux and Windows with Go 1.27.5 only; the exact SDK build remains separate (three jobs total instead of seven). Go 1.23.2 automatic host lanes are removed. Experimental graphical CI is Windows-only and manual. Linux Native and all 52 IDE scenarios, including the second Go 1.26.0 SDK fixture, remain unchanged. No production platform support or SDK validation policy changed. CP07-T remains PARTIAL: macOS, legacy Go, additional architectures and same-revision evidence are not established. Earlier CI results are historical; cancelled/missing jobs are not evidence of PASS.

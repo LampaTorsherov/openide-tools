@@ -16,7 +16,7 @@ SCREENSHOTS = {
     SDK: ('select-primary', 'primary', 'cancel-switch', 'select-secondary', 'secondary',
           'return-primary', 'restored-primary', 'cancel-removal', 'remove-secondary'),
     **{case: ('modify-options', 'removed', 'reopened', 'before-cancel') for case in KINDS},
-    BINDINGS: ('copy', 'after-delete'),
+    BINDINGS: ('sharing-draft', 'copy', 'after-delete'),
 }
 SUFFIX = {SDK: 'sdk', BINDINGS: 'binding', **{case: 'run' for case in KINDS}}
 VERSIONS = ['go1.27.5', 'go1.26.0']
@@ -132,6 +132,11 @@ def valid_options_evidence(case, data):
 
 def valid_binding_evidence(data):
     original, copied = data.get('original'), data.get('copy')
+    switch = data.get('editorSwitch')
+    if (not isinstance(switch, dict) or type(switch.get('copies')) is not int or switch['copies'] != 1
+            or not all(switch.get(key) is True for key in ('sharing', 'bindingPresent', 'checkbox',
+                'sourceDetached', 'copyAttached', 'differentEditor', 'originalUnchanged'))):
+        return False
     if (not _valid_initial('BUILD', original) or not _valid_initial('BUILD', copied, share=True)
             or copied['id'] == original['id'] or copied['revision'] == original['revision']
             or copied != run_state('BUILD', original['sdk'], original['delve'], copied['id'], copied['revision'], share=True)

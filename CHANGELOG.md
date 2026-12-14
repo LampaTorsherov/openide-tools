@@ -1,3 +1,7 @@
+## Go Tools — R28-G stabilization 5 (CI_PENDING)
+
+- At ae5a49a, all build jobs and Native 7/7 passed; IDE 50/52. U15 passed. Wait for the actual copied editor to replace the source editor before toggling sharing; validate native Apply and independent proof. Preserve I12's mandatory fresh-history Redo assertion and add writer/command diagnostics and failure-only real-keyboard history controls. No production changes or assertion relaxation; exact target confirmation pending.
+
 ## Go Tools — R28-G CI runner policy (CI_PENDING)
 
 - Reduce automatic host checks from six jobs to two (Linux and Windows, Go 1.27.5); remove macOS runner scheduling and legacy Go 1.23.2 host lanes. Keep the exact SDK Build, Linux Native/Integration/UI and secondary SDK fixture unchanged. Experimental native desktop workflow is Windows-only. No production changes; reduced platform/version evidence is explicit in the R28 registry.
