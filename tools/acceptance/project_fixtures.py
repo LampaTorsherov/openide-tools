@@ -72,8 +72,14 @@ def valid_project_evidence(case, data):
             return False
         phases = data.get('phases')
         expected = workspace_phases(uses)
+        clicks = data.get('previewClicks')
         return (isinstance(phases, dict) and phases == expected
-                and all(_int(row.get('replacementCount')) for row in phases.values()))
+                and all(_int(row.get('replacementCount')) for row in phases.values())
+                and isinstance(clicks, dict) and set(clicks) == {'cancel', 'replace', 'remove'}
+                and all(isinstance(row, dict) and row.get('button') == ('Cancel' if phase == 'cancel' else 'OK')
+                        and row.get('aimed') is True
+                        and all(type(row.get(key)) is int and row[key] == 1 for key in ('pressed', 'released'))
+                        for phase, row in clicks.items()))
     if case == INVALID:
         tree = expected_tree()
         projects, sdks = data.get('baselineProjects'), data.get('baselineSdks')

@@ -1,5 +1,9 @@
 # Status
 
+## R28-G — twelfth stabilization correction (CI_PENDING)
+
+At `c0f7d95b244fc054bf15c0e0e797834bff1b6b6e`, Build and both host checks passed, Native 7/7, Integration 27/27, UI 24/25. U10 alone timed out at the replace-preview confirmation (30s); failure desktop still shows the open native diff dialog with OK enabled. This does not establish whether the click reached the button. Wait for the active preview and stable exact button coordinates after pointer motion, dispatch one physical click, require press and release on the intended button, and retain action count and window state for diagnosis. Require proof for cancel/replace/remove alongside unchanged manifest/resolver/Undo/Redo assertions. No production changes or repeated clicks. Linux OpenIDE archive, both Go SDKs, gopls, desktop packages and Gradle restored from cache; APT needed 0 B of 20.7 MB archives. Windows host passed with native setup-go. Baseline reconstructed from ae5a49a and G.5–G.11 plus APT and Windows cache patches. Target compilation and runtime pending; full matrix remains open.
+
 ## R28-G — Windows Go tool-cache isolation (CI_PENDING)
 
 At `7a56e001ee8db176ab8f1be7d84670f16058053d`, Build and Linux host checks passed; Windows host failed in setup-go v6 after restoring the custom Windows Go SDK cache, with EEXIST creating C:/D: hostedtoolcache links (including a D:-to-D: link). Windows host checks did not execute. Linux exact Go SDK and OpenIDE archive caches were real hits; the latter was SHA-256 verified. Limit custom Go tool-cache restore and save to Linux, keep exact setup-go and version checks mandatory on all hosts. Windows uses setup-go's native tool-cache only; stale custom Windows entries are ignored. No product or acceptance changes. Native/Integration status is not available in the supplied Build log archive. Windows runtime verification pending.

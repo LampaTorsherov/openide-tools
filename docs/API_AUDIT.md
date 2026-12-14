@@ -1,3 +1,7 @@
+## R28-G U10 preview input (CI_PENDING)
+
+Test-only AWT/Swing active-window, component hit-testing, MouseInfo, MouseAdapter and ActionListener observations on the native preview's existing AbstractButton. No added production API, dependencies, synthetic action dispatch or bypass of the actual diff confirmation. Target runtime pending.
+
 ## R28-F2 — companion and Native observations (CI_PENDING)
 
 Test-only native `ActionButton` observation and physical click, project `Notifications.TOPIC` subscription and `Notification.fire`/`expire`, `ProgramRunner.getRunner` capability check, standard Swing icon painting and native module model creation/removal. Notification actions are real registered handlers, not physical balloon interactions. No new production API or dependency. Exact OpenIDE linkage and behavior remain CI gates.

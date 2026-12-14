@@ -111,7 +111,10 @@ class ReportTests(unittest.TestCase):
                     elif path.endswith('-project.json'):
                         if id == pf.WORKSPACE:
                             uses = ['.', '../r28-c-member', './member']
-                            proof = dict(uses=uses, phases=pf.workspace_phases(uses))
+                            proof = dict(uses=uses, phases=pf.workspace_phases(uses),
+                                         previewClicks={phase: dict(button='Cancel' if phase == 'cancel' else 'OK',
+                                                                    aimed=True, pressed=1, released=1)
+                                                        for phase in ('cancel', 'replace', 'remove')})
                         elif id == pf.INVALID:
                             tree = pf.expected_tree()
                             proof = dict(baselineTree=tree, afterCancel=tree, baselineProjects=1, baselineSdks=0,
@@ -617,6 +620,25 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(self.evaluate('all')['success'])
         data['phases'] = pf.workspace_phases(data['uses'])
         self.write(path, data)
+        self.assertTrue(self.evaluate('all')['success'])
+
+    def test_r28_c_workspace_requires_each_physical_preview_click(self):
+        self.fill_ide('all')
+        path = f'execution-traces/{pf.WORKSPACE}-project.json'
+        original = json.loads((self.root / path).read_text())
+        for mutate in (
+            lambda clicks: clicks.pop('cancel'),
+            lambda clicks: clicks['replace'].update(pressed=0),
+            lambda clicks: clicks['remove'].update(released=2),
+            lambda clicks: clicks['replace'].update(aimed=False),
+            lambda clicks: clicks['cancel'].update(button='OK'),
+            lambda clicks: clicks['remove'].update(pressed=True),
+        ):
+            data = json.loads(json.dumps(original))
+            mutate(data['previewClicks'])
+            self.write(path, data)
+            self.assertFalse(self.evaluate('all')['success'])
+        self.write(path, original)
         self.assertTrue(self.evaluate('all')['success'])
 
     def test_r28_c_rejected_wizard_must_preserve_files_projects_and_sdks(self):

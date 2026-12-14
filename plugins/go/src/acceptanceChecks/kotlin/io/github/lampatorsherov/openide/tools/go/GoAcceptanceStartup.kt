@@ -2460,6 +2460,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val initial = "go 1.23.0\n\nuse (\n" + usePaths.joinToString("") { "\t$it\n" } + ")\n"
         val added = initial + "\nreplace $dependency => $replacement\n"
         val phases = linkedMapOf<String, Map<String, Any>>()
+        val previewClicks = linkedMapOf<String, Map<String, Any>>()
         var file: VirtualFile? = null
         var editor: Editor? = null
         fun module(dir: Path, name: String, source: String, extra: String = "") {
@@ -2525,8 +2526,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 }
                 val preview = awaitWorkspacePreview(existing)
                 check(Files.readString(manifest) == if (remove) added else initial) { "Workspace changed before preview confirmation" }
-                screenshot("$activeCase-${if (remove) "remove" else if (cancel) "cancel" else "replace"}-preview", ui { Rectangle(preview.locationOnScreen, preview.size) })
-                click(dialogButton(preview, if (cancel) "Cancel" else "OK"))
+                val phase = if (remove) "remove" else if (cancel) "cancel" else "replace"
+                screenshot("$activeCase-$phase-preview", ui { Rectangle(preview.locationOnScreen, preview.size) })
+                previewClicks[phase] = clickWorkspacePreview(preview, if (cancel) "Cancel" else "OK", phase)
                 await("replacement operation finished", 30) { ui { !preview.isShowing && find<JTextArea>(dialog) { it.text == "Editing saved workspace…" }.isEmpty() } }
                 if (cancel) check(Files.readString(manifest) == initial)
             }
@@ -2602,7 +2604,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             check(ProbeSettings.coreDraft(project) == baseline && !Files.exists(held))
             editorFixtureRestorationFailed = false
         }
-        writeJson(traces.resolve("$activeCase-project.json"), mapOf("runId" to runId, "phases" to phases, "uses" to usePaths))
+        writeJson(traces.resolve("$activeCase-project.json"), mapOf("runId" to runId, "phases" to phases, "uses" to usePaths, "previewClicks" to previewClicks))
     }
 
     /** Use the labels' actual associated editor, not traversal order. The fallback
@@ -2621,6 +2623,57 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun dialogMessages(dialog: Dialog): String = GoAcceptanceGeometry.descendants(dialog).filter { it.isShowing }.mapNotNull { c ->
         when (c) { is JLabel -> c.text; is JTextArea -> c.text; is javax.swing.JEditorPane -> c.text; else -> null }
     }.filter { it.isNotBlank() }.joinToString(" | ")
+
+    /** The diff dialog may be visible before the window manager has activated or
+     * positioned it. Observe a stable native target, then deliver exactly one click. */
+    private fun clickWorkspacePreview(preview: Dialog, text: String, phase: String): Map<String, Any> {
+        val button = dialogButton(preview, text)
+        var pressed = 0
+        var released = 0
+        var actions = 0
+        val listener = object : java.awt.event.MouseAdapter() {
+            override fun mousePressed(e: java.awt.event.MouseEvent) {
+                if (e.button == java.awt.event.MouseEvent.BUTTON1 && button.contains(e.point)) pressed++
+            }
+            override fun mouseReleased(e: java.awt.event.MouseEvent) {
+                if (e.button == java.awt.event.MouseEvent.BUTTON1 && button.contains(e.point)) released++
+            }
+        }
+        val actionListener = java.awt.event.ActionListener { actions++ }
+        fun target(): java.awt.Point? {
+            if (!preview.isShowing || !preview.isActive || settingsLoading(preview) ||
+                dialogButtonOnEdt(preview, text) !== button || !GoAcceptanceGeometry.hitTarget(preview, button)) return null
+            val rect = button.visibleRect
+            val origin = button.locationOnScreen
+            return java.awt.Point(origin.x + rect.x + rect.width / 2, origin.y + rect.y + rect.height / 2)
+        }
+        var aimed: java.awt.Point? = null
+        ui { button.addMouseListener(listener); button.addActionListener(actionListener) }
+        try {
+            awaitUnobstructed(button, "workspace $phase preview $text")
+            await("active stable workspace $phase preview $text", 10) {
+                val point = ui { target() } ?: return@await false
+                robot.mouseMove(point.x, point.y)
+                robot.waitForIdle()
+                val stable = ui { target() == point && java.awt.MouseInfo.getPointerInfo()?.location == point }
+                if (stable) aimed = point
+                stable
+            }
+            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+            robot.waitForIdle()
+            check(ui { pressed == 1 && released == 1 }) { "Physical workspace $phase preview click did not reach $text" }
+        } finally {
+            val diagnostic = ui {
+                button.removeMouseListener(listener); button.removeActionListener(actionListener)
+                mapOf("runId" to runId, "phase" to phase, "button" to text,
+                    "aimed" to (aimed != null), "point" to (aimed?.let { listOf(it.x, it.y) } ?: emptyList<Int>()),
+                    "pressed" to pressed, "released" to released, "actions" to actions,
+                    "previewShowing" to preview.isShowing, "previewActive" to preview.isActive)
+            }
+            writeJson(traces.resolve("$activeCase-$phase-preview-click.json"), diagnostic)
+        }
+        return ui { mapOf("button" to text, "aimed" to (aimed != null), "pressed" to pressed, "released" to released) }
+    }
 
     private fun awaitWorkspacePreview(existing: Set<Window>): Dialog {
         var result: Dialog? = null

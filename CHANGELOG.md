@@ -1,3 +1,7 @@
+## Go Tools — R28-G stabilization 12 (CI_PENDING)
+
+- At c0f7d95, Build/hosts and Native 7/7 passed, IDE 51/52. U10 timed out with the diff preview still open. Stabilize the active modal button target, verify one physical press/release for cancel/replace/remove, retain action/window diagnostics and all existing state assertions. Linux dependency cache hits and Windows setup-go confirmed. No production changes.
+
 ## Go Tools — R28-G stabilization 11 (CI_PENDING)
 
 - At 7b65d8f, I17 passed in all three dark profiles; U15 at 200% failed before the click because the outer SDK page viewport hid the list. Reveal the exact row through every viewport, retain single physical click and selection checks, record viewport evidence. Includes the independent CI dependency cache patch.
