@@ -291,6 +291,13 @@ def read_ide(report, suite):
                     valid = valid and valid_run_evidence(id, data)
                 elif id in FOCUS_SCREENSHOTS:
                     valid = valid and valid_focus_evidence(id, data)
+                    if valid:
+                        for group, row in data['groups'].items():
+                            if isinstance(row, dict):
+                                for delegate in row['browseShortcuts']:
+                                    shot = evidence.parent.parent / 'screenshots' / f"{id}-{group.replace(' ', '-')}-browse-{delegate['fieldIndex']}.png"
+                                    if not shot.is_file() or not shot.stat().st_size:
+                                        valid = False
                 elif id in F_SCREENSHOTS:
                     valid = valid and valid_f_evidence(id, data)
                 elif id in F2_SCREENSHOTS:
@@ -332,10 +339,12 @@ def read_native(report):
         try:
             tree = ET.parse(file)
             for case in tree.iter('testcase'):
-                if not case.get('classname', '').endswith('.GoNativeAuditTest'):
+                classname = case.get('classname', '').rsplit('.', 1)[-1]
+                if classname not in {'GoNativeAuditTest', 'GoMixedNativeAuditTest'}:
                     continue
                 id = case.get('name')
-                if id not in expected or id in records:
+                mixed = id == 'testMixedProjectGuardLeavesNativeModuleModel'
+                if id not in expected or id in records or mixed != (classname == 'GoMixedNativeAuditTest'):
                     errors.append(f'Unexpected or duplicate native test: {id}')
                     continue
                 failure = case.find('failure')

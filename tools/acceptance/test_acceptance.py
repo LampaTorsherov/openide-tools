@@ -112,7 +112,12 @@ class ReportTests(unittest.TestCase):
                     elif id in rf.SUFFIX and path.endswith('-' + rf.SUFFIX[id] + '.json'):
                         self.write(path, dict(self.run_fixture_evidence(id), runId='fixture-run'))
                     elif path.endswith('-keyboard.json'):
-                        self.write(path, dict(self.focus_fixture_evidence(id), runId='fixture-run'))
+                        proof = self.focus_fixture_evidence(id)
+                        self.write(path, dict(proof, runId='fixture-run'))
+                        for group, row in proof['groups'].items():
+                            if isinstance(row, dict):
+                                for delegate in row['browseShortcuts']:
+                                    (self.root / 'screenshots' / f"{id}-{group.replace(' ', '-')}-browse-{delegate['fieldIndex']}.png").write_bytes(b'test-only')
                     elif path.endswith('-r28-f.json'):
                         if id == 'I21-unchanged-refresh':
                             proof = dict(phases=rff.refresh_fixture())
@@ -138,6 +143,9 @@ class ReportTests(unittest.TestCase):
     @staticmethod
     def focus_fixture_evidence(case):
         groups = {name: dict(targets=['Field:A', 'Button:B', 'Combo:C'], nonFocusable=[], anchor=0,
+                             semanticTargetCount=4 if case == 'U22-run-keyboard' else 3,
+                             browseShortcuts=[dict(button='Browse… (Shift+Enter)', fieldIndex=0, shortcut='Shift+Enter',
+                                                   opened=True, cancelled=True, unchanged=True)] if case == 'U22-run-keyboard' else [],
                              forward=[0, 1, 2], backward=[0, 2, 1], visual=dict(
                                  contrast=[dict(type='GoComment', foreground=-16777216, background=-1, ratio=21.0)],
                                  alignment=[dict(labels=2, spread=0, tolerance=2)], density=[dict(rows=3, gaps=[6, 6], expectedGap=6)], skippedContrast=0, violations=[]))
@@ -188,9 +196,27 @@ class ReportTests(unittest.TestCase):
         (self.root / 'desktop-prerequisite.log').write_text('Native desktop prerequisite PASS')
         self.assertTrue(self.evaluate('ui')['success'])
 
+    def test_r28_g_browse_delegates_require_real_shortcut_evidence(self):
+        case = 'U22-run-keyboard'
+        self.fill_ide('ui')
+        path = self.root / f'execution-traces/{case}-keyboard.json'
+        original = json.loads(path.read_text())
+        for mutate in (lambda row: row.update(browseShortcuts=[]),
+                       lambda row: row['browseShortcuts'][0].update(opened=False),
+                       lambda row: row['browseShortcuts'][0].update(unchanged=False),
+                       lambda row: row['browseShortcuts'][0].update(fieldIndex=99)):
+            data = json.loads(json.dumps(original)); mutate(data['groups']['BUILD']); path.write_text(json.dumps(data))
+            self.assertFalse(self.evaluate('ui')['success'])
+        path.write_text(json.dumps(original)); self.assertTrue(self.evaluate('ui')['success'])
+
     def test_r28_e_requires_keyboard_screenshots(self):
         self.fill_ide('ui')
         (self.root / 'screenshots/U22-run-keyboard-BUILD-backward.png').unlink()
+        self.assertFalse(self.evaluate('ui')['success'])
+
+    def test_r28_e_requires_browse_screenshot(self):
+        self.fill_ide('ui')
+        (self.root / 'screenshots/U22-run-keyboard-BUILD-browse-0.png').unlink()
         self.assertFalse(self.evaluate('ui')['success'])
 
     @staticmethod
@@ -712,7 +738,8 @@ class ReportTests(unittest.TestCase):
         directory.mkdir()
         suite = ET.Element('testsuite')
         for id in report.NATIVE_CASES:
-            ET.SubElement(suite, 'testcase', name=id, classname='fixture.GoNativeAuditTest', time='0.1')
+            classname = 'fixture.GoMixedNativeAuditTest' if id == 'testMixedProjectGuardLeavesNativeModuleModel' else 'fixture.GoNativeAuditTest'
+            ET.SubElement(suite, 'testcase', name=id, classname=classname, time='0.1')
         ET.ElementTree(suite).write(directory / 'TEST-fixture.xml')
         self.write('native-runner.json', {'exitCode': 0})
         self.assertTrue(self.evaluate('native')['success'])

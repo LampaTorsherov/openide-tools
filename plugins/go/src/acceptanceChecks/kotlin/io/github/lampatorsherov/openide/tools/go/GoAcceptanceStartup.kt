@@ -576,8 +576,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
      * Each action is dispatched once, never retried until the expected text appears. */
     private fun editorAction(id: String, file: VirtualFile, editor: Editor) {
         await("editor focus before $id", 10) { edt { editor.contentComponent.isFocusOwner } }
-        if (id == IdeActions.ACTION_UNDO || id == IdeActions.ACTION_REDO) {
-            await("native $id available for the selected FileEditor", 10) { edt {
+        if (id == IdeActions.ACTION_UNDO || id == IdeActions.ACTION_REDO || id == "ReformatCode") {
+            if (id != "ReformatCode") await("native $id available for the selected FileEditor", 10) { edt {
                 val selected = FileEditorManager.getInstance(project).selectedEditor as? com.intellij.openapi.fileEditor.TextEditor
                 val undo = com.intellij.openapi.command.undo.UndoManager.getInstance(project)
                 selected?.editor === editor && editor.contentComponent.isFocusOwner &&
@@ -649,20 +649,54 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     private fun editorFormatting() = withEditorFixture("r28_format.go") { file, editor, original ->
         val input = "package main\n\nfunc r28Format( )int{\n  return   42\n}\n"
-        editFixture(editor, original, input, "42")
-        screenshot("$activeCase-before", null)
-        editorAction("ReformatCode", file, editor)
-        await("native whole-file Go formatting", 30) { edt { editor.document.text == original } }
-        val formatted = edt { editor.document.text }
-        screenshot("$activeCase-after", null)
-        editorAction(IdeActions.ACTION_UNDO, file, editor)
-        await("Undo restores exact unformatted document", 15) { edt { editor.document.text == input } }
-        val undone = edt { editor.document.text }
-        editorAction(IdeActions.ACTION_REDO, file, editor)
-        await("Redo restores formatted document", 15) { edt { editor.document.text == formatted } }
-        writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId,
-            "action" to "ReformatCode", "before" to input, "after" to formatted, "undo" to undone,
-            "redo" to edt { editor.document.text }))
+        val changes = java.util.concurrent.ConcurrentLinkedQueue<Map<String, Any?>>()
+        val scope = Disposer.newDisposable("R28 formatting observation")
+        fun observe(phase: String): Map<String, Any?> {
+            val selected = FileEditorManager.getInstance(project).selectedEditor as? com.intellij.openapi.fileEditor.TextEditor
+            val undo = com.intellij.openapi.command.undo.UndoManager.getInstance(project)
+            return mapOf("phase" to phase, "text" to editor.document.text,
+                "selected" to (selected?.editor === editor), "focused" to editor.contentComponent.isFocusOwner,
+                "undoAvailable" to (selected != null && undo.isUndoAvailable(selected)),
+                "redoAvailable" to (selected != null && undo.isRedoAvailable(selected)),
+                "command" to com.intellij.openapi.command.CommandProcessor.getInstance().currentCommandName)
+        }
+        try {
+            edt {
+                editor.document.addDocumentListener(object : com.intellij.openapi.editor.event.DocumentListener {
+                    override fun documentChanged(event: com.intellij.openapi.editor.event.DocumentEvent) {
+                        changes.add(mapOf("phase" to "documentChanged", "stamp" to event.document.modificationStamp,
+                            "text" to event.document.text, "command" to com.intellij.openapi.command.CommandProcessor.getInstance().currentCommandName))
+                    }
+                }, scope)
+            }
+            editFixture(editor, original, input, "42")
+            // Make the actual file unformatted too. An output equal to the old
+            // on-disk bytes must not be the only case exercised by Undo/Redo.
+            edt { FileDocumentManager.getInstance().saveDocument(editor.document); check(editor.document.text == input) }
+            check(Files.readString(root.resolve("project/r28_format.go")) == input)
+            changes.add(edt { observe("beforeFormat") })
+            screenshot("$activeCase-before", null)
+            editorAction("ReformatCode", file, editor)
+            await("native whole-file Go formatting", 30) { edt { editor.document.text == original } }
+            val formatted = edt { editor.document.text }
+            changes.add(edt { observe("afterFormat") })
+            screenshot("$activeCase-after", null)
+            editorAction(IdeActions.ACTION_UNDO, file, editor)
+            await("Undo restores exact unformatted document", 15) { edt { editor.document.text == input } }
+            val undone = edt { editor.document.text }
+            changes.add(edt { observe("afterUndo") })
+            editorAction(IdeActions.ACTION_REDO, file, editor)
+            await("Redo restores formatted document", 15) { edt { editor.document.text == formatted } }
+            changes.add(edt { observe("afterRedo") })
+            writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId,
+                "action" to "ReformatCode", "before" to input, "after" to formatted, "undo" to undone,
+                "redo" to edt { editor.document.text }))
+        } finally {
+            try {
+                changes.add(edt { observe("final") })
+                writeJson(traces.resolve("$activeCase-undo-diagnostic.json"), mapOf("runId" to runId, "events" to changes.toList()))
+            } finally { edt { Disposer.dispose(scope) } }
+        }
     }
 
     private fun editorImports(automatic: Boolean) {
@@ -1296,6 +1330,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             } catch (failure: Throwable) {
                 val state = ui { mapOf("dedicated" to isDedicatedGoProject(project), "toolbarWasVisible" to toolbarWasVisible,
                     "toolbarContext" to action.toolbarContext, "menuContext" to action.menuContext,
+                    "groups" to listOf("ToolbarRunGroup", "MainToolbarRight", "RunToolbarMainActionGroup").associateWith { id ->
+                        val group = actionManager.getAction(id)
+                        if (group is com.intellij.openapi.actionSystem.DefaultActionGroup) group.getChildren(null).map { actionManager.getId(it) } else listOf(group?.javaClass?.name)
+                    },
                     "buttons" to find<com.intellij.openapi.actionSystem.impl.ActionButton>(mainWindow()) { true }.map {
                         mapOf("id" to actionManager.getId(it.action), "enabled" to it.isEnabled) }) }
                 writeJson(traces.resolve("$activeCase-toolbar-diagnostic.json"), state)
@@ -1515,7 +1553,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     val context = DataManager.getInstance().getDataContext(frame)
                     check(context.getData(CommonDataKeys.PROJECT) === project) { "Notification action has no project context" }
                     check(!warning.isExpired) { "Notification expired before $actionName" }
-                    com.intellij.notification.Notification.fire(warning, action, context)
+                    val notificationContext = com.intellij.openapi.actionSystem.CustomizedDataContext.withSnapshot(context) { sink ->
+                        sink.set(com.intellij.notification.Notification.KEY, warning)
+                    }
+                    check(notificationContext.getData(com.intellij.notification.Notification.KEY) === warning)
+                    com.intellij.notification.Notification.fire(warning, action, notificationContext)
                 }
                 var dialog: Dialog? = null
                 await("native notification $actionName opens $page", 30) {
@@ -3079,11 +3121,35 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val old = edt { runStoredState(original()) }
             val oldRaw = edt { runLocalRaw(original()) }
             val privateXml = edt { org.jdom.output.XMLOutputter().outputString(runXml(original())) }
+            val originalManaged = edt { original().type.isManaged }
             withR28RunShell(name) { dialog ->
-                val copy = ui { find<JComponent>(dialog) { it.accessibleContext?.accessibleName == "Copy Configuration" }.single() }
                 val tree = ui { find<JTree>(dialog) { it.selectionPath != null }.single() }
-                val selected = ui { tree.selectionPath }
-                clickComponent(copy)
+                val selected = ui { requireNotNull(tree.selectionPath) }
+                val point = ui {
+                    tree.scrollPathToVisible(selected)
+                    val bounds = requireNotNull(tree.getPathBounds(selected))
+                    val screen = tree.locationOnScreen
+                    java.awt.Point(screen.x + bounds.x + bounds.width / 2, screen.y + bounds.y + bounds.height / 2)
+                }
+                robot.mouseMove(point.x, point.y)
+                robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+                robot.waitForIdle()
+                fun copyButton() = find<JComponent>(dialog) { it.accessibleContext?.accessibleName == "Copy Configuration" }.singleOrNull()
+                try {
+                    await("native Copy action enabled for selected configuration", 15) { ui {
+                        tree.selectionPath == selected && !com.intellij.openapi.project.DumbService.isDumb(project) &&
+                            copyButton()?.let { it.isEnabled && GoAcceptanceGeometry.hitTarget(dialog, it) } == true
+                    } }
+                } finally {
+                    writeJson(traces.resolve("$activeCase-copy-button-diagnostic.json"), ui {
+                        val button = copyButton()
+                        mapOf("runId" to runId, "selection" to tree.selectionPath?.toString(),
+                            "enabled" to button?.isEnabled, "managed" to originalManaged,
+                            "dumb" to com.intellij.openapi.project.DumbService.isDumb(project),
+                            "hitTarget" to button?.let { GoAcceptanceGeometry.hitTarget(dialog, it) })
+                    })
+                }
+                clickComponent(ui { requireNotNull(copyButton()) })
                 await("native Copy selected", 15) { ui { tree.selectionPath != null && tree.selectionPath != selected &&
                     find<JCheckBox>(dialog) { it.text == "Share portable run settings" }.size == 1 } }
                 check(edt { runStoredState(original()) == old && runLocalRaw(original()) == oldRaw })
@@ -3155,12 +3221,20 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun keyboardCycle(dialog: Dialog, label: String): Map<String, Any> {
         await("native loading layer dismissed for $label", 15) { ui { !settingsLoading(dialog) } }
         val all = ui { GoAcceptanceGeometry.semanticTargets(dialog) }
-        val targets = ui { all.filter { it.isFocusable } }
+        val browse = ui {
+            all.mapNotNull { c ->
+                val wrapper = generateSequence(c.parent) { it.parent }
+                    .filterIsInstance<com.intellij.openapi.ui.TextFieldWithBrowseButton>().firstOrNull()
+                if (wrapper != null && c is JButton && c.accessibleContext?.accessibleName?.endsWith("(Shift+Enter)") == true &&
+                    wrapper.textField in all && wrapper.textField.isFocusable) c to wrapper.textField else null
+            }
+        }
+        val targets = ui { all.filter { it.isFocusable && browse.none { (button, _) -> button === it } } }
         check(targets.size >= 2) { "$label: insufficient focusable product controls" }
         val descriptions = ui { targets.map { c ->
             c.javaClass.simpleName + ":" + (c.accessibleContext?.accessibleName ?: (c as? AbstractButton)?.text ?: "")
         } }
-        val excluded = ui { all.filter { !it.isFocusable }.map { it.javaClass.simpleName + ":" + (it.accessibleContext?.accessibleName ?: "") } }
+        val excluded = ui { all.filter { !it.isFocusable && browse.none { (button, _) -> button === it } }.map { it.javaClass.simpleName + ":" + (it.accessibleContext?.accessibleName ?: "") } }
         val manager = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
         fun owner() = manager.focusOwner
         fun targetIndex(c: Component): Int = targets.indexOfFirst { c === it || SwingUtilities.isDescendingFrom(c, it) }
@@ -3210,11 +3284,43 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val forward = cycle(false)
         val backward = cycle(true)
         check(backward == listOf(initial) + forward.drop(1).reversed()) { "$label: forward/reverse focus order disagrees" }
+        // The native built-in Browse icon has Shift+Enter on the parent field,
+        // not an independent Tab stop. Exercise every detected delegate through
+        // that actual shortcut, rather than silently dropping it from coverage.
+        val shortcuts = browse.map { (button, field) ->
+            val before = ui {
+                GoAcceptanceGeometry.reveal(field)
+                check(field in targets && button.isEnabled && button.isShowing)
+                field.requestFocusInWindow()
+                field.text
+            }
+            await("$label: native Browse field focused", 10) { ui { field.isFocusOwner } }
+            val existing = visibleWindows()
+            val description = ui { requireNotNull(button.accessibleContext.accessibleName) }
+            robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT)
+            try {
+                robot.keyPress(java.awt.event.KeyEvent.VK_ENTER)
+                robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER)
+            } finally { robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT) }
+            var chooser: Dialog? = null
+            await("$label: Shift+Enter opens native Browse dialog", 15) { ui {
+                chooser = GoAcceptanceModalGuard.newDialogs(existing).singleOrNull { it.isModal &&
+                    dialogButtonOnEdt(it, "Cancel") != null && dialogButtonOnEdt(it, "OK") != null }
+                chooser != null
+            } }
+            val opened = requireNotNull(chooser)
+            screenshot("$activeCase-$label-browse-${targets.indexOf(field)}", ui { Rectangle(opened.locationOnScreen, opened.size) })
+            click(dialogButton(opened, "Cancel"))
+            await("$label: Browse cancelled without changing value", 15) { ui { !opened.isShowing && field.text == before && dialog.isShowing } }
+            mapOf("button" to description, "fieldIndex" to targets.indexOf(field), "shortcut" to "Shift+Enter",
+                "opened" to true, "cancelled" to true, "unchanged" to ui { field.text == before })
+        }
         val visual = ui { GoAcceptanceVisualQuality.inspect(dialog, com.intellij.util.ui.JBUI.scale(100) / 100.0) }
         writeJson(geometry.resolve("$activeCase-$label-visual.json"), visual)
         check(visual.violations.isEmpty()) { "$label: ${visual.violations.joinToString("; ")}" }
         return mapOf("targets" to descriptions, "nonFocusable" to excluded, "anchor" to initial,
-            "forward" to forward, "backward" to backward, "visual" to visual)
+            "forward" to forward, "backward" to backward, "browseShortcuts" to shortcuts,
+            "semanticTargetCount" to all.size, "visual" to visual)
     }
 
     private fun projectKeyboard() {

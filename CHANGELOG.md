@@ -1,3 +1,7 @@
+## Go Tools — R28-G stabilization 2 (CI_PENDING)
+
+- Second lane: 47/52 IDE cases, 6/7 Native, build green. Register the existing Build action before the redesigned Run selector while preserving the classic registration; verify exactly one physical hammer. Supply the actual Notification in its action DataContext. Isolate the mixed native test in a heavy project fixture. Use active-keymap formatting with on-disk input and document history diagnostics; await the native Copy action after selecting the original tree row. Exercise built-in Browse via Shift+Enter with real chooser Cancel and unchanged-value evidence; require coverage accounting and screenshots. Redo and Copy remain unconfirmed until the next exact-SDK run.
+
 ## Go Tools — R28-G stabilization 1 (CI_PENDING)
 
 - First expanded lane: 43/52 IDE cases, 6/7 Native, build green. Use native keyboard Undo/Redo and document-based workspace publication, reveal focused form fields, remove mixed fixture module using the native modifiable model, improve RunManager popup selection/index readiness and notification action context, enable/restore native toolbar preference in the fixture, and diagnose individual Copy/local-binding assertions. All scenarios remain enabled. Target confirmation pending.

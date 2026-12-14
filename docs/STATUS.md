@@ -1,5 +1,15 @@
 # Status
 
+## R28-G — second stabilization correction (CI_PENDING)
+
+CI revision `e9b5152f855250240308374d532641bf5bdf974d`: Build 7/7, Native 6/7, Integration 25/27 and UI 22/25 (47/52), no IDE infrastructure errors or NOT_RUN. U10 and U16–U18 recovered. I12 Undo restores the original unformatted text, but native Redo availability times out. I25 sees the redesigned native Run selector without any Go Build action update. U19 stops before the Copy dispatch (disabled/unreachable button); no binding failure established. U22 reaches the previous clipped fields but reports two native Browse icons whose accessible name advertises Shift+Enter. U23's native notification action fails because its DataContext does not contain the Notification. Mixed project module disposal still produces an AlreadyDisposedException inside the SDK FacetManager event path.
+
+- Keep the existing classic action anchor and add the redesigned RunToolbarMainActionGroup anchor; the exact SDK must prove one physical hammer rather than a duplicate. Use the same Notification DataKey snapshot as the platform notification handler. Neither change alters Go execution or resolver policy.
+- Use a separate heavy native project for the mixed-model assertion and normal whole-project teardown, rather than explicit module removal inside the shared light project. No new log suppression; explicit module-removal lifecycle is not covered by this fixture. Run both test classes and require the expected class for every native case in the report.
+- Use real active-keymap ReformatCode on an actually saved unformatted file; record document events and native history state while retaining both Undo and Redo assertions. Explicitly select the original RunManager tree row and await native Copy readiness/hit target, with diagnostics; no forced enable or binding changes. Redo and Copy causes remain open.
+- Count every semantic keyboard target, test genuine Shift+Enter Browse delegation with actual chooser and Cancel, record unchanged value and screenshots; retain bidirectional Tab and other reachability/visual gates. No new timeout inflation or disabled scenarios. Independent acceptance contracts 57/57 and CI contracts 11/11 pass; exact Build/Native/IDE confirmation pending.
+
+
 ## R28-G — first stabilization correction (CI_PENDING)
 
 CI revision `08cffed02d19d94c1ff3de415a1533e208afe557`: Build/host jobs succeeded (7/7); Native 6/7; Integration 25/27 and UI 18/25 (43/52 overall), no IDE infrastructure errors or NOT_RUN. The original 19 FA scenarios all passed; 24/33 new IDE cases passed. The mixed-project native failure occurs while disposing its added module in fixture cleanup (`FacetManagerFactoryImpl: Module is disposed`). I12 and U10 logged UndoManagerImpl assertions after direct action dispatch. U16 showed the native indexing placeholder, U17/U18 selected the wrong popup rows, U22 acquired focus outside the visible viewport. I25 did not find the hammer and U23 did not observe the notification dialog; their exact causes remain unconfirmed. U19's combined assertion did not distinguish ID, share intent or storage.

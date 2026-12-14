@@ -70,6 +70,22 @@ def valid_focus_evidence(case, data):
                 or not isinstance(excluded, list) or not all(isinstance(t, str) and t for t in excluded)
                 or not _int(anchor) or anchor >= len(targets)):
             return False
+        shortcuts = row.get('browseShortcuts')
+        if not isinstance(shortcuts, list) or not _int(row.get('semanticTargetCount')) or row['semanticTargetCount'] != len(targets) + len(excluded) + len(shortcuts):
+            return False
+        if case == 'U22-run-keyboard' and not shortcuts:
+            return False
+        seen = set()
+        for delegate in shortcuts:
+            if not isinstance(delegate, dict):
+                return False
+            index = delegate.get('fieldIndex')
+            if (not _int(index) or index >= len(targets) or index in seen
+                    or not isinstance(delegate.get('button'), str) or not delegate['button'].endswith('(Shift+Enter)')
+                    or delegate.get('shortcut') != 'Shift+Enter'
+                    or any(delegate.get(key) is not True for key in ('opened', 'cancelled', 'unchanged'))):
+                return False
+            seen.add(index)
         forward, backward = row.get('forward'), row.get('backward')
         if (not isinstance(forward, list) or not isinstance(backward, list)
                 or not all(type(x) is int for x in forward + backward)

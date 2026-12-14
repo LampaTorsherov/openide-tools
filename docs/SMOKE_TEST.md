@@ -94,7 +94,7 @@ Prefer `native-tests.yml` and `integration-tests.yml` for automated acceptance; 
 
 ## RA final source checkpoint — native gates NOT_RUN
 
-- [ ] Run optional `./gradlew -PgoNativeChecks=true :go-tools:test --tests '*GoNativeAuditTest'` with exact SDK and Java 25. Verify fixture discovery and report failures, including unavailable platform test artifacts. It does not replace restart or window/DPI acceptance.
+- [ ] Run optional `./gradlew -PgoNativeChecks=true :go-tools:test --tests '*GoNativeAuditTest' --tests '*GoMixedNativeAuditTest'` with exact SDK and Java 25. Verify fixture discovery and report failures, including unavailable platform test artifacts. It does not replace restart or window/DPI acceptance.
 - [ ] E01: Enter and TextMate indentation beyond 64 KiB, cold large prefix, repeated edits before/after checkpoints, undo, CRLF, raw strings, comments and quoted escapes. Measure EDT latency and memory across editors.
 - [ ] R06/E02: choose identical import paths from two workspaces; change GOWORK, cwd, package directory/symlink, build tags and target text after selection. Reject mismatched picker identity before compile; manual target edit permits ordinary resolution. Verify Name and package generation under current build context and no background Go process.
 - [ ] R02/R03: Before Launch can prepare a package not yet generated using inherited cwd/SDK/env; graph flags accepted only in the resolution layer. Verify native actual argv and failure handling.

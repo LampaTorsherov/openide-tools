@@ -39,7 +39,7 @@ jobs:
           mkdir -p build/acceptance-native
           # Preserve exit status even when Gradle fails before JUnit starts.
           gradle --no-daemon --no-build-cache --rerun-tasks --console=plain --warning-mode=all \
-            -PgoNativeChecks=true :go-tools:test --tests '*GoNativeAuditTest' 2>&1 | tee build/acceptance-native/gradle.log
+            -PgoNativeChecks=true :go-tools:test --tests '*GoNativeAuditTest' --tests '*GoMixedNativeAuditTest' 2>&1 | tee build/acceptance-native/gradle.log
           rc=${PIPESTATUS[0]}
           printf '{"exitCode":%s}\n' "$rc" > build/acceptance-native/native-runner.json
           exit "$rc"

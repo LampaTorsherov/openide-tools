@@ -16,6 +16,25 @@ import java.awt.Dimension
 import javax.swing.JButton
 import javax.swing.SwingUtilities
 
+/** Same narrowly scoped bundled-DataGrid compatibility exception for both fixtures. */
+private fun goNativeSdkLogScope(): AutoCloseable {
+    val processor = object : LoggedErrorProcessor() {
+        override fun processError(category: String, message: String, details: Array<String>, t: Throwable?): Set<Action> {
+            val knownKey = "'group.Console.TableResult.ColumnsList.Popup.text' is not found (baseBundleName=messages.DataGridBundle, bundle="
+            val trace = t?.stackTrace.orEmpty().asSequence() + Thread.currentThread().stackTrace.asSequence()
+            if (message.startsWith(knownKey) && trace.any {
+                    it.className == "com.intellij.database.run.ui.columns.ColumnsListCustomizableGroupProvider" &&
+                        it.methodName == "registerGroups"
+                }) {
+                System.err.println("OPENIDE SDK COMPATIBILITY (native fixture only): $message")
+                return Action.NONE
+            }
+            return super.processError(category, message, details, t)
+        }
+    }
+    return LoggedErrorProcessor.executeWith(processor)
+}
+
 /** Opt-in exact-SDK tests; never run against the user's live settings or sources.
  * These are native model/component fixtures, not a substitute for window/DPI or
  * IDE restart acceptance. */
@@ -30,23 +49,7 @@ class GoNativeAuditTest : BasePlatformTestCase() {
 
     override fun setUp() {
         check(sdkLogScope == null)
-        val processor = object : LoggedErrorProcessor() {
-            override fun processError(category: String, message: String, details: Array<String>, t: Throwable?): Set<Action> {
-                val knownKey = "'group.Console.TableResult.ColumnsList.Popup.text' is not found (baseBundleName=messages.DataGridBundle, bundle="
-                val trace = t?.stackTrace.orEmpty().asSequence() + Thread.currentThread().stackTrace.asSequence()
-                if (message.startsWith(knownKey) && trace.any {
-                        it.className == "com.intellij.database.run.ui.columns.ColumnsListCustomizableGroupProvider" &&
-                            it.methodName == "registerGroups"
-                    }) {
-                    System.err.println("OPENIDE SDK COMPATIBILITY (native fixture only): $message")
-                    return Action.NONE
-                }
-                return super.processError(category, message, details, t)
-            }
-        }
-        // Install before BasePlatformTestCase creates the platform fixture.
-        // UsefulTestCase.runBare() is final on the pinned SDK.
-        sdkLogScope = LoggedErrorProcessor.executeWith(processor)
+        sdkLogScope = goNativeSdkLogScope()
         try {
             super.setUp()
         } catch (failure: Throwable) {
@@ -73,59 +76,6 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         val scope = sdkLogScope
         sdkLogScope = null
         scope?.close()
-    }
-
-    /** Actual native module model with an existing non-Go module plus a Go
-     * module. Go's dedicated-project action must not take over this project. */
-    fun testMixedProjectGuardLeavesNativeModuleModel() {
-        val manager = com.intellij.openapi.module.ModuleManager.getInstance(project)
-        val initial = manager.modules.toSet()
-        assertTrue(initial.isNotEmpty())
-        assertTrue(initial.any { com.intellij.openapi.module.ModuleType.get(it).id != "OPENIDE_GO_MODULE" })
-        val roots = com.intellij.openapi.roots.ProjectRootManager.getInstance(project)
-        val sdk = roots.projectSdk
-        val originalTypes = initial.associateWith { com.intellij.openapi.module.ModuleType.get(it).id }
-        val dir = java.nio.file.Files.createTempDirectory("go-mixed-native-")
-        var added: com.intellij.openapi.module.Module? = null
-        try {
-            fun buildVisible(): Boolean {
-                val action = com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("OpenIDETools.GoBuild") as? GoBuildAction
-                    ?: error("Missing Go Build action")
-                val context = com.intellij.openapi.actionSystem.impl.SimpleDataContext.builder()
-                    .add(com.intellij.openapi.actionSystem.CommonDataKeys.PROJECT, project).build()
-                val event = com.intellij.openapi.actionSystem.AnActionEvent.createEvent(action, context, null,
-                    com.intellij.openapi.actionSystem.ActionPlaces.UNKNOWN, com.intellij.openapi.actionSystem.ActionUiKind.NONE, null)
-                action.update(event)
-                return event.presentation.isEnabled || event.presentation.isVisible
-            }
-            assertFalse(isDedicatedGoProject(project))
-            assertFalse(buildVisible())
-            com.intellij.openapi.application.WriteAction.run<RuntimeException> {
-                val model = manager.getModifiableModel()
-                var committed = false
-                try {
-                    added = model.newModule(dir.resolve("mixed-go.iml").toString(), "OPENIDE_GO_MODULE")
-                    model.commit(); committed = true
-                } finally { if (!committed) model.dispose() }
-            }
-            assertEquals(initial + requireNotNull(added), manager.modules.toSet())
-            assertEquals("OPENIDE_GO_MODULE", com.intellij.openapi.module.ModuleType.get(requireNotNull(added)).id)
-            assertTrue(isGoProject(project))
-            assertFalse(isDedicatedGoProject(project))
-            assertFalse(buildVisible())
-            assertEquals(originalTypes, initial.associateWith { com.intellij.openapi.module.ModuleType.get(it).id })
-            assertSame(sdk, roots.projectSdk)
-        } finally {
-            added?.takeIf { it in manager.modules }?.let { module -> com.intellij.openapi.application.WriteAction.run<RuntimeException> {
-                val model = manager.getModifiableModel()
-                var committed = false
-                try { model.disposeModule(module); model.commit(); committed = true }
-                finally { if (!committed) model.dispose() }
-            } }
-            dir.toFile().deleteRecursively()
-        }
-        assertEquals(initial, manager.modules.toSet())
-        assertSame(sdk, roots.projectSdk)
     }
 
     fun testBeforeLaunchStateRoundTrip() {
@@ -458,5 +408,66 @@ class GoNativeAuditTest : BasePlatformTestCase() {
                 live.readExternal(oldXml)
             }
         }
+    }
+}
+
+/** Heavy fixture owns the complete mixed native model and its lifetime. */
+class GoMixedNativeAuditTest : com.intellij.testFramework.HeavyPlatformTestCase() {
+    private var sdkLogScope: AutoCloseable? = null
+
+    override fun isCreateDirectoryBasedProject() = true
+
+    override fun setUp() {
+        sdkLogScope = goNativeSdkLogScope()
+        super.setUp()
+    }
+
+    override fun tearDown() {
+        try { super.tearDown() }
+        finally { sdkLogScope?.close(); sdkLogScope = null }
+    }
+
+    /** Actual native module model with an existing non-Go module plus a Go
+     * module. Go's dedicated-project action must not take over this project. */
+    fun testMixedProjectGuardLeavesNativeModuleModel() {
+        val manager = com.intellij.openapi.module.ModuleManager.getInstance(project)
+        val initial = manager.modules.toSet()
+        assertTrue(initial.isNotEmpty())
+        assertTrue(initial.any { com.intellij.openapi.module.ModuleType.get(it).id != "OPENIDE_GO_MODULE" })
+        val roots = com.intellij.openapi.roots.ProjectRootManager.getInstance(project)
+        val sdk = roots.projectSdk
+        val originalTypes = initial.associateWith { com.intellij.openapi.module.ModuleType.get(it).id }
+        val dir = java.nio.file.Path.of(requireNotNull(project.basePath))
+        var added: com.intellij.openapi.module.Module? = null
+        fun buildVisible(): Boolean {
+            val action = com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("OpenIDETools.GoBuild") as? GoBuildAction
+                ?: error("Missing Go Build action")
+            val context = com.intellij.openapi.actionSystem.impl.SimpleDataContext.builder()
+                .add(com.intellij.openapi.actionSystem.CommonDataKeys.PROJECT, project).build()
+            val event = com.intellij.openapi.actionSystem.AnActionEvent.createEvent(action, context, null,
+                com.intellij.openapi.actionSystem.ActionPlaces.UNKNOWN, com.intellij.openapi.actionSystem.ActionUiKind.NONE, null)
+            action.update(event)
+            return event.presentation.isEnabled || event.presentation.isVisible
+        }
+        assertFalse(isDedicatedGoProject(project))
+        assertFalse(buildVisible())
+        com.intellij.openapi.application.WriteAction.run<RuntimeException> {
+            val model = manager.getModifiableModel()
+            var committed = false
+            try {
+                added = model.newModule(dir.resolve("mixed-go.iml").toString(), "OPENIDE_GO_MODULE")
+                model.commit(); committed = true
+            } finally { if (!committed) model.dispose() }
+        }
+        assertEquals(initial + requireNotNull(added), manager.modules.toSet())
+        assertEquals("OPENIDE_GO_MODULE", com.intellij.openapi.module.ModuleType.get(requireNotNull(added)).id)
+        assertTrue(isGoProject(project))
+        assertFalse(isDedicatedGoProject(project))
+        assertFalse(buildVisible())
+        assertEquals(originalTypes, initial.associateWith { com.intellij.openapi.module.ModuleType.get(it).id })
+        assertSame(sdk, roots.projectSdk)
+        // A heavy project owns both modules. Its normal teardown closes the
+        // whole project rather than firing a moduleRemoved event on an already
+        // disposed module in the reusable light-project fixture.
     }
 }
