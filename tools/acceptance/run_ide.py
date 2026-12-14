@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the exact packaged Go Tools in a disposable, graphical Linux IDE.
+"""Run the exact packaged Go Tools in a disposable, graphical IDE (Linux default, Windows/macOS opt-in).
 
 No network service or arbitrary remote command endpoint. Only the companion's
 fixed scenarios are executed. This is intentionally independent of Starter's
@@ -18,6 +18,9 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 import zipfile
+
+from editor_fixtures import EDITOR_FIXTURES
+from native_desktop import capture_command, launch_windows
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = '263.7307.200.5'
@@ -57,19 +60,30 @@ def install_plugin(archive, destination, expected_id):
 
 
 def select_launcher(sdk):
-    info = json.loads((sdk / 'product-info.json').read_text(encoding='utf-8'))
+    system = platform.system()
+    # On macOS product-info.json lives in the application bundle's Resources.
+    # Resolve relative launcher paths from that directory, but constrain them
+    # to the complete Contents directory, not just Resources.
+    sdk = sdk.resolve()
+    if system == 'Darwin' and (sdk / 'Contents/Resources/product-info.json').is_file():
+        sdk = sdk / 'Contents'
+    metadata = sdk / 'product-info.json'
+    if system == 'Darwin' and not metadata.is_file():
+        metadata = sdk / 'Resources/product-info.json'
+    info = json.loads(metadata.read_text(encoding='utf-8'))
     if (info.get('productCode'), info.get('buildNumber')) != ('IC', BUILD):
         raise ValueError('Wrong OpenIDE SDK')
-    aliases = {'x86_64': {'x86_64', 'amd64'}, 'aarch64': {'aarch64', 'arm64'}}
+    aliases = {name: group for group in ({'x86_64', 'amd64'}, {'aarch64', 'arm64'}) for name in group}
     arch = aliases.get(platform.machine().lower(), {platform.machine().lower()})
+    vendor_os = {'Linux': {'linux'}, 'Windows': {'windows'}, 'Darwin': {'mac', 'macos'}}[system]
     matches = [entry for entry in info.get('launch', [])
-               if entry.get('os', '').lower() == 'linux' and entry.get('arch', '').lower() in arch]
+               if entry.get('os', '').lower() in vendor_os and entry.get('arch', '').lower() in arch]
     if len(matches) != 1:
-        raise ValueError(f'Expected one Linux launcher for {arch}; got {len(matches)}')
+        raise ValueError(f'Expected one {system} launcher for {arch}; got {len(matches)}')
     launcher = matches[0]
 
     def inside(name):
-        path = (sdk / launcher[name]).resolve(strict=True)
+        path = (metadata.parent / launcher[name]).resolve(strict=True)
         if not path.is_relative_to(sdk.resolve()):
             raise ValueError(f'Launcher path outside SDK: {name}')
         return path
@@ -80,18 +94,30 @@ def select_launcher(sdk):
 def make_fixture(root):
     project = root / 'project'
     project.mkdir()
-    (root / 'fixture.marker').write_text('Go Tools acceptance fixture, disposable\n')
+    (root / 'fixture.marker').write_text('Go Tools acceptance fixture, disposable\n', encoding='utf-8', newline='\n')
     # No external dependencies, no vendor/remote services or credentials.
-    (project / 'go.mod').write_text('module example.invalid/acceptance\n\ngo 1.23.0\n')
+    (project / 'go.mod').write_text('module example.invalid/acceptance\n\ngo 1.23.0\n', encoding='utf-8', newline='\n')
     (project / 'main.go').write_text('''package main
 
 import (
+    "encoding/json"
     "fmt"
     "os"
 )
 
 func value() int { return 42 }
 func main() {
+    if len(os.Args) > 1 && os.Args[1] == "--r28-exit" {
+        cwd, err := os.Getwd()
+        if err != nil { panic(err) }
+        emptyValue, emptyPresent := os.LookupEnv("GO_R28_EMPTY")
+        _, dropPresent := os.LookupEnv("GO_R28_DROP")
+        proof, err := json.Marshal(map[string]any{"cwd": cwd, "args": os.Args[2:], "value": os.Getenv("GO_R28_RUNTIME"), "emptyPresent": emptyPresent, "emptyValue": emptyValue, "dropPresent": dropPresent})
+        if err != nil { panic(err) }
+        if err := os.WriteFile("runtime-proof.json", proof, 0600); err != nil { panic(err) }
+        fmt.Println("R28_RUNTIME_STDOUT")
+        os.Exit(7)
+    }
     if len(os.Args) > 1 && os.Args[1] == "require-prepared" {
         marker, err := os.ReadFile("prepare-marker.txt")
         if err != nil || string(marker) != "GO_ACCEPTANCE_PREPARED" { panic("Before Launch did not run") }
@@ -99,7 +125,7 @@ func main() {
     if err := os.WriteFile("run-marker.txt", []byte("GO_ACCEPTANCE_RUN"), 0600); err != nil { panic(err) }
     fmt.Println(value())
 }
-''')
+''', encoding='utf-8', newline='\n')
     (project / 'main_test.go').write_text('''package main
 
 import (
@@ -113,7 +139,7 @@ func TestAcceptance(t *testing.T) {
         if err := os.WriteFile("test-marker.txt", []byte("GO_ACCEPTANCE_TEST"), 0600); err != nil { t.Fatal(err) }
     })
 }
-''')
+''', encoding='utf-8', newline='\n')
     (project / 'prepare').mkdir()
     (project / 'prepare/main.go').write_text('''package main
 
@@ -122,7 +148,10 @@ import "os"
 func main() {
     if err := os.WriteFile("prepare-marker.txt", []byte("GO_ACCEPTANCE_PREPARED"), 0600); err != nil { panic(err) }
 }
-''')
+''', encoding='utf-8', newline='\n')
+    # Keep all R28 inputs valid and in the original package until edited by the companion.
+    for name, text in EDITOR_FIXTURES.items():
+        (project / name).write_text(text, encoding='utf-8', newline='\n')
     return project
 
 
@@ -142,10 +171,15 @@ def prepare(root, sdk, plugin, companion, suite, scale, theme="dark"):
     app = ET.Element('application')
     component = ET.SubElement(app, 'component', name='Trusted.Paths')
     option = ET.SubElement(component, 'option', name='TRUSTED_PROJECT_PATHS')
-    ET.SubElement(ET.SubElement(option, 'map'), 'entry', key=str(project), value='true')
+    trusted = (project, root / 'r28-external-demand', root / 'r28-external-extra')
+    entries = ET.SubElement(option, 'map')
+    for path in trusted:
+        ET.SubElement(entries, 'entry', key=str(path), value='true')
     component = ET.SubElement(app, 'component', name='Trusted.Paths.Settings')
     option = ET.SubElement(component, 'option', name='TRUSTED_PATHS')
-    ET.SubElement(ET.SubElement(option, 'list'), 'option', value=str(project))
+    entries = ET.SubElement(option, 'list')
+    for path in trusted:
+        ET.SubElement(entries, 'option', value=str(path))
     ET.ElementTree(app).write(options / 'trusted-paths.xml', encoding='utf-8')
     # Suppress first-run prompts only in the throw-away profile. Explicit trust
     # of the fixture is checked independently in the companion.
@@ -158,6 +192,10 @@ def prepare(root, sdk, plugin, companion, suite, scale, theme="dark"):
              'idea.auto.reload.plugins': 'false', 'ide.ui.scale': scale}
     # A launcher may read idea.properties or a product-specific VM options
     # variable. Give both the identical values. Preserve the vendor's JVM flags.
+    if platform.system() == 'Windows':
+        # Use forward slashes in JVM properties; Windows Go and native paths
+        # in the environment retain their native spelling.
+        props = {k: v.replace('\\', '/') for k, v in props.items()}
     properties = root / 'idea.properties'
     properties.write_text('\n'.join(f'{k}={v.replace(chr(92), chr(92)*2)}' for k, v in props.items()) + '\n')
     vm_options = root / 'acceptance.vmoptions'
@@ -167,7 +205,8 @@ def prepare(root, sdk, plugin, companion, suite, scale, theme="dark"):
     vm_options.write_text('\n'.join(vendor_lines + ['-Xms256m', '-Xmx3g'] + [f'-D{k}={v}' for k, v in props.items()]) + '\n')
     # Restrict inherited environment: no GITHUB_TOKEN, proxy passwords, or
     # arbitrary Go settings. Only CI's display, locale and tool PATH are needed.
-    env = {k: os.environ[k] for k in ('PATH', 'DISPLAY', 'XAUTHORITY', 'LANG', 'LC_ALL', 'LC_CTYPE', 'JAVA_HOME') if k in os.environ}
+    env = {k: os.environ[k] for k in ('PATH', 'DISPLAY', 'XAUTHORITY', 'LANG', 'LC_ALL', 'LC_CTYPE', 'JAVA_HOME',
+                                                'GO_ACCEPTANCE_SECONDARY_HOME', 'SystemRoot', 'WINDIR', 'ComSpec', 'PATHEXT', 'SystemDrive') if k in os.environ}
     # JAVA_TOOL_OPTIONS is recognized by a JVM created via the native JNI
     # launcher as well. This is a second, sandbox-only isolation fence if a
     # vendor-specific launcher ignores IDEA_PROPERTIES / IDEA_VM_OPTIONS.
@@ -179,9 +218,15 @@ def prepare(root, sdk, plugin, companion, suite, scale, theme="dark"):
                IDEA_VM_OPTIONS=str(vm_options), OPENIDE_VM_OPTIONS=str(vm_options),
                IDEA_JDK=str(java.parent.parent), OPENIDE_JDK=str(java.parent.parent),
                GOPROXY='off', GOSUMDB='off', GOTOOLCHAIN='local', GOENV=str(root / 'go-env'), GOWORK='off', GOFLAGS='',
+               GO_R28_DROP='parent-drop', GO_R28_EMPTY='parent-empty', GO_R28_RUNTIME='parent-runtime',
                GOPATH=str(root / 'go-path'), GOCACHE=str(root / 'cache'), GOMODCACHE=str(root / 'go-path/pkg/mod'))
-    if not env.get('DISPLAY'):
+    if platform.system() == 'Linux' and not env.get('DISPLAY'):
         raise ValueError('DISPLAY is not set; launch under xvfb-run')
+    if platform.system() == 'Windows':
+        env.update(USERPROFILE=str(root / 'home'), APPDATA=str(root / 'home/appdata'),
+                   LOCALAPPDATA=str(root / 'home/localappdata'), TEMP=str(root / 'tmp'), TMP=str(root / 'tmp'))
+        for name in ('appdata', 'localappdata'):
+            (root / 'home' / name).mkdir()
     return launcher, env, project
 
 
@@ -198,7 +243,7 @@ def configure_agreement_agent(env, agent, approval):
             raise ValueError('Wrong agreement bootstrap agent')
     def quote(option):
         return '"' + option.replace('\\', '\\\\').replace('"', '\\"') + '"'
-    env['JAVA_TOOL_OPTIONS'] += ' ' + quote('-javaagent:' + str(agent))
+    env['JAVA_TOOL_OPTIONS'] += ' ' + quote('-javaagent:' + (agent.as_posix() if platform.system() == 'Windows' else str(agent)))
     env['JAVA_TOOL_OPTIONS'] += ' ' + quote('-Dgo.acceptance.agreement.build=' + approval)
 
 
@@ -235,24 +280,31 @@ def terminate_group(process):
         pass
 
 
-def failure_evidence(root, process):
+def failure_evidence(root, process, job=None):
     report = root / 'report'
     (report / 'screenshots').mkdir(exist_ok=True)
     # This capture still works if no Swing event can be processed.
     try:
-        subprocess.run(['import', '-window', 'root', str(report / 'screenshots/runner-failure.png')],
+        path = report / 'screenshots/runner-failure.png'
+        subprocess.run(capture_command(platform.system(), path), env={**os.environ, 'GO_ACCEPTANCE_CAPTURE': str(path)},
                        timeout=10, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         pass
     # Only inspect JVMs belonging to the dedicated session. No environment dump.
     if process is not None:
         try:
-            ps = subprocess.run(['ps', '-eo', 'pid,pgid,comm'], text=True, capture_output=True, timeout=5, check=True)
-            for line in ps.stdout.splitlines()[1:]:
-                pid, pgid, comm = line.split(maxsplit=2)
-                if pgid == str(process.pid) and comm in ('java', 'idea', 'openide', 'openIDE'):
-                    with (report / f'threads-{pid}.txt').open('w') as stream:
-                        subprocess.run(['jcmd', pid, 'Thread.print'], stdout=stream, stderr=subprocess.STDOUT, timeout=15, check=False)
+            if job is not None:
+                pids = job.pids()
+            else:
+                ps = subprocess.run(['ps', '-eo', 'pid,pgid,comm'], text=True, capture_output=True, timeout=5, check=True)
+                pids = []
+                for line in ps.stdout.splitlines()[1:]:
+                    pid, pgid, comm = line.split(maxsplit=2)
+                    if pgid == str(process.pid) and Path(comm).name.lower() in ('java', 'idea', 'openide'):
+                        pids.append(pid)
+            for pid in pids:
+                with (report / f'threads-{pid}.txt').open('w') as stream:
+                    subprocess.run(['jcmd', str(pid), 'Thread.print'], stdout=stream, stderr=subprocess.STDOUT, timeout=15, check=False)
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
 
@@ -273,6 +325,7 @@ def run(args):
     base = Path(os.environ.get('RUNNER_TEMP', tempfile.gettempdir())).resolve()
     root = Path(tempfile.mkdtemp(prefix='go-acceptance-', dir=base)).resolve()
     process = None
+    job = None
     message = None
     scenario_failures = []
     started = time.monotonic()
@@ -282,8 +335,11 @@ def run(args):
         if getattr(args, 'agreement_agent', None) is not None:
             configure_agreement_agent(env, args.agreement_agent, args.agreement_build)
         with (root / 'report/launcher.log').open('wb') as log:
-            process = subprocess.Popen([str(launcher), str(project)], cwd=root, env=env,
-                                       stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            if platform.system() == 'Windows':
+                process, job = launch_windows(launcher, project, root, env, log)
+            else:
+                process = subprocess.Popen([str(launcher), str(project)], cwd=root, env=env,
+                                           stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             launched = time.monotonic()
             deadline = started + args.timeout
             startup_deadline = min(deadline, launched + STARTUP_TIMEOUT)
@@ -306,7 +362,7 @@ def run(args):
                     elif result['failed']:
                         scenario_failures = result['failed']
                     break
-                if process.poll() is not None and not group_alive(process.pid):
+                if process.poll() is not None and not (job.pids() if job is not None else group_alive(process.pid)):
                     message = f'IDE exited before test completion (launcher exit {process.returncode})'
                     break
                 time.sleep(1)
@@ -314,14 +370,22 @@ def run(args):
                 message = ('IDE acceptance timeout: a scenario or modal dialog did not finish' if startup_seen
                            else 'IDE startup timeout: project activity never started')
         if message or scenario_failures:
-            failure_evidence(root, process)
+            failure_evidence(root, process, job) if job is not None else failure_evidence(root, process)
     except Exception as error:
         message = f'{type(error).__name__}: {error}'
         if (root / 'report').is_dir():
-            failure_evidence(root, process)
+            failure_evidence(root, process, job) if job is not None else failure_evidence(root, process)
     finally:
+        cleanup_failed = False
         if process is not None:
-            terminate_group(process)
+            try:
+                if job is not None:
+                    job.terminate(process)
+                else:
+                    terminate_group(process)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                cleanup_failed = True
+                message = f'{message + "; " if message else ""}IDE process cleanup: {error}'
         if (root / 'report').is_dir():
             shutil.copytree(root / 'report', destination, dirs_exist_ok=True)
         if (root / 'logs').is_dir():
@@ -337,10 +401,11 @@ def run(args):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(f, target)
         (destination / 'runner.json').write_text(json.dumps({'runId': root.name, 'suite': args.suite, 'scale': args.scale, 'theme': getattr(args, 'theme', 'dark'),
-            'seconds': round(time.monotonic() - started, 2), 'startupSeen': startup_seen, 'error': message,
+            'platform': platform.system(), 'arch': platform.machine(), 'seconds': round(time.monotonic() - started, 2), 'startupSeen': startup_seen, 'error': message,
             'scenarioFailures': scenario_failures}, indent=2))
         # Never recursively remove anything outside the directory created here.
-        shutil.rmtree(root, ignore_errors=True)
+        if not cleanup_failed:
+            shutil.rmtree(root, ignore_errors=True)
     print(message or ('IDE scenarios failed: ' + ', '.join(scenario_failures) if scenario_failures
                       else 'IDE scenarios completed; report validation follows'))
     return 1 if message or scenario_failures else 0
@@ -357,12 +422,13 @@ def main():
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--timeout', type=int, default=1200)
     parser.add_argument('--agreement-agent', type=Path, help='CI-only first-run dialog observer JAR')
+    parser.add_argument('--native-desktop', action='store_true', help='Explicitly opt into the experimental Windows/macOS desktop runner')
     parser.add_argument('--agreement-build', default='', help='Explicit authorization for the observed agreement, pinned to the SDK build')
     args = parser.parse_args()
     if not 60 <= args.timeout <= 1800:
         parser.error('timeout must be between 60 and 1800 seconds')
-    if platform.system() != 'Linux':
-        parser.error('the graphical launcher is currently supported on Linux/Xvfb only')
+    if platform.system() not in ('Linux', 'Windows', 'Darwin') or (platform.system() != 'Linux' and not args.native_desktop):
+        parser.error('Windows/macOS require explicit --native-desktop and a real interactive desktop')
     return run(args)
 
 

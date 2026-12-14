@@ -1,6 +1,14 @@
 package io.github.lampatorsherov.openide.tools.go
 
 import com.google.gson.GsonBuilder
+import com.intellij.codeInsight.lookup.LookupEx
+import com.intellij.codeInsight.lookup.LookupManager
+import com.intellij.codeInsight.codeVision.ui.model.ClickableTextCodeVisionEntry
+import com.intellij.codeInsight.codeVision.ui.model.CodeVisionListData
+import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.editor.ScrollType
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.execution.ExecutionListener
 import com.intellij.execution.ExecutionManager
 import com.intellij.execution.ProgramRunnerUtil
@@ -19,6 +27,7 @@ import com.intellij.openapi.actionSystem.ActionPlaces
 import com.intellij.openapi.actionSystem.ActionUiKind
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.actionSystem.IdeActions
 import com.intellij.ide.DataManager
 import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.application.ApplicationInfo
@@ -29,6 +38,8 @@ import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ModuleRootListener
+import com.intellij.openapi.roots.ModuleRootEvent
 import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.LocalFileSystem
@@ -59,7 +70,8 @@ import javax.swing.*
 class GoAcceptanceStartup : ProjectActivity {
     override suspend fun execute(project: Project) {
         val root = System.getProperty("go.acceptance.root")?.let { Path.of(it) } ?: return
-        if (project.basePath != root.resolve("project").toString() || !started.compareAndSet(false, true)) return
+        val base = project.basePath?.let { Path.of(it).toAbsolutePath().normalize() } ?: return
+        if (base != root.resolve("project").toAbsolutePath().normalize() || !started.compareAndSet(false, true)) return
         ApplicationManager.getApplication().executeOnPooledThread { GoAcceptanceSuite(project, root).run() }
     }
     companion object { private val started = AtomicBoolean() }
@@ -74,6 +86,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private var themePrepared = false
     private val failures = mutableListOf<String>()
     private var activeCase = "startup"
+    private var editorFixtureRestorationFailed = false
     private var activeDialog: Dialog? = null
     private val modalLaunches = mutableListOf<GoAcceptanceModalLaunch<*>>()
 
@@ -126,6 +139,23 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("I08-tool", ::toolInvalidation)
                     case("I09-before-launch") { beforeLaunch() }
                     case("I10-editor-navigation", ::editorNavigation)
+                    case("I11-editor-completion", ::editorCompletion)
+                    case("I12-editor-formatting", ::editorFormatting)
+                    case("I13-editor-imports") { editorImports(automatic = false) }
+                    case("I14-editor-auto-imports") { editorImports(automatic = true) }
+                    case("I15-editor-relations", ::editorRelations)
+                    case("I16-editor-semantic-colors", ::editorSemanticColors)
+                    case("I17-editor-hover", ::editorHover)
+                    case("I18-editor-import-completion", ::editorImportCompletion)
+                    case("I19-editor-inlay-lifecycle", ::editorInlayLifecycle)
+                    case("I20-editor-relation-navigation", ::editorRelationNavigation)
+                    case("I21-unchanged-refresh", ::unchangedRefresh)
+                    case("I22-runtime-arguments-exit", ::runtimeArgumentsExit)
+                    case("I23-empty-module-transition", ::emptyModuleTransition)
+                    case("I24-incompatible-manifest-recovery", ::incompatibleManifestRecovery)
+                    case("I25-toolbar-build", ::toolbarBuild)
+                    case("I26-failed-build-old-artifact", ::failedBuildPreservesArtifact)
+                    case("I27-external-editor-workspace-change", ::externalEditorWorkspaceChange)
                 }
             }
             if (suite == "all" || suite == "ui") {
@@ -136,8 +166,24 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("U05-run-test") { runEditor(GoExecutionKind.TEST) }
                     case("U06-run-tool") { runEditor(GoExecutionKind.TOOL) }
                     case("U07-settings-apply-cancel", ::applyCancel)
+                    case("U23-resolution-notifications", ::resolutionNotificationActions)
                     case("U08-populated-project", ::populatedProject)
                     case("U09-new-project-wizard", ::newProjectWizard)
+                    case("U10-workspace-replace-undo", ::workspaceReplaceUndo)
+                    case("U11-wizard-invalid-plans", ::wizardInvalidPlans)
+                    case("U12-wizard-create-module") { wizardCreate(GoProjectKind.MODULE) }
+                    case("U13-wizard-create-workspace") { wizardCreate(GoProjectKind.WORKSPACE) }
+                    case("U14-wizard-create-empty") { wizardCreate(GoProjectKind.EMPTY) }
+                    case("U15-sdk-registry-switch", ::sdkRegistrySwitch)
+                    case("U16-run-build-options") { runOptionalFragments(GoExecutionKind.BUILD) }
+                    case("U17-run-test-options") { runOptionalFragments(GoExecutionKind.TEST) }
+                    case("U18-run-tool-options") { runOptionalFragments(GoExecutionKind.TOOL) }
+                    case("U19-run-local-bindings", ::runLocalBindings)
+                    case("U20-project-keyboard", ::projectKeyboard)
+                    case("U21-global-keyboard", ::globalKeyboard)
+                    case("U22-run-keyboard", ::runKeyboard)
+                    case("U24-native-icon-sheet", ::nativeIconSheet)
+                    case("U25-run-capability-boundary", ::runCapabilityBoundary)
                 }
             }
         } catch (e: Throwable) {
@@ -189,6 +235,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         // If isolation cannot be restored, stop the suite with a recorded case failure
         // and a harness error instead of entering a synchronous VFS wait behind a modal.
         recoveryFailure?.let { throw IllegalStateException("Cannot safely continue after $id", it) }
+        check(!editorFixtureRestorationFailed) { "Cannot safely continue after $id: fixture restoration failed" }
         return failure == null
     }
 
@@ -229,7 +276,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             mapOf("runId" to runId, "build" to ApplicationInfo.getInstance().build.asStringWithoutProductCode(),
                 "java" to System.getProperty("java.version"), "go" to go, "gopls" to gopls,
                 "laf" to UIManager.getLookAndFeel().name, "themeName" to theme.name, "themeId" to theme.id,
-                "themeDark" to theme.isDark, "themeRequested" to requestedTheme, "fixture" to "single-module-then-populated-v1",
+                "themeDark" to theme.isDark, "themeRequested" to requestedTheme, "fixture" to "single-module-editor-project-sdk-run-focus-v8",
+                "os" to System.getProperty("os.name"), "arch" to System.getProperty("os.arch"),
                 "actualUiScale" to com.intellij.util.ui.JBUI.scale(100) / 100.0,
                 "screen" to GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.bounds.toString(),
                 "transform" to GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.defaultTransform.toString(),
@@ -389,6 +437,552 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         screenshot("$activeCase-declaration", null)
     }
 
+    /** Real editor operations, isolated in valid disposable files. All original
+     * build/run/test cases finish before these fixtures are edited. Restore the
+     * original source on every path; a failing case cannot poison U08 or later cases. */
+    private fun withEditorFixture(name: String, action: (VirtualFile, Editor, String) -> Unit) {
+        val path = root.resolve("project").resolve(name)
+        val original = Files.readString(path)
+        val file = edt {
+            requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(path)).also {
+                OpenFileDescriptor(project, it).navigate(true)
+            }
+        }
+        await("selected $name", 30) { edt {
+            val manager = FileEditorManager.getInstance(project)
+            manager.selectedFiles.contains(file) && manager.selectedTextEditor?.let {
+                FileDocumentManager.getInstance().getFile(it.document) == file
+            } == true
+        } }
+        val editor = edt { requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor) }
+        val existingPopups = edt { editorPopups(editor).toSet() }
+        try {
+            edt {
+                check(editor.document.text == original)
+                editor.contentComponent.requestFocusInWindow()
+            }
+            await("editor focus for $name", 10) { edt { editor.contentComponent.isFocusOwner } }
+            awaitEditorSession()
+            action(file, editor, original)
+        } finally {
+            // Escape the lookup through its native owner, before moving focus.
+            // Fail closed rather than let broken source or an outstanding editor
+            // invocation contaminate the remainder of the suite.
+            editorFixtureRestorationFailed = true
+            edt {
+                (LookupManager.getActiveLookup(editor) as? LookupEx)?.hideLookup(true)
+                editorPopups(editor).filter { it !in existingPopups }.forEach { it.cancel() }
+                check(editorPopups(editor).all { it in existingPopups }) { "Fixture editor popup survived cleanup: $name" }
+                if (!editor.isDisposed) {
+                    if (editor.document.text != original) {
+                        WriteCommandAction.runWriteCommandAction(project, Runnable { editor.document.setText(original) })
+                    }
+                    FileDocumentManager.getInstance().saveDocument(editor.document)
+                }
+                FileEditorManager.getInstance(project).closeFile(file)
+            }
+            awaitNonModal()
+            check(Files.readString(path) == original) { "Fixture restoration failed: $name" }
+            editorFixtureRestorationFailed = false
+        }
+    }
+
+    private fun awaitEditorSession() {
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
+        await("reconciled gopls for editor operation", 150) { edt {
+            val snapshot = sync.snapshot
+            val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).singleOrNull()
+            !sync.packageRefreshPending() && sync.packagesCurrent() &&
+                snapshot.status == GoResolutionStatus.RESOLVED && snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT &&
+                client?.initializeResult != null && lifecycle.isReconciled(client)
+        } }
+    }
+
+    /** L19-04: require both actual refreshes to resolve, without replacing the
+     * live session, changing native roots or relying on a delay. */
+    private fun unchangedRefresh() {
+        openGoSource()
+        awaitEditorSession()
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
+        val manager = LspClientManager.getInstance(project)
+        val rootEvents = java.util.concurrent.atomic.AtomicInteger()
+        val connection = project.messageBus.connect()
+        val phases = mutableListOf<Map<String, Any>>()
+        var unsubscribe: (() -> Unit)? = null
+        try {
+            connection.subscribe(ModuleRootListener.TOPIC, object : ModuleRootListener {
+                override fun rootsChanged(event: ModuleRootEvent) { rootEvents.incrementAndGet() }
+            })
+            val client = edt { manager.getClients(GoLspIntegrationProvider::class.java).single() }
+            val transitions = mutableListOf<String>()
+            edt { unsubscribe = sync.observe { transitions.add(it.status.name) } }
+            repeat(2) { index ->
+                val before = edt {
+                    check(lifecycle.isReconciled(client) && !sync.packageRefreshPending())
+                    transitions.clear()
+                    sync.snapshot.also {
+                        sync.request(explicit = true)
+                        check(sync.packageRefreshPending()) { "Explicit refresh not queued" }
+                    }
+                }
+                await("unchanged refresh ${index + 1} actually resolved", 180) { edt {
+                    !sync.packageRefreshPending() && sync.packagesCurrent() &&
+                        "RESOLVING" in transitions && sync.snapshot.status == GoResolutionStatus.RESOLVED &&
+                        sync.snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT && sync.snapshot !== before
+                } }
+                awaitEditorSession()
+                phases.add(edt {
+                    val same = manager.getClients(GoLspIntegrationProvider::class.java).singleOrNull() === client
+                    check(same && lifecycle.isReconciled(client)) { "Unchanged refresh replaced gopls" }
+                    check(rootEvents.get() == 0) { "Unchanged refresh published a native root event" }
+                    mapOf("refresh" to index + 1, "transitions" to transitions.toList(), "sameClient" to same,
+                        "rootEvents" to rootEvents.get(), "current" to sync.packagesCurrent(),
+                        "projection" to sync.snapshot.nativeProjection.name)
+                })
+            }
+            writeJson(traces.resolve("$activeCase-r28-f.json"), mapOf("runId" to runId, "phases" to phases))
+            screenshot("$activeCase-completed", null)
+        } finally {
+            edt { unsubscribe?.invoke() }
+            connection.disconnect()
+        }
+    }
+
+    /** The input is a real editor document mutation, not a gopls edit injected
+     * into the result. The subsequent action must make the observed change. */
+    private fun editFixture(editor: Editor, before: String, after: String, caretAfter: String) {
+        edt {
+            check(editor.document.text == before && before != after)
+            val offset = after.indexOf(caretAfter)
+            check(offset >= 0)
+            // Preserve a precise edit origin, especially for the auto-import
+            // policy which intentionally rejects edits before the import section.
+            val start = before.commonPrefixWith(after).length
+            val suffix = before.substring(start).commonSuffixWith(after.substring(start)).length
+            WriteCommandAction.runWriteCommandAction(project, Runnable {
+                editor.document.replaceString(start, before.length - suffix, after.substring(start, after.length - suffix))
+            })
+            check(editor.document.text == after)
+            editor.caretModel.moveToOffset(offset + caretAfter.length)
+            editor.selectionModel.removeSelection()
+            editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+            editor.contentComponent.requestFocusInWindow()
+        }
+    }
+
+    /** Same cacheable, selected-editor DataContext as the proven I10 action.
+     * Each action is dispatched once, never retried until the expected text appears. */
+    private fun editorAction(id: String, file: VirtualFile, editor: Editor) {
+        await("editor focus before $id", 10) { edt { editor.contentComponent.isFocusOwner } }
+        edt {
+            check(!editor.isDisposed && file.isValid && editor.contentComponent.isFocusOwner)
+            val context = DataManager.getInstance().getDataContext(editor.contentComponent)
+            check(context.getData(CommonDataKeys.PROJECT) === project)
+            check(context.getData(CommonDataKeys.EDITOR) === editor)
+            check(context.getData(CommonDataKeys.VIRTUAL_FILE) == file)
+            val action = requireNotNull(ActionManager.getInstance().getAction(id)) { "Missing native action: $id" }
+            action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+        }
+    }
+
+    private fun editorCompletion() = withEditorFixture("r28_completion.go") { file, editor, original ->
+        val prefix = "r28CompletionValue().R28Al"
+        val input = original.replace("return 0", "return $prefix")
+        val expected = input.replace(prefix, "r28CompletionValue().R28Alpha")
+        editFixture(editor, original, input, prefix)
+        editorAction("CodeCompletion", file, editor)
+        var items = emptyList<String>()
+        await("native completion popup with both cross-file Go fields", 30) { edt {
+            val lookup = LookupManager.getActiveLookup(editor) as? LookupEx ?: return@edt false
+            items = lookup.items.map { it.lookupString }
+            lookup.isCompletion && lookup.component.isShowing && items.containsAll(listOf("R28Alpha", "R28Alpine"))
+        } }
+        edt {
+            val lookup = LookupManager.getActiveLookup(editor) as LookupEx
+            val item = lookup.items.first { it.lookupString == "R28Alpha" }
+            lookup.setCurrentItem(item)
+            check(lookup.currentItem === item)
+        }
+        screenshot("$activeCase-lookup", null)
+        // Accept through the real keyboard path, including the native insertion handler.
+        try { robot.keyPress(java.awt.event.KeyEvent.VK_ENTER) }
+        finally { robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER) }
+        await("completion inserted selected field", 30) { edt {
+            LookupManager.getActiveLookup(editor) == null && editor.document.text == expected
+        } }
+        val actual = edt { editor.document.text }
+        writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId,
+            "action" to "CodeCompletion", "items" to items, "before" to input, "after" to actual))
+        screenshot("$activeCase-inserted", null)
+    }
+
+    private fun editorFormatting() = withEditorFixture("r28_format.go") { file, editor, original ->
+        val input = "package main\n\nfunc r28Format( )int{\n  return   42\n}\n"
+        editFixture(editor, original, input, "42")
+        screenshot("$activeCase-before", null)
+        editorAction("ReformatCode", file, editor)
+        await("native whole-file Go formatting", 30) { edt { editor.document.text == original } }
+        val formatted = edt { editor.document.text }
+        screenshot("$activeCase-after", null)
+        editorAction(IdeActions.ACTION_UNDO, file, editor)
+        await("Undo restores exact unformatted document", 15) { edt { editor.document.text == input } }
+        val undone = edt { editor.document.text }
+        editorAction(IdeActions.ACTION_REDO, file, editor)
+        await("Redo restores formatted document", 15) { edt { editor.document.text == formatted } }
+        writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId,
+            "action" to "ReformatCode", "before" to input, "after" to formatted, "undo" to undone,
+            "redo" to edt { editor.document.text }))
+    }
+
+    private fun editorImports(automatic: Boolean) {
+        val old = edt { ProbeSettings.get("autoUnusedImports") }
+        val name = if (automatic) "r28_auto_imports.go" else "r28_imports.go"
+        try {
+            edt {
+                ProbeSettings.put("autoUnusedImports", automatic.toString())
+                GoEditorDecorations.resetAutoImports(project)
+            }
+            withEditorFixture(name) { file, editor, original ->
+                val input = original.replace("os.Args", "42")
+                // The initial edit is a separate command. Its exact source must
+                // survive the import-only Undo, including the still-unused import.
+                editFixture(editor, original, input, "fmt.Sprint(42)")
+                if (!automatic) editorAction("OptimizeImports", file, editor)
+                await("${if (automatic) "automatic" else "explicit"} unused import removal", 30) { edt {
+                    val text = editor.document.text
+                    "\"os\"" !in text && "\"fmt\"" in text && text.substringAfter("\nfunc ") == input.substringAfter("\nfunc ")
+                } }
+                val optimized = edt { editor.document.text }
+                screenshot("$activeCase-optimized", null)
+                editorAction(IdeActions.ACTION_UNDO, file, editor)
+                await("first Undo restores imports without undoing source edit", 15) { edt { editor.document.text == input } }
+                val undone = edt { editor.document.text }
+                screenshot("$activeCase-undo", null)
+                writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId,
+                    "action" to if (automatic) "automatic-unused-imports" else "OptimizeImports",
+                    "before" to input, "after" to optimized, "undo" to undone))
+            }
+        } finally {
+            edt {
+                ProbeSettings.put("autoUnusedImports", old)
+                GoEditorDecorations.resetAutoImports(project)
+            }
+        }
+    }
+
+    /** Observe actual installed inlays and gutter highlighters, not calls to
+     * computeCodeVision or GoVisionQueries that would bypass native rendering.
+     * CodeVisionListData is a pinned-SDK internal observation confined to CI. */
+    private fun editorRelations() = withEditorFixture("r28_relations.go") { _, editor, text ->
+        val checks = listOf(
+            Triple("func r28Used", "openide.go.usages", "2 usages"),
+            Triple("type R28Contract", "openide.go.implementations", "1 implementation"),
+            Triple("type R28Implementation", "openide.go.implementations", "1 interface")
+        )
+        val observed = mutableListOf<Map<String, Any?>>()
+        for ((anchor, provider, title) in checks) {
+            val offset = text.indexOf(anchor) + anchor.indexOf(' ') + 1
+            check(offset >= 5)
+            val line = edt {
+                editor.caretModel.moveToOffset(offset)
+                editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+                editor.document.getLineNumber(offset)
+            }
+            var proof: Map<String, Any?>? = null
+            await("published native Code Vision and gutter for $anchor", 60) { edt {
+                val inlays = editor.inlayModel.getBlockElementsInRange(0, editor.document.textLength) +
+                    editor.inlayModel.getAfterLineEndElementsInRange(0, editor.document.textLength)
+                val lens = inlays.asSequence().filter { it.isValid && editor.document.getLineNumber(it.offset) == line }
+                    .filter { it.bounds?.intersects(editor.scrollingModel.visibleArea) == true }
+                    .mapNotNull { it.getUserData(CodeVisionListData.KEY) }
+                    .flatMap { it.visibleLens.asSequence() }.filterIsInstance<ClickableTextCodeVisionEntry>()
+                    .firstOrNull { it.providerId == provider && it.text == title } ?: return@edt false
+                val gutter = if (provider == "openide.go.implementations") {
+                    val expected = if (anchor == "type R28Contract") "Go implementations (1)" else "Implemented Go interfaces (1)"
+                    editor.markupModel.allHighlighters.asSequence().filter { it.isValid && it.startOffset == offset }
+                        .mapNotNull { it.gutterIconRenderer }.firstOrNull { it.tooltipText == expected && it.clickAction != null }
+                        ?.tooltipText ?: return@edt false
+                } else ""
+                proof = mapOf("anchor" to anchor, "provider" to lens.providerId, "title" to lens.text, "gutter" to gutter,
+                    "line" to line, "offset" to offset)
+                true
+            } }
+            observed.add(requireNotNull(proof))
+            screenshot("$activeCase-${observed.size}", null)
+        }
+        writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId, "observations" to observed))
+    }
+
+    /** Observe actual installed document/editor markup and the native lexer. A
+     * server token response or a color-scheme descriptor alone is not rendering. */
+    private fun editorSemanticColors() = withEditorFixture("r28_colors.go") { _, editor, text ->
+        data class ColorProbe(val symbol: String, val kind: GoSemanticKind, val lexical: Boolean = false)
+        val probes = listOf(ColorProbe("r28ColorConstant", GoSemanticKind.CONSTANT),
+            ColorProbe("r28ColorVariable", GoSemanticKind.VARIABLE),
+            ColorProbe("12345", GoSemanticKind.NUMBER, true),
+            ColorProbe("true", GoSemanticKind.PREDECLARED_CONSTANT, true),
+            ColorProbe("false", GoSemanticKind.PREDECLARED_CONSTANT, true))
+        check(ProbeSettings.enabled("semanticTokens")) { "Fresh fixture must enable semantic tokens" }
+        val observations = mutableListOf<Map<String, Any?>>()
+        for (probe in probes) {
+            val start = text.indexOf(probe.symbol)
+            val end = start + probe.symbol.length
+            check(start >= 0)
+            edt {
+                editor.caretModel.moveToOffset(start)
+                editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+            }
+            var proof: Map<String, Any?>? = null
+            await("installed Go color for ${probe.symbol}", 60) { edt {
+                val key = GoColors.semantic.getValue(probe.kind)
+                val scheme = requireNotNull(editor.colorsScheme.getAttributes(key))
+                val actual = if (probe.lexical) {
+                    val iterator = (editor as com.intellij.openapi.editor.ex.EditorEx).highlighter.createIterator(start)
+                    if (iterator.atEnd() || iterator.start > start || iterator.end < end) return@edt false
+                    iterator.textAttributes
+                } else {
+                    val model = com.intellij.openapi.editor.impl.DocumentMarkupModel.forDocument(editor.document, project, false)
+                    val installed = editor.markupModel.allHighlighters.toList() + model?.allHighlighters.orEmpty().toList()
+                    val highlighter = installed.firstOrNull { it.isValid && it.startOffset == start && it.endOffset == end && it.textAttributesKey == key }
+                        ?: return@edt false
+                    highlighter.getTextAttributes(editor.colorsScheme) ?: return@edt false
+                }
+                val foreground = actual.foregroundColor ?: return@edt false
+                val expectedForeground = scheme.foregroundColor ?: return@edt false
+                if (foreground != expectedForeground || actual.fontType != scheme.fontType) return@edt false
+                check(actual.fontType and java.awt.Font.ITALIC == 0) { "Default Go ${probe.symbol} is italic" }
+                proof = mapOf("symbol" to probe.symbol, "start" to start, "end" to end,
+                    "key" to key.externalName, "source" to if (probe.lexical) "lexer" else "installed-markup",
+                    "fontType" to actual.fontType, "foreground" to foreground.rgb, "schemeForeground" to expectedForeground.rgb)
+                true
+            } }
+            observations.add(requireNotNull(proof))
+        }
+        screenshot("$activeCase-colors", null)
+        writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId,
+            "scheme" to edt { editor.colorsScheme.name }, "observations" to observations))
+    }
+
+    private fun editorPopups(editor: Editor): List<com.intellij.openapi.ui.popup.JBPopup> {
+        val factory = com.intellij.openapi.ui.popup.JBPopupFactory.getInstance()
+        // Popup implementations may associate the owner with a containing
+        // component rather than the content pane. Never operate on pre-existing popups.
+        val owners = listOfNotNull(editor.contentComponent, editor.component,
+            SwingUtilities.getWindowAncestor(editor.contentComponent)).distinct()
+        return owners.flatMap { factory.getChildPopups(it) }.distinct().filter { it.isVisible && !it.isDisposed }
+    }
+
+    /** Test the real modifier/mouse path and actual compact definition popup,
+     * then observe dismissal and removal of the installed hyperlink. */
+    private fun editorHover() = withEditorFixture("r28_hover.go") { _, editor, text ->
+        val symbol = "r28HoverTarget"
+        val start = text.lastIndexOf(symbol)
+        val end = start + symbol.length
+        check(start > text.indexOf(symbol))
+        val keys = edt {
+            val shortcut = com.intellij.openapi.keymap.KeymapManager.getInstance().activeKeymap.getShortcuts("GotoDeclaration")
+                .filterIsInstance<com.intellij.openapi.actionSystem.MouseShortcut>()
+                .firstOrNull { it.button == 1 && it.clickCount == 1 && goNavigationModifiers(it.modifiers) != 0 }
+                ?: error("Fixture keymap has no modifier-click declaration shortcut")
+            val mask = goNavigationModifiers(shortcut.modifiers)
+            listOf(InputEvent.CTRL_DOWN_MASK to java.awt.event.KeyEvent.VK_CONTROL,
+                InputEvent.META_DOWN_MASK to java.awt.event.KeyEvent.VK_META,
+                InputEvent.SHIFT_DOWN_MASK to java.awt.event.KeyEvent.VK_SHIFT,
+                InputEvent.ALT_DOWN_MASK to java.awt.event.KeyEvent.VK_ALT,
+                InputEvent.ALT_GRAPH_DOWN_MASK to java.awt.event.KeyEvent.VK_ALT_GRAPH)
+                .filter { mask and it.first != 0 }.map { it.second }.also { check(it.isNotEmpty()) }
+        }
+        edt {
+            editor.caretModel.moveToOffset(start + 1)
+            editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+            editor.contentComponent.requestFocusInWindow()
+        }
+        await("visible focused hover anchor", 10) { edt {
+            val p = editor.offsetToXY(start + 1)
+            p.translate(1, editor.lineHeight / 2)
+            editor.contentComponent.isFocusOwner && editor.scrollingModel.visibleArea.contains(p)
+        } }
+        val point = edt {
+            val p = editor.offsetToXY(start + 1)
+            p.translate(1, editor.lineHeight / 2)
+            SwingUtilities.convertPointToScreen(p, editor.contentComponent)
+            p
+        }
+        val existing = edt { editorPopups(editor).toSet() }
+        fun underlines() = editor.markupModel.allHighlighters.filter { it.isValid && it.startOffset == start && it.endOffset == end &&
+            it.layer == com.intellij.openapi.editor.markup.HighlighterLayer.LAST &&
+            it.getTextAttributes(editor.colorsScheme) == editor.colorsScheme.getAttributes(com.intellij.openapi.editor.colors.EditorColors.REFERENCE_HYPERLINK_COLOR) }
+        fun definitions() = editorPopups(editor).filter { it !in existing }.flatMap { find<JTextArea>(it.content) { area ->
+            area.text.contains("func $symbol() int")
+        } }.distinct()
+        var shown: Map<String, Any?>? = null
+        try {
+            try {
+                // Move from another position so the modifier-held move is observable.
+                robot.mouseMove(point.x, point.y + edt { editor.lineHeight })
+                keys.forEach { robot.keyPress(it) }
+                robot.mouseMove(point.x, point.y)
+                await("Ctrl-hover native underline and definition", 30) { edt {
+                    val popup = definitions().singleOrNull() ?: return@edt false
+                    val highlighter = underlines().firstOrNull() ?: return@edt false
+                    shown = mapOf("start" to highlighter.startOffset, "end" to highlighter.endOffset, "signature" to popup.text)
+                    true
+                } }
+                screenshot("$activeCase-hover", null)
+            } finally {
+                keys.asReversed().forEach { robot.keyRelease(it) }
+            }
+            await("modifier release clears definition and hyperlink", 15) { edt { underlines().isEmpty() && definitions().isEmpty() } }
+            val remaining = edt { mapOf("remainingHyperlinks" to underlines().size, "remainingDefinitions" to definitions().size) }
+            screenshot("$activeCase-dismissed", null)
+            writeJson(traces.resolve("$activeCase-editor.json"), requireNotNull(shown) + remaining + mapOf("runId" to runId, "keys" to keys))
+        } finally {
+            edt { editorPopups(editor).filter { it !in existing }.forEach { it.cancel() } }
+        }
+    }
+
+    /** Unimported standard-library member completion; the native insertion must
+     * apply the additional import edit, not just insert the selected identifier. */
+    private fun editorImportCompletion() = withEditorFixture("r28_import_completion.go") { file, editor, original ->
+        val prefix = "http.StatusTe"
+        val input = original.replace("return 0", "return $prefix")
+        val completed = input.replace(prefix, "http.StatusTeapot")
+        val expected = setOf(completed.replace("package main\n", "package main\n\nimport \"net/http\"\n"),
+            completed.replace("package main\n", "package main\n\nimport (\n\t\"net/http\"\n)\n"))
+        editFixture(editor, original, input, prefix)
+        editorAction("CodeCompletion", file, editor)
+        var items = emptyList<String>()
+        await("native unimported http member completion", 45) { edt {
+            val lookup = LookupManager.getActiveLookup(editor) as? LookupEx ?: return@edt false
+            items = lookup.items.map { it.lookupString }
+            lookup.isCompletion && lookup.component.isShowing && items.containsAll(listOf("StatusTeapot", "StatusTemporaryRedirect"))
+        } }
+        edt {
+            val lookup = LookupManager.getActiveLookup(editor) as LookupEx
+            val item = lookup.items.first { it.lookupString == "StatusTeapot" }
+            lookup.setCurrentItem(item)
+            check(lookup.currentItem === item)
+        }
+        screenshot("$activeCase-lookup", null)
+        try { robot.keyPress(java.awt.event.KeyEvent.VK_ENTER) }
+        finally { robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER) }
+        await("completion inserted member and net/http import", 30) { edt {
+            LookupManager.getActiveLookup(editor) == null && editor.document.text in expected
+        } }
+        screenshot("$activeCase-inserted", null)
+        writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId, "action" to "CodeCompletion",
+            "items" to items, "before" to input, "after" to edt { editor.document.text }))
+    }
+
+    /** No direct server hint request and no renderer mutation. Observe native
+     * inline elements after editing one call, then all calls, then restoring. */
+    private fun editorInlayLifecycle() = withEditorFixture("r28_hints.go") { _, editor, original ->
+        check(ProbeSettings.hintEnabled("parameterNames")) { "Fresh fixture must enable parameter hints" }
+        val first = "r28HintPair(17, 29)"
+        val second = "r28HintPair(31, 43)"
+        val reduced = original.replace(first, "0")
+        val empty = reduced.replace(second, "0")
+        fun offsets(text: String, vararg values: String): List<Int> = values.map { text.indexOf(it).also { i -> check(i >= 0) } }.sorted()
+        fun current(): List<Int> = editor.inlayModel.getInlineElementsInRange(0, editor.document.textLength)
+            .filter { it.isValid && it.getUserData(CodeVisionListData.KEY) == null }.map { it.offset }.sorted()
+        val phases = mutableListOf<Map<String, Any?>>()
+        fun observe(name: String, text: String, expected: List<Int>) {
+            await("native parameter hints $name", 45) { edt { editor.document.text == text && current() == expected } }
+            val proof = edt { mapOf("phase" to name, "source" to editor.document.text, "offsets" to current()) }
+            phases.add(proof)
+            screenshot("$activeCase-$name", null)
+        }
+        observe("initial", original, offsets(original, "17", "29", "31", "43"))
+        editFixture(editor, original, reduced, "return 0")
+        observe("one-removed", reduced, offsets(reduced, "31", "43"))
+        editFixture(editor, reduced, empty, "return 0")
+        observe("all-removed", empty, emptyList())
+        editFixture(editor, empty, original, first)
+        observe("restored", original, offsets(original, "17", "29", "31", "43"))
+        writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId, "phases" to phases))
+    }
+
+    /** Invoke only the click handler of a currently installed native lens or
+     * gutter renderer. This verifies handler -> chooser -> guarded navigation,
+     * not the platform's pixel-level click dispatch. */
+    private fun editorRelationNavigation() = withEditorFixture("r28_relations.go") { file, editor, text ->
+        val observed = mutableListOf<Map<String, Any?>>()
+        fun navigate(label: String, source: String, title: String, targets: List<Int>, targetLength: Int, lens: Boolean) {
+            val offset = text.indexOf(source) + source.indexOf(' ') + 1
+            check(offset >= 5 && targets.all { it >= 0 })
+            val line = edt {
+                editor.caretModel.moveToOffset(offset)
+                editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+                editor.contentComponent.requestFocusInWindow()
+                editor.document.getLineNumber(offset)
+            }
+            await("editor focus before $label", 10) { edt { editor.contentComponent.isFocusOwner } }
+            val existing = edt { editorPopups(editor).toSet() }
+            var dispatched = false
+            try {
+                await("installed navigation control $label", 60) { edt {
+                    check(!dispatched)
+                    if (lens) {
+                        val inlays = editor.inlayModel.getBlockElementsInRange(0, editor.document.textLength) +
+                            editor.inlayModel.getAfterLineEndElementsInRange(0, editor.document.textLength)
+                        val entry = inlays.asSequence().filter { it.isValid && editor.document.getLineNumber(it.offset) == line &&
+                            it.bounds?.intersects(editor.scrollingModel.visibleArea) == true }
+                            .mapNotNull { it.getUserData(CodeVisionListData.KEY) }.flatMap { it.visibleLens.asSequence() }
+                            .filterIsInstance<ClickableTextCodeVisionEntry>().firstOrNull { it.providerId == "openide.go.usages" && it.text == title }
+                            ?: return@edt false
+                        dispatched = true
+                        entry.onClick(editor)
+                    } else {
+                        val marker = editor.markupModel.allHighlighters.asSequence().filter { it.isValid && it.startOffset == offset }
+                            .mapNotNull { it.gutterIconRenderer }.firstOrNull { it.tooltipText == title } ?: return@edt false
+                        val action = marker.clickAction ?: return@edt false
+                        val context = DataManager.getInstance().getDataContext(editor.contentComponent)
+                        check(context.getData(CommonDataKeys.EDITOR) === editor && context.getData(CommonDataKeys.VIRTUAL_FILE) == file)
+                        dispatched = true
+                        action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+                    }
+                    true
+                } }
+                check(dispatched)
+                var chooser: JList<*>? = null
+                await("visible native target chooser $label", 15) { edt {
+                    chooser = editorPopups(editor).filter { it !in existing }.flatMap { find<JList<*>>(it.content) { list ->
+                        list.model.size == targets.size
+                    } }.singleOrNull()
+                    chooser != null
+                } }
+                val list = requireNotNull(chooser)
+                val rowCount = edt { list.model.size }
+                edt { list.selectedIndex = 0; list.requestFocusInWindow() }
+                await("native chooser focus $label", 10) { edt { list.isShowing && list.isFocusOwner && list.selectedIndex == 0 } }
+                screenshot("$activeCase-$label-chooser", null)
+                try { robot.keyPress(java.awt.event.KeyEvent.VK_ENTER) }
+                finally { robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER) }
+                await("native target navigation $label", 30) { edt {
+                    val manager = FileEditorManager.getInstance(project)
+                    !list.isShowing && manager.selectedTextEditor === editor && manager.selectedFiles.contains(file) &&
+                        targets.any { editor.caretModel.offset in it until it + targetLength }
+                } }
+                observed.add(mapOf("kind" to label, "sourceOffset" to offset, "rows" to rowCount,
+                    "actualOffset" to edt { editor.caretModel.offset }, "file" to file.name))
+                screenshot("$activeCase-$label-target", null)
+            } finally {
+                edt { editorPopups(editor).filter { it !in existing }.forEach { it.cancel() } }
+                await("target chooser closed $label", 10) { edt { editorPopups(editor).all { it in existing } } }
+            }
+        }
+        val call = text.indexOf("return r28Used()") + "return ".length
+        val otherCall = text.lastIndexOf("r28Used()")
+        navigate("usages", "func r28Used", "2 usages", listOf(call, otherCall), "r28Used".length, true)
+        navigate("forward", "type R28Contract", "Go implementations (1)",
+            listOf(text.indexOf("type R28Implementation") + "type ".length), "R28Implementation".length, false)
+        navigate("reverse", "type R28Implementation", "Implemented Go interfaces (1)",
+            listOf(text.indexOf("type R28Contract") + "type ".length), "R28Contract".length, false)
+        writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId, "observations" to observed))
+    }
+
     private fun factory(kind: GoExecutionKind): ConfigurationFactory = when (kind) {
         GoExecutionKind.BUILD -> ConfigurationTypeUtil.findConfigurationType(GoBuildType::class.java)
         GoExecutionKind.TEST -> ConfigurationTypeUtil.findConfigurationType(GoTestType::class.java)
@@ -397,7 +991,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     /** Real RunManager + ProgramRunner, not direct CLI or GoNativeExecution substitution. */
     private fun execute(kind: GoExecutionKind, buildOnly: Boolean = false, before: GoBeforeRunTask? = null,
-                        toolCommand: String = "version", traceLabel: String = activeCase) {
+                        toolCommand: String = "version", traceLabel: String = activeCase,
+                        expectedExit: Int = 0, customize: ((GoExecutionConfiguration) -> Unit)? = null,
+                        verify: ((Int, String) -> Unit)? = null) {
         val directory = root.resolve("project")
         val executable = root.resolve("build-output")
         val marker = directory.resolve(if (kind == GoExecutionKind.TEST) "test-marker.txt" else "run-marker.txt")
@@ -415,7 +1011,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 if (buildOnly) cfg.output = executable.toString()
                 cfg.beforeRunTasks = listOfNotNull(before)
                 if (before != null) cfg.arguments = "require-prepared"
-                cfg.captureIntent(cfg.local, resetMissingBinding = true)
+                if (customize == null) cfg.captureIntent(cfg.local, resetMissingBinding = true) else customize(cfg)
                 cfg.checkConfiguration()
                 manager.addConfiguration(s)
                 if (before != null) check(cfg.beforeRunTasks.any { it is GoBeforeRunTask && it.isEnabled && it.toolId == before.toolId }) {
@@ -445,8 +1041,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             })
             edt { ProgramRunnerUtil.executeConfiguration(settings, DefaultRunExecutor.getRunExecutorInstance()) }
             await("$kind terminated", 180) { exit.get() != null }
-            check(handler.get() != null && exit.get() == 0) { "$kind failed: exit=${exit.get()}" }
-            if (buildOnly) {
+            check(handler.get() != null && exit.get() == expectedExit) { "$kind failed: exit=${exit.get()}, expected=$expectedExit" }
+            if (verify != null) verify(requireNotNull(exit.get()), synchronized(console) { console.toString() })
+            else if (buildOnly) {
                 check(Files.isRegularFile(executable) && Files.size(executable) > 0) { "Build output missing" }
                 check(!Files.exists(marker)) { "Build-only executed program" }
             } else if (kind != GoExecutionKind.TOOL) {
@@ -464,6 +1061,557 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             connection.disconnect()
             edt { RunManager.getInstance(project).removeConfiguration(settings) }
         }
+    }
+
+    /** C18-04/07/08: actual child exit, separate cwd, native argument parser
+     * and run-local environment. No shell is used and no project settings change. */
+    private fun runtimeArgumentsExit() {
+        awaitEditorSession()
+        check(System.getenv("GO_R28_DROP") == "parent-drop" && System.getenv("GO_R28_EMPTY") == "parent-empty" &&
+            System.getenv("GO_R28_RUNTIME") == "parent-runtime") { "Missing runtime override negative controls" }
+        val directory = root.resolve("r28 runtime Ω")
+        Files.createDirectory(directory)
+        val proof = directory.resolve("runtime-proof.json")
+        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val baselineClient = edt { LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).single() }
+        try {
+            execute(GoExecutionKind.BUILD, expectedExit = 7, customize = { cfg ->
+                cfg.arguments = "--r28-exit \"two words\" \"\" semi;colon Ω"
+                cfg.runtimeDirectory = directory.toString()
+                cfg.captureIntent(cfg.local.copy(runtimeEnvironment = mapOf("GO_R28_RUNTIME" to "runtime-canary",
+                    "GO_R28_EMPTY" to "", "GO_R28_DROP" to null)), resetMissingBinding = true)
+            }, verify = { exit, console ->
+                check(!Files.exists(root.resolve("project/run-marker.txt"))) { "Unexpected normal main branch" }
+                val observed = com.google.gson.JsonParser.parseString(Files.readString(proof)).asJsonObject
+                val cwd = Path.of(observed.get("cwd").asString).toRealPath()
+                val argv = observed.getAsJsonArray("args").map { it.asString }
+                check(cwd == directory.toRealPath())
+                check(argv == listOf("two words", "", "semi;colon", "Ω")) { "Unexpected argv: $argv" }
+                check(observed.get("value").asString == "runtime-canary" && observed.get("emptyPresent").asBoolean &&
+                    observed.get("emptyValue").asString.isEmpty() && !observed.get("dropPresent").asBoolean)
+                check("R28_RUNTIME_STDOUT" in console) { "Missing child stdout" }
+                check(edt { ProbeSettings.coreDraft(project) == baseline }) { "Run changed project intent" }
+                awaitEditorSession()
+                val sameClient = edt { LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).singleOrNull() === baselineClient }
+                check(sameClient) { "Run-local overrides replaced editor gopls" }
+                writeJson(traces.resolve("$activeCase-r28-f.json"), mapOf("runId" to runId, "exit" to exit,
+                    "cwd" to cwd.toString(), "expectedCwd" to directory.toRealPath().toString(), "args" to argv,
+                    "parentDrop" to requireNotNull(System.getenv("GO_R28_DROP")), "parentEmpty" to requireNotNull(System.getenv("GO_R28_EMPTY")),
+                    "parentValue" to requireNotNull(System.getenv("GO_R28_RUNTIME")), "value" to observed.get("value").asString, "emptyPresent" to observed.get("emptyPresent").asBoolean,
+                    "emptyValue" to observed.get("emptyValue").asString, "dropPresent" to observed.get("dropPresent").asBoolean,
+                    "stdout" to console.contains("R28_RUNTIME_STDOUT"), "sameClient" to sameClient, "projectUnchanged" to true))
+            })
+        } finally {
+            Files.deleteIfExists(proof)
+            Files.deleteIfExists(directory)
+        }
+    }
+
+    /** G01/G02/G09: discover an empty nested module, add/delete its first
+     * package and remove/restore the manifest using only actual VFS events. */
+    private fun emptyModuleTransition() {
+        val base = root.resolve("project").toRealPath()
+        val directory = base.resolve("r28-empty-module")
+        val manifest = directory.resolve("go.mod")
+        val source = directory.resolve("first.go")
+        val moduleName = "example.invalid/r28-empty"
+        val manifestText = "module $moduleName\n\ngo 1.23.0\n"
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        check(ProbeSettings.autoLibraries(project))
+        awaitEditorSession()
+        check(!Files.exists(directory))
+        val phases = mutableListOf<Map<String, Any>>()
+        fun refresh() = edt {
+            requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true)
+        }
+        fun observe(name: String, present: Boolean, packages: Set<String>) {
+            await("automatic empty module transition $name", 180) { edt {
+                val graph = sync.snapshot
+                val nested = graph.contexts[directory]
+                !sync.packageRefreshPending() && sync.packagesCurrent() && graph.status == GoResolutionStatus.RESOLVED &&
+                    graph.nativeProjection == GoNativeProjectionStatus.CURRENT &&
+                    graph.contexts[base]?.mainPackages?.containsKey("example.invalid/acceptance") == true &&
+                    (if (present) nested != null && nested.status == GoResolutionStatus.RESOLVED &&
+                        nested.mainModules.singleOrNull()?.path == moduleName && nested.mainPackages.keys == packages
+                    else nested == null)
+            } }
+            phases.add(edt {
+                val graph = sync.snapshot
+                val nested = graph.contexts[directory]
+                mapOf("phase" to name, "present" to (nested != null), "packages" to nested?.mainPackages?.keys.orEmpty().sorted(),
+                    "primaryPresent" to (graph.contexts[base]?.mainPackages?.containsKey("example.invalid/acceptance") == true),
+                    "projection" to graph.nativeProjection.name, "status" to graph.status.name)
+            })
+        }
+        editorFixtureRestorationFailed = true
+        try {
+            Files.createDirectory(directory)
+            Files.writeString(manifest, manifestText)
+            refresh(); observe("empty", true, emptySet())
+            Files.writeString(source, "package first\nfunc Value() int { return 7 }\n")
+            refresh(); observe("first-file", true, setOf(moduleName))
+            Files.delete(source)
+            refresh(); observe("last-file-removed", true, emptySet())
+            Files.delete(manifest)
+            refresh(); observe("manifest-removed", false, emptySet())
+            Files.writeString(manifest, manifestText)
+            refresh(); observe("manifest-restored", true, emptySet())
+        } finally {
+            Files.deleteIfExists(source); Files.deleteIfExists(manifest); Files.deleteIfExists(directory)
+            refresh(); observe("cleanup", false, emptySet())
+            awaitEditorSession()
+            editorFixtureRestorationFailed = false
+        }
+        writeJson(traces.resolve("$activeCase-r28-f.json"), mapOf("runId" to runId, "phases" to phases))
+        screenshot("$activeCase-completed", null)
+    }
+
+    /** G12/D26-01/L19-06: actual Go command failure under local policy,
+     * exact structured cause, and automatic recovery after restoring bytes. */
+    private fun incompatibleManifestRecovery() {
+        val base = root.resolve("project").toRealPath()
+        val manifest = base.resolve("go.mod")
+        val original = Files.readString(manifest)
+        val incompatible = original.replace("go 1.23.0", "go 1.99.0")
+        check(original != incompatible && System.getenv("GOTOOLCHAIN") == "local" && System.getenv("GOPROXY") == "off")
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        check(ProbeSettings.autoLibraries(project))
+        awaitEditorSession()
+        fun replace(text: String) {
+            Files.writeString(manifest, text)
+            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(manifest)).refresh(false, false) }
+        }
+        var failure: Map<String, Any>? = null
+        editorFixtureRestorationFailed = true
+        try {
+            replace(incompatible)
+            await("real incompatible local toolchain diagnostic", 180) { edt {
+                val graph = sync.snapshot
+                if (sync.packageRefreshPending() || graph.status !in setOf(GoResolutionStatus.FAILED, GoResolutionStatus.PARTIAL, GoResolutionStatus.STALE)) return@edt false
+                val group = graph.diagnosticReport.groups.firstOrNull { it.key.cause == GoQueryCause.TOOLCHAIN &&
+                    it.key.parameters.requiredGo == "1.99.0" && it.key.parameters.runningGo == "1.27.5" && it.key.parameters.localToolchain &&
+                    it.occurrences.any { occurrence -> occurrence.exitCode != null && occurrence.exitCode != 0 } } ?: return@edt false
+                failure = mapOf("status" to graph.status.name, "cause" to group.key.cause.name,
+                    "required" to requireNotNull(group.key.parameters.requiredGo), "running" to requireNotNull(group.key.parameters.runningGo),
+                    "local" to group.key.parameters.localToolchain, "exitCodes" to group.occurrences.mapNotNull { it.exitCode })
+                true
+            } }
+            screenshot("$activeCase-failed-resolution", null)
+        } finally {
+            replace(original)
+            awaitEditorSession()
+            check(Files.readString(manifest) == original)
+            editorFixtureRestorationFailed = false
+        }
+        writeJson(traces.resolve("$activeCase-r28-f.json"), mapOf("runId" to runId, "failure" to requireNotNull(failure),
+            "restored" to (Files.readString(manifest) == original), "status" to sync.snapshot.status.name,
+            "projection" to sync.snapshot.nativeProjection.name, "current" to sync.packagesCurrent()))
+        screenshot("$activeCase-completed", null)
+    }
+
+    /** C18-13: the visible native hammer executes a detached build-only profile.
+     * Observe the executed profile and process instead of calling preparePlan. */
+    private fun toolbarBuild() {
+        openGoSource()
+        awaitEditorSession()
+        val manager = RunManager.getInstance(project)
+        val prior = edt { manager.selectedConfiguration }
+        val baseline = edt { manager.allSettings.toSet() }
+        val directory = root.resolve("project").toRealPath()
+        val outputFile = root.resolve("r28-hammer-output" + GoHost.current().executableSuffix)
+        val marker = directory.resolve("run-marker.txt")
+        Files.deleteIfExists(marker)
+        check(!Files.exists(outputFile))
+        val selected = edt {
+            manager.createConfiguration("R28 hammer source", factory(GoExecutionKind.BUILD)).also { settings ->
+                val cfg = settings.configuration as GoExecutionConfiguration
+                cfg.target = "."; cfg.directory = directory.toString(); cfg.output = outputFile.toString()
+                cfg.buildOnly = false; cfg.arguments = "r28-must-not-run"
+                cfg.beforeRunTasks = emptyList()
+                cfg.captureIntent(cfg.local, resetMissingBinding = true)
+                manager.addConfiguration(settings); manager.selectedConfiguration = settings
+            }
+        }
+        val original = selected.configuration as GoExecutionConfiguration
+        val before = edt { org.jdom.output.XMLOutputter().outputString(runXml(original)) }
+        val beforeLocal = edt { original.local }
+        val exits = java.util.concurrent.ConcurrentLinkedQueue<Int>()
+        val executed = java.util.concurrent.ConcurrentLinkedQueue<GoExecutionConfiguration>()
+        val handlers = java.util.concurrent.ConcurrentLinkedQueue<ProcessHandler>()
+        val connection = project.messageBus.connect()
+        try {
+            connection.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
+                override fun processStarted(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
+                    val cfg = env.runProfile as? GoExecutionConfiguration ?: return
+                    if (cfg.name != "Go Build") return
+                    executed.add(cfg); handlers.add(processHandler)
+                }
+                override fun processTerminated(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler, exitCode: Int) {
+                    if (env.runProfile is GoExecutionConfiguration && env.runProfile.name == "Go Build") exits.add(exitCode)
+                }
+            })
+            val actionManager = ActionManager.getInstance()
+            val action = requireNotNull(actionManager.getAction("OpenIDETools.GoBuild"))
+            check(action is GoBuildAction)
+            fun buildButtons() = find<com.intellij.openapi.actionSystem.impl.ActionButton>(mainWindow()) { button ->
+                button.isShowing && actionManager.getId(button.action) in setOf("OpenIDETools.GoBuild", "CompileDirty", "CompileProject", "Compile")
+            }
+            await("single visible enabled native Go hammer", 30) { ui {
+                val buttons = buildButtons()
+                buttons.size == 1 && buttons.single().action === action && buttons.single().isEnabled
+            } }
+            val ids = ui { buildButtons().map { actionManager.getId(it.action) } }
+            screenshot("$activeCase-toolbar", null)
+            clickComponent(ui { buildButtons().single() })
+            await("transient hammer build terminated", 180) { exits.isNotEmpty() }
+            val profile = requireNotNull(executed.singleOrNull()) { "Hammer started multiple or no builds" }
+            check(exits.toList() == listOf(0) && handlers.size == 1)
+            check(profile !== original && profile.buildOnly && profile.arguments.isEmpty() && profile.runtimeDirectory.isEmpty())
+            check(profile.buildIntent() == original.buildIntent() && Files.isRegularFile(outputFile) && Files.size(outputFile) > 0)
+            check(!Files.exists(marker)) { "Hammer executed the selected Run configuration" }
+            val unchanged = edt { org.jdom.output.XMLOutputter().outputString(runXml(original)) == before && original.local == beforeLocal && !original.buildOnly &&
+                manager.allSettings.toSet() == baseline + selected }
+            check(unchanged) { "Hammer mutated the saved Run configuration or added a persistent configuration" }
+            writeJson(traces.resolve("$activeCase-r28-f2.json"), mapOf("runId" to runId, "toolbarActions" to ids,
+                "exitCodes" to exits.toList(), "processes" to handlers.size, "detached" to (profile !== original),
+                "buildOnly" to profile.buildOnly, "runtimeArguments" to profile.arguments, "runtimeDirectory" to profile.runtimeDirectory,
+                "targetPreserved" to (profile.buildIntent() == original.buildIntent()), "outputBytes" to Files.size(outputFile),
+                "runMarkerPresent" to Files.exists(marker), "originalUnchanged" to unchanged))
+            screenshot("$activeCase-completed", null)
+        } finally {
+            connection.disconnect()
+            edt {
+                handlers.filterNot { it.isProcessTerminated }.forEach { it.destroyProcess() }
+                manager.removeConfiguration(selected)
+                manager.selectedConfiguration = prior?.takeIf { it in manager.allSettings }
+            }
+            await("hammer process cleanup", 30) { handlers.all { it.isProcessTerminated } }
+            Files.deleteIfExists(outputFile)
+            Files.deleteIfExists(marker)
+        }
+    }
+
+    /** C18-05: first build a real runnable artifact, then attempt a build+run
+     * with explicitly approved replacement but a genuine compiler error. */
+    private fun failedBuildPreservesArtifact() {
+        val fixture = root.resolve("r28-broken-build")
+        val outputFile = root.resolve("r28-old-artifact" + GoHost.current().executableSuffix)
+        val bad = fixture.resolve("broken.go")
+        val marker = root.resolve("project/run-marker.txt")
+        check(!Files.exists(fixture) && !Files.exists(outputFile))
+        fun hash(path: Path) = java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        editorFixtureRestorationFailed = true
+        try {
+            execute(GoExecutionKind.BUILD, buildOnly = true, traceLabel = "$activeCase-seed", customize = { cfg ->
+                cfg.output = outputFile.toString(); cfg.captureIntent(cfg.local, resetMissingBinding = true)
+            }, verify = { _, _ -> check(Files.isRegularFile(outputFile) && Files.size(outputFile) > 0 && !Files.exists(marker)) })
+            val before = hash(outputFile)
+            val consent = requireNotNull(goReplacementConsent(outputFile.toString(), GoOutputKind.FILE))
+            Files.createDirectory(fixture)
+            Files.writeString(bad, "package main\nfunc main() { r28UndefinedCompileSymbol() }\n")
+            execute(GoExecutionKind.BUILD, customize = { cfg ->
+                cfg.targetKind = GoTargetKind.FILES; cfg.target = "\"${bad}\""
+                cfg.output = outputFile.toString(); cfg.replaceOutput = true
+                cfg.captureIntent(cfg.local.copy(replacementConsent = consent), resetMissingBinding = true)
+            }, expectedExit = 1, verify = { exit, console ->
+                check("undefined: r28UndefinedCompileSymbol" in console) { "No actual compiler error: $console" }
+                val after = hash(outputFile)
+                check(before == after && !Files.exists(marker) && !Files.exists(fixture.resolve("run-marker.txt"))) { "Failed build changed or executed the old artifact" }
+                writeJson(traces.resolve("$activeCase-r28-f2.json"), mapOf("runId" to runId, "exit" to exit,
+                    "beforeSha256" to before, "afterSha256" to after, "compilerError" to "undefined: r28UndefinedCompileSymbol",
+                    "runMarkerPresent" to (Files.exists(marker) || Files.exists(fixture.resolve("run-marker.txt"))), "replacementApproved" to true))
+            })
+        } finally {
+            Files.deleteIfExists(bad); Files.deleteIfExists(fixture.resolve("run-marker.txt")); Files.deleteIfExists(fixture); Files.deleteIfExists(outputFile); Files.deleteIfExists(marker)
+            editorFixtureRestorationFailed = false
+        }
+    }
+
+    /** L19-08: the only open Go file belongs to an actual external workspace
+     * member. Changing the workspace must reconcile a new native client while
+     * the external editor remains open, then navigate using its actual context. */
+    private fun externalEditorWorkspaceChange() {
+        val base = root.resolve("project").toRealPath()
+        val work = base.resolve("go.work")
+        val member = root.toRealPath().resolve("r28-external-demand")
+        val extra = root.toRealPath().resolve("r28-external-extra")
+        val source = member.resolve("source.go")
+        val text = "package demand\n\nfunc r28ExternalTarget() int { return 7 }\nfunc use() int { return r28ExternalTarget() }\n"
+        val target = text.indexOf("r28ExternalTarget")
+        val call = text.lastIndexOf("r28ExternalTarget")
+        check(!Files.exists(work) && !Files.exists(member) && !Files.exists(extra))
+        openGoSource(); awaitEditorSession()
+        check(ProbeSettings.autoLibraries(project))
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val baseline = ProbeSettings.coreDraft(project)
+        val draft = baseline.copy(selection = "", local = baseline.local.copy(environment = baseline.local.environment + ("GOWORK" to work.toString())))
+        val editorManager = FileEditorManager.getInstance(project)
+        val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
+        val clients = LspClientManager.getInstance(project)
+        var external: VirtualFile? = null
+        fun refresh() = edt {
+            val fs = LocalFileSystem.getInstance()
+            requireNotNull(fs.refreshAndFindFileByNioFile(base)).refresh(false, true)
+            fs.findFileByNioFile(work)?.refresh(false, false)
+        }
+        fun observe(members: Set<Path>) = await("workspace member set $members", 180) { edt {
+            val graph = sync.snapshot
+            !sync.packageRefreshPending() && sync.packagesCurrent() && graph.status == GoResolutionStatus.RESOLVED &&
+                graph.nativeProjection == GoNativeProjectionStatus.CURRENT && graph.currentContexts.singleOrNull { it.workspace == work }?.members == members
+        } }
+        editorFixtureRestorationFailed = true
+        try {
+            Files.createDirectory(member); Files.createDirectory(extra)
+            Files.writeString(member.resolve("go.mod"), "module example.invalid/r28-demand\n\ngo 1.23.0\n")
+            Files.writeString(source, text)
+            Files.writeString(extra.resolve("go.mod"), "module example.invalid/r28-extra\n\ngo 1.23.0\n")
+            Files.writeString(extra.resolve("extra.go"), "package extra\nfunc Value() int { return 3 }\n")
+            Files.writeString(work, "go 1.23.0\nuse (\n .\n ../r28-external-demand\n)\n")
+            refresh()
+            edt { ProbeSettings.applyProjectCore(project, draft, baseline); sync.request(explicit = true) }
+            observe(setOf(base, member)); awaitEditorSession()
+            val file = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(source)) }
+            external = file
+            edt {
+                editorManager.openFiles.forEach { editorManager.closeFile(it) }
+                OpenFileDescriptor(project, file).navigate(true)
+            }
+            await("external-only source editor", 30) { edt {
+                editorManager.openFiles.toList() == listOf(file) && editorManager.selectedTextEditor?.let { FileDocumentManager.getInstance().getFile(it.document) == file } == true
+            } }
+            awaitEditorSession()
+            val old = edt { clients.getClients(GoLspIntegrationProvider::class.java).single() }
+            Files.writeString(work, "go 1.23.0\nuse (\n .\n ../r28-external-demand\n ../r28-external-extra\n)\n")
+            refresh(); observe(setOf(base, member, extra))
+            await("new reconciled native session with external-only demand", 150) { edt {
+                val now = clients.getClients(GoLspIntegrationProvider::class.java).singleOrNull()
+                now != null && now !== old && now.initializeResult != null && lifecycle.isReconciled(now) && editorManager.openFiles.toList() == listOf(file)
+            } }
+            val editor = edt { requireNotNull(editorManager.selectedTextEditor).also { it.caretModel.moveToOffset(call + 1); it.contentComponent.requestFocusInWindow() } }
+            await("external editor focus", 15) { edt { editor.contentComponent.isFocusOwner } }
+            editorAction("GotoDeclaration", file, editor)
+            await("external declaration navigation", 30) { edt {
+                editorManager.selectedFiles.contains(file) && (editorManager.selectedTextEditor?.caretModel?.offset ?: -1) in target until target + "r28ExternalTarget".length
+            } }
+            val proof = edt {
+                mapOf("runId" to runId, "openFiles" to editorManager.openFiles.map { it.name }, "outsideProject" to !source.startsWith(base),
+                    "membersBefore" to 2, "membersAfter" to requireNotNull(sync.snapshot.currentContexts.singleOrNull { it.workspace == work }).members.size,
+                    "newClient" to (clients.getClients(GoLspIntegrationProvider::class.java).single() !== old),
+                    "caret" to requireNotNull(editorManager.selectedTextEditor).caretModel.offset, "declaration" to target,
+                    "current" to sync.packagesCurrent())
+            }
+            writeJson(traces.resolve("$activeCase-r28-f2.json"), proof)
+            screenshot("$activeCase-completed", null)
+        } finally {
+            edt { external?.let { editorManager.closeFile(it) } }
+            Files.deleteIfExists(work)
+            member.toFile().deleteRecursively(); extra.toFile().deleteRecursively()
+            refresh()
+            edt {
+                val saved = ProbeSettings.coreDraft(project)
+                if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved)
+                sync.settingsChanged(scheduleRefresh = false)
+                sync.request(explicit = true)
+            }
+            openGoSource(); awaitEditorSession()
+            check(ProbeSettings.coreDraft(project) == baseline && sync.snapshot.currentContexts.none { it.workspace == work || member in it.members || extra in it.members })
+            check(!Files.exists(work) && !Files.exists(member) && !Files.exists(extra))
+            editorFixtureRestorationFailed = false
+        }
+    }
+
+    /** D26-05/08: actual resolver warning and its registered native actions.
+     * Observe the project-specific notification, not a synthetic notification. */
+    private fun resolutionNotificationActions() {
+        openGoSource(); awaitEditorSession()
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val manifest = root.resolve("project/go.mod")
+        val original = Files.readString(manifest)
+        val incompatible = original.replace("go 1.23.0", "go 1.99.0")
+        check(original != incompatible && ProbeSettings.autoLibraries(project))
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val received = java.util.concurrent.ConcurrentLinkedQueue<com.intellij.notification.Notification>()
+        val connection = project.messageBus.connect()
+        connection.subscribe(com.intellij.notification.Notifications.TOPIC, object : com.intellij.notification.Notifications {
+            override fun notify(notification: com.intellij.notification.Notification) { received.add(notification) }
+        })
+        fun notices() = received.filter {
+                it.groupId == "Go Tools" && it.type == com.intellij.notification.NotificationType.WARNING &&
+                    !it.isExpired && it.content.startsWith("Go resolution ")
+            }
+        fun replace(text: String) {
+            Files.writeString(manifest, text)
+            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(manifest)).refresh(false, false) }
+        }
+        val old = edt { notices().toSet() }
+        val originalWindows = visibleWindows()
+        var first: com.intellij.notification.Notification? = null
+        var second: com.intellij.notification.Notification? = null
+        var unsubscribe: (() -> Unit)? = null
+        val transitions = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val seen = mutableListOf<Map<String, Any>>()
+        editorFixtureRestorationFailed = true
+        try {
+            replace(incompatible)
+            await("actual toolchain resolution warning", 180) { edt {
+                val graph = sync.snapshot
+                first = notices().singleOrNull { it !in old && it.actions.map { action -> action.templatePresentation.text } == listOf("Show details", "Go settings") }
+                first != null && !sync.packageRefreshPending() && graph.diagnosticReport.groups.any { it.key.cause == GoQueryCause.TOOLCHAIN }
+            } }
+            val warning = requireNotNull(first)
+            val baseline = edt { sync.snapshot }
+            unsubscribe = edt { sync.observe { transitions.add(it.status.name) } }
+            for ((actionName, page) in listOf("Show details" to "Dependencies", "Go settings" to "SDKs")) {
+                val existing = visibleWindows()
+                val action = edt { warning.actions.single { it.templatePresentation.text == actionName } }
+                val task = postModal {
+                    val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
+                    com.intellij.notification.Notification.fire(warning, action, context)
+                }
+                var dialog: Dialog? = null
+                await("native notification $actionName opens $page", 30) { ui {
+                    dialog = GoAcceptanceModalGuard.newDialogs(existing).singleOrNull { navigation(it, pages) != null }
+                    dialog?.let { navigation(it, pages)?.selectedValue == page } == true
+                } }
+                val opened = requireNotNull(dialog)
+                activeDialog = opened
+                screenshot("$activeCase-${if (page == "SDKs") "settings" else "details"}", ui { Rectangle(opened.locationOnScreen, opened.size) })
+                val selected = ui { navigation(opened, pages)?.selectedValue.toString() }
+                click(ui { requireNotNull(dialogButtonOnEdt(opened, "Cancel") ?: dialogButtonOnEdt(opened, "Close")) })
+                task.get(30, TimeUnit.SECONDS)
+                awaitNonModal()
+                val unchanged = edt { sync.snapshot === baseline && !sync.packageRefreshPending() }
+                check(unchanged && "RESOLVING" !in transitions) { "Notification navigation invoked Go resolution" }
+                seen.add(mapOf("action" to actionName, "page" to selected, "sameSnapshot" to unchanged))
+            }
+            edt { warning.expire() }
+            await("native warning dismissed", 10) { edt { warning.isExpired && warning !in notices() } }
+            edt { sync.request(explicit = true) }
+            await("same failure after explicit Refresh creates a new native warning", 180) { edt {
+                second = notices().singleOrNull { it !in old && it !== warning && it.actions.map { a -> a.templatePresentation.text } == listOf("Show details", "Go settings") }
+                second != null && !sync.packageRefreshPending()
+            } }
+        } finally {
+            try {
+                recoverWindows(originalWindows)
+                unsubscribe?.let { edt { it() } }
+                replace(original)
+                awaitEditorSession()
+                check(Files.readString(manifest) == original)
+                editorFixtureRestorationFailed = false
+            } finally { connection.disconnect() }
+        }
+        val firstWarning = requireNotNull(first)
+        val secondWarning = requireNotNull(second)
+        await("failed-resolution warning expires on recovery", 15) { edt { secondWarning.isExpired && secondWarning !in notices() } }
+        writeJson(traces.resolve("$activeCase-r28-f2.json"), mapOf("runId" to runId, "actions" to seen,
+            "firstExpired" to firstWarning.isExpired, "distinctManualWarning" to (firstWarning !== secondWarning),
+            "recoveryExpired" to secondWarning.isExpired, "recovered" to (sync.snapshot.status == GoResolutionStatus.RESOLVED && sync.packagesCurrent())))
+        screenshot("$activeCase-recovered", null)
+    }
+
+    /** I21-04/P17-01: render the real IconLoader resources with the active
+     * theme. This supplies visual-review evidence, never automatic V approval. */
+    private fun nativeIconSheet() {
+        val icons = linkedMapOf("goFile" to GoIcons.FILE, "goTestFile" to GoIcons.TEST_FILE, "goModule" to GoIcons.MODULE,
+            "goSum" to GoIcons.SUM, "goWorkspace" to GoIcons.WORK, "goWorkspaceSum" to GoIcons.WORK_SUM,
+            "goProject" to GoIcons.PROJECT, "goSdk" to GoIcons.SDK, "goDependency" to GoIcons.DEPENDENCY,
+            "goVendor" to GoIcons.VENDOR, "goLocalReplace" to GoIcons.LOCAL, "goBuild" to GoIcons.BUILD,
+            "goTest" to GoIcons.TEST, "goTool" to GoIcons.TOOL)
+        val names = linkedMapOf("source.go" to "goFile", "source_test.go" to "goTestFile", "go.mod" to "goModule",
+            "go.sum" to "goSum", "go.work" to "goWorkspace", "go.work.sum" to "goWorkspaceSum")
+        val fixture = root.resolve("r28-icon-files")
+        check(!Files.exists(fixture)); Files.createDirectory(fixture)
+        val observed = linkedMapOf<String, String>()
+        val rows = mutableListOf<Map<String, Any>>()
+        var dialog: JDialog? = null
+        try {
+            for (name in names.keys + "unrelated.txt") Files.writeString(fixture.resolve(name), "")
+            edt {
+                val provider = GoFileIconProvider()
+                for ((name, expected) in names) {
+                    val file = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(fixture.resolve(name)))
+                    val actual = provider.getIcon(file, 0, project)
+                    check(actual === icons.getValue(expected)) { "Wrong icon for native file type $name: ${file.fileType.name}" }
+                    observed[name] = icons.entries.single { it.value === actual }.key
+                }
+                val unrelated = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(fixture.resolve("unrelated.txt")))
+                check(provider.getIcon(unrelated, 0, project) == null)
+                observed["unrelated.txt"] = "none"
+            }
+            ui {
+                val panel = JPanel(java.awt.GridLayout(0, 2, 12, 6)).apply { border = javax.swing.BorderFactory.createEmptyBorder(12, 12, 12, 12) }
+                for ((name, icon) in icons) {
+                    val label = JLabel(name, icon, SwingConstants.LEADING)
+                    val w = icon.iconWidth; val h = icon.iconHeight
+                    check(w in 1..128 && h in 1..128)
+                    val image = java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+                    val graphics = image.createGraphics()
+                    try { icon.paintIcon(label, graphics, 0, 0) } finally { graphics.dispose() }
+                    val ink = (0 until h).sumOf { y -> (0 until w).count { x -> image.getRGB(x, y) ushr 24 != 0 } }
+                    check(ink > 0) { "Icon $name painted no visible pixels" }
+                    rows.add(mapOf("name" to name, "width" to w, "height" to h, "ink" to ink))
+                    panel.add(label)
+                }
+                dialog = JDialog(mainWindow(), "Go icon review", Dialog.ModalityType.MODELESS).apply {
+                    contentPane = panel; pack(); setLocationRelativeTo(mainWindow()); isVisible = true
+                }
+            }
+            val window = requireNotNull(dialog)
+            await("native icon gallery visible", 10) { ui { window.isShowing } }
+            robot.waitForIdle()
+            screenshot("$activeCase-icons", ui { Rectangle(window.locationOnScreen, window.size) })
+            writeJson(traces.resolve("$activeCase-r28-f2.json"), mapOf("runId" to runId, "icons" to rows, "fileIcons" to observed,
+                "visualApproval" to false))
+        } finally {
+            ui { dialog?.dispose() }
+            fixture.toFile().deleteRecursively()
+        }
+    }
+
+    /** C18-10b/14: inspect the native Test editor with all Go-owned options
+     * visible. Unsupported capabilities must not masquerade as real controls. */
+    private fun runCapabilityBoundary() {
+        val manager = RunManager.getInstance(project)
+        val go = requireNotNull(GoToolchain.resolve("go", ""))
+        val name = "R28 capability boundary"
+        val settings = edt {
+            runFixture(GoExecutionKind.TEST, name, go).also { s ->
+                val cfg = s.configuration as GoExecutionConfiguration
+                cfg.targetKind = GoTargetKind.PACKAGE; cfg.target = "."; cfg.captureIntent(cfg.local, resetMissingBinding = true)
+            }
+        }
+        val cfg = settings.configuration as GoExecutionConfiguration
+        val original = edt { org.jdom.output.XMLOutputter().outputString(runXml(cfg)) }
+        var proof: Map<String, Any>? = null
+        try {
+            withR28RunShell(name) { dialog ->
+                val data = ui {
+                    val target = find<JComboBox<*>>(dialog) { it.itemCount > 0 && it.getItemAt(0) is GoTargetKind }.single()
+                    val mode = find<JComboBox<*>>(dialog) { it.itemCount > 0 && it.getItemAt(0) is GoTestMode }.single()
+                    val targets = (0 until target.itemCount).map { (target.getItemAt(it) as GoTargetKind).name }
+                    val modes = (0 until mode.itemCount).map { (mode.getItemAt(it) as GoTestMode).name }
+                    check(targets == listOf("PACKAGE", "DIRECTORY") && modes == listOf("TEST", "BENCHMARK", "FUZZ"))
+                    val labels = GoAcceptanceGeometry.descendants(dialog).filter { it.isShowing }.mapNotNull { c ->
+                        when (c) { is JLabel -> c.text; is AbstractButton -> c.text; else -> null }
+                    }.filter { it.isNotBlank() }
+                    val forbidden = labels.filter { it.trim().lowercase(java.util.Locale.ROOT).trimEnd(':') in setOf(
+                        "custom test working directory", "runtime directory", "runtime environment", "gocheck", "stdin", "pty", "emulate terminal", "run with debugger") }.toList()
+                    check(forbidden.isEmpty()) { "Unsupported Test controls: $forbidden" }
+                    val delve = find<GoDelveEditor>(dialog) { true }.single()
+                    check(delve.isShowing) { "Delve local tool option disappeared" }
+                    mapOf("targets" to targets, "modes" to modes, "unsupportedControls" to forbidden, "delveVisible" to delve.isShowing)
+                }
+                val debugRunner = com.intellij.execution.runners.ProgramRunner.getRunner("Debug", cfg)
+                check(debugRunner == null) { "A runner advertises unsupported Go Debug" }
+                proof = data + mapOf("debugRunner" to false)
+                screenshot("$activeCase-test-options", null)
+            }
+            val unchanged = edt { org.jdom.output.XMLOutputter().outputString(runXml(cfg)) == original }
+            check(unchanged)
+            writeJson(traces.resolve("$activeCase-r28-f2.json"), requireNotNull(proof) + mapOf("runId" to runId, "originalUnchanged" to unchanged))
+        } finally { edt { manager.removeConfiguration(settings) } }
     }
 
     /** FA-D02: native Go Tool changes a disposable GOENV outside all project
@@ -847,6 +1995,184 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
     }
 
+    /** A separate offline dependency with two local implementations. The earlier
+     * U08 result is not used as proof, and its manifest/vendor state is restored. */
+    private fun workspaceReplaceUndo() {
+        val base = root.resolve("project")
+        val manifest = base.resolve("go.work")
+        val previous = if (Files.exists(manifest)) Files.readAllBytes(manifest) else null
+        val vendor = base.resolve("vendor")
+        val held = root.resolve("r28-c-held-vendor")
+        val member = root.resolve("r28-c-member")
+        val originalRoot = root.resolve("r28-c-original")
+        val alternateRoot = root.resolve("r28-c-alternate")
+        val dependency = "example.invalid/r28-replacement"
+        val replacement = "../r28-c-alternate"
+        val baseline = ProbeSettings.coreDraft(project)
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val usePaths = (listOf(".") + listOf("./member").filter { Files.isRegularFile(base.resolve("member/go.mod")) } + "../r28-c-member").sorted()
+        val initial = "go 1.23.0\n\nuse (\n" + usePaths.joinToString("") { "\t$it\n" } + ")\n"
+        val added = initial + "\nreplace $dependency => $replacement\n"
+        val phases = linkedMapOf<String, Map<String, Any>>()
+        var file: VirtualFile? = null
+        var editor: Editor? = null
+        fun module(dir: Path, name: String, source: String, extra: String = "") {
+            Files.createDirectory(dir)
+            Files.writeString(dir.resolve("go.mod"), "module $name\n\ngo 1.23.0\n$extra")
+            Files.writeString(dir.resolve("source.go"), source)
+        }
+        fun context(): GoResolutionContext? = sync.snapshot.let { snapshot ->
+            if (snapshot.nativeProjection != GoNativeProjectionStatus.CURRENT || !sync.packagesCurrent()) null
+            else snapshot.currentContexts.singleOrNull { it.workspace == manifest && it.key == manifest &&
+                it.status == GoResolutionStatus.RESOLVED && !it.vendorActive && member in it.members }
+        }
+        fun matchingContext(alternate: Boolean): GoResolutionContext? {
+            val c = context() ?: return null
+            val dep = c.dependencies.singleOrNull { it.module.path == dependency } ?: return null
+            val correct = dep.source == GoSourceKind.LOCAL && dep.root == (if (alternate) alternateRoot else originalRoot) &&
+                c.workspaceReplacements.filter { it.oldPath == dependency }.let { entries ->
+                    if (alternate) entries.singleOrNull()?.let { it.oldVersion.isBlank() && it.newVersion.isBlank() && it.newPath == replacement } == true
+                    else entries.isEmpty()
+                }
+            return c.takeIf { correct }
+        }
+        fun record(phase: String, expected: String, alternate: Boolean) {
+            await("$phase workspace bytes and resolver", 180) {
+                val text = Files.readString(manifest)
+                if (text != expected) return@await false
+                val c = matchingContext(alternate) ?: return@await false
+                val observed = c.dependencies.single { it.module.path == dependency }
+                // Record the same immutable observation which satisfied the assertion.
+                phases[phase] = mapOf("text" to text, "dependencyRoot" to requireNotNull(observed.root).fileName.toString(),
+                    "source" to observed.source.toString(), "replacementCount" to c.workspaceReplacements.count { it.oldPath == dependency })
+                true
+            }
+        }
+        fun changeThroughSettings(remove: Boolean, cancel: Boolean = false) {
+            val configuration = edt { GoProjectConfigurable(project) }
+            withSettings(configuration, "GoTools.ProjectStructure", { navigation(it, pages) != null }) { dialog ->
+                edt { requireNotNull(navigation(dialog, pages)).setSelectedValue("Workspace", true) }
+                val add = ui { find<JButton>(dialog) { it.text == "Add replace…" }.single() }
+                val drop = ui { find<JButton>(dialog) { it.text == "Remove selected" }.single() }
+                await("workspace replacement actions", 30) { edt {
+                    if (!add.isEnabled) return@edt false
+                    val t = find<JTable>(dialog) { table -> (0 until table.columnCount).map(table::getColumnName) == listOf("Kind", "Entry", "Location / replacement") }.single()
+                    if (remove) {
+                        val row = (0 until t.rowCount).singleOrNull { t.getValueAt(it, 0) == "Replace" && t.getValueAt(it, 1).toString().trim() == dependency }
+                        if (row == null) return@edt false
+                        t.setRowSelectionInterval(row, row)
+                        drop.isEnabled
+                    } else true
+                } }
+                val existing = visibleWindows()
+                if (remove) click(drop) else {
+                    click(add)
+                    val form = awaitDialog("Add Workspace Replacement", existing)
+                    ui {
+                        textFieldForLabel(form, "Old module").text = dependency
+                        textFieldForLabel(form, "Old version").text = ""
+                        val local = find<com.intellij.openapi.ui.TextFieldWithBrowseButton>(form) { true }.single()
+                        local.text = replacement
+                    }
+                    click(dialogButton(form, "OK"))
+                    await("replacement form closed", 15) { ui { !form.isShowing } }
+                }
+                val preview = awaitWorkspacePreview(existing)
+                check(Files.readString(manifest) == if (remove) added else initial) { "Workspace changed before preview confirmation" }
+                screenshot("$activeCase-${if (remove) "remove" else if (cancel) "cancel" else "replace"}-preview", ui { Rectangle(preview.locationOnScreen, preview.size) })
+                click(dialogButton(preview, if (cancel) "Cancel" else "OK"))
+                await("replacement operation finished", 30) { ui { !preview.isShowing && find<JTextArea>(dialog) { it.text == "Editing saved workspace…" }.isEmpty() } }
+                if (cancel) check(Files.readString(manifest) == initial)
+            }
+        }
+        try {
+            module(originalRoot, dependency, "package replacement\nfunc Value() int { return 1 }\n")
+            module(alternateRoot, dependency, "package replacement\nfunc Value() int { return 2 }\n")
+            module(member, "example.invalid/r28-member", "package member\nimport \"$dependency\"\nfunc Value() int { return replacement.Value() }\n",
+                "\nrequire $dependency v0.0.0\nreplace $dependency => ../r28-c-original\n")
+            if (Files.exists(vendor)) Files.move(vendor, held)
+            Files.writeString(manifest, initial)
+            val draft = baseline.copy(autoSync = true, selection = "", local = baseline.local.copy(environment = baseline.local.environment + ("GOWORK" to manifest.toString())))
+            edt {
+                val fs = LocalFileSystem.getInstance()
+                val parent = requireNotNull(fs.refreshAndFindFileByNioFile(base))
+                parent.refresh(false, true)
+                file = requireNotNull(fs.refreshAndFindFileByNioFile(manifest))
+                file!!.refresh(false, false)
+                ProbeSettings.applyProjectCore(project, draft, baseline)
+                sync.request(explicit = true)
+            }
+            record("before", initial, false)
+            changeThroughSettings(remove = false, cancel = true)
+            record("cancel", initial, false)
+            // Open the real manifest editor before the native write command, so the
+            // document/VFS integration and editor-scoped Undo are both exercised.
+            edt { OpenFileDescriptor(project, requireNotNull(file)).navigate(true) }
+            await("workspace editor selected", 30) { edt {
+                FileEditorManager.getInstance(project).selectedTextEditor?.let { FileDocumentManager.getInstance().getFile(it.document) == file } == true
+            } }
+            val opened = edt { requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor) }
+            editor = opened
+            changeThroughSettings(remove = false)
+            record("replace", added, true)
+            fun undoOrRedo(action: String, phase: String, expected: String, alternate: Boolean) {
+                await("manifest editor synchronized before $action", 30) { edt {
+                    opened.document.text == Files.readString(manifest) && !FileDocumentManager.getInstance().isDocumentUnsaved(opened.document)
+                } }
+                edt { OpenFileDescriptor(project, requireNotNull(file)).navigate(true); opened.contentComponent.requestFocusInWindow() }
+                editorAction(action, requireNotNull(file), opened)
+                await("native $action changed manifest document", 30) { edt { opened.document.text == expected } }
+                edt { FileDocumentManager.getInstance().saveDocument(opened.document) }
+                record(phase, expected, alternate)
+                screenshot("$activeCase-$phase", null)
+            }
+            undoOrRedo(IdeActions.ACTION_UNDO, "undo", initial, false)
+            undoOrRedo(IdeActions.ACTION_REDO, "redo", added, true)
+            changeThroughSettings(remove = true)
+            record("remove", initial, false)
+            check(ProbeSettings.coreDraft(project) == draft) { "Workspace operation changed project draft" }
+        } finally {
+            editorFixtureRestorationFailed = true
+            edt {
+                editor?.let { if (!it.isDisposed) {
+                    // Do not save an unexpected dirty buffer back over fixture restoration.
+                    val docs = FileDocumentManager.getInstance()
+                    if (docs.isDocumentUnsaved(it.document)) docs.reloadFromDisk(it.document, project)
+                } }
+                file?.let { FileEditorManager.getInstance(project).closeFile(it) }
+            }
+            if (previous == null) Files.deleteIfExists(manifest) else Files.write(manifest, previous)
+            if (Files.exists(held)) Files.move(held, vendor)
+            edt {
+                val fs = LocalFileSystem.getInstance()
+                requireNotNull(fs.refreshAndFindFileByNioFile(base)).refresh(false, false)
+                fs.findFileByNioFile(manifest)?.refresh(false, false)
+                val saved = ProbeSettings.coreDraft(project)
+                if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved)
+                sync.settingsChanged(scheduleRefresh = false)
+                sync.request(explicit = true)
+            }
+            check(if (previous == null) !Files.exists(manifest) else Files.readAllBytes(manifest).contentEquals(previous))
+            check(ProbeSettings.coreDraft(project) == baseline && !Files.exists(held))
+            editorFixtureRestorationFailed = false
+        }
+        writeJson(traces.resolve("$activeCase-project.json"), mapOf("runId" to runId, "phases" to phases, "uses" to usePaths))
+    }
+
+    /** Use the labels' actual associated editor, not traversal order. The fallback
+     * matches the same visible row if a platform DSL label does not set labelFor. */
+    private fun textFieldForLabel(root: Component, name: String): JTextField {
+        val label = find<JLabel>(root) { it.text?.trim()?.removeSuffix(":") == name }.single()
+        val bound = label.labelFor?.let { component ->
+            if (component is JTextField) component else find<JTextField>(component) { it.isEditable }.singleOrNull()
+        }
+        if (bound != null && bound.isShowing && bound.isEditable) return bound
+        val row = label.locationOnScreen.y + label.height / 2
+        return find<JTextField>(root) { field -> field.isEditable && field.locationOnScreen.y.let { row in it until it + field.height } &&
+            field.locationOnScreen.x >= label.locationOnScreen.x + label.width }.single()
+    }
+
     private fun dialogMessages(dialog: Dialog): String = GoAcceptanceGeometry.descendants(dialog).filter { it.isShowing }.mapNotNull { c ->
         when (c) { is JLabel -> c.text; is JTextArea -> c.text; is javax.swing.JEditorPane -> c.text; else -> null }
     }.filter { it.isNotBlank() }.joinToString(" | ")
@@ -881,11 +2207,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         return requireNotNull(result)
     }
 
-    /** Registered native New Project shell. Exercise Go-specific controls and Cancel without opening a second project. */
-    private fun newProjectWizard() {
+    /** Shared registered native New Project shell; no direct invocation of GoModuleBuilder. */
+    private fun withNativeWizard(test: (Dialog, JComboBox<*>) -> Unit) {
         val existing = ui { Window.getWindows().filter { it.isShowing }.toSet() }
         val action = ui { requireNotNull(ActionManager.getInstance().getAction("NewProject")) }
-        val before = Files.list(root.resolve("project")).use { stream -> stream.map(Path::toString).sorted().toList() }
         val task = postModal {
             val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
             action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
@@ -924,6 +2249,23 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
             await("Go wizard fields", 20) { ui { kinds() != null } }
             val kind = ui { requireNotNull(kinds()) }
+            test(dialog, kind)
+            task.get(30, TimeUnit.SECONDS)
+            await("native wizard closed", 15) { ui { !dialog.isShowing } }
+        } catch (e: Throwable) {
+            runCatching { screenshot("$activeCase-wizard-desktop-failure", null) }
+            runCatching { wizard?.let { capture("$activeCase-wizard-failure", it, false) } }
+            runCatching { recoverWindows(existing) }.exceptionOrNull()?.let(e::addSuppressed)
+            throw e
+        } finally {
+            activeDialog = null
+        }
+    }
+
+    /** Exercise Go-specific controls and Cancel without creating a project. */
+    private fun newProjectWizard() {
+        val before = Files.list(root.resolve("project")).use { stream -> stream.map(Path::toString).sorted().toList() }
+        withNativeWizard { dialog, kind ->
             fun select(value: GoProjectKind) { ui { kind.selectedItem = value; dialog.validate() }; robot.waitForIdle() }
             select(GoProjectKind.MODULE)
             val sample = ui { find<JCheckBox>(dialog) { it.text == "Add sample main.go" }.single() }
@@ -953,17 +2295,208 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             click(dialogButton(advanced, "Cancel"))
             await("wizard advanced cancel", 15) { ui { !advanced.isShowing && kind.selectedItem == GoProjectKind.EMPTY } }
             click(dialogButton(dialog, "Cancel"))
-            task.get(30, TimeUnit.SECONDS)
-            await("native wizard closed", 15) { ui { !dialog.isShowing } }
-            check(Files.list(root.resolve("project")).use { stream -> stream.map(Path::toString).sorted().toList() } == before) { "Canceled wizard changed fixture project entries" }
-        } catch (e: Throwable) {
-            runCatching { screenshot("$activeCase-wizard-desktop-failure", null) }
-            runCatching { wizard?.let { capture("$activeCase-wizard-failure", it, false) } }
-            runCatching { recoverWindows(existing) }.exceptionOrNull()?.let(e::addSuppressed)
-            throw e
-        } finally {
-            activeDialog = null
         }
+        check(Files.list(root.resolve("project")).use { stream -> stream.map(Path::toString).sorted().toList() } == before) { "Canceled wizard changed fixture project entries" }
+    }
+
+    private fun wizardInputs(dialog: Dialog, kind: JComboBox<*>, value: GoProjectKind, parent: Path, name: String,
+                             module: String = "example.invalid/r28-created", directive: String = "1.23.0", members: List<Path> = emptyList()) {
+        ui {
+            kind.selectedItem = value
+            dialog.validate()
+            textFieldForLabel(dialog, "Name").text = name
+            textFieldForLabel(dialog, "Location").text = parent.toString()
+            find<JCheckBox>(dialog) { it.text == "Create Git repository" }.singleOrNull()?.isSelected = false
+            if (value == GoProjectKind.MODULE) {
+                textFieldForLabel(dialog, "Module path").text = module
+                find<JCheckBox>(dialog) { it.text == "Add sample main.go" }.single().isSelected = true
+            }
+            if (value != GoProjectKind.EMPTY) textFieldForLabel(dialog, "Go directive").text = directive
+            if (value == GoProjectKind.WORKSPACE) {
+                find<JTextArea>(dialog) { it.isEditable && it.rows == 3 }.single().text = members.joinToString("\n")
+            }
+            dialog.validate()
+        }
+        robot.waitForIdle()
+        check(ui { textFieldForLabel(dialog, "Name").text == name && textFieldForLabel(dialog, "Location").text == parent.toString() }) {
+            "Native wizard rewrote the fixture destination"
+        }
+    }
+
+    /** The product must reject the plan through Create, not a direct policy call.
+     * Compare actual file trees and SDK/project registrations around each rejection. */
+    private fun wizardInvalidPlans() {
+        val parent = root.resolve("r28-wizard")
+        Files.createDirectories(parent)
+        val collision = parent.resolve("collision")
+        Files.createDirectory(collision)
+        val protected = "module example.invalid/r28-protected\n\ngo 1.23.0\n"
+        Files.writeString(collision.resolve("go.mod"), protected)
+        val sampleCollision = parent.resolve("sample-collision")
+        Files.createDirectory(sampleCollision)
+        Files.writeString(sampleCollision.resolve("main.go"), "package main\n// existing user file\n")
+        val member = parent.resolve("member")
+        Files.createDirectory(member)
+        Files.writeString(member.resolve("go.mod"), "module example.invalid/r28-wizard-member\n\ngo 1.23.0\n")
+        Files.writeString(member.resolve("member.go"), "package member\nfunc Value() int { return 7 }\n")
+        val expected = listOf(
+            Triple("invalid-module", GoProjectKind.MODULE, "Invalid Go module path."),
+            Triple("invalid-directive", GoProjectKind.MODULE, "Invalid Go directive."),
+            Triple("relative-member", GoProjectKind.WORKSPACE, "Workspace member must be an absolute local path."),
+            Triple("missing-member", GoProjectKind.WORKSPACE, "Every workspace member must be an existing Go module directory"),
+            Triple("duplicate-member", GoProjectKind.WORKSPACE, "Duplicate workspace member"),
+            Triple("lower-directive", GoProjectKind.WORKSPACE, "Workspace Go directive is lower than a member's required Go 1.23.0"),
+            Triple("collision", GoProjectKind.MODULE, "Existing Go manifest; open this project instead of reinitializing it"),
+            Triple("sample-collision", GoProjectKind.MODULE, "A planned file already exists")
+        )
+        val manager = com.intellij.openapi.project.ProjectManager.getInstance()
+        val table = com.intellij.openapi.projectRoots.ProjectJdkTable.getInstance(project)
+        val sdkBaseline = edt { table.allJdks.toSet() }
+        val projects = edt { manager.openProjects.toSet() }
+        val saved = ProbeSettings.coreDraft(project)
+        val results = linkedMapOf<String, Any>()
+        fun tree(): Map<String, String> = Files.walk(parent).use { paths ->
+            paths.filter { it != parent }.toList().associate { path ->
+                parent.relativize(path).toString().replace(java.io.File.separatorChar, '/') to
+                    if (Files.isDirectory(path)) "directory" else java.util.Base64.getEncoder().encodeToString(Files.readAllBytes(path))
+            }
+        }
+        val before = tree()
+        val settings = edt { com.intellij.ide.GeneralSettings.getInstance() }
+        val priorMode = edt { settings.confirmOpenNewProject }
+        try {
+            edt { settings.confirmOpenNewProject = com.intellij.ide.GeneralSettings.OPEN_PROJECT_NEW_WINDOW }
+            withNativeWizard { dialog, kind ->
+                for ((name, value, message) in expected) {
+                    val members = when (name) {
+                        "relative-member" -> listOf(Path.of("relative-module"))
+                        "missing-member" -> listOf(parent.resolve("not-a-module"))
+                        "duplicate-member" -> listOf(member, member.resolve("."))
+                        "lower-directive" -> listOf(member)
+                        else -> emptyList()
+                    }
+                    wizardInputs(dialog, kind, value, parent, name,
+                        module = if (name == "invalid-module") "bad module path" else "example.invalid/r28-created",
+                        directive = when (name) { "invalid-directive" -> "nonsense"; "lower-directive" -> "1.22.0"; else -> "1.23.0" }, members = members)
+                    click(dialogButton(dialog, "Create"))
+                    await("native wizard rejects $name", 45) { ui { dialog.isShowing && dialogMessages(dialog).contains(message) } }
+                    screenshot("$activeCase-$name", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
+                    check(tree() == before) { "Rejected wizard plan changed the destination tree: $name" }
+                    check(edt { manager.openProjects.toSet() == projects && table.allJdks.toSet() == sdkBaseline }) { "Rejected wizard plan published a project or SDK: $name" }
+                    check(ProbeSettings.coreDraft(project) == saved)
+                    results[name] = mapOf("message" to ui { dialogMessages(dialog) }, "tree" to tree(),
+                        "projects" to edt { manager.openProjects.size }, "sdks" to edt { table.allJdks.size })
+                }
+                click(dialogButton(dialog, "Cancel"))
+            }
+        } finally {
+            editorFixtureRestorationFailed = true
+            edt { settings.confirmOpenNewProject = priorMode }
+            awaitNonModal()
+            check(edt { !project.isDisposed && manager.openProjects.toSet() == projects && table.allJdks.toSet() == sdkBaseline }) {
+                "A rejected wizard plan leaked a project or SDK; aborting remaining cases"
+            }
+            check(ProbeSettings.coreDraft(project) == saved)
+            editorFixtureRestorationFailed = false
+        }
+        check(tree() == before)
+        writeJson(traces.resolve("$activeCase-project.json"), mapOf("runId" to runId, "baselineTree" to before,
+            "baselineProjects" to projects.size, "baselineSdks" to sdkBaseline.size, "plans" to results, "afterCancel" to tree()))
+    }
+
+    /** A successful native Create must actually publish files, a dedicated Go
+     * module, native content root and SDK. New windows are required to keep the
+     * suite's original project alive. Close only the newly created fixture. */
+    private fun wizardCreate(kind: GoProjectKind) {
+        val parent = root.resolve("r28-wizard")
+        Files.createDirectories(parent)
+        val name = "create-${kind.name.lowercase(java.util.Locale.ROOT)}"
+        val target = parent.resolve(name)
+        check(!Files.exists(target)) { "Wizard target is not fresh: $name" }
+        val member = parent.resolve("member")
+        if (kind == GoProjectKind.WORKSPACE && !Files.exists(member)) {
+            Files.createDirectory(member)
+            Files.writeString(member.resolve("go.mod"), "module example.invalid/r28-wizard-member\n\ngo 1.23.0\n")
+            Files.writeString(member.resolve("member.go"), "package member\nfunc Value() int { return 7 }\n")
+        }
+        val members = if (kind == GoProjectKind.WORKSPACE) listOf(member) else emptyList()
+        val memberBefore = members.associateWith { Files.readString(it.resolve("go.mod")) }
+        val manager = com.intellij.openapi.project.ProjectManager.getInstance()
+        val table = com.intellij.openapi.projectRoots.ProjectJdkTable.getInstance(project)
+        val rootManager = com.intellij.openapi.roots.ProjectRootManager.getInstance(project)
+        val settings = edt { com.intellij.ide.GeneralSettings.getInstance() }
+        val priorMode = edt { settings.confirmOpenNewProject }
+        val knownProjects = edt { manager.openProjects.toSet() }
+        val knownSdks = edt { table.allJdks.toSet() }
+        val priorSdk = edt { rootManager.projectSdk }
+        val priorDraft = ProbeSettings.coreDraft(project)
+        val expectedSdk = requireNotNull(GoToolchain.configuredHome(ProbeSettings.projectConfiguration(project)))
+        fun created(): Project? = manager.openProjects.singleOrNull { !it.isDisposed && it.basePath?.let { p -> Path.of(p).normalize() == target } == true }
+        val expectedFiles = when (kind) {
+            GoProjectKind.MODULE -> mapOf("go.mod" to "module example.invalid/r28-created\n\ngo 1.23.0\n",
+                "main.go" to "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Hello, Go!\")\n}\n")
+            GoProjectKind.WORKSPACE -> mapOf("go.work" to "go 1.23.0\n\nuse (\n\t\"../member\"\n)\n")
+            GoProjectKind.EMPTY -> emptyMap()
+        }
+        val candidates = listOf("go.mod", "go.work", "main.go")
+        fun publishedFiles() = candidates.filter { Files.isRegularFile(target.resolve(it)) }.associateWith { Files.readString(target.resolve(it)) }
+        var proof: Map<String, Any?>? = null
+        try {
+            edt { settings.confirmOpenNewProject = com.intellij.ide.GeneralSettings.OPEN_PROJECT_NEW_WINDOW }
+            withNativeWizard { dialog, combo ->
+                wizardInputs(dialog, combo, kind, parent, name, members = members)
+                screenshot("$activeCase-plan", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
+                click(dialogButton(dialog, "Create"))
+                await("wizard creates actual $name project", 90) { edt { created() != null } }
+                await("wizard closed after creation", 30) { ui { !dialog.isShowing } }
+            }
+            val opened = edt { requireNotNull(created()) }
+            await("dedicated native Go project roots and SDK for $name", 90) { edt {
+                if (!isDedicatedGoProject(opened)) return@edt false
+                val modules = com.intellij.openapi.module.ModuleManager.getInstance(opened).modules
+                if (modules.size != 1) return@edt false
+                val roots = com.intellij.openapi.roots.ModuleRootManager.getInstance(modules.single())
+                val sdk = com.intellij.openapi.roots.ProjectRootManager.getInstance(opened).projectSdk
+                roots.contentRoots.any { it.path.replace('\\', '/') == target.toString().replace('\\', '/') } && roots.isSdkInherited &&
+                    sdk?.sdkType is GoSdkType && goAbsoluteHostPath(sdk.homePath)?.normalize() == expectedSdk.normalize()
+            } }
+            check(publishedFiles() == expectedFiles) { "Native wizard published incorrect files: $name" }
+            check(memberBefore.all { (path, text) -> Files.readString(path.resolve("go.mod")) == text }) { "Wizard modified a member manifest" }
+            check(edt { manager.openProjects.toSet() == knownProjects + opened && !project.isDisposed }) { "Wizard did not isolate the new project window" }
+            proof = edt {
+                val module = com.intellij.openapi.module.ModuleManager.getInstance(opened).modules.single()
+                val model = com.intellij.openapi.roots.ModuleRootManager.getInstance(module)
+                val sdk = requireNotNull(com.intellij.openapi.roots.ProjectRootManager.getInstance(opened).projectSdk)
+                val draft = ProbeSettings.coreDraft(opened)
+                check(draft.selection.isBlank() && draft.autoSync) { "Wizard did not publish its default Go draft" }
+                mapOf("kind" to kind.name, "projectName" to opened.name, "directory" to target.toString(), "files" to publishedFiles(),
+                    "moduleType" to com.intellij.openapi.module.ModuleType.get(module).id, "moduleCount" to 1,
+                    "contentRoots" to model.contentRoots.map { it.path }, "sdkInherited" to model.isSdkInherited, "sdkType" to sdk.sdkType.name,
+                    "sdkHome" to sdk.homePath, "expectedSdkHome" to expectedSdk.toString(), "sdkVersion" to sdk.versionString,
+                    "autoSync" to draft.autoSync, "selection" to draft.selection, "membersBefore" to memberBefore.mapKeys { it.key.fileName.toString() },
+                    "membersAfter" to members.associate { it.fileName.toString() to Files.readString(it.resolve("go.mod")) })
+            }
+            screenshot("$activeCase-created", null)
+        } finally {
+            editorFixtureRestorationFailed = true
+            // Recover only known fixture additions. Never close the original project.
+            edt {
+                settings.confirmOpenNewProject = priorMode
+                created()?.let { check(manager.closeAndDispose(it)) { "Cannot close the wizard-created fixture" } }
+                check(!project.isDisposed && manager.openProjects.toSet() == knownProjects) { "Wizard leaked a project or closed the original fixture" }
+                com.intellij.openapi.application.WriteAction.run<RuntimeException> {
+                    if (rootManager.projectSdk != priorSdk) rootManager.projectSdk = priorSdk
+                    table.allJdks.filter { it !in knownSdks }.forEach { table.removeJdk(it) }
+                }
+            }
+            awaitNonModal()
+            check(ProbeSettings.coreDraft(project) == priorDraft && edt { table.allJdks.toSet() == knownSdks })
+            editorFixtureRestorationFailed = false
+        }
+        writeJson(traces.resolve("$activeCase-project.json"), requireNotNull(proof) + mapOf("runId" to runId,
+            "openProjectsAfterClose" to edt { manager.openProjects.size }, "baselineOpenProjects" to knownProjects.size,
+            "registeredSdksAfterClose" to edt { table.allJdks.size }, "baselineRegisteredSdks" to knownSdks.size,
+            "filesAfterClose" to publishedFiles()))
     }
 
     /** Independent populated view fixture; never substitute rows in the real project snapshot. */
@@ -1047,6 +2580,649 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             // Cancel closes the dialog without publishing this last edit.
         }
         check(ProbeSettings.autoLibraries(project) == initial) { "Cancel published an uncommitted draft" }
+    }
+
+    /** Real installations provisioned by CI. Native SDK registration is fixture
+     * setup; switching and protected removal are exercised in the actual Settings UI. */
+    private fun sdkRegistrySwitch() {
+        val primary = requireNotNull(GoToolchain.configuredHome(ProbeSettings.projectConfiguration(project))).toRealPath()
+        val secondary = Path.of(requireNotNull(System.getenv("GO_ACCEPTANCE_SECONDARY_HOME")) {
+            "CI must provision the second installed Go SDK"
+        }).toRealPath()
+        val homes = listOf(primary, secondary)
+        val versions = listOf("go1.27.5", "go1.26.0")
+        val launchers = homes.map { it.resolve("bin/go${GoHost.current().executableSuffix}").toString() }
+        check(primary != secondary && homes.zip(versions).all { (home, version) ->
+            Files.isExecutable(home.resolve("bin/go${GoHost.current().executableSuffix}")) &&
+                Files.readAllLines(home.resolve("VERSION")).firstOrNull() == version
+        }) { "Expected distinct real CI Go installations: $versions" }
+        val table = com.intellij.openapi.projectRoots.ProjectJdkTable.getInstance(project)
+        val type = com.intellij.openapi.projectRoots.SdkType.findInstance(GoSdkType::class.java)
+        val baseline = ProbeSettings.coreDraft(project)
+        val registrations = edt { table.allJdks.toSet() }
+        val created = mutableListOf<com.intellij.openapi.projectRoots.Sdk>()
+        val sdks = mutableListOf<com.intellij.openapi.projectRoots.Sdk>()
+        val base = root.resolve("project").toRealPath()
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val phases = mutableListOf<Map<String, Any?>>()
+        val guards = linkedMapOf<String, Boolean>()
+        fun observe(index: Int, phase: String) {
+            await("$phase native SDK and current effective toolchain", 180) { edt {
+                val contexts = sync.snapshot.currentContexts.filter { base in it.members }
+                val sdk = com.intellij.openapi.roots.ProjectRootManager.getInstance(project).projectSdk
+                val modules = com.intellij.openapi.module.ModuleManager.getInstance(project).modules
+                ProbeSettings.coreDraft(project).selection == launchers[index] && sdk == sdks[index] && modules.isNotEmpty() &&
+                    modules.all { com.intellij.openapi.roots.ModuleRootManager.getInstance(it).let { model -> model.isSdkInherited && model.sdk == sdk } } &&
+                    sync.snapshot.status == GoResolutionStatus.RESOLVED && sync.snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT &&
+                    sync.packagesCurrent() && contexts.isNotEmpty() && contexts.all { c ->
+                        c.toolchain?.let { it.root == homes[index] && it.version == versions[index] } == true
+                    }
+            } }
+            awaitEditorSession()
+            val row = edt {
+                val sdk = requireNotNull(com.intellij.openapi.roots.ProjectRootManager.getInstance(project).projectSdk)
+                val contexts = sync.snapshot.currentContexts.filter { base in it.members }
+                val effective = requireNotNull(contexts.first().toolchain)
+                val clients = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
+                check(contexts.all { it.toolchain == effective } && clients.single().initializeResult != null &&
+                    project.getService(GoLifecycleCoordinator::class.java).isReconciled(clients.single()))
+                mapOf("phase" to phase, "selection" to ProbeSettings.coreDraft(project).selection,
+                    "nativeHome" to sdk.homePath, "nativeVersion" to sdk.versionString,
+                    "effectiveHome" to effective.root.toString(), "effectiveVersion" to effective.version,
+                    "clients" to clients.size, "modules" to com.intellij.openapi.module.ModuleManager.getInstance(project).modules.size)
+            }
+            phases.add(row)
+            screenshot("$activeCase-$phase", null)
+        }
+        fun settings(commit: Boolean, label: String, confirmRemoval: Boolean = false, action: (Dialog, JList<*>) -> Unit) {
+            val configuration = edt { GoProjectConfigurable(project) }
+            val before = visibleWindows()
+            withSettings(configuration, "GoTools.ProjectStructure", { navigation(it, pages) != null },
+                accept = commit, afterAcceptClick = {
+                    if (confirmRemoval) {
+                        val confirmation = awaitDialog("Remove Go SDKs", before)
+                        click(dialogButton(confirmation, "Yes"))
+                    }
+                }) { dialog ->
+                edt { requireNotNull(navigation(dialog, pages)).setSelectedValue("SDKs", true) }
+                val list = edt { find<JList<*>>(dialog) { it.accessibleContext.accessibleName == "Registered Go SDKs" }.single() }
+                action(dialog, list)
+                check(captureTabs("$activeCase-$label", dialog).isEmpty())
+                screenshot("$activeCase-$label", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
+            }
+        }
+        fun select(list: JList<*>, index: Int) = edt {
+            list.selectedIndex = (0 until list.model.size).single { list.model.getElementAt(it).toString().startsWith("${sdks[index].name} — ") }
+            list.ensureIndexIsVisible(list.selectedIndex)
+        }
+        fun removeControl(dialog: Dialog) = ui { find<JComponent>(dialog) {
+            it.accessibleContext?.accessibleName == "Remove selected Go SDKs"
+        }.single() }
+        fun use(dialog: Dialog, list: JList<*>, index: Int) {
+            select(list, index)
+            val button = edt { find<JButton>(dialog) { it.text == "Use selected" }.single() }
+            if (ProbeSettings.coreDraft(project).selection != launchers[index]) {
+                await("selectable SDK draft", 15) { ui { button.isEnabled } }
+                click(button)
+            }
+        }
+        fun protected(dialog: Dialog, list: JList<*>, index: Int, label: String) {
+            select(list, index)
+            val remove = removeControl(dialog)
+            await("reference-protected SDK $label", 15) { ui { !remove.isEnabled } }
+            guards[label] = ui { !remove.isEnabled }
+        }
+        fun removeSecondary(dialog: Dialog, list: JList<*>) {
+            select(list, 1)
+            val remove = removeControl(dialog)
+            await("unused SDK removable", 15) { ui { remove.isEnabled } }
+            clickComponent(remove)
+            await("secondary removed from draft only", 15) { edt {
+                (0 until list.model.size).none { list.model.getElementAt(it).toString().startsWith("${sdks[1].name} — ") } &&
+                    sdks[1] in table.allJdks
+            } }
+        }
+        var afterRemoval = false
+        var editorOpened = false
+        try {
+            edt {
+                com.intellij.openapi.application.WriteAction.run<RuntimeException> {
+                    for ((i, home) in homes.withIndex()) {
+                        val existing = table.allJdks.singleOrNull { it.sdkType is GoSdkType && it.homePath == home.toString() }
+                        check(i == 0 || existing == null) { "Secondary SDK must be owned by this disposable fixture" }
+                        sdks.add(existing ?: table.createSdk("R28 SDK ${versions[i]}", type).apply {
+                            sdkModificator.apply { homePath = home.toString(); versionString = versions[i]; commitChanges() }
+                            table.addJdk(this); created.add(this)
+                        })
+                    }
+                }
+            }
+            openGoSource()
+            editorOpened = true
+            settings(true, "select-primary") { dialog, list ->
+                use(dialog, list, 0)
+                check(ProbeSettings.coreDraft(project) == baseline) { "SDK draft leaked before OK" }
+            }
+            observe(0, "primary")
+            settings(false, "cancel-switch") { dialog, list ->
+                protected(dialog, list, 0, "activePrimary")
+                use(dialog, list, 1)
+                protected(dialog, list, 1, "draftSecondary")
+                protected(dialog, list, 0, "stillReferencedPrimary")
+            }
+            guards["switchCancelled"] = ProbeSettings.coreDraft(project).selection == launchers[0]
+            check(guards.getValue("switchCancelled"))
+            settings(true, "select-secondary") { dialog, list ->
+                use(dialog, list, 1)
+                check(ProbeSettings.coreDraft(project).selection == launchers[0])
+            }
+            observe(1, "secondary")
+            settings(true, "return-primary") { dialog, list ->
+                protected(dialog, list, 1, "activeSecondary")
+                use(dialog, list, 0)
+            }
+            observe(0, "restored-primary")
+            settings(false, "cancel-removal") { dialog, list -> removeSecondary(dialog, list) }
+            guards["removalCancelled"] = edt { sdks[1] in table.allJdks }
+            check(guards.getValue("removalCancelled"))
+            settings(true, "remove-secondary", confirmRemoval = true) { dialog, list -> removeSecondary(dialog, list) }
+            await("unused SDK registration actually removed", 30) { edt { sdks[1] !in table.allJdks && sdks[0] in table.allJdks } }
+            afterRemoval = Files.isExecutable(Path.of(launchers[1])) && Files.isRegularFile(secondary.resolve("VERSION"))
+            check(afterRemoval) { "SDK removal deleted installed files" }
+        } finally {
+            try {
+                try {
+                    edt {
+                        val saved = ProbeSettings.coreDraft(project)
+                        if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved)
+                    }
+                    if (editorOpened) awaitEditorSession()
+                } finally {
+                    edt {
+                        com.intellij.openapi.application.WriteAction.run<RuntimeException> {
+                            created.filter { it in table.allJdks }.forEach(table::removeJdk)
+                        }
+                        refreshGoSdk(project, restart = false, registryOnly = true)
+                    }
+                }
+                check(edt { table.allJdks.toSet() == registrations && ProbeSettings.coreDraft(project) == baseline })
+                if (editorOpened) awaitEditorSession()
+            } catch (e: Throwable) { editorFixtureRestorationFailed = true; throw e }
+        }
+        writeJson(traces.resolve("$activeCase-sdk.json"), mapOf("runId" to runId, "homes" to homes.map(Path::toString),
+            "versions" to versions, "launchers" to launchers, "phases" to phases, "guards" to guards,
+            "removedFilesPreserved" to afterRemoval, "registryRestored" to edt { table.allJdks.toSet() == registrations }))
+    }
+
+    /** Test-only generic hit target for native ActionButton and DropDownLink,
+     * using their accessible names (observed in the accepted FA snapshots). */
+    private fun clickComponent(component: JComponent) {
+        awaitUnobstructed(component, component.accessibleContext?.accessibleName ?: "native action")
+        ui { GoAcceptanceGeometry.reveal(component) }
+        robot.waitForIdle()
+        val point = ui {
+            check(component.isShowing && component.isEnabled)
+            val window = requireNotNull(SwingUtilities.getWindowAncestor(component))
+            check(GoAcceptanceGeometry.hitTarget(window, component)) { "Obstructed native action ${component.accessibleContext?.accessibleName}" }
+            val rect = component.visibleRect
+            check(rect.width > 0 && rect.height > 0)
+            val p = component.locationOnScreen
+            java.awt.Point(p.x + rect.x + rect.width / 2, p.y + rect.y + rect.height / 2)
+        }
+        robot.mouseMove(point.x, point.y)
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+        robot.waitForIdle()
+    }
+
+    /** Use the real native Modify options dropdown and its rendered item text,
+     * never mutate SettingsEditorFragment.isSelected or call editor.applyTo. */
+    private fun <T> optionRows(list: JList<T>, text: String): List<Int> = (0 until list.model.size).filter { index ->
+        val value = list.model.getElementAt(index)
+        val rendered = list.cellRenderer.getListCellRendererComponent(list, value, index, false, false)
+        val labels = GoAcceptanceGeometry.descendants(rendered).flatMap { c -> sequenceOf(
+            (c as? JLabel)?.text, (c as? JComponent)?.accessibleContext?.accessibleName, c.toString()
+        ) }.filterNotNull().toList() + value.toString()
+        labels.any { it.trim() == text }
+    }
+
+    private fun toggleRunOption(dialog: Dialog, name: String, expected: Boolean, visible: () -> Boolean, capturePopup: Boolean = false) {
+        val link = ui { find<JComponent>(dialog) { it.accessibleContext?.accessibleName == "Modify options" && it.javaClass.name == "com.intellij.ui.components.DropDownLink" }.single() }
+        check(ui { visible() != expected }) { "Unexpected initial fragment visibility: $name" }
+        val priorLists = ui { Window.getWindows().filter { it.isShowing }.flatMap { find<JList<*>>(it) { true } }.toSet() }
+        val priorItems = ui { Window.getWindows().filter { it.isShowing }.flatMap { find<JMenuItem>(it) { true } }.toSet() }
+        val factory = com.intellij.openapi.ui.popup.JBPopupFactory.getInstance()
+        fun visiblePopups() = (factory.getChildPopups(link) + factory.getChildPopups(dialog)).distinct().filter { it.isVisible && !it.isDisposed }
+        val priorPopups = ui { visiblePopups().toSet() }
+        fun popups() = visiblePopups().filter { it !in priorPopups }
+        fun scopes(): List<Component> = (Window.getWindows().filter { it.isShowing } + popups().map { it.content }).distinct()
+        fun row(): Pair<JList<*>, Int>? = scopes().flatMap { scope -> find<JList<*>>(scope) { it !in priorLists } }.distinct().flatMap { list ->
+            optionRows(list, name).map { list to it }
+        }.singleOrNull()
+        fun menuItem() = scopes().flatMap { scope -> find<JMenuItem>(scope) { it !in priorItems && it.text == name } }.distinct().singleOrNull()
+        clickComponent(link)
+        await("Modify options item $name", 15) { ui { row() != null || menuItem() != null } }
+        if (capturePopup) screenshot("$activeCase-modify-options", null)
+        val item = ui { menuItem() }
+        if (item != null) clickComponent(item) else {
+            val point = ui {
+                val (list, index) = requireNotNull(row())
+                list.ensureIndexIsVisible(index)
+                val bounds = requireNotNull(list.getCellBounds(index, index)).intersection(list.visibleRect)
+                check(bounds.width > 0 && bounds.height > 0 && list.isEnabled)
+                val p = list.locationOnScreen
+                java.awt.Point(p.x + bounds.x + bounds.width / 2, p.y + bounds.y + bounds.height / 2)
+            }
+            robot.mouseMove(point.x, point.y)
+            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+            robot.waitForIdle()
+        }
+        await("native fragment $name visible=$expected", 15) { ui { visible() == expected } }
+        // Some native toggle menus remain open. Dismiss only an observed menu;
+        // never send Escape blindly to the owning RunManager dialog.
+        if (ui { row() != null || menuItem() != null || popups().isNotEmpty() }) {
+            robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE); robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE)
+            robot.waitForIdle()
+            await("Modify options dismissed", 10) { ui { row() == null && menuItem() == null && popups().isEmpty() } }
+        }
+        check(ui { dialog.isShowing }) { "Modify options dismissed the owning dialog" }
+    }
+
+    private fun <T> withR28RunShell(name: String, test: (Dialog) -> T): T {
+        val manager = RunManager.getInstance(project)
+        val previous = edt { manager.selectedConfiguration }
+        val existing = visibleWindows()
+        var shell: Dialog? = null
+        try {
+            edt { manager.selectedConfiguration = manager.allSettings.single { it.name == name } }
+            val action = edt { checkNotNull(ActionManager.getInstance().getAction("editRunConfigurations")) }
+            val task = postModal {
+                val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
+                action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+            }
+            await("native R28 RunManager $name", 45) {
+                shell = ui { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { window ->
+                    window !in existing && window.isShowing && window.isModal && find<JComponent>(window) {
+                        it.accessibleContext?.accessibleName == "Modify options" && it.javaClass.name == "com.intellij.ui.components.DropDownLink"
+                    }.isNotEmpty() && find<JTextField>(window) { it.accessibleContext.accessibleName in setOf("Go target input", "Go target directory", "Go command input") }.isNotEmpty()
+                } }; shell != null
+            }
+            val dialog = requireNotNull(shell)
+            activeDialog = dialog
+            resize(dialog, 900, 640)
+            val result = test(dialog)
+            val close = edt { dialogButtonOnEdt(dialog, "Close") ?: dialogButtonOnEdt(dialog, "Cancel") }
+            click(requireNotNull(close))
+            task.get(30, TimeUnit.SECONDS)
+            check(ui { !dialog.isShowing })
+            return result
+        } catch (e: Throwable) {
+            runCatching { screenshot("$activeCase-run-shell-failure", null) }
+            runCatching { recoverWindows(existing) }.exceptionOrNull()?.let(e::addSuppressed)
+            throw e
+        } finally {
+            edt { manager.selectedConfiguration = previous?.takeIf { it in manager.allSettings } }
+            activeDialog = null
+        }
+    }
+
+    private fun nativeApplyRun(dialog: Dialog) {
+        await("native Apply enabled", 15) { edt { dialogButtonOnEdt(dialog, "Apply")?.isEnabled == true } }
+        click(dialogButton(dialog, "Apply"))
+        await("native Apply completed and clean", 30) { edt { dialogButtonOnEdt(dialog, "Apply")?.isEnabled == false } }
+    }
+
+    private fun runEnvironmentEvidence(values: Map<String, String?>): List<List<String?>> =
+        values.toSortedMap().map { (key, value) -> listOf(key, value) }
+
+    private fun runFixture(kind: GoExecutionKind, name: String, go: String): com.intellij.execution.RunnerAndConfigurationSettings {
+        val manager = RunManager.getInstance(project)
+        val entry = manager.createConfiguration(name, factory(kind))
+        val cfg = entry.configuration as GoExecutionConfiguration
+        cfg.targetKind = if (kind == GoExecutionKind.TEST) GoTargetKind.DIRECTORY else GoTargetKind.PACKAGE
+        cfg.target = if (kind == GoExecutionKind.TOOL) "version" else "."
+        cfg.directory = ""; cfg.arguments = ""; cfg.flags = ""; cfg.output = ""; cfg.runtimeDirectory = ""
+        cfg.shareIntent = false; cfg.replaceOutput = false; cfg.buildOnly = false; cfg.outputKind = GoOutputKind.FILE
+        cfg.testMode = GoTestMode.TEST; cfg.pattern = ""; cfg.includeTests = false; cfg.fuzzTime = ""
+        if (kind != GoExecutionKind.TOOL) {
+            cfg.flags = "-v"; cfg.output = "r28-output-${kind.name.lowercase()}"
+        }
+        if (kind == GoExecutionKind.BUILD) cfg.runtimeDirectory = "."
+        cfg.captureIntent(GoRunLocalState(selection = go, policy = "local",
+            environment = mapOf("GO_R28_COMPILE" to "r28-compile-canary", "GO_R28_UNSET" to null),
+            runtimeEnvironment = if (kind == GoExecutionKind.BUILD) mapOf("GO_R28_RUNTIME" to "r28-runtime-canary") else emptyMap(),
+            delveSelection = root.resolve("r28-missing-dlv").toString()), resetMissingBinding = true)
+        manager.addConfiguration(entry)
+        return entry
+    }
+
+    private fun runLocalRaw(config: GoExecutionConfiguration) = ProbeSettings.localProjectGet(project, "run.local.${config.localId}")
+
+    private fun runXml(config: GoExecutionConfiguration) = org.jdom.Element("configuration").also(config::writeExternal)
+
+    private fun runStoredState(config: GoExecutionConfiguration): Map<String, Any?> = mapOf(
+        "target" to config.target, "flags" to config.flags, "output" to config.output, "outputKind" to config.outputKind.name,
+        "runtimeDirectory" to config.runtimeDirectory, "sdk" to config.local.selection, "policy" to config.local.policy,
+        "compile" to runEnvironmentEvidence(config.local.environment), "runtime" to runEnvironmentEvidence(config.local.runtimeEnvironment),
+        "delve" to config.local.delveSelection, "share" to config.shareIntent,
+        "id" to config.localId, "revision" to runXml(config).getAttributeValue("goLocalRevision"))
+
+    private fun runOptionalFragments(kind: GoExecutionKind) {
+        val manager = RunManager.getInstance(project)
+        val name = "R28 options ${kind.name}"
+        val go = requireNotNull(GoToolchain.resolve("go", ""))
+        fun saved() = manager.allSettings.single { it.name == name }.configuration as GoExecutionConfiguration
+        val options = buildList {
+            if (kind != GoExecutionKind.TOOL) add("Build options")
+            if (kind == GoExecutionKind.BUILD) add("Runtime directory and environment")
+            add("SDK and toolchain overrides"); add("Environment variables"); add("Debugger / Delve")
+        }
+        val observations = linkedMapOf<String, Any?>()
+        var before: Map<String, Any?> = emptyMap()
+        var after: Map<String, Any?> = emptyMap()
+        var afterCancel: Map<String, Any?> = emptyMap()
+        fun environment(dialog: Dialog, label: String) = find<GoEnvironmentEditor>(dialog) { panel ->
+            find<JButton>(panel) { it.accessibleContext.accessibleName == label }.isNotEmpty()
+        }.singleOrNull()
+        fun shown(dialog: Dialog, option: String): Boolean = when (option) {
+            "Build options" -> find<JTextField>(dialog) { it.accessibleContext.accessibleName == "Go flags" }.size == 1
+            "Runtime directory and environment" -> environment(dialog, "Edit Runtime environment") != null
+            "SDK and toolchain overrides" -> find<GoSdkSelection>(dialog) { true }.size == 1
+            "Environment variables" -> environment(dialog, "Edit Compile / tool environment") != null
+            "Debugger / Delve" -> find<GoDelveEditor>(dialog) { true }.size == 1
+            else -> error("Unknown option $option")
+        }
+        fun draft(dialog: Dialog, option: String): Any = when (option) {
+            "Build options" -> listOf(find<JTextField>(dialog) { it.accessibleContext.accessibleName == "Go flags" }.single().text,
+                find<JTextField>(dialog) { it.accessibleContext.accessibleName == "Go output path" }.single().text,
+                (find<JComboBox<*>>(dialog) { it.itemCount > 0 && it.getItemAt(0) is GoOutputKind }.single().selectedItem as GoOutputKind).name)
+            "Runtime directory and environment" -> listOf(textFieldForLabel(dialog, "Runtime directory").text,
+                runEnvironmentEvidence(requireNotNull(environment(dialog, "Edit Runtime environment")).savedDraft()))
+            "SDK and toolchain overrides" -> listOf(find<GoSdkSelection>(dialog) { true }.single().selection, find<GoToolchainField>(dialog) { true }.single().text)
+            "Environment variables" -> runEnvironmentEvidence(requireNotNull(environment(dialog, "Edit Compile / tool environment")).savedDraft())
+            "Debugger / Delve" -> find<GoDelveEditor>(dialog) { true }.single().selection
+            else -> error("Unknown option $option")
+        }
+        try {
+            edt { runFixture(kind, name, go) }
+            await("RunManager initial local binding", 20) { edt { runLocalRaw(saved()).isNotBlank() } }
+            before = edt { runStoredState(saved()) }
+            val rawBefore = edt { runLocalRaw(saved()) }
+            withR28RunShell(name) { dialog ->
+                for ((i, option) in options.withIndex()) {
+                    val initial = ui { check(shown(dialog, option)); draft(dialog, option) }
+                    toggleRunOption(dialog, option, false, { shown(dialog, option) }, capturePopup = i == 0)
+                    val hidden = ui { !shown(dialog, option) }
+                    check(edt { runStoredState(saved()) == before && runLocalRaw(saved()) == rawBefore }) { "Removing $option published a draft" }
+                    toggleRunOption(dialog, option, true, { shown(dialog, option) })
+                    val restored = ui { draft(dialog, option) }
+                    check(initial == restored) { "Re-enabling $option discarded the uncommitted draft" }
+                    toggleRunOption(dialog, option, false, { shown(dialog, option) })
+                    observations[option] = mapOf("before" to initial, "hidden" to hidden, "restored" to restored,
+                        "hiddenAgain" to ui { !shown(dialog, option) })
+                }
+                check(options.all { option -> ui { !shown(dialog, option) } })
+                val requiredVisible = ui {
+                    find<JTextField>(dialog) { it.accessibleContext.accessibleName in setOf("Go target input", "Go target directory", "Go command input") }.size == 1 &&
+                        find<JTextArea>(dialog) { it.accessibleContext.accessibleName == "Effective Go SDK preview" }.size == 1 &&
+                        find<JCheckBox>(dialog) { it.text == "Share portable run settings" }.size == 1 &&
+                        (kind != GoExecutionKind.BUILD || find<JCheckBox>(dialog) { it.text == "Run after build" }.size == 1) &&
+                        (kind != GoExecutionKind.TEST || find<JComboBox<*>>(dialog) { it.itemCount > 0 && it.getItemAt(0) is GoTestMode }.size == 1)
+                }
+                check(requiredVisible) { "Removing optional fragments hid required controls" }
+                observations["requiredVisible"] = requiredVisible
+                check(edt { runStoredState(saved()) == before && runLocalRaw(saved()) == rawBefore })
+                check(captureTabs("$activeCase-removed", dialog).isEmpty())
+                screenshot("$activeCase-removed", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
+                nativeApplyRun(dialog)
+                after = edt { runStoredState(saved()) }
+                check(edt { saved().let { it.local.selection.isEmpty() && it.local.policy.isEmpty() && it.local.environment.isEmpty() &&
+                    it.local.runtimeEnvironment.isEmpty() && it.local.delveSelection.isEmpty() && it.flags.isEmpty() && it.output.isEmpty() &&
+                    it.runtimeDirectory.isEmpty() && it.outputKind == GoOutputKind.FILE && !it.hasLocalBindingIssue() && it.localId == before["id"] } })
+                val rawAfter = edt { runLocalRaw(saved()) }
+                check(rawAfter.isNotBlank() && rawAfter != rawBefore && after["revision"] != before["revision"])
+            }
+            val rawAfter = edt { runLocalRaw(saved()) }
+            withR28RunShell(name) { dialog ->
+                check(options.all { option -> ui { !shown(dialog, option) } }) { "Cleared fragments were visible on reopen" }
+                observations["reopenedHidden"] = ui { options.associateWith { !shown(dialog, it) } }
+                check(captureTabs("$activeCase-reopened", dialog).isEmpty())
+                screenshot("$activeCase-reopened", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
+                // Reopen the applied configuration, then show again without Apply.
+                // Cleared local data must not magically return from old storage.
+                for (option in options) toggleRunOption(dialog, option, true, { shown(dialog, option) })
+                observations["afterApplyShown"] = ui { options.associateWith { draft(dialog, it) } }
+                check(edt { runStoredState(saved()) == after && runLocalRaw(saved()) == rawAfter })
+                screenshot("$activeCase-before-cancel", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
+            }
+            afterCancel = edt { runStoredState(saved()) }
+            check(afterCancel == after && edt { runLocalRaw(saved()) == rawAfter }) { "Cancel published shown fragments" }
+        } finally {
+            edt { manager.allSettings.filter { it.name == name }.forEach(manager::removeConfiguration) }
+        }
+        val localKey = "run.local.${requireNotNull(before["id"])}"
+        await("Run fixture and local binding removed", 30) { edt {
+            manager.allSettings.none { it.name == name } && ProbeSettings.localProjectGet(project, localKey).isBlank()
+        } }
+        writeJson(traces.resolve("$activeCase-run.json"), mapOf("runId" to runId, "kind" to kind.name, "options" to options,
+            "observations" to observations, "before" to before, "after" to after, "afterCancel" to afterCancel, "fixtureRemoved" to true))
+    }
+
+    /** Real RunManager Copy and publication, followed by detached XML read and
+     * actual native model removal. No fake store or direct persistLocal call. */
+    private fun runLocalBindings() {
+        val manager = RunManager.getInstance(project)
+        val name = "R28 local binding"
+        val go = requireNotNull(GoToolchain.resolve("go", ""))
+        val baseline = edt { manager.allSettings.map { it.name }.toSet() }
+        fun original() = manager.allSettings.single { it.name == name }.configuration as GoExecutionConfiguration
+        var proof: Map<String, Any?> = emptyMap()
+        try {
+            edt { runFixture(GoExecutionKind.BUILD, name, go) }
+            await("original local storage", 20) { edt { runLocalRaw(original()).isNotBlank() } }
+            val old = edt { runStoredState(original()) }
+            val oldRaw = edt { runLocalRaw(original()) }
+            val privateXml = edt { org.jdom.output.XMLOutputter().outputString(runXml(original())) }
+            withR28RunShell(name) { dialog ->
+                val copy = ui { find<JComponent>(dialog) { it.accessibleContext?.accessibleName == "Copy Configuration" }.single() }
+                val tree = ui { find<JTree>(dialog) { it.selectionPath != null }.single() }
+                val selected = ui { tree.selectionPath }
+                clickComponent(copy)
+                await("native Copy selected", 15) { ui { tree.selectionPath != null && tree.selectionPath != selected &&
+                    find<JCheckBox>(dialog) { it.text == "Share portable run settings" }.size == 1 } }
+                check(edt { runStoredState(original()) == old && runLocalRaw(original()) == oldRaw })
+                val share = ui { find<JCheckBox>(dialog) { it.text == "Share portable run settings" }.single() }
+                check(!ui { share.isSelected })
+                click(share)
+                nativeApplyRun(dialog)
+                screenshot("$activeCase-copy", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
+            }
+            val copy = edt { manager.allSettings.single { it.name !in baseline && it.name != name && it.configuration is GoExecutionConfiguration } }
+            val copied = copy.configuration as GoExecutionConfiguration
+            val copiedState = edt { runStoredState(copied) }
+            val copiedRaw = edt { runLocalRaw(copied) }
+            val copyXml = edt { org.jdom.output.XMLOutputter().outputString(runXml(copied)) }
+            check(copiedState["id"] != old["id"] && copiedState["share"] == true && copiedRaw.isNotBlank() && copiedRaw != oldRaw)
+            check(edt { runStoredState(original()) == old && runLocalRaw(original()) == oldRaw })
+            val restored = edt {
+                val fresh = manager.createConfiguration(copy.name, factory(GoExecutionKind.BUILD)).configuration as GoExecutionConfiguration
+                fresh.readExternal(runXml(copied))
+                check(!fresh.hasLocalBindingIssue() && fresh.localBindingMatched)
+                runStoredState(fresh)
+            }
+            check(restored == copiedState) { "Saved local values did not survive detached readExternal" }
+            val stale = edt {
+                val fresh = manager.createConfiguration(copy.name, factory(GoExecutionKind.BUILD)).configuration as GoExecutionConfiguration
+                val xml = runXml(copied).setAttribute("goLocalRevision", newGoRunLocalId())
+                fresh.readExternal(xml)
+                check(fresh.hasLocalBindingIssue() && fresh.local.environment.isEmpty() && fresh.local.runtimeEnvironment.isEmpty() && fresh.local.selection.isEmpty())
+                mapOf("bindingIssue" to fresh.hasLocalBindingIssue(), "compile" to runEnvironmentEvidence(fresh.local.environment),
+                    "runtime" to runEnvironmentEvidence(fresh.local.runtimeEnvironment), "sdk" to fresh.local.selection, "delve" to fresh.local.delveSelection)
+            }
+            // Only synthetic fixture strings are written to evidence, not the contents of arbitrary local stores.
+            for (xml in listOf(privateXml, copyXml)) {
+                check(listOf(go, root.resolve("r28-missing-dlv").toString(), "r28-compile-canary", "r28-runtime-canary", "GO_R28_UNSET", "GO_R28_COMPILE").none { it in xml })
+            }
+            check("goTarget=" !in privateXml && "goTarget=" in copyXml)
+            val copyKey = "run.local.${copied.localId}"
+            edt { manager.removeConfiguration(copy) }
+            await("native deletion removes only copied local binding", 30) { edt {
+                ProbeSettings.localProjectGet(project, copyKey).isBlank() && runLocalRaw(original()) == oldRaw
+            } }
+            proof = mapOf("runId" to runId, "original" to old, "copy" to copiedState, "restored" to restored, "stale" to stale,
+                "privateXml" to privateXml, "sharedXml" to copyXml, "copyDeleted" to edt { copy !in manager.allSettings },
+                "copyStorageRemoved" to edt { ProbeSettings.localProjectGet(project, copyKey).isBlank() },
+                "originalAfterDelete" to edt { runStoredState(original()) })
+            screenshot("$activeCase-after-delete", null)
+        } finally {
+            edt { manager.allSettings.filter { it.name !in baseline && it.configuration is GoExecutionConfiguration }.forEach(manager::removeConfiguration) }
+        }
+        val initial = proof["original"] as? Map<*, *> ?: error("Missing original binding proof")
+        val key = "run.local.${requireNotNull(initial["id"])}"
+        await("restore RunManager fixture baseline", 30) { edt {
+            manager.allSettings.map { it.name }.toSet() == baseline && ProbeSettings.localProjectGet(project, key).isBlank()
+        } }
+        writeJson(traces.resolve("$activeCase-binding.json"), proof + ("managerRestored" to true))
+    }
+
+    /** Observe actual AWT focus transitions. One initial focus request establishes
+     * the starting point; neither traversal nor scrolling is simulated. */
+    private fun keyboardCycle(dialog: Dialog, label: String): Map<String, Any> {
+        await("native loading layer dismissed for $label", 15) { ui { !settingsLoading(dialog) } }
+        val all = ui { GoAcceptanceGeometry.semanticTargets(dialog) }
+        val targets = ui { all.filter { it.isFocusable } }
+        check(targets.size >= 2) { "$label: insufficient focusable product controls" }
+        val descriptions = ui { targets.map { c ->
+            c.javaClass.simpleName + ":" + (c.accessibleContext?.accessibleName ?: (c as? AbstractButton)?.text ?: "")
+        } }
+        val excluded = ui { all.filter { !it.isFocusable }.map { it.javaClass.simpleName + ":" + (it.accessibleContext?.accessibleName ?: "") } }
+        val manager = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
+        fun owner() = manager.focusOwner
+        fun targetIndex(c: Component): Int = targets.indexOfFirst { c === it || SwingUtilities.isDescendingFrom(c, it) }
+        val start = targets.firstOrNull { it is JTextField } ?: targets.first()
+        ui { GoAcceptanceGeometry.reveal(start); start.requestFocusInWindow() }
+        await("initial keyboard focus $label", 10) { ui { owner()?.let { targetIndex(it) == targets.indexOf(start) } == true } }
+        val anchor = ui { requireNotNull(owner()) }
+        val initial = ui { targetIndex(anchor) }
+        val key = java.awt.event.KeyEvent.VK_TAB
+        fun cycle(backward: Boolean): List<Int> {
+            val visited = mutableListOf(initial)
+            val actual = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Component, Boolean>())
+            actual.add(anchor)
+            // Include platform chrome and internal focus delegates, but require a
+            // complete cycle back to the exact initial owner, not a count threshold.
+            repeat(256) {
+                val before = ui { requireNotNull(owner()) }
+                if (backward) robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT)
+                try { robot.keyPress(key); robot.keyRelease(key) }
+                finally { if (backward) robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT) }
+                await("${if (backward) "reverse" else "forward"} Tab transition $label", 5) { ui { owner()?.let { it !== before } == true } }
+                val current = ui {
+                    val focus = requireNotNull(owner())
+                    check(SwingUtilities.getWindowAncestor(focus) === dialog && focus.isShowing && focus.isEnabled) { "$label: focus escaped the active dialog" }
+                    val index = targetIndex(focus)
+                    if (index >= 0) {
+                        val component = targets[index]
+                        check(GoAcceptanceGeometry.hitTarget(dialog, component)) { "$label: focused control is not visible/reachable: ${descriptions[index]}" }
+                    }
+                    focus
+                }
+                if (current === anchor) {
+                    val order = visited.distinct()
+                    check(order.toSet() == targets.indices.toSet()) { "$label: skipped focus targets ${targets.indices.filter { it !in order }.map(descriptions::get)}" }
+                    return order
+                }
+                check(actual.add(current)) { "$label: focus loop did not return to its starting control" }
+                val index = ui { targetIndex(current) }
+                if (index >= 0) {
+                    if (visited.distinct().size == 1 && index != initial) {
+                        screenshot("$activeCase-$label-${if (backward) "backward" else "forward"}", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
+                    }
+                    visited.add(index)
+                }
+            }
+            error("$label: focus traversal exceeded 256 real Tab events")
+        }
+        val forward = cycle(false)
+        val backward = cycle(true)
+        check(backward == listOf(initial) + forward.drop(1).reversed()) { "$label: forward/reverse focus order disagrees" }
+        val visual = ui { GoAcceptanceVisualQuality.inspect(dialog, com.intellij.util.ui.JBUI.scale(100) / 100.0) }
+        writeJson(geometry.resolve("$activeCase-$label-visual.json"), visual)
+        check(visual.violations.isEmpty()) { "$label: ${visual.violations.joinToString("; ")}" }
+        return mapOf("targets" to descriptions, "nonFocusable" to excluded, "anchor" to initial,
+            "forward" to forward, "backward" to backward, "visual" to visual)
+    }
+
+    private fun projectKeyboard() {
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val saved = ProbeSettings.autoLibraries(project)
+        val config = edt { GoProjectConfigurable(project) }
+        val result = linkedMapOf<String, Any>()
+        withSettings(config, "GoTools.ProjectStructure", { navigation(it, pages) != null }) { dialog ->
+            resize(dialog, 900, 640)
+            val nav = ui { requireNotNull(navigation(dialog, pages)) }
+            ui { nav.selectedIndex = 0; nav.ensureIndexIsVisible(0); nav.requestFocusInWindow() }
+            await("Project navigation keyboard focus", 10) { ui { nav.isFocusOwner } }
+            val order = mutableListOf(0)
+            // Home/End use native JList selection. Compact wrap
+            // can have several rows: its spatial arrow order is not assumed.
+            robot.keyPress(java.awt.event.KeyEvent.VK_END); robot.keyRelease(java.awt.event.KeyEvent.VK_END)
+            await("keyboard selects last Project page", 10) { ui { nav.selectedIndex == pages.lastIndex } }
+            order.add(pages.lastIndex)
+            robot.keyPress(java.awt.event.KeyEvent.VK_HOME); robot.keyRelease(java.awt.event.KeyEvent.VK_HOME)
+            await("keyboard selects first Project page", 10) { ui { nav.selectedIndex == 0 } }
+            order.add(0)
+            result["navigation"] = order
+            for (page in listOf("Project", "Build", "Environment")) {
+                ui { nav.setSelectedValue(page, true); dialog.validate() }
+                robot.waitForIdle()
+                result[page] = keyboardCycle(dialog, page)
+            }
+            check(!edt { config.isModified() }) { "Keyboard traversal changed the project draft" }
+        }
+        check(ProbeSettings.autoLibraries(project) == saved)
+        writeJson(traces.resolve("$activeCase-keyboard.json"), mapOf("runId" to runId, "groups" to result))
+    }
+
+    private fun globalKeyboard() {
+        val config = edt { GoProbeConfigurable() }
+        val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Advanced")
+        fun tabs(dialog: Dialog) = find<JTabbedPane>(dialog) { tab -> (0 until tab.tabCount).map(tab::getTitleAt) == sections }.singleOrNull()
+        val groups = linkedMapOf<String, Any>()
+        withSettings(config, "GoTools.Acceptance.Settings", { tabs(it) != null }) { dialog ->
+            resize(dialog, 900, 640)
+            for (name in listOf("Build", "Editor", "Inlay hints")) {
+                ui { requireNotNull(tabs(dialog)).selectedIndex = sections.indexOf(name); dialog.validate() }
+                robot.waitForIdle()
+                groups[name] = keyboardCycle(dialog, name.replace(' ', '-'))
+            }
+            check(!edt { config.isModified() }) { "Keyboard traversal changed global settings" }
+        }
+        writeJson(traces.resolve("$activeCase-keyboard.json"), mapOf("runId" to runId, "groups" to groups))
+    }
+
+    private fun runKeyboard() {
+        val manager = RunManager.getInstance(project)
+        val go = requireNotNull(GoToolchain.resolve("go", ""))
+        val groups = linkedMapOf<String, Any>()
+        for (kind in GoExecutionKind.entries) {
+            val name = "R28 keyboard ${kind.name}"
+            val entry = edt { runFixture(kind, name, go) }
+            val config = edt { entry.configuration as GoExecutionConfiguration }
+            val key = "run.local.${config.localId}"
+            try {
+                val before = edt { runStoredState(config) to runLocalRaw(config) }
+                withR28RunShell(name) { dialog -> groups[kind.name] = keyboardCycle(dialog, kind.name) }
+                check(edt {
+                    val saved = manager.allSettings.single { it.name == name }.configuration as GoExecutionConfiguration
+                    (runStoredState(saved) to runLocalRaw(saved)) == before
+                }) { "Keyboard traversal changed saved Run settings" }
+            } finally { edt { manager.allSettings.filter { it.name == name }.forEach(manager::removeConfiguration) } }
+            await("keyboard Run fixture removed", 30) { edt {
+                manager.allSettings.none { it.name == name } && ProbeSettings.localProjectGet(project, key).isBlank()
+            } }
+        }
+        writeJson(traces.resolve("$activeCase-keyboard.json"), mapOf("runId" to runId, "groups" to groups))
     }
 
     private fun globalSettings() {
@@ -1375,7 +3551,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         } finally { activeDialog = null }
     }
 
-    private fun withSettings(config: com.intellij.openapi.options.Configurable, key: String, match: (Dialog) -> Boolean, test: (Dialog) -> Unit) {
+    private fun withSettings(config: com.intellij.openapi.options.Configurable, key: String, match: (Dialog) -> Boolean,
+                             accept: Boolean = false, afterAcceptClick: () -> Unit = {}, test: (Dialog) -> Unit) {
         val existing = visibleWindows()
         val result = postModal { ShowSettingsUtil.getInstance().editConfigurable(project, key, config, true) }
         var dialog: Dialog? = null
@@ -1387,9 +3564,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val owned = requireNotNull(dialog)
             activeDialog = owned
             test(owned)
-            val cancel = edt { find<AbstractButton>(owned) { it.text?.replace("&", "")?.trim() == "Cancel" }.singleOrNull() }
-            click(checkNotNull(cancel) { "Native Cancel button not found" })
-            check(!result.get(30, TimeUnit.SECONDS)) { "Cancel unexpectedly applied the dialog" }
+            val button = if (accept) "OK" else "Cancel"
+            click(dialogButton(owned, button))
+            if (accept) afterAcceptClick()
+            check(result.get(30, TimeUnit.SECONDS) == accept) { "Native Settings $button returned unexpected publication state" }
         } catch (e: Throwable) {
             runCatching { screenshot("$activeCase-settings-desktop-failure", null) }
             runCatching { dialog?.let { capture("$activeCase-settings-failure", it, false) } }

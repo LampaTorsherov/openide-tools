@@ -75,6 +75,54 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         scope?.close()
     }
 
+    /** Actual native module model with an existing non-Go module plus a Go
+     * module. Go's dedicated-project action must not take over this project. */
+    fun testMixedProjectGuardLeavesNativeModuleModel() {
+        val manager = com.intellij.openapi.module.ModuleManager.getInstance(project)
+        val initial = manager.modules.toSet()
+        assertTrue(initial.isNotEmpty())
+        assertTrue(initial.any { com.intellij.openapi.module.ModuleType.get(it).id != "OPENIDE_GO_MODULE" })
+        val roots = com.intellij.openapi.roots.ProjectRootManager.getInstance(project)
+        val sdk = roots.projectSdk
+        val originalTypes = initial.associateWith { com.intellij.openapi.module.ModuleType.get(it).id }
+        val dir = java.nio.file.Files.createTempDirectory("go-mixed-native-")
+        var added: com.intellij.openapi.module.Module? = null
+        try {
+            fun buildVisible(): Boolean {
+                val action = com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("OpenIDETools.GoBuild") as? GoBuildAction
+                    ?: error("Missing Go Build action")
+                val context = com.intellij.openapi.actionSystem.impl.SimpleDataContext.builder()
+                    .add(com.intellij.openapi.actionSystem.CommonDataKeys.PROJECT, project).build()
+                val event = com.intellij.openapi.actionSystem.AnActionEvent.createEvent(action, context, null,
+                    com.intellij.openapi.actionSystem.ActionPlaces.UNKNOWN, com.intellij.openapi.actionSystem.ActionUiKind.NONE, null)
+                action.update(event)
+                return event.presentation.isEnabled || event.presentation.isVisible
+            }
+            assertFalse(isDedicatedGoProject(project))
+            assertFalse(buildVisible())
+            com.intellij.openapi.application.WriteAction.run<RuntimeException> {
+                val model = manager.getModifiableModel()
+                var committed = false
+                try {
+                    added = model.newModule(dir.resolve("mixed-go.iml").toString(), "OPENIDE_GO_MODULE")
+                    model.commit(); committed = true
+                } finally { if (!committed) model.dispose() }
+            }
+            assertEquals(initial + requireNotNull(added), manager.modules.toSet())
+            assertEquals("OPENIDE_GO_MODULE", com.intellij.openapi.module.ModuleType.get(requireNotNull(added)).id)
+            assertTrue(isGoProject(project))
+            assertFalse(isDedicatedGoProject(project))
+            assertFalse(buildVisible())
+            assertEquals(originalTypes, initial.associateWith { com.intellij.openapi.module.ModuleType.get(it).id })
+            assertSame(sdk, roots.projectSdk)
+        } finally {
+            added?.takeIf { it in manager.modules }?.let { module -> com.intellij.openapi.application.WriteAction.run<RuntimeException> { manager.disposeModule(module) } }
+            dir.toFile().deleteRecursively()
+        }
+        assertEquals(initial, manager.modules.toSet())
+        assertSame(sdk, roots.projectSdk)
+    }
+
     fun testBeforeLaunchStateRoundTrip() {
         val id = java.util.UUID.randomUUID().toString()
         for (enabled in listOf(false, true)) for (inherit in listOf(false, true)) {

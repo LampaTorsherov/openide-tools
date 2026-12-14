@@ -1,0 +1,1500 @@
+{
+  "source": "docs/R28_ACCEPTANCE_PLAN.md",
+  "sourceSha256": "eafde7e5e80e933b4b5048ef6034645bd2b4139fb063842c52d2eacf47b0d440",
+  "cases": [
+    {
+      "id": "G01",
+      "label": "G01 / W01",
+      "mode": "A+I",
+      "scenario": "single module, root/subdir, empty, stdlib/local deps, change/delete/restore go.mod",
+      "expected": "correct context/roots, editor/navigation/build/test, no hidden reinit, recovery",
+      "ideCases": [
+        "I02-import-sdk",
+        "I03-workspace",
+        "I05-build",
+        "I06-run",
+        "I07-test",
+        "I10-editor-navigation",
+        "I23-empty-module-transition"
+      ],
+      "otherChecks": [
+        "GoWorkspaceChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Import/root, native execution/navigation and empty nested module create/delete/manifest restore. Missing original root manifest recovery, root/subdir full matrix, all source kinds together."
+    },
+    {
+      "id": "G02",
+      "label": "G02 / W02",
+      "mode": "A+I",
+      "scenario": "adjacent + nested independent modules, differing deps, add/move/remove, one fails",
+      "expected": "independent contexts, closest owner, other unaffected, no fake workspace",
+      "ideCases": [
+        "I23-empty-module-transition"
+      ],
+      "otherChecks": [
+        "GoWorkspaceChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Nested empty module added/removed while primary context remains available; CLI adjacent independent versions and partial failure. Missing native adjacent/nested differing deps, moves and failed-context editor isolation."
+    },
+    {
+      "id": "G03",
+      "label": "G03 / W03",
+      "mode": "A+I",
+      "scenario": "go.work use/replace, above root, member outside use, off/auto/explicit, delete/restore",
+      "expected": "actual Go build list, no forced shared context, automatic update",
+      "ideCases": [
+        "U08-populated-project",
+        "U10-workspace-replace-undo"
+      ],
+      "otherChecks": [
+        "GoWorkspaceChecks",
+        "GoNewProjectChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native use/drop, local replacement and resolver target; CLI GOWORK off/workspace. Missing above-root workfile, full off/auto/explicit switch and deletion/restoration."
+    },
+    {
+      "id": "G04",
+      "label": "G04 / W04",
+      "mode": "A+I",
+      "scenario": "external member with relative/absolute paths, external edits/remove/readd/unavailable",
+      "expected": "routing/hover/definition/completion and supported references, native protection, release watcher, no arbitrary parent roots",
+      "ideCases": [
+        "U08-populated-project",
+        "U10-workspace-replace-undo",
+        "I27-external-editor-workspace-change"
+      ],
+      "otherChecks": [
+        "GoWorkspaceChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "External workspace member and replacement data; actual external-only editor navigation after workspace membership change. Missing external hover/completion/references matrix, watcher release and absolute/relative edit/remove/readd variants."
+    },
+    {
+      "id": "G05",
+      "label": "G05 / W05",
+      "mode": "A+I",
+      "scenario": "versions, versioned/local replacements, cache aliases, workspace MVS",
+      "expected": "chosen source and context, physical dedup only, original/replacement/coverage accurate",
+      "ideCases": [
+        "U08-populated-project",
+        "U10-workspace-replace-undo"
+      ],
+      "otherChecks": [
+        "GoWorkspaceChecks",
+        "GoVisualChecks",
+        "GoFoundationChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "CLI MVS and native local replace; physical dedup pure. Missing native versioned replacement, cache alias and MVS observations."
+    },
+    {
+      "id": "G06",
+      "label": "G06 / W06",
+      "mode": "A+I",
+      "scenario": "module vendor auto/vendor/readonly/mod; add/new/rename/delete/restore, inconsistent metadata",
+      "expected": "actual Go selection, D01a, D05, no fallback network or auto mutation, Ctrl+B to correct source",
+      "ideCases": [
+        "U08-populated-project"
+      ],
+      "otherChecks": [
+        "GoWorkspaceChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "CLI module vendor toggles and native vendor/local transition. Missing full native modes/rename/inconsistent metadata and correct source navigation."
+    },
+    {
+      "id": "G07",
+      "label": "G07 / W07",
+      "mode": "A+I",
+      "scenario": "workspace vendor creation/activation/deactivation, independent vendor still on disk",
+      "expected": "correct active source, no conflation, automatic VFS, one workspace list",
+      "ideCases": [
+        "U08-populated-project"
+      ],
+      "otherChecks": [
+        "GoWorkspaceChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual workspace vendor/local transition and independent CLI vendor lists. Missing native independently retained module vendor in same fixture and full auto VFS transitions."
+    },
+    {
+      "id": "G08",
+      "label": "G08 / W08",
+      "mode": "A+I",
+      "scenario": "local replace outside root, different aliases to same dir, change/remove/recover",
+      "expected": "source identity, editable as allowed by platform; no new module cache scan",
+      "ideCases": [
+        "U10-workspace-replace-undo"
+      ],
+      "otherChecks": [
+        "GoWorkspaceChecks",
+        "GoVisualChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Local replace outside root plus Undo/Redo and actual resolver target, pure physical dedup. Missing alias matrix and native editability/cache scan negative controls."
+    },
+    {
+      "id": "G09",
+      "label": "G09 / W09",
+      "mode": "A+I",
+      "scenario": "sync VFS/module/root/config changes, manual refresh, rapid edits/cancel/dispose/trust",
+      "expected": "bounded single-flight/latest, no stale publication, no leaked listeners, no polling",
+      "ideCases": [
+        "I08-tool",
+        "I21-unchanged-refresh",
+        "I23-empty-module-transition",
+        "U08-populated-project"
+      ],
+      "otherChecks": [
+        "GoLibrarySyncChecks",
+        "GoLifecycleChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Real auto-sync off/on, two unchanged refreshes, VFS structure transitions and conflict. Missing rapid edits/cancel/dispose/trust/listener lifecycle in IDE."
+    },
+    {
+      "id": "G10",
+      "label": "G10 / W10",
+      "mode": "A+I",
+      "scenario": "local configured SDK switch, native registry, invalid path",
+      "expected": "no stale SDK selection, correct GOROOT; W16 draft semantics",
+      "ideCases": [
+        "I02-import-sdk",
+        "U15-sdk-registry-switch"
+      ],
+      "otherChecks": [
+        "GoSdkHomeChecks",
+        "GoFoundationChecks",
+        "GoRunUiChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native two SDK switch and registry guards; pure invalid launcher. Missing invalid-path native selection and all candidate cases."
+    },
+    {
+      "id": "G11",
+      "label": "G11 / W11",
+      "mode": "A+I",
+      "scenario": "configured != effective cached toolchain, changed manifest",
+      "expected": "correct observed toolchain, no automatic registry pollution, navigation to effective stdlib",
+      "ideCases": [],
+      "otherChecks": [
+        "GoWorkspaceChecks",
+        "GoLifecycleChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure projected effective GOROOT rather than configured root. Missing actual cached toolchain mismatch and stdlib navigation/registration test."
+    },
+    {
+      "id": "G12",
+      "label": "G12 / W12",
+      "mode": "A+I",
+      "scenario": "inherit/local/auto/path + explicit versions/suffix where Go supports, incompatible manifest",
+      "expected": "actual Go precedence, no hidden downloads; cached local fixtures, report unavailable cases",
+      "ideCases": [
+        "I24-incompatible-manifest-recovery",
+        "U15-sdk-registry-switch"
+      ],
+      "otherChecks": [
+        "GoFoundationChecks",
+        "GoWorkspaceChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Policy grammar and actual local incompatible manifest diagnostic/recovery. Missing effective cached auto/path and suffix combinations."
+    },
+    {
+      "id": "G13",
+      "label": "G13 / W13",
+      "mode": "A+I",
+      "scenario": "local file proxy, off/empty cache vs vendor, proxy/auth/TLS/DNS/checksum/timeout fixtures",
+      "expected": "network neutrality, per-context failure, safe concrete diagnosis, no TLS bypass or global config mutation",
+      "ideCases": [
+        "I24-incompatible-manifest-recovery"
+      ],
+      "otherChecks": [
+        "GoWorkspaceChecks",
+        "GoVisualChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Offline incompatible toolchain and CLI vendor cases; pure proxy/transport diagnostics. Missing local file proxy and native auth/TLS/DNS/checksum/timeouts and configuration mutation checks."
+    },
+    {
+      "id": "G14",
+      "label": "G14 / W14",
+      "mode": "A+I",
+      "scenario": "completion autoimport, unused import cleanup + accepted Undo, hover, declaration/usages/impl, Code Vision, inlays null/empty, formatting, native markers, build/run/test, reopen",
+      "expected": "accepted functionality intact, no duplicate markers/actions, no regression introduced by presentation/refactor",
+      "ideCases": [
+        "I05-build",
+        "I06-run",
+        "I07-test",
+        "I10-editor-navigation",
+        "I11-editor-completion",
+        "I12-editor-formatting",
+        "I13-editor-imports",
+        "I14-editor-auto-imports",
+        "I15-editor-relations",
+        "I16-editor-semantic-colors",
+        "I17-editor-hover",
+        "I18-editor-import-completion",
+        "I19-editor-inlay-lifecycle",
+        "I20-editor-relation-navigation"
+      ],
+      "otherChecks": [
+        "GoEditorParityChecks",
+        "GoInlayResponseChecks",
+        "GoHoverChecks",
+        "GoExecutionChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Core editor/execution actions and accepted Undo tested. Missing reopen/restored tabs, method variants, duplicate-action inventory and complete inlay representation matrix."
+    },
+    {
+      "id": "P15-01",
+      "label": "P15-01",
+      "mode": "I",
+      "scenario": "File New → Project, Go entry, name/location/git/local SDK; other languages",
+      "expected": "one Go entry, native controls, no unwanted Java SDK/module",
+      "ideCases": [
+        "U09-new-project-wizard",
+        "U12-wizard-create-module",
+        "U13-wizard-create-workspace",
+        "U14-wizard-create-empty"
+      ],
+      "otherChecks": [],
+      "coverage": "PARTIAL",
+      "assessment": "Native wizard and three actual projects, local SDK/module type. Missing Git and other-language entry comparison."
+    },
+    {
+      "id": "P15-02",
+      "label": "P15-02",
+      "mode": "A+I",
+      "scenario": "Module w/ and w/o sample/Git, explicit valid version/module path",
+      "expected": "correct manifest, selected intent persisted, no hidden bootstrap",
+      "ideCases": [
+        "U12-wizard-create-module"
+      ],
+      "otherChecks": [
+        "GoNewProjectChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Sample module with explicit valid path/directive, exact files. Missing native no-sample/Git variants."
+    },
+    {
+      "id": "P15-03",
+      "label": "P15-03",
+      "mode": "A+I",
+      "scenario": "Workspace empty and with explicit existing members",
+      "expected": "go.work only, no fictitious root module; empty is valid, correct use paths",
+      "ideCases": [
+        "U13-wizard-create-workspace"
+      ],
+      "otherChecks": [
+        "GoNewProjectChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native workspace with existing member and no root module, pure empty plan. Missing native empty workspace creation."
+    },
+    {
+      "id": "P15-04",
+      "label": "P15-04",
+      "mode": "A+I",
+      "scenario": "Empty Go Project",
+      "expected": "no manifests, functional Go project UI, no false failed dependencies",
+      "ideCases": [
+        "U14-wizard-create-empty"
+      ],
+      "otherChecks": [
+        "GoNewProjectChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual empty project with no manifests, native root/SDK. Missing IDE-level assertion on absence of false dependency failure after settled state."
+    },
+    {
+      "id": "P15-05",
+      "label": "P15-05",
+      "mode": "A+I",
+      "scenario": "wizard custom env/proxy/policy/dependency mode + SDK; open sample immediately",
+      "expected": "committed config visible in first resolver/LSP invocation, no interim default launch, no network readiness barrier",
+      "ideCases": [
+        "U09-new-project-wizard",
+        "U12-wizard-create-module"
+      ],
+      "otherChecks": [],
+      "coverage": "PARTIAL",
+      "assessment": "Advanced edit/cancel and ordinary creation separately. Missing custom committed config on first resolver/LSP invocation and actual start count."
+    },
+    {
+      "id": "P15-06",
+      "label": "P15-06",
+      "mode": "A+I",
+      "scenario": "invalid/relative/literal %PROBE% location, whitespace/Unicode paths, invalid version/path, existing manifests, Cancel",
+      "expected": "reject before mutation; no new SDK/path/files on cancel; preserve existing; partial failure accurately reported",
+      "ideCases": [
+        "U09-new-project-wizard",
+        "U11-wizard-invalid-plans"
+      ],
+      "otherChecks": [
+        "GoNewProjectChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Eight actual rejection plans, Cancel and file/project/SDK preservation. Missing native relative/literal location, whitespace/Unicode and partial failure variants."
+    },
+    {
+      "id": "P15-07",
+      "label": "P15-07",
+      "mode": "A+I",
+      "scenario": "New Go Module / Go Workspace File selected dir, explicit add use, conflict/cancel",
+      "expected": "no Java module/reinit/overwrite; only explicit membership, update native model",
+      "ideCases": [],
+      "otherChecks": [
+        "GoNewProjectChecks",
+        "GoTargetAndFileChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure manifest/file policy and staged workspace Go edit. Missing actual New Go Module/Workspace File actions with explicit use and conflict/cancel."
+    },
+    {
+      "id": "P15-08",
+      "label": "P15-08",
+      "mode": "I",
+      "scenario": "mixed/Java/dedicated and optional Java descriptor availability",
+      "expected": "no hijack native wizard, dependency constraints reported, correct entry",
+      "ideCases": [],
+      "otherChecks": [
+        "testMixedProjectGuardLeavesNativeModuleModel",
+        "GoNewProjectChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native mixed module guard leaves preexisting module type/SDK unchanged; optional Java wizard/guards descriptor verified. Missing full native Java-only/Go/mixed New Project entry inventory and no-Java SDK run."
+    },
+    {
+      "id": "P16-01",
+      "label": "P16-01",
+      "mode": "I",
+      "scenario": "File/context/shortcut, seven pages, Java/mixed/non-Go/native Project Structure",
+      "expected": "correct Go window, no double dispatch, standard Java remains",
+      "ideCases": [
+        "U02-project-structure",
+        "U07-settings-apply-cancel",
+        "U20-project-keyboard"
+      ],
+      "otherChecks": [],
+      "coverage": "PARTIAL",
+      "assessment": "Seven pages through registered and direct Settings, keyboard. Missing shortcut/context/mixed and other project types."
+    },
+    {
+      "id": "P16-02",
+      "label": "P16-02",
+      "mode": "A+I",
+      "scenario": "edit all pages, Apply, edit again then Cancel, OK/reopen, validation",
+      "expected": "one draft/baseline, only applied values retained, invalid rejected before writes, no leaked probes",
+      "ideCases": [
+        "U02-project-structure",
+        "U07-settings-apply-cancel",
+        "U20-project-keyboard"
+      ],
+      "otherChecks": [
+        "testGlobalSettingsDraftDoesNotPublish"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native checkbox Reset/Apply/Cancel and modal observations. Missing editing all pages, validation across cards and OK/reopen variants."
+    },
+    {
+      "id": "P16-03",
+      "label": "P16-03",
+      "mode": "A+I",
+      "scenario": "simultaneous observed snapshot, external settings change, disposed window",
+      "expected": "observation no dirty; no stale overwrite; subscriptions disposed; no separate resolver",
+      "ideCases": [
+        "U02-project-structure"
+      ],
+      "otherChecks": [
+        "GoSettingsUiChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Modal observations, selection after refresh, reopen. Missing concurrent settings change and disposed subscription assertions."
+    },
+    {
+      "id": "P16-04",
+      "label": "P16-04",
+      "mode": "A+I",
+      "scenario": "PATH/env autodetect, registered SDK, native + disk chooser for outside-PATH SDK, add/remove/edit draft, Cancel/Apply, existing Java SDK, referenced Go SDK",
+      "expected": "only allowed candidate sources; discovery does not register; registry unchanged on cancel, only intended Go entries mutate, no file deletion or effective auto-registration",
+      "ideCases": [
+        "U15-sdk-registry-switch"
+      ],
+      "otherChecks": [
+        "GoFoundationChecks",
+        "GoSdkHomeChecks",
+        "GoRunUiChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual two SDK registry switch/removal protection; candidate enumeration pure. Missing native disk chooser, aliases, Java SDK coexistence and candidate negative controls."
+    },
+    {
+      "id": "P16-05",
+      "label": "P16-05",
+      "mode": "A+I",
+      "scenario": "content/excluded roots apply/cancel, failure injection across native/config commit",
+      "expected": "native roots consistent, explicit scope semantics, restore where possible or truthful partial apply/reconcile",
+      "ideCases": [],
+      "otherChecks": [
+        "GoAuditRegressionChecks",
+        "GoFoundationChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure root/config rules. Missing actual root/exclusion edit and partial commit fault injection."
+    },
+    {
+      "id": "P16-06",
+      "label": "P16-06",
+      "mode": "A+I",
+      "scenario": "Modules failed/discovered/attached, workspace raw use (`..\\\\outside`), replacements add/drop, manifest changes",
+      "expected": "show original+resolved separately, explicit commands only, no duplicates in XML, correct drop spelling",
+      "ideCases": [
+        "U08-populated-project",
+        "U10-workspace-replace-undo"
+      ],
+      "otherChecks": [
+        "GoWorkspaceChecks",
+        "GoNewProjectChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native use/drop/replace and actual target, CLI raw use paths. Missing failed/discovered/attached module states and raw Windows spelling round trip."
+    },
+    {
+      "id": "P16-07",
+      "label": "P16-07",
+      "mode": "A+I",
+      "scenario": "Dependencies state empty/resolved/partial/stale/failure, mode and auto-sync, manual Refresh",
+      "expected": "truthful list/coverage and bindings, safe diagnostics, no hidden network, correct refresh scope",
+      "ideCases": [
+        "I08-tool",
+        "I23-empty-module-transition",
+        "I24-incompatible-manifest-recovery",
+        "U02-project-structure",
+        "U08-populated-project"
+      ],
+      "otherChecks": [
+        "GoWorkspaceChecks",
+        "GoVisualChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Current/stale/failed/recovery observations and explicit/automatic refresh. Missing complete native partial graph and mode/diagnostic matrix."
+    },
+    {
+      "id": "P16-08",
+      "label": "P16-08",
+      "mode": "A+I",
+      "scenario": "project/shared/local/default/per-run priority; inherit, unset, empty; GOENV/GOFLAGS, toolchain/path conflicts",
+      "expected": "consistent invocation, effective/provenance truthful, validation, no guessed Go defaults",
+      "ideCases": [
+        "I22-runtime-arguments-exit",
+        "U04-run-build",
+        "U05-run-test",
+        "U06-run-tool"
+      ],
+      "otherChecks": [
+        "GoFoundationChecks",
+        "GoAuditPureChecks",
+        "GoExecutionChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual runtime empty/unset/override and editor modes; pure layers/conflicts/origins. Missing actual full precedence including GOENV/GOFLAGS and per-run SDK/policy conflicts."
+    },
+    {
+      "id": "P16-09",
+      "label": "P16-09",
+      "mode": "A+I",
+      "scenario": "Build controls GOOS/GOARCH, target knobs, CGO tri-state, CC/CXX/tags/GOEXPERIMENT, flags",
+      "expected": "valid typed inputs, command-specific propagation; build-only not in list/env/manifest/gopls",
+      "ideCases": [
+        "U02-project-structure",
+        "U03-global-settings",
+        "U04-run-build",
+        "U05-run-test",
+        "U16-run-build-options",
+        "U17-run-test-options"
+      ],
+      "otherChecks": [
+        "GoFoundationChecks",
+        "GoExecutionChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native settings/fragments and pure flag intent separation. Missing actual all typed target controls and command-specific propagation."
+    },
+    {
+      "id": "P16-10",
+      "label": "P16-10",
+      "mode": "A+I",
+      "scenario": "env arbitrary keys, local paths and canary credentials, shared config/VCS/logs",
+      "expected": "no accidental share/leak; native key comparison, explicit portable sharing and warnings, masked display",
+      "ideCases": [
+        "I22-runtime-arguments-exit",
+        "U06-run-tool",
+        "U19-run-local-bindings"
+      ],
+      "otherChecks": [
+        "GoFoundationChecks",
+        "GoAuditPureChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Run local env and XML canaries, host key comparison. Missing project/shared/VCS/log masking and full arbitrary key matrix."
+    },
+    {
+      "id": "P16-11",
+      "label": "P16-11",
+      "mode": "A+I",
+      "scenario": "Settings logical sections, semantic JSON duplicate env/buildFlags/PATH/hints etc, Configure gopls action",
+      "expected": "single owner, conflict diagnostics/effective UI; no duplicate project core settings, no auto install",
+      "ideCases": [
+        "U03-global-settings",
+        "U09-new-project-wizard"
+      ],
+      "otherChecks": [
+        "testGlobalSettingsDraftDoesNotPublish",
+        "GoAuditRegressionChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Global search/advanced JSON/Cancel. Missing complete duplicate owned-key matrix and Configure gopls action."
+    },
+    {
+      "id": "P16-12",
+      "label": "P16-12",
+      "mode": "A+I",
+      "scenario": "single Apply multiple fields incl SDK and build-only/UI-only/auto",
+      "expected": "one classified change plan, no needless sync/restart (W19); no-op save no impact",
+      "ideCases": [
+        "I21-unchanged-refresh",
+        "I22-runtime-arguments-exit",
+        "U07-settings-apply-cancel",
+        "U15-sdk-registry-switch"
+      ],
+      "otherChecks": [
+        "GoFoundationChecks",
+        "GoLifecycleChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure classified changes and native no-op refresh, run-only preservation, SDK switch and Apply. Missing one multi-field native Apply, precise sync and process counts."
+    },
+    {
+      "id": "P16-13",
+      "label": "P16-13",
+      "mode": "A+I",
+      "scenario": "same project via equivalent native paths, distinct projects/providers, case/symlink identity, move/copy and explicit tool path",
+      "expected": "stable intended local identity, no duplicate keys or cross-project leakage; move/copy behavior documented; no mandatory old-key migration; actual tool validation",
+      "ideCases": [],
+      "otherChecks": [
+        "GoFoundationChecks",
+        "GoAuditRegressionChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure native spelling/identity and distinct paths. Missing actual projects/provider/case/symlink/move/copy and explicit path isolation."
+    },
+    {
+      "id": "P17-01",
+      "label": "P17-01",
+      "mode": "A+I+V",
+      "scenario": "approved 28 SVG, six file types, SDK/project/vendor/cache/local/workspace/build/test/tool",
+      "expected": "actual icon precedence, distinguishable 16px, correct resource/license; no unrelated association override",
+      "ideCases": [
+        "U24-native-icon-sheet"
+      ],
+      "otherChecks": [
+        "GoVisualChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "14 loaded active-theme resources painted, six actual file-icon provider associations plus unrelated file negative control, existing XML resources. Missing actual precedence/placement inventory and V approval."
+    },
+    {
+      "id": "P17-02",
+      "label": "P17-02",
+      "mode": "I+V",
+      "scenario": "Classic Light/Dark, New UI, 100/125/150/200% when available, selected rows, theme switch",
+      "expected": "native scale/no clipping, no theme enforcement; high contrast capability, user approval",
+      "ideCases": [
+        "U02-project-structure",
+        "U03-global-settings",
+        "U04-run-build",
+        "U05-run-test",
+        "U06-run-tool",
+        "U20-project-keyboard",
+        "U21-global-keyboard",
+        "U22-run-keyboard"
+      ],
+      "otherChecks": [
+        "testAdaptiveNativeFieldLayout",
+        "GoVisualChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Six profile geometry and selected focus/contrast gates. Missing 125%, live scheme/theme switch, all selected rows and approval."
+    },
+    {
+      "id": "P17-03",
+      "label": "P17-03",
+      "mode": "A+I+V",
+      "scenario": "constants and vars declaration/reference/imported readonly, numeric/predeclared, reopen/restored tabs/LSP restart, scheme switch",
+      "expected": "default plain constants/vars, no conflicting markup styles, existing editor follows scheme; explicit user italic works; no global side effects",
+      "ideCases": [
+        "I16-editor-semantic-colors"
+      ],
+      "otherChecks": [
+        "GoVisualChecks",
+        "testDocumentLexicalInvalidation"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual installed default constant/variable and literal attributes. Missing imported/read-only refs, reopen, restart, live scheme changes and explicit italic approval."
+    },
+    {
+      "id": "P17-04",
+      "label": "P17-04",
+      "mode": "I",
+      "scenario": "R27 inventory sweep: wizard/settings/templates/tree/tabs/SDK/library/Run/toolbars/gutter/Code Vision/inlay/color/help/widget/notifications",
+      "expected": "native controls, clear names, one hammer, no normal UX probe/legacy branding; accepted editor semantics",
+      "ideCases": [
+        "I15-editor-relations",
+        "I16-editor-semantic-colors",
+        "I19-editor-inlay-lifecycle",
+        "U02-project-structure",
+        "U03-global-settings",
+        "U04-run-build",
+        "U05-run-test",
+        "U06-run-tool",
+        "U09-new-project-wizard"
+      ],
+      "otherChecks": [
+        "GoVisualChecks",
+        "GoTemplateRegistrationChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Observed native editor/settings/wizard/Run elements. Missing full inventory, File templates/tree/help/widget/notifications and one-hammer assertion."
+    },
+    {
+      "id": "D25-01",
+      "label": "D25-01",
+      "mode": "A+I",
+      "scenario": "usages/implementations/interface gutter same basename and same line/col",
+      "expected": "distinct relative labels, correct selection/filter/target, no new semantic requests",
+      "ideCases": [
+        "I20-editor-relation-navigation"
+      ],
+      "otherChecks": [
+        "GoVisualChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Real chooser cardinality/target and pure same-name collisions. Missing actual same basename/same coordinates fixture and request-count/filter test."
+    },
+    {
+      "id": "D25-02",
+      "label": "D25-02",
+      "mode": "A+I",
+      "scenario": "same file multiple locations, stale session/stamp while popup open",
+      "expected": "distinct positions; reject stale, direct jump unchanged",
+      "ideCases": [
+        "I20-editor-relation-navigation"
+      ],
+      "otherChecks": [
+        "GoVisualChecks",
+        "GoTargetAndFileChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual two usage locations, pure path/range logic. Missing stale session/stamp during popup and same-file exact distinct selection matrix."
+    },
+    {
+      "id": "D25-03",
+      "label": "D25-03",
+      "mode": "A+I",
+      "scenario": "native path collisions, Unicode, spaces, POSIX literal backslash, Windows drives/UNC, case, controls/bidi/provider",
+      "expected": "deterministic safe unique labels and preserved native identities",
+      "ideCases": [],
+      "otherChecks": [
+        "GoVisualChecks",
+        "GoFoundationChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure unique labels, escaped control/bidi/backslash, native path parsing. Missing actual chooser collisions on each native OS/provider."
+    },
+    {
+      "id": "D25-04",
+      "label": "D25-04",
+      "mode": "A+I",
+      "scenario": "outside, local replace, cache, GOROOT",
+      "expected": "proper source anchor/full details, no false owner",
+      "ideCases": [
+        "U08-populated-project",
+        "U10-workspace-replace-undo"
+      ],
+      "otherChecks": [
+        "GoVisualChecks",
+        "GoWorkspaceChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual outside/local dependency observations and pure external labels/effective SDK. Missing actual cache/GOROOT chooser anchor/full detail cases."
+    },
+    {
+      "id": "D25-05",
+      "label": "D25-05",
+      "mode": "A+I",
+      "scenario": "independent vendor duplicate labels vs workspace vendor",
+      "expected": "separate physical copies, compact qualifiers, correct Ctrl+B/Reader Mode",
+      "ideCases": [
+        "U08-populated-project"
+      ],
+      "otherChecks": [
+        "GoVisualChecks",
+        "GoWorkspaceChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure separate vendor copies/labels and native vendor transition. Missing actual duplicate labels and Ctrl+B/Reader Mode."
+    },
+    {
+      "id": "D25-06",
+      "label": "D25-06",
+      "mode": "A+I",
+      "scenario": "same physical cache/local replace through aliases or contexts",
+      "expected": "one eligible node, all bindings in details, no duplicate indexing",
+      "ideCases": [],
+      "otherChecks": [
+        "GoVisualChecks",
+        "GoFoundationChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure physical dedup with all logical bindings. Missing actual native library node/indexing aliases."
+    },
+    {
+      "id": "D25-07",
+      "label": "D25-07",
+      "mode": "A+I",
+      "scenario": "provisional/actual SDK, same version different roots, stale/partial",
+      "expected": "truthful status/source, no fake roots",
+      "ideCases": [
+        "U15-sdk-registry-switch",
+        "U02-project-structure"
+      ],
+      "otherChecks": [
+        "GoWorkspaceChecks",
+        "GoRunUiChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual SDK root/version and modal observation, pure effective root projection. Missing same-version different roots and provisional/stale/partial native display."
+    },
+    {
+      "id": "D25-08",
+      "label": "D25-08",
+      "mode": "A+I",
+      "scenario": "label/order/icon only, physical roots change, graph-only change, unchanged",
+      "expected": "UI-only refresh retains expansion when supported, no root event/index/restart; real diff correct",
+      "ideCases": [
+        "I21-unchanged-refresh"
+      ],
+      "otherChecks": [
+        "GoVisualChecks",
+        "GoLifecycleChecks",
+        "GoFoundationChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native unchanged refresh no root event, pure presentation/physical distinction. Missing native label-only refresh/expansion and graph-only event assertions."
+    },
+    {
+      "id": "D26-01",
+      "label": "D26-01",
+      "mode": "A+I",
+      "scenario": "mismatch Go versions, GOPROXY=off, TLS/HTTP/auth/checksum/vendor",
+      "expected": "safe concrete cause/action, D02 intact, actual failed commands",
+      "ideCases": [
+        "I24-incompatible-manifest-recovery"
+      ],
+      "otherChecks": [
+        "GoVisualChecks",
+        "GoWorkspaceChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual local Go version failure and recovery, pure redacted transport/vendor causes. Missing real proxy/TLS/auth/checksum/vendor failure UI."
+    },
+    {
+      "id": "D26-02",
+      "label": "D26-02",
+      "mode": "A+I",
+      "scenario": "same cause multiple ops vs independent contexts/members",
+      "expected": "group by cause+context, retain operations and exit codes",
+      "ideCases": [],
+      "otherChecks": [
+        "GoVisualChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure grouping by context, multiple ops/exit occurrences. Missing actual commands/multiple independent contexts report."
+    },
+    {
+      "id": "D26-03",
+      "label": "D26-03",
+      "mode": "A",
+      "scenario": "different versions/statuses/TLS subtypes, unknown ops",
+      "expected": "no false grouping, deterministic order",
+      "ideCases": [],
+      "otherChecks": [
+        "GoVisualChecks"
+      ],
+      "coverage": "COMPLETE_DESIGN",
+      "assessment": "Exact distinct version/status/TLS/unknown-operation keys, deterministic reverse order; A-only complete design; CI result still required."
+    },
+    {
+      "id": "D26-04",
+      "label": "D26-04",
+      "mode": "A+I",
+      "scenario": "userinfo/query/token/HTML/control/truncated/multi-cause/invalid subject",
+      "expected": "no raw secret, bounds and omission counts, safe fallback, no false complete diagnosis",
+      "ideCases": [],
+      "otherChecks": [
+        "GoVisualChecks",
+        "GoAuditPureChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure secret canaries, allowlisted diagnosis and bounded group/occurrence omission. Missing real UI/log capture and malformed/truncated/subject matrix."
+    },
+    {
+      "id": "D26-05",
+      "label": "D26-05",
+      "mode": "A+I",
+      "scenario": "repeated auto fail, changed cause, manual same refresh, auto/partial recovery",
+      "expected": "native notification dedup/replace/expire correctly, details remain current",
+      "ideCases": [
+        "U23-resolution-notifications"
+      ],
+      "otherChecks": [
+        "GoVisualChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure notice policy plus native dismissal/repeated explicit failure/recovery and no extra resolution on action routing. Missing repeated automatic failure, changed cause, partial recovery and native settings suppression."
+    },
+    {
+      "id": "D26-06",
+      "label": "D26-06",
+      "mode": "A+I",
+      "scenario": "stale/cancelled/untrusted/disposed generation, stale action click",
+      "expected": "no stale publication/mutation, current scope validated",
+      "ideCases": [],
+      "otherChecks": [
+        "GoLibrarySyncChecks",
+        "GoLifecycleChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure cancellation/stale generation guards. Missing actual stale notification action, untrusted/disposed project mutation refusal."
+    },
+    {
+      "id": "D26-07",
+      "label": "D26-07",
+      "mode": "A+I",
+      "scenario": "normal vendor fallback, empty workspace, explicit success, partial failure",
+      "expected": "no false error/success",
+      "ideCases": [
+        "I23-empty-module-transition",
+        "U08-populated-project"
+      ],
+      "otherChecks": [
+        "GoWorkspaceChecks",
+        "GoVisualChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native empty module and workspace vendor transition; pure partial/fallback. Missing actual empty workspace, partial failure and explicit success notification."
+    },
+    {
+      "id": "D26-08",
+      "label": "D26-08",
+      "mode": "I",
+      "scenario": "native notification settings/dismiss/Show details/open settings",
+      "expected": "respect native lifecycle; no extra Go invocation; correct page/scope",
+      "ideCases": [
+        "U23-resolution-notifications"
+      ],
+      "otherChecks": [],
+      "coverage": "PARTIAL",
+      "assessment": "Real incompatible-resolution notification actions open Dependencies and SDKs without resolver transition; native expire, explicit repeated failure and recovery. Missing notification settings dialog/disabled group and physical dismissal/balloon hit test."
+    },
+    {
+      "id": "C18-01",
+      "label": "C18-01",
+      "mode": "A+I",
+      "scenario": "3 types, templates, typed Package/Directory/Files/patterns, invalid target",
+      "expected": "local validation, native form, correct target semantics, no new Go Run type",
+      "ideCases": [
+        "I05-build",
+        "I06-run",
+        "I07-test",
+        "I08-tool",
+        "U04-run-build",
+        "U05-run-test",
+        "U06-run-tool",
+        "U16-run-build-options",
+        "U17-run-test-options",
+        "U18-run-tool-options"
+      ],
+      "otherChecks": [
+        "GoExecutionChecks",
+        "GoRunUiChecks",
+        "testLiveDefaultRunTemplateApplyAndDetachedRoundTrip"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native three run types/fragments and template check. Missing actual all target/test modes and invalid target matrix."
+    },
+    {
+      "id": "C18-02",
+      "label": "C18-02",
+      "mode": "A+I",
+      "scenario": "independent, workspace, outside, ambiguous context",
+      "expected": "correct context/cwd, no arbitrary first or synthetic workspace",
+      "ideCases": [
+        "U04-run-build"
+      ],
+      "otherChecks": [
+        "GoExecutionChecks",
+        "GoRunUiChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native package picker and cwd preview, pure resolution. Missing independent/workspace/outside/ambiguous native execution."
+    },
+    {
+      "id": "C18-03",
+      "label": "C18-03",
+      "mode": "A+I",
+      "scenario": "library/non-main and multiple-package build-only, cross-build",
+      "expected": "native compilation, no attempt to run non-executable, no architecture whitelist",
+      "ideCases": [
+        "I05-build"
+      ],
+      "otherChecks": [
+        "GoExecutionChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual main build-only and CLI library/multi-output checks. Missing native cross-build and library/multi-package build-only."
+    },
+    {
+      "id": "C18-04",
+      "label": "C18-04",
+      "mode": "A+I",
+      "scenario": "main exits 7, compile vs runtime cwd, args/env",
+      "expected": "exact child exit 7 and expected stdout/cwd, actual build then execute",
+      "ideCases": [
+        "I22-runtime-arguments-exit"
+      ],
+      "otherChecks": [
+        "GoExecutionChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native child exit 7, actual runtime cwd, stdout, arguments/env, compilation target. Missing distinct complete product/CI evidence for candidate."
+    },
+    {
+      "id": "C18-05",
+      "label": "C18-05",
+      "mode": "A+I",
+      "scenario": "failure with existing old binary, cancel during compile, stop between phases, during run",
+      "expected": "no stale launch, one native lifecycle, termination and no leaked child",
+      "ideCases": [
+        "I26-failed-build-old-artifact"
+      ],
+      "otherChecks": [
+        "GoExecutionChecks",
+        "GoSdkHomeChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Real native compiler failure with approved replacement of a real old executable, identical SHA-256 and no runtime marker; pure staged output and bounded cancellation. Missing native cancel/stop in each phase, child leak and concurrent failure matrix."
+    },
+    {
+      "id": "C18-06",
+      "label": "C18-06",
+      "mode": "A+I",
+      "scenario": "explicit output, -o conflict, parallel same/different outputs, rerun/temp cleanup",
+      "expected": "unique safe temp, persistent output preserved, collision policy, no deleting user files",
+      "ideCases": [
+        "I05-build"
+      ],
+      "otherChecks": [
+        "GoExecutionChecks",
+        "GoAuditPureChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native persistent file output and pure staging/ownership/consent. Missing native collision/parallel/rerun/temp cleanup matrix."
+    },
+    {
+      "id": "C18-07",
+      "label": "C18-07",
+      "mode": "A+I",
+      "scenario": "paths/quotes/backslashes/empty argument/Unicode/semicolon, native macros and parent-env references where supported",
+      "expected": "exact argv, no shell injection, correct macro expansion or explicit validation",
+      "ideCases": [
+        "I22-runtime-arguments-exit"
+      ],
+      "otherChecks": [
+        "GoExecutionChecks",
+        "GoFoundationChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native quoted spaces, empty, Unicode, semicolon argv; pure command argv. Missing actual backslash/quote/macro/parent-env variants."
+    },
+    {
+      "id": "C18-08",
+      "label": "C18-08",
+      "mode": "A+I",
+      "scenario": "env inherit/unset/empty, SDK/policy/flags per-run overrides, conflict",
+      "expected": "invocation correct, no mutation/restart of editor project",
+      "ideCases": [
+        "I22-runtime-arguments-exit",
+        "U15-sdk-registry-switch",
+        "U16-run-build-options",
+        "U17-run-test-options",
+        "U18-run-tool-options"
+      ],
+      "otherChecks": [
+        "GoFoundationChecks",
+        "GoExecutionChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native env override/empty/unset with parent controls and same editor session; optional settings and SDK switch. Missing actual SDK/policy/flags per-run invocation/conflict matrix."
+    },
+    {
+      "id": "C18-09",
+      "label": "C18-09",
+      "mode": "A+I",
+      "scenario": "package + recursive directory test, test file uses adjacent source, pattern/subtest, bench/fuzz",
+      "expected": "native JSON/SM, real whole-package semantics, no false automatic file filtering, explicit fallback if unavailable",
+      "ideCases": [
+        "I07-test"
+      ],
+      "otherChecks": [
+        "GoExecutionChecks",
+        "GoProductChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native directory test and nested marker; pure SM event handling, CLI tests. Missing native package/file/pattern/bench/fuzz matrix and SM tree inspection."
+    },
+    {
+      "id": "C18-10a",
+      "label": "C18-10a",
+      "mode": "A+I",
+      "scenario": "retained single-package test artifact",
+      "expected": "Go-supported output with actual tests, no lost JSON",
+      "ideCases": [],
+      "otherChecks": [
+        "GoExecutionChecks",
+        "GoProductChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure/CLI test binary and JSON stream checks. Missing actual retained test artifact plus native SM output."
+    },
+    {
+      "id": "C18-10b",
+      "label": "C18-10b",
+      "mode": "A+I conditional",
+      "scenario": "custom test cwd / gocheck / stdin / PTY / additional capability options",
+      "expected": "real semantics incl effective toolchain, cancellation/JSON/exit; unsupported combos not offered as functional",
+      "ideCases": [
+        "U25-run-capability-boundary"
+      ],
+      "otherChecks": [],
+      "coverage": "PARTIAL",
+      "assessment": "Actual native Test form verifies only supported target/mode choices, no selected unsupported controls, Delve local-tool presence and no Debug runner. Conditional unsupported combinations still require scope approval and exhaustive runtime semantics/negative controls."
+    },
+    {
+      "id": "C18-11",
+      "label": "C18-11",
+      "mode": "A+I",
+      "scenario": "Go Tool explicit mutating & nonmutating command, task add/persist/execute/success/fail/cancel",
+      "expected": "native Before launch task visible/works, failure/cancel gates run, no hidden command on edit; sync on actual changes",
+      "ideCases": [
+        "I08-tool",
+        "I09-before-launch"
+      ],
+      "otherChecks": [
+        "GoAuditPureChecks",
+        "testBeforeLaunchStateRoundTrip"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual Go Tool env mutation/nonmutation and successful Before Launch. Missing native add/reorder/failure/cancel and parent gating matrix."
+    },
+    {
+      "id": "C18-12",
+      "label": "C18-12",
+      "mode": "A+I",
+      "scenario": "clone vs editor snapshot, duplicate/delete/template/Cancel, share/import and canary env",
+      "expected": "pure serialize, correct logical local IDs, no leak/cross-edit/delete of original, native storage lifecycle",
+      "ideCases": [
+        "U19-run-local-bindings"
+      ],
+      "otherChecks": [
+        "GoAuditPureChecks",
+        "GoFoundationChecks",
+        "testLiveDefaultRunTemplateApplyAndDetachedRoundTrip"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native copy/detached XML/local storage isolation and model deletion. Missing actual full restart/template reload/rename/import across projects."
+    },
+    {
+      "id": "C18-13",
+      "label": "C18-13",
+      "mode": "I",
+      "scenario": "one hammer, selected Build forced transient compile, single context fallback and ambiguous project",
+      "expected": "no mutation/duplicate, clear selection or error, no implicit aggregate",
+      "ideCases": [
+        "I25-toolbar-build"
+      ],
+      "otherChecks": [
+        "GoNewProjectChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual visible hammer count and selected Build transient execution: one process, build-only, unchanged saved profile, output, no runtime. Missing single-context fallback and ambiguous project/module selection."
+    },
+    {
+      "id": "C18-14",
+      "label": "C18-14",
+      "mode": "I",
+      "scenario": "mixed/Java/native tasks, unsupported capability",
+      "expected": "native other types unchanged, no inert controls; no Debug/Delve claims",
+      "ideCases": [
+        "U25-run-capability-boundary"
+      ],
+      "otherChecks": [
+        "testMixedProjectGuardLeavesNativeModuleModel"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native mixed module model guard and selected unsupported Test/Debug capabilities checked; missing native Java/other task round trips and complete mixed/Java behavior."
+    },
+    {
+      "id": "L19-01",
+      "label": "L19-01",
+      "mode": "A+I",
+      "scenario": "cold single-module restored editor vs no tabs; stable local model",
+      "expected": "actual start once where no real context change, no provisional_sdk restart solely for metadata; trace reasons if genuine correction",
+      "ideCases": [],
+      "otherChecks": [
+        "GoLifecycleChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure seed/initial routing and state machine. Missing actual cold restored/no-tab starts and reason count."
+    },
+    {
+      "id": "L19-02",
+      "label": "L19-02",
+      "mode": "A+I",
+      "scenario": "cold multi-module restored editors/no tabs",
+      "expected": "correct independent contexts, no duplicate process/avoidable starts, count requests separately",
+      "ideCases": [],
+      "otherChecks": [
+        "GoLifecycleChecks",
+        "GoWorkspaceChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure independent folders/contexts. Missing cold multi-module IDE starts and counts."
+    },
+    {
+      "id": "L19-03",
+      "label": "L19-03",
+      "mode": "A+I",
+      "scenario": "slow/failing local proxy, empty/failed resolver, auto-sync off, open editor immediately",
+      "expected": "early useful LSP demand not blocked on network, bounded cancellation, reconcile only actual changed context",
+      "ideCases": [
+        "I08-tool"
+      ],
+      "otherChecks": [
+        "GoLibrarySyncChecks",
+        "GoLifecycleChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual auto-sync off invalidation and pure defer/cancel. Missing slow proxy, initial demand versus resolution timing and reconciliation in target IDE."
+    },
+    {
+      "id": "L19-04",
+      "label": "L19-04",
+      "mode": "A+I",
+      "scenario": "two unchanged Refresh",
+      "expected": "zero restart, no root/index event, same client, snapshot generation irrelevant",
+      "ideCases": [
+        "I21-unchanged-refresh"
+      ],
+      "otherChecks": [
+        "GoLifecycleChecks",
+        "GoVisualChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Two completed actual resolver cycles with same reconciled client and zero root events. Missing direct process-start and index event evidence separate from client/root identity."
+    },
+    {
+      "id": "L19-05",
+      "label": "L19-05",
+      "mode": "A+I",
+      "scenario": "vendor off/on airgap independent A/B",
+      "expected": "actual transitions auto detected; A failure then recovery, B stays usable, required reconciliation per actual state; no manual restart",
+      "ideCases": [
+        "U08-populated-project"
+      ],
+      "otherChecks": [
+        "GoWorkspaceChecks",
+        "GoLifecycleChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual workspace vendor/local; CLI independent A/B vendor state. Missing native A fails/recovery and B editor usability, no manual restart."
+    },
+    {
+      "id": "L19-06",
+      "label": "L19-06",
+      "mode": "A+I",
+      "scenario": "configured SDK 1.27.5→1.26.12→1.27.5, compatible graph; incompatible manifest then recover",
+      "expected": "one coordinated SDK transition when semantic state equivalent; necessary real graph change may restart with evidence; diagnostics/recovery",
+      "ideCases": [
+        "U15-sdk-registry-switch",
+        "I24-incompatible-manifest-recovery"
+      ],
+      "otherChecks": [
+        "GoLifecycleChecks",
+        "GoWorkspaceChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual two SDK switch (1.26.0 instead of requested 1.26.12) and local mismatch/recovery. Missing exact requested 1.26.12 and process transition counts."
+    },
+    {
+      "id": "L19-07",
+      "label": "L19-07",
+      "mode": "A+I",
+      "scenario": "workspace incl outside, one folder for go.work, independent roots outside use, go.work above project/multiple active contexts",
+      "expected": "actual initialize folders absolute/no duplicate member views, no drive-relative C:. query for tested fixture, no global GOWORK",
+      "ideCases": [
+        "I04-gopls",
+        "U08-populated-project",
+        "U10-workspace-replace-undo"
+      ],
+      "otherChecks": [
+        "GoLifecycleChecks",
+        "GoWorkspaceChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native initialized client and workspace operations; pure folder dedup. Missing actual initialize folder payload matrix including above-root and independent contexts."
+    },
+    {
+      "id": "L19-08",
+      "label": "L19-08",
+      "mode": "I",
+      "scenario": "only external file open, manual restart and automatic SDK/workspace change",
+      "expected": "server demand restored via real native mechanism, hover/definition/completion/references/code vision as supported, no fake editor events",
+      "ideCases": [
+        "I27-external-editor-workspace-change"
+      ],
+      "otherChecks": [],
+      "coverage": "PARTIAL",
+      "assessment": "External workspace member is sole open editor; automatic workspace change replaces/reconciles session and native declaration navigation succeeds. Missing explicit native restart, automatic SDK change and hover/completion/usages/Code Vision matrix."
+    },
+    {
+      "id": "L19-09",
+      "label": "L19-09",
+      "mode": "A+I",
+      "scenario": "presentation-only/graph-only/physical roots/semantic settings/build-only differences",
+      "expected": "independent diff; actual index event only physical changes; graph-only reconciles if significant; UI/build-only zero LSP restart",
+      "ideCases": [
+        "I21-unchanged-refresh",
+        "I22-runtime-arguments-exit"
+      ],
+      "otherChecks": [
+        "GoFoundationChecks",
+        "GoVisualChecks",
+        "GoLifecycleChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Native no-op refresh zero root event/same client; run-local preservation; pure diff separation. Missing actual presentation/build-only Apply, graph-only and physical/index/process counters."
+    },
+    {
+      "id": "L19-10",
+      "label": "L19-10",
+      "mode": "A+I",
+      "scenario": "rapid requests, pending start, superseded generation, trust/close, explicit native restart",
+      "expected": "no stale callbacks or orphan client, no unconditional retries, cancellation/disposal correct",
+      "ideCases": [
+        "I27-external-editor-workspace-change"
+      ],
+      "otherChecks": [
+        "GoLifecycleChecks",
+        "GoLibrarySyncChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure pending/superseded/cancel state and actual external-only replacement after workspace change. Missing native rapid requests, trust/close, explicit restart/orphan checks."
+    },
+    {
+      "id": "CP01-T",
+      "label": "CP01-T",
+      "mode": "A+I",
+      "scenario": "native host-accessible UNC/mount, local path, unbound remote URI",
+      "expected": "accept supported host path, real capability failure explicit, no authority coercion/trust bypass; UNC actual runtime only if available",
+      "ideCases": [],
+      "otherChecks": [
+        "GoFoundationChecks",
+        "GoVisualChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure UNC/mount path parsing and rejection of remote authority. Missing actual host-accessible UNC/mount and native trust checks."
+    },
+    {
+      "id": "CP02-T",
+      "label": "CP02-T",
+      "mode": "A+I",
+      "scenario": "native URI roundtrip incl Windows drive case, UNC authority, POSIX backslash, symlink/identity, spaces/Unicode",
+      "expected": "correct provider/FS identity, no global case fold or stripping paths",
+      "ideCases": [],
+      "otherChecks": [
+        "GoFoundationChecks",
+        "GoVisualChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure native path/URI round trip, POSIX literal backslash, symlink identity and UNC lexical. Missing target IDE/provider/Windows drive case and actual UNC."
+    },
+    {
+      "id": "CP03-T",
+      "label": "CP03-T",
+      "mode": "A",
+      "scenario": "host GOENV explicit/off/default, macOS config root and Windows/Linux variants",
+      "expected": "correct bounded pre-discovery, authoritative Go env after launcher, no custom precedence",
+      "ideCases": [],
+      "otherChecks": [
+        "GoFoundationChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Host-specific GOENV defaults, explicit/off and SDK candidate exclusion; missing authoritative real Go GOENV lookup for each variant."
+    },
+    {
+      "id": "CP04-T",
+      "label": "CP04-T",
+      "mode": "A+I",
+      "scenario": "actual native launcher/SDK validation, PATH and SDK-identifying Go env, empty PATH, unrelated install/cache directories, explicit + disk selection, suffix/permission/architecture/GUI parent env",
+      "expected": "only PATH/env candidates detected; no broad/default-location scans, no GOENV/cache discovery, no auto-download; manually added SDK works; invalid explicit selection diagnosed, no assumed install location/CPU",
+      "ideCases": [
+        "I02-import-sdk",
+        "U15-sdk-registry-switch"
+      ],
+      "otherChecks": [
+        "GoFoundationChecks",
+        "GoSdkHomeChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Real host launcher validation and native configured SDK switch; pure bounded discovery. Missing native file chooser, GUI parent env variants and architecture/permissions matrix."
+    },
+    {
+      "id": "CP05-T",
+      "label": "CP05-T",
+      "mode": "A+I",
+      "scenario": "host vs cross-target build, actual runnable/native incompatible binary",
+      "expected": "no arbitrary build restriction, run eligibility based on actual capability/clear failure",
+      "ideCases": [
+        "I05-build",
+        "I06-run"
+      ],
+      "otherChecks": [
+        "GoExecutionChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual native host build/run, pure capability checks. Missing actual cross-target build/non-native execution rejection."
+    },
+    {
+      "id": "CP06-T",
+      "label": "CP06-T",
+      "mode": "A+I",
+      "scenario": "Windows case-insensitive env keys vs POSIX, empty/unset/invalid, GOFLAGS/GOENV/proxy",
+      "expected": "consistent consumer env, no silent network changes or shell dependency",
+      "ideCases": [
+        "I22-runtime-arguments-exit"
+      ],
+      "otherChecks": [
+        "GoFoundationChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Pure Windows case/POSIX distinction and invalid/empty/unset/GOFLAGS/env origins; actual runtime env canary. Missing native Windows and all proxy/env command variants."
+    },
+    {
+      "id": "CP07-T",
+      "label": "CP07-T",
+      "mode": "C",
+      "scenario": "available Windows/Linux/macOS runners; available ARM/other architecture runners",
+      "expected": "record actual platform, compile/pure/CLI/runtime evidence separately; no false all-host PASS",
+      "ideCases": [],
+      "otherChecks": [
+        "build.yml",
+        "native-desktop-acceptance.yml"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Host matrix Linux/Windows/macOS and optional desktop workflow. Missing current same-SHA results and ARM availability/runtime evidence."
+    },
+    {
+      "id": "I21-01",
+      "label": "I21-01",
+      "mode": "A+C",
+      "scenario": "existing goProductChecks + added checks, build exact SDK/Java, XML/resources, package artifact",
+      "expected": "clean actual CI and regression suite; skipped tests named/reason",
+      "ideCases": [],
+      "otherChecks": [
+        "build.yml",
+        "GoProductChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Existing product checks and target compile/package CI gates. Candidate exact build, XML/resources and skip evidence not yet run."
+    },
+    {
+      "id": "I21-02",
+      "label": "I21-02",
+      "mode": "C",
+      "scenario": "patch replay from exact base, git diff --check, tree match, ZIP integrity/version",
+      "expected": "clean independent replay; no research branch merge or probe instrumentation shipped",
+      "ideCases": [],
+      "otherChecks": [
+        "patch replay"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Independent patch/tree/diff checks available; final same-revision ZIP/version/probe exclusion evidence not yet established."
+    },
+    {
+      "id": "I21-03",
+      "label": "I21-03",
+      "mode": "I",
+      "scenario": "integrated target OpenIDE runtime on Windows, complete mandatory UI/core cases",
+      "expected": "actual user acceptance evidence; failures fixed then retest",
+      "ideCases": [],
+      "otherChecks": [
+        "native-desktop-acceptance.yml"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Windows desktop lane prepared only. Full required runtime on Windows not executed; exact SDK and desktop prerequisite open."
+    },
+    {
+      "id": "I21-04",
+      "label": "I21-04",
+      "mode": "V",
+      "scenario": "approved icon sheet actual render and Classic default styles",
+      "expected": "user confirms real appearance, explicit historical palette approximation if any",
+      "ideCases": [
+        "U24-native-icon-sheet",
+        "I16-editor-semantic-colors"
+      ],
+      "otherChecks": [
+        "GoVisualChecks"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Actual 14 themed IconLoader resources painted and six native file associations checked; default lexical/semantic attributes and icon screenshot evidence. Explicit V user approval, historical palette comparison and complete placement inventory remain required."
+    },
+    {
+      "id": "I21-05",
+      "label": "I21-05",
+      "mode": "A+C+I",
+      "scenario": "leak/resource/network/remote boundaries, docs and scope review",
+      "expected": "no hidden download, no secret logs, no new debugger/remote/contextual/runner scope, all limitations recorded",
+      "ideCases": [
+        "I08-tool",
+        "I22-runtime-arguments-exit",
+        "U19-run-local-bindings"
+      ],
+      "otherChecks": [
+        "GoSdkHomeChecks",
+        "GoVisualChecks",
+        "GoFoundationChecks",
+        "build.yml"
+      ],
+      "coverage": "PARTIAL",
+      "assessment": "Bounded process checks, canary redaction/local binding and offline operations. Missing full native resource/network audit and same-revision scope/release package review."
+    }
+  ]
+}

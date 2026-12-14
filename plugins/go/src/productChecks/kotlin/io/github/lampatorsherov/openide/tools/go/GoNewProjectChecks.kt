@@ -143,6 +143,14 @@ object GoNewProjectChecks {
                 setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
             }.newDocumentBuilder().parse(it)
         }
+        val dependencies = pluginXml.getElementsByTagName("depends")
+        val java = (0 until dependencies.length).map { dependencies.item(it) as org.w3c.dom.Element }
+            .single { it.textContent.trim() == "com.intellij.java" }
+        check(java.getAttribute("optional") == "true" && java.getAttribute("config-file") == "go-java-actions.xml")
+        check(pluginXml.getElementsByTagName("newProjectWizard.languageGenerator").length == 0)
+        check((0 until dependencies.length).map { dependencies.item(it) as org.w3c.dom.Element }.none {
+            it.textContent.trim() == "com.intellij.modules.java" && it.getAttribute("optional") != "true"
+        })
         check(pluginXml.getElementsByTagName("id").item(0).textContent == "io.github.lampatorsherov.go.tools")
         check(pluginXml.getElementsByTagName("name").item(0).textContent == "Go Tools")
         val notifications = pluginXml.getElementsByTagName("notificationGroup")

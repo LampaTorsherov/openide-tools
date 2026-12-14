@@ -70,9 +70,37 @@ object GoAcceptanceGeometryChecks {
                 check(GoAcceptanceGeometry.inspect(empty).violations.any { "Empty" in it && "no usable area" in it })
             } finally { window.dispose() }
         }
+        checkVisualQuality()
         checkViewportWidthBinding()
         checkModalRecovery()
         println("Go acceptance geometry self-check PASS")
+    }
+
+    /** Positive and independent negative controls for contrast, alignment and row density. */
+    private fun checkVisualQuality() {
+        SwingUtilities.invokeAndWait {
+            val window = JFrame("Visual quality assertion fixture")
+            class GoForm : JPanel(null)
+            try {
+                val form = GoForm().apply { background = java.awt.Color.WHITE; isOpaque = true }
+                val labels = listOf("First", "Second").map { title -> JLabel(title).apply {
+                    foreground = java.awt.Color.BLACK; setBounds(5, 5, 75, 24)
+                } }
+                for ((i, label) in labels.withIndex()) {
+                    val field = JTextField().apply { setBounds(90, 5, 100, 24) }
+                    label.labelFor = field
+                    form.add(JPanel(null).apply { isOpaque = false; setBounds(0, i * 36, 220, 30); add(label); add(field) })
+                }
+                window.contentPane = form; window.setSize(300, 240); window.isVisible = true; window.validate()
+                val initial = GoAcceptanceVisualQuality.inspect(window, 1.0)
+                check(initial.violations.isEmpty() && initial.contrast.size == 2 && initial.alignment.size == 1 && initial.density.size == 1)
+                labels[1].foreground = java.awt.Color(240, 240, 240)
+                labels[1].setLocation(10, 5) // still side-by-side, not stacked
+                form.components[1].setLocation(0, 58)
+                val failed = GoAcceptanceVisualQuality.inspect(window, 1.0).violations
+                check(failed.any { "contrast" in it } && failed.any { "misalignment" in it } && failed.any { "spacing" in it }) { failed.toString() }
+            } finally { window.dispose() }
+        }
     }
 
     /** Reproduce the actual U06 stack: a stuck armed press fires on focus loss.

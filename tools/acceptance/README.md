@@ -1,3 +1,55 @@
+## R28-F2 — targeted missing requirements (CI_PENDING)
+
+Current registry: 52 IDE scenarios (27 Integration, 25 UI), seven Native methods, 312 outcomes for the Linux six-profile matrix. Fixture identity `single-module-editor-project-sdk-run-focus-v8`. I25–I27 check the actual toolbar Build, old executable preservation after a real compiler failure, and external-only workspace editor demand with changed membership. U23–U25 verify resolver notification handlers and recovery, actual icon gallery/file selection, and native Test/Debug capability boundaries. `f2_fixtures.py` validates concrete evidence and same-run screenshots. Mixed-project guard and optional Java descriptor assertions add native/product-check coverage. The exact two disposable external module directories are explicitly trusted in addition to the base fixture; GOWORK is overridden only for the external-demand scenario and restored.
+
+The original plan now has 91 PARTIAL and one COMPLETE_DESIGN, no NOT_COVERED rows. Direct links are not full coverage or release acceptance. Native notification actions are not physical balloon clicks, the icon gallery is not automatic visual approval, and the mixed-project and unsupported-capability assertions are not exhaustive. Run the default Linux Dark/1.0 lane first (G). Target compilation and all real IDE scenarios remain CI_PENDING.
+
+## R28-F — original plan vs implemented acceptance (CI_PENDING)
+
+Current registry: 46 IDE scenarios (24 Integration + 22 UI), six Native tests; six-profile Linux matrix = 276 outcomes. Original approved 92-case plan is in `docs/R28_ACCEPTANCE_PLAN.md`, with exact row mapping in `r28_plan.json`. `r28_coverage.py` verifies its canonical-LF source hash, IDs, modes and mapping references. 84 PARTIAL, seven NOT_COVERED, one COMPLETE_DESIGN. Individual summary `r28` includes links and original acceptance states separately; matrix validates this field against raw evidence and never claims original release acceptance. A green lane/matrix is not the complete R28 plan. I21–I24 require operation-specific JSON and screenshots, with negative contracts in `test_acceptance.py`. Residual gaps remain explicit. Do not use prior baseline results for this revision.
+
+## R28 keyboard, visual and native desktop expansion E (CI_PENDING)
+
+Current registry: 42 IDE cases (20 Integration + 22 UI), six Native tests. Linux six-profile matrix = 252 results. U20–U22 test real Home/End and Tab/Shift+Tab cycles on the selected Project, global and RunManager forms at 900x640. Record nonfocusable controls separately; do not infer exhaustive accessibility. Require actual focus owner, complete target coverage, visible hit targets, reversed order, preserved settings, screenshots, solid text contrast ≥ 4.5, side-by-side label alignment and six-scaled-pixel form row spacing. Existing geometry gates retained; no pixel goldens. Stage F must still map the full 92-case plan.
+
+### Experimental native desktop lane (Windows/macOS)
+
+The ordinary `integration-tests.yml` push lane remains Ubuntu/Xvfb. `native-desktop-acceptance.yml` is manual only, runs the same companion on `windows-2025` or `macos-15`, and requires the **official archive URL and SHA-256 for the exact build and runner architecture** (Windows x64 ZIP, macOS arm64 DMG). No guessed vendor file names, unpinned fallback, system-wide installation, WSL or headless substitutes. The packaging job builds portable product/companion ZIPs using the pinned Linux SDK. The native job verifies the downloaded archive, actual product-info build/OS/arch, distinct Go SDKs, and real mouse, Tab, reverse Tab and screenshot permissions before running the same suite. Exact native SDK availability and hosted interactive desktop permissions remain unverified; failure to acquire or operate the native desktop is an infrastructure failure, not PASS or proof of a product defect. The Windows Job Object and macOS process-group launch also require real runner validation. Do not launch the native matrix until the Linux candidate is stabilized.
+
+Dispatch after the required archive details are available:
+
+```sh
+gh workflow run native-desktop-acceptance.yml --ref dev \
+  -f target=windows -f sdk_url="$OFFICIAL_SDK_URL" -f sdk_sha256="$OFFICIAL_SDK_SHA256" \
+  -f suite=all -f scale=1.0 -f theme=dark
+```
+
+Use `target=macos` with the corresponding arm64 DMG. Download `go-native-desktop-report-*`, not the short-lived internal package artifact. Native reports require actual OS/arch and desktop-prerequisite evidence. Aggregate separately, for example `python3 tools/acceptance/matrix.py --reports /path/to/acceptance --revision "$(git rev-parse HEAD)" --platform Windows` (`Darwin` for macOS, default `Linux`). Never combine different OSes or architectures into one six-profile PASS. All target runs are CI_PENDING/NOT_RUN.
+
+## R28 SDK and RunManager acceptance expansion D (CI_PENDING)
+
+Current registry: **39 IDE cases** (20 Integration, 19 UI), six Native tests; six-profile matrix = 234 outcomes. Fixture `single-module-editor-project-sdk-run-v5`. CI provisions both Go 1.27.5 and 1.26.0; the launcher passes the secondary absolute home through its explicit allowlist. U15 exercises native SDK switching and guarded removal with current native and resolver/LSP state, U16–U18 exercise 12 Go-specific Modify options instances through the native menu, U19 checks native copy/sharing and local XML/binding isolation. `run_fixtures.py` validates synthetic evidence independently, including local canary privacy, and report gates require screenshots. 38 local Python contract tests pass. No target execution locally. SDK registration is fixture setup, deletion is native model API, detached XML round trip is not a full restart. Remaining scenarios are listed in the coverage registry; earlier checkpoints below retain historical counts.
+
+## R28 project-model acceptance expansion C (CI_PENDING)
+
+Current registry: **34 IDE cases** (20 Integration, 14 UI), six Native tests; six-profile matrix = 204 outcomes. Fixture identity `single-module-editor-then-project-model-v4`. U10 adds real native workspace replacement Cancel/add, editor Undo/Redo and selected remove with exact manifest and resolver dependency-root assertions. U11 exercises eight real invalid wizard creation plans with exact rejection text and unchanged file tree / project and SDK registrations. U12–U14 exercise actual Module, Workspace and Empty creation, checking published files, dedicated native Go module, root, inherited SDK and closed-project isolation. Only the test companion is changed; no direct builder call, no simulated Undo, no injected resolution. The `project_fixtures.py` validator independently checks the exact evidence and required screenshots. 34 local Python contract tests and independent offline Go CLI fixture checks pass; all actual IDE cases are CI_PENDING.
+
+Use the same `matrix.py` command below after CI stabilizes. Earlier A+B entries are historical checkpoints. Versioned replace, use Undo, explicit SDK/advanced creation and reopen, native root attachment/exclusion and trust transitions remain open, as do the other R28 variants.
+
+## R28 editor acceptance expansions A+B (CI_PENDING)
+
+The preceding FA baseline `55b3784708170838fdc50158bf30f06e3768fe64` passed all six 19-case lanes. The new registry contains **29 IDE cases** (20 Integration, 9 UI), plus the existing six Native tests. I11–I20 use actual registered editor actions/lookup/installed decorations after the original execution tests. Exact source transformations, first Undo, Redo for formatting, visible lookup contents, actual markup attributes, visible hover signature and dismissal, native inlay positions and installed relation handler/chooser navigation are required. The fixture ID is `single-module-editor-then-populated-v3`; earlier fixture reports cannot establish PASS. On failure original source, user opt-in setting and editor-owned popups are restored before continuing; a failed isolation barrier aborts remaining cases. No product test hooks or extra LSP process.
+
+After a successful Dark/1.0 run, dispatch the other five profiles on the same revision. To validate a downloaded, extracted six-lane directory against the current source registry (including raw evidence, not just the prior summary):
+
+```sh
+python3 tools/acceptance/matrix.py --reports /path/to/acceptance --revision "$(git rev-parse HEAD)"
+```
+
+This produces `matrix-summary.json` and a nonzero exit on missing, invalid, mixed-revision or duplicate reports, or failing lanes. Expected full matrix: 174 scenario outcomes. Single-lane reports cannot themselves certify a complete matrix. The existing per-case and geometry gates remain in force. The runner/report tests use synthetic contract fixtures only (30 local PASS); actual IDE cases are CI_PENDING.
+
+B covers default semantic/lexical styles, modifier-hover display and release, one stdlib auto-import completion, native parameter hint offsets/removal/restoration and installed relation handler navigation through the actual chooser. It does not cover custom schemes or all hover/completion/inlay variants, physical Code Vision/gutter hit testing, method relations and toggles, range/save/project formatting, or automatic import negative controls. The wider R28 plan (workspace Undo/replace, successful/invalid-plan wizard, distinct SDKs, optional fragments, Windows/macOS graphics and other uncovered cases) is not accepted by these additions. Historical notes below describe their original checkpoints.
+
 ## FA checkpoint 5 — stage V and FA-0 evidence (target NOT_RUN)
 
 Registry: six Native methods and 19 IDE cases (10 Integration + 9 UI). New required cases I10 (real editor declaration navigation), U08 (offline populated multimodule/workspace/vendor, actual registered SDK and draft, workspace add/remove + diff Cancel/conflict), U09 (native New Project wizard modes, advanced validation and Cancel). Original single-module tests run before the populated fixture. No observation rows are injected in U08. U02 adds a delayed-source negative control to the independent table fixture. Expanded RunManager shell tests perform real Apply and Cancel; captured form controls must have an actual reachable Swing hit point. Negative geometry tests detect known regressions; no blanket pixel matching or automatic visual PASS.

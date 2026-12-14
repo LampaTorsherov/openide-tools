@@ -13,6 +13,15 @@ import xml.etree.ElementTree as ET
 
 import report
 import run_ide
+import matrix
+import editor_fixtures as ef
+import project_fixtures as pf
+import run_fixtures as rf
+import focus_fixtures as ff
+import native_sdk
+import r28_coverage as rc
+import r28_fixtures as rff
+import f2_fixtures as f2
 
 
 class ReportTests(unittest.TestCase):
@@ -30,11 +39,11 @@ class ReportTests(unittest.TestCase):
     def fill_ide(self, suite='integration'):
         for id in report.expected_cases(suite):
             self.write(f'cases/{id}.json', {'runId': 'fixture-run', 'id': id, 'status': 'PASS', 'seconds': 1})
-        self.write('runner.json', {'runId': 'fixture-run', 'suite': suite, 'startupSeen': True, 'error': None, 'theme': 'dark', 'scale': '1.0'})
+        self.write('runner.json', {'runId': 'fixture-run', 'suite': suite, 'startupSeen': True, 'error': None, 'theme': 'dark', 'scale': '1.0', 'platform': 'Linux', 'arch': 'x86_64'})
         self.write('started.json', {'runId': 'fixture-run', 'suite': suite, 'phase': 'project-activity'})
         self.write('finished.json', {'runId': 'fixture-run', 'suite': suite, 'failed': []})
         self.write('ide-environment.json', {'runId': 'fixture-run', 'build': run_ide.BUILD, 'themeId': 'fixture-dark',
-            'themeRequested': 'dark', 'themeDark': True, 'uiScaleRequested': '1.0', 'actualUiScale': 1.0, 'fixture': 'single-module-then-populated-v1'})
+            'themeRequested': 'dark', 'themeDark': True, 'uiScaleRequested': '1.0', 'actualUiScale': 1.0, 'fixture': ef.FIXTURE_ID, 'os': 'Linux', 'arch': 'amd64'})
         if suite in ('ui', 'all'):
             (self.root / 'geometry').mkdir(exist_ok=True)
             (self.root / 'screenshots').mkdir(exist_ok=True)
@@ -49,6 +58,75 @@ class ReportTests(unittest.TestCase):
                 for path in paths:
                     if path.endswith('navigation.json'):
                         self.write(path, {'runId': 'fixture-run', 'declarationOffset': 10, 'actualOffset': 12})
+                    elif path.endswith('-editor.json'):
+                        if id == 'I11-editor-completion':
+                            proof = dict(action='CodeCompletion', items=['R28Alpha', 'R28Alpine'], before=ef.COMPLETION_BEFORE, after=ef.COMPLETION_AFTER)
+                        elif id == 'I12-editor-formatting':
+                            proof = dict(action='ReformatCode', before=ef.FORMAT_BEFORE, after=ef.FORMAT_AFTER, undo=ef.FORMAT_BEFORE, redo=ef.FORMAT_AFTER)
+                        elif id in ('I13-editor-imports', 'I14-editor-auto-imports'):
+                            automatic = id == 'I14-editor-auto-imports'
+                            before, after = ef.import_expected(automatic)
+                            proof = dict(action='automatic-unused-imports' if automatic else 'OptimizeImports', before=before, after=after[0], undo=before)
+                        elif id == 'I15-editor-relations':
+                            proof = dict(observations=ef.relation_expected())
+                        elif id == 'I16-editor-semantic-colors':
+                            proof = dict(scheme='test-scheme', observations=[dict(row, fontType=0, foreground=-12345, schemeForeground=-12345) for row in ef.color_expected()])
+                        elif id == 'I17-editor-hover':
+                            start = ef.EDITOR_FIXTURES['r28_hover.go'].rindex('r28HoverTarget')
+                            proof = dict(start=start, end=start + len('r28HoverTarget'), keys=[17],
+                                         signature='func r28HoverTarget() int', remainingHyperlinks=0, remainingDefinitions=0)
+                        elif id == 'I18-editor-import-completion':
+                            proof = dict(action='CodeCompletion', items=['StatusTeapot', 'StatusTemporaryRedirect'],
+                                         before=ef.IMPORT_COMPLETION_BEFORE, after=ef.IMPORT_COMPLETION_AFTER[0])
+                        elif id == 'I19-editor-inlay-lifecycle':
+                            proof = dict(phases=ef.hint_expected())
+                        elif id == 'I20-editor-relation-navigation':
+                            proof = dict(observations=[dict(kind=kind, sourceOffset=source, rows=len(starts),
+                                                             actualOffset=starts[0], file='r28_relations.go')
+                                                       for kind, source, starts, _ in ef.navigation_expected()])
+                        else:
+                            self.fail(f'Unknown editor evidence {id}')
+                        self.write(path, dict(proof, runId='fixture-run'))
+                    elif path.endswith('-project.json'):
+                        if id == pf.WORKSPACE:
+                            uses = ['.', '../r28-c-member', './member']
+                            proof = dict(uses=uses, phases=pf.workspace_phases(uses))
+                        elif id == pf.INVALID:
+                            tree = pf.expected_tree()
+                            proof = dict(baselineTree=tree, afterCancel=tree, baselineProjects=1, baselineSdks=0,
+                                         plans={name: dict(message=message, tree=tree, projects=1, sdks=0)
+                                                for name, message in pf.REJECTIONS.items()})
+                        else:
+                            kind = pf.CREATION_CASES[id]
+                            name = 'create-' + kind.lower()
+                            directory = '/tmp/acceptance/r28-wizard/' + name
+                            members = {'member': pf.PROTECTED_FILES['member/go.mod']} if kind == 'WORKSPACE' else {}
+                            proof = dict(kind=kind, projectName=name, directory=directory, files=pf.PROJECT_FILES[kind],
+                                         filesAfterClose=pf.PROJECT_FILES[kind], moduleType='OPENIDE_GO_MODULE', moduleCount=1,
+                                         contentRoots=[directory], sdkInherited=True, sdkType='OpenIDE Go SDK',
+                                         sdkHome='/usr/local/go', expectedSdkHome='/usr/local/go', sdkVersion='go1.27.5',
+                                         autoSync=True, selection='', membersBefore=members, membersAfter=members,
+                                         baselineOpenProjects=1, openProjectsAfterClose=1,
+                                         baselineRegisteredSdks=0, registeredSdksAfterClose=0)
+                        self.write(path, dict(proof, runId='fixture-run'))
+                    elif id in rf.SUFFIX and path.endswith('-' + rf.SUFFIX[id] + '.json'):
+                        self.write(path, dict(self.run_fixture_evidence(id), runId='fixture-run'))
+                    elif path.endswith('-keyboard.json'):
+                        self.write(path, dict(self.focus_fixture_evidence(id), runId='fixture-run'))
+                    elif path.endswith('-r28-f.json'):
+                        if id == 'I21-unchanged-refresh':
+                            proof = dict(phases=rff.refresh_fixture())
+                        elif id == 'I22-runtime-arguments-exit':
+                            proof = rff.runtime_fixture('/tmp/fixture/r28 runtime Ω')
+                        elif id == 'I23-empty-module-transition':
+                            proof = dict(phases=rff.module_fixture())
+                        elif id == 'I24-incompatible-manifest-recovery':
+                            proof = rff.incompatible_fixture()
+                        else:
+                            self.fail(f'Unknown F evidence {id}')
+                        self.write(path, dict(proof, runId='fixture-run'))
+                    elif path.endswith('-r28-f2.json'):
+                        self.write(path, dict(f2.fixture(id), runId='fixture-run'))
                     elif path.endswith('fixture.json'):
                         self.write(path, {'runId': 'fixture-run', 'modules': ['example.invalid/acceptance', 'example.invalid/member'], 'registeredSdk': 'fixture', 'vendorTransition': True, 'cancel': True, 'conflict': True, 'addAndRemoveUse': True})
                     else:
@@ -57,12 +135,228 @@ class ReportTests(unittest.TestCase):
             if id in report.expected_cases(suite):
                 self.write(f'execution-traces/{id}-fixture-reachability.json', {'runId': 'fixture-run', 'targets': 1, 'reached': 1})
 
+    @staticmethod
+    def focus_fixture_evidence(case):
+        groups = {name: dict(targets=['Field:A', 'Button:B', 'Combo:C'], nonFocusable=[], anchor=0,
+                             forward=[0, 1, 2], backward=[0, 2, 1], visual=dict(
+                                 contrast=[dict(type='GoComment', foreground=-16777216, background=-1, ratio=21.0)],
+                                 alignment=[dict(labels=2, spread=0, tolerance=2)], density=[dict(rows=3, gaps=[6, 6], expectedGap=6)], skippedContrast=0, violations=[]))
+                  for name in ff.GROUPS[case]}
+        if case == 'U20-project-keyboard':
+            groups['navigation'] = [0, 6, 0]
+        return dict(groups=groups)
+
+    def test_r28_e_focus_contract_rejects_skipped_target_reverse_and_missing_page(self):
+        case = 'U20-project-keyboard'
+        self.fill_ide('ui')
+        path = self.root / f'execution-traces/{case}-keyboard.json'
+        original = json.loads(path.read_text())
+        for mutate in (lambda d: d['groups']['Project'].update(forward=[0, 1]),
+                       lambda d: d['groups']['Project'].update(backward=[0, 1, 2]),
+                       lambda d: d['groups'].pop('Environment'),
+                       lambda d: d['groups'].update(navigation=[0, 0, 0])):
+            data = json.loads(json.dumps(original)); mutate(data); path.write_text(json.dumps(data))
+            self.assertFalse(self.evaluate('ui')['success'])
+        path.write_text(json.dumps(original)); self.assertTrue(self.evaluate('ui')['success'])
+
+    def test_r28_e_visual_contract_recalculates_contrast_and_alignment(self):
+        case = 'U21-global-keyboard'
+        self.fill_ide('ui')
+        path = self.root / f'execution-traces/{case}-keyboard.json'
+        original = json.loads(path.read_text())
+        for mutate in (lambda v: v['contrast'][0].update(foreground=-1),
+                       lambda v: v['contrast'][0].update(ratio=100),
+                       lambda v: v['alignment'][0].update(spread=10),
+                       lambda v: v['density'][0].update(gaps=[6, 30]),
+                       lambda v: v.update(contrast=[])):
+            data = json.loads(json.dumps(original)); mutate(data['groups']['Editor']['visual']); path.write_text(json.dumps(data))
+            self.assertFalse(self.evaluate('ui')['success'])
+        path.write_text(json.dumps(original)); self.assertTrue(self.evaluate('ui')['success'])
+
+    def test_r28_e_os_arch_and_native_prerequisite_gate(self):
+        self.fill_ide('ui')
+        runner = json.loads((self.root / 'runner.json').read_text())
+        env = json.loads((self.root / 'ide-environment.json').read_text())
+        self.write('runner.json', dict(runner, platform='Windows'))
+        self.assertFalse(self.evaluate('ui')['success'])
+        self.write('ide-environment.json', dict(env, os='Windows 11', arch='aarch64'))
+        self.assertFalse(self.evaluate('ui')['success'])
+        self.write('ide-environment.json', dict(env, os='Windows 11'))
+        self.assertFalse(self.evaluate('ui')['success'])
+        self.write('native-sdk.json', dict(platform='Windows', arch='AMD64', archiveSha256='a'*64))
+        (self.root / 'desktop-prerequisite.png').write_bytes(b'test-only')
+        (self.root / 'desktop-prerequisite.log').write_text('Native desktop prerequisite PASS')
+        self.assertTrue(self.evaluate('ui')['success'])
+
+    def test_r28_e_requires_keyboard_screenshots(self):
+        self.fill_ide('ui')
+        (self.root / 'screenshots/U22-run-keyboard-BUILD-backward.png').unlink()
+        self.assertFalse(self.evaluate('ui')['success'])
+
+    @staticmethod
+    def run_fixture_evidence(case):
+        import uuid
+        homes = ['/ci/go/1.27.5', '/ci/go/1.26.0']
+        launchers = [home + '/bin/go' for home in homes]
+        if case == rf.SDK:
+            return dict(homes=homes, launchers=launchers, versions=rf.VERSIONS,
+                        phases=[dict(phase=phase, selection=launchers[index], nativeHome=homes[index],
+                                     nativeVersion=rf.VERSIONS[index], effectiveHome=homes[index],
+                                     effectiveVersion=rf.VERSIONS[index], clients=1, modules=1)
+                                for phase, index in (('primary', 0), ('secondary', 1), ('restored-primary', 0))],
+                        guards=dict.fromkeys(rf.GUARDS, True), removedFilesPreserved=True, registryRestored=True)
+        sdk, delve = launchers[0], '/tmp/acceptance/r28-missing-dlv'
+        local_id, revision = str(uuid.uuid4()), str(uuid.uuid4())
+        if case in rf.KINDS:
+            kind = rf.KINDS[case]
+            before = rf.run_state(kind, sdk, delve, local_id, revision)
+            after = rf.run_state(kind, sdk, delve, local_id, str(uuid.uuid4()), cleared=True)
+            observations = {name: dict(before=value, restored=value, hidden=True, hiddenAgain=True)
+                            for name, value in rf.draft_values(kind, before).items()}
+            observations.update(reopenedHidden=dict.fromkeys(rf.options(kind), True),
+                                afterApplyShown=rf.draft_values(kind, after), requiredVisible=True)
+            return dict(kind=kind, options=rf.options(kind), observations=observations,
+                        before=before, after=after, afterCancel=after, fixtureRemoved=True)
+        if case == rf.BINDINGS:
+            original = rf.run_state('BUILD', sdk, delve, local_id, revision)
+            copied = rf.run_state('BUILD', sdk, delve, str(uuid.uuid4()), str(uuid.uuid4()), share=True)
+            def xml(state):
+                item = ET.Element('configuration', goLocalId=state['id'], goLocalRevision=state['revision'],
+                                  goLocalRequired='true', goShareIntent=str(state['share']).lower())
+                if state['share']:
+                    item.attrib.update(goTarget=state['target'], goDirectory='', goFlags=state['flags'], goArguments='',
+                                       goRuntimeDirectory=state['runtimeDirectory'], goOutput=state['output'], goPattern='', goFuzzTime='')
+                return ET.tostring(item, encoding='unicode')
+            return dict(original=original, copy=copied, restored=copied, stale=dict(bindingIssue=True, compile=[], runtime=[], sdk='', delve=''),
+                        privateXml=xml(original), sharedXml=xml(copied), copyDeleted=True, copyStorageRemoved=True,
+                        originalAfterDelete=original, managerRestored=True)
+        raise ValueError(f'Unknown D fixture {case}')
+
     def evaluate(self, suite):
         records, errors = report.read_native(self.root) if suite == 'native' else report.read_ide(self.root, suite)
         summary = report.write_report(self.root, suite, records, errors, 'fixture')
         self.assertTrue((self.root / 'junit.xml').exists())
         self.assertTrue((self.root / 'report.html').exists())
         return summary
+
+    def test_r28_original_plan_is_exact_and_partial_pass_never_upgrades_original(self):
+        self.fill_ide('all')
+        outcome = self.evaluate('all')
+        self.assertTrue(outcome['success'])
+        trace = outcome['r28']
+        self.assertEqual(92, trace['total'])
+        self.assertEqual(0, trace['originalPass'])
+        self.assertFalse(trace['releaseAccepted'])
+        self.assertEqual({'COMPLETE_DESIGN': 1, 'PARTIAL': 91, 'NOT_COVERED': 0}, trace['counts'])
+        rows = {r['id']: r for r in trace['cases']}
+        self.assertEqual('PASS', rows['L19-04']['linkedIDEResults']['I21-unchanged-refresh'])
+        self.assertEqual('NOT_RUN', rows['L19-04']['originalAcceptance'])
+        self.assertEqual('NOT_RUN', rows['D26-03']['linkedOtherResults']['GoVisualChecks'])
+        self.assertEqual('NOT_RUN', rows['C18-10b']['originalAcceptance'])
+        self.assertEqual('NOT_RUN', rows['I21-04']['originalAcceptance'])
+        self.assertEqual('NOT_RUN', rows['P15-08']['linkedOtherResults']['testMixedProjectGuardLeavesNativeModuleModel'])
+        self.assertEqual('V', rows['I21-04']['mode'])
+
+    def test_r28_plan_rejects_missing_changed_duplicate_and_unknown_cases(self):
+        original = json.loads(rc.PLAN.read_text(encoding='utf-8'))
+        for mutate in (lambda d: d['cases'].pop(),
+                       lambda d: d['cases'][0].update(id='G02'),
+                       lambda d: d['cases'][0].update(mode='I'),
+                       lambda d: d['cases'][0].update(expected='fake requirement'),
+                       lambda d: d['cases'][0].update(ideCases=['I99-fake'])):
+            data = json.loads(json.dumps(original)); mutate(data)
+            self.write('bad-plan.json', data)
+            with self.assertRaises(ValueError):
+                rc.load_plan(report.expected_cases('all'), plan=self.root / 'bad-plan.json')
+
+    def test_r28_f2_hammer_and_compiler_preservation_contract(self):
+        self.fill_ide('all')
+        for case, variants in (
+                ('I25-toolbar-build', [('toolbarActions', ['OpenIDETools.GoBuild', 'CompileDirty']), ('processes', True),
+                                       ('exitCodes', [False]), ('buildOnly', False), ('runMarkerPresent', True), ('originalUnchanged', False)]),
+                ('I26-failed-build-old-artifact', [('afterSha256', 'b'*64), ('beforeSha256', 'not-a-digest'),
+                                                  ('exit', 0), ('compilerError', 'preflight error'), ('runMarkerPresent', True)])):
+            path = f'execution-traces/{case}-r28-f2.json'
+            for key, wrong in variants:
+                proof = f2.fixture(case); proof[key] = wrong
+                self.write(path, dict(proof, runId='fixture-run'))
+                self.assertFalse(self.evaluate('all')['success'], (case, key))
+            self.write(path, dict(f2.fixture(case), runId='fixture-run'))
+        self.assertTrue(self.evaluate('all')['success'])
+
+    def test_r28_f2_external_editor_and_notifications_require_real_transition(self):
+        self.fill_ide('all')
+        for case, variants in (
+                ('I27-external-editor-workspace-change', [('newClient', False), ('outsideProject', False), ('openFiles', ['source.go', 'main.go']),
+                                                          ('membersAfter', 2), ('caret', 0)]),
+                ('U23-resolution-notifications', [('distinctManualWarning', False), ('recoveryExpired', False),
+                    ('actions', [dict(f2.NOTIFICATION_ACTIONS[0]), dict(f2.NOTIFICATION_ACTIONS[1], page='Environment')]),
+                    ('actions', [dict(f2.NOTIFICATION_ACTIONS[0], sameSnapshot=False), f2.NOTIFICATION_ACTIONS[1]])])):
+            path = f'execution-traces/{case}-r28-f2.json'
+            for key, wrong in variants:
+                proof = f2.fixture(case); proof[key] = wrong
+                self.write(path, dict(proof, runId='fixture-run'))
+                self.assertFalse(self.evaluate('all')['success'], (case, key))
+            self.write(path, dict(f2.fixture(case), runId='fixture-run'))
+        self.assertTrue(self.evaluate('all')['success'])
+
+    def test_r28_f2_icons_and_unsupported_capabilities(self):
+        self.fill_ide('ui')
+        case = 'U24-native-icon-sheet'; path = f'execution-traces/{case}-r28-f2.json'
+        for mutate in (lambda d: d['icons'].pop(), lambda d: d['icons'][0].update(ink=0),
+                       lambda d: d['icons'][0].update(ink=257), lambda d: d['fileIcons'].update({'go.work': 'goModule'}),
+                       lambda d: d.update(visualApproval=True)):
+            proof = f2.fixture(case); mutate(proof); self.write(path, dict(proof, runId='fixture-run'))
+            self.assertFalse(self.evaluate('ui')['success'])
+        self.write(path, dict(f2.fixture(case), runId='fixture-run'))
+        case = 'U25-run-capability-boundary'; path = f'execution-traces/{case}-r28-f2.json'
+        for key, wrong in [('targets', ['PACKAGE', 'DIRECTORY', 'FILES']), ('unsupportedControls', ['PTY']),
+                           ('delveVisible', False), ('debugRunner', True), ('originalUnchanged', False)]:
+            proof = f2.fixture(case); proof[key] = wrong; self.write(path, dict(proof, runId='fixture-run'))
+            self.assertFalse(self.evaluate('ui')['success'])
+        self.write(path, dict(f2.fixture(case), runId='fixture-run'))
+        self.assertTrue(self.evaluate('ui')['success'])
+
+    def test_r28_f2_missing_screenshot_and_wrong_run_identity(self):
+        self.fill_ide('all')
+        path = self.root / 'screenshots/U24-native-icon-sheet-icons.png'
+        path.unlink()
+        self.assertFalse(self.evaluate('all')['success'])
+        path.write_bytes(b'test-only')
+        case = 'U23-resolution-notifications'
+        self.write(f'execution-traces/{case}-r28-f2.json', dict(f2.fixture(case), runId='other-run'))
+        self.assertFalse(self.evaluate('all')['success'])
+
+    def test_r28_f_rejects_root_event_client_change_missing_transition(self):
+        self.fill_ide('all')
+        path = 'execution-traces/I21-unchanged-refresh-r28-f.json'
+        for key, wrong in [('rootEvents', 1), ('sameClient', False), ('transitions', ['RESOLVED'])]:
+            phases = rff.refresh_fixture(); phases[1][key] = wrong
+            self.write(path, dict(runId='fixture-run', phases=phases))
+            self.assertFalse(self.evaluate('all')['success'])
+
+    def test_r28_f_rejects_wrong_child_exit_args_environment(self):
+        self.fill_ide('all')
+        path = 'execution-traces/I22-runtime-arguments-exit-r28-f.json'
+        for key, wrong in [('exit', 0), ('args', ['two words', 'semi;colon', 'Ω']),
+                           ('dropPresent', True), ('parentDrop', ''), ('emptyPresent', False),
+                           ('cwd', '/tmp/other'), ('sameClient', False), ('stdout', False)]:
+            proof = rff.runtime_fixture('/tmp/fixture/r28 runtime Ω'); proof[key] = wrong
+            self.write(path, dict(runId='fixture-run', **proof))
+            self.assertFalse(self.evaluate('all')['success'])
+
+    def test_r28_f_rejects_stale_nested_module_and_unproven_recovery(self):
+        self.fill_ide('all')
+        path = 'execution-traces/I23-empty-module-transition-r28-f.json'
+        phases = rff.module_fixture(); phases[2]['packages'] = ['example.invalid/r28-empty']
+        self.write(path, dict(runId='fixture-run', phases=phases))
+        self.assertFalse(self.evaluate('all')['success'])
+        self.write(path, dict(runId='fixture-run', phases=rff.module_fixture()))
+        path = 'execution-traces/I24-incompatible-manifest-recovery-r28-f.json'
+        for key, wrong in [('required', '1.27.5'), ('exitCodes', [0]), ('local', False)]:
+            proof = rff.incompatible_fixture(); proof['failure'][key] = wrong
+            self.write(path, dict(runId='fixture-run', **proof))
+            self.assertFalse(self.evaluate('all')['success'])
 
     def test_complete_real_record_set_passes(self):
         self.fill_ide('all')
@@ -109,7 +403,7 @@ class ReportTests(unittest.TestCase):
         self.write(f'cases/{failed}.json', {'runId': 'fixture-run', 'id': failed, 'status': 'FAIL', 'seconds': 1, 'error': 'assertion'})
         self.write('finished.json', {'runId': 'fixture-run', 'suite': 'integration', 'failed': [failed]})
         runner = {'runId': 'fixture-run', 'suite': 'integration', 'startupSeen': True,
-                  'error': None, 'scenarioFailures': [failed], 'theme': 'dark', 'scale': '1.0'}
+                  'error': None, 'scenarioFailures': [failed], 'theme': 'dark', 'scale': '1.0', 'platform': 'Linux', 'arch': 'x86_64'}
         self.write('runner.json', runner)
         result = self.evaluate('integration')
         self.assertFalse(result['success'])
@@ -143,7 +437,8 @@ class ReportTests(unittest.TestCase):
         result = self.evaluate('all')
         self.assertTrue(result['success'])
         self.assertEqual('PASS', result['coverage']['editor-definition-navigation']['status'])
-        self.assertEqual('NOT_COVERED', result['coverage']['editor-completion']['status'])
+        self.assertEqual('PASS', result['coverage']['editor-completion-cross-file-members']['status'])
+        self.assertEqual('NOT_COVERED', result['coverage']['editor-completion-other-auto-import-variants']['status'])
         data = json.loads((self.root / 'ide-environment.json').read_text())
         self.write('ide-environment.json', dict(data, themeDark=False))
         result = self.evaluate('all')
@@ -169,6 +464,248 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(outcome['success'])
         self.assertTrue(any('invalid scenario evidence' in error for error in outcome['infrastructureErrors']))
         self.assertTrue(any('scale metadata' in error for error in outcome['infrastructureErrors']))
+
+    def test_editor_evidence_rejects_missing_stale_and_wrong_results(self):
+        self.fill_ide('all')
+        for case, key, wrong in (
+                ('I11-editor-completion', 'items', ['R28Alpha']),
+                ('I12-editor-formatting', 'after', ef.FORMAT_BEFORE),
+                ('I13-editor-imports', 'undo', 'wrong source'),
+                ('I14-editor-auto-imports', 'runId', 'stale'),
+                ('I15-editor-relations', 'observations', []),
+                ('I16-editor-semantic-colors', 'observations', []),
+                ('I17-editor-hover', 'remainingHyperlinks', 1),
+                ('I18-editor-import-completion', 'after', ef.IMPORT_COMPLETION_BEFORE),
+                ('I19-editor-inlay-lifecycle', 'phases', ef.hint_expected()[:-1]),
+                ('I20-editor-relation-navigation', 'observations', [])):
+            with self.subTest(case=case):
+                path = f'execution-traces/{case}-editor.json'
+                data = json.loads((self.root / path).read_text())
+                self.write(path, dict(data, **{key: wrong}))
+                result = self.evaluate('all')
+                self.assertFalse(result['success'])
+                self.assertTrue(any(f'{case}: invalid scenario evidence' in error for error in result['infrastructureErrors']))
+                self.write(path, data)
+        (self.root / 'screenshots/I11-editor-completion-lookup.png').unlink()
+        self.assertFalse(self.evaluate('all')['success'])
+
+    def test_r28_b_semantic_italic_and_wrong_color_rejected(self):
+        self.fill_ide('all')
+        path = 'execution-traces/I16-editor-semantic-colors-editor.json'
+        data = json.loads((self.root / path).read_text())
+        for field, wrong in [('fontType', 2), ('foreground', -1), ('start', 0), ('source', 'scheme-only')]:
+            with self.subTest(field=field):
+                damaged = dict(data, observations=[dict(data['observations'][0], **{field: wrong}), *data['observations'][1:]])
+                self.write(path, damaged)
+                self.assertFalse(self.evaluate('all')['success'])
+        self.write(path, data)
+        self.assertTrue(self.evaluate('all')['success'])
+
+    def test_r28_b_stale_inlay_and_wrong_jump_rejected(self):
+        self.fill_ide('all')
+        path = 'execution-traces/I19-editor-inlay-lifecycle-editor.json'
+        data = json.loads((self.root / path).read_text())
+        damaged = json.loads(json.dumps(data))
+        damaged['phases'][2]['offsets'] = [17]
+        self.write(path, damaged)
+        self.assertFalse(self.evaluate('all')['success'])
+        self.write(path, data)
+        path = 'execution-traces/I20-editor-relation-navigation-editor.json'
+        data = json.loads((self.root / path).read_text())
+        damaged = json.loads(json.dumps(data))
+        damaged['observations'][1]['actualOffset'] = damaged['observations'][1]['sourceOffset']
+        self.write(path, damaged)
+        self.assertFalse(self.evaluate('all')['success'])
+        self.write(path, data)
+        self.assertTrue(self.evaluate('all')['success'])
+
+    def test_r28_b_missing_dismissal_screenshot_rejected(self):
+        self.fill_ide('all')
+        (self.root / 'screenshots/I17-editor-hover-dismissed.png').unlink()
+        self.assertFalse(self.evaluate('all')['success'])
+
+    def test_r28_c_workspace_requires_native_undo_and_dependency_transition(self):
+        self.fill_ide('all')
+        path = f'execution-traces/{pf.WORKSPACE}-project.json'
+        data = json.loads((self.root / path).read_text())
+        data['phases']['undo'] = data['phases']['replace']
+        self.write(path, data)
+        self.assertFalse(self.evaluate('all')['success'])
+        data['phases'] = pf.workspace_phases(data['uses'])
+        data['phases']['redo']['dependencyRoot'] = 'r28-c-original'
+        self.write(path, data)
+        self.assertFalse(self.evaluate('all')['success'])
+        data['phases'] = pf.workspace_phases(data['uses'])
+        self.write(path, data)
+        self.assertTrue(self.evaluate('all')['success'])
+
+    def test_r28_c_rejected_wizard_must_preserve_files_projects_and_sdks(self):
+        self.fill_ide('all')
+        path = f'execution-traces/{pf.INVALID}-project.json'
+        original = json.loads((self.root / path).read_text())
+        for mutate in (
+            lambda data: data['plans'].pop('relative-member'),
+            lambda data: data['plans']['collision']['tree'].pop('collision/go.mod'),
+            lambda data: data['plans']['invalid-module'].update(projects=2),
+            lambda data: data['plans']['sample-collision'].update(sdks=1),
+            lambda data: data['plans']['duplicate-member'].update(message='unrelated validation'),
+        ):
+            data = json.loads(json.dumps(original))
+            mutate(data)
+            self.write(path, data)
+            self.assertFalse(self.evaluate('all')['success'])
+        self.write(path, original)
+        self.assertTrue(self.evaluate('all')['success'])
+
+    def test_r28_c_successful_wizard_requires_native_project_and_exact_files(self):
+        self.fill_ide('all')
+        case = 'U13-wizard-create-workspace'
+        path = f'execution-traces/{case}-project.json'
+        original = json.loads((self.root / path).read_text())
+        for change in (dict(contentRoots=['/wrong/root']), dict(sdkInherited=False),
+                       dict(sdkHome='/wrong/sdk'), dict(moduleType='JAVA_MODULE'),
+                       dict(filesAfterClose={}), dict(membersAfter={}), dict(openProjectsAfterClose=2),
+                       dict(registeredSdksAfterClose=1)):
+            self.write(path, dict(original, **change))
+            self.assertFalse(self.evaluate('all')['success'])
+        self.write(path, original)
+        self.assertTrue(self.evaluate('all')['success'])
+
+    def test_r28_c_requires_created_project_and_preview_screenshots(self):
+        self.fill_ide('all')
+        (self.root / f'screenshots/{pf.WORKSPACE}-redo.png').unlink()
+        (self.root / 'screenshots/U14-wizard-create-empty-created.png').unlink()
+        self.assertFalse(self.evaluate('all')['success'])
+
+    def test_r28_d_requires_distinct_real_sdk_projection_and_guards(self):
+        self.fill_ide('all')
+        path = f'execution-traces/{rf.SDK}-sdk.json'
+        original = json.loads((self.root / path).read_text())
+        for mutate in (
+                lambda d: d['homes'].__setitem__(1, d['homes'][0]),
+                lambda d: d['phases'][1].update(effectiveHome=d['homes'][0]),
+                lambda d: d['phases'][1].update(nativeVersion=rf.VERSIONS[0]),
+                lambda d: d['phases'][1].update(clients=0),
+                lambda d: d['guards'].update(stillReferencedPrimary=False),
+                lambda d: d.update(removedFilesPreserved=False),
+                lambda d: d.update(registryRestored=False)):
+            data = json.loads(json.dumps(original)); mutate(data)
+            self.write(path, data)
+            self.assertFalse(self.evaluate('all')['success'])
+        self.write(path, original)
+        self.assertTrue(self.evaluate('all')['success'])
+
+    def test_r28_d_all_kind_options_need_real_draft_reset_and_cancel(self):
+        self.fill_ide('all')
+        for case in rf.KINDS:
+            path = f'execution-traces/{case}-run.json'
+            original = json.loads((self.root / path).read_text())
+            for mutate in (
+                    lambda d: d['options'].pop(),
+                    lambda d: d['observations']['SDK and toolchain overrides'].update(hidden=False),
+                    lambda d: d['observations']['Environment variables'].update(restored=[]),
+                    lambda d: d['after'].update(compile=rf.COMPILE),
+                    lambda d: d['afterCancel'].update(policy='local'),
+                    lambda d: d['observations']['afterApplyShown'].update({'Debugger / Delve': d['before']['delve']}),
+                    lambda d: d['observations'].update(requiredVisible=False),
+                    lambda d: d.update(fixtureRemoved=False)):
+                with self.subTest(case=case):
+                    data = json.loads(json.dumps(original)); mutate(data)
+                    self.write(path, data)
+                    self.assertFalse(self.evaluate('all')['success'])
+            self.write(path, original)
+        self.assertTrue(self.evaluate('all')['success'])
+
+    def test_r28_d_copy_rejects_leaks_collisions_stale_revisions_and_bad_delete(self):
+        self.fill_ide('all')
+        path = f'execution-traces/{rf.BINDINGS}-binding.json'
+        original = json.loads((self.root / path).read_text())
+        for mutate in (
+                lambda d: d['copy'].update(id=d['original']['id']),
+                lambda d: d['restored'].update(compile=[]),
+                lambda d: d['stale'].update(bindingIssue=False),
+                lambda d: d.update(sharedXml=d['sharedXml'].replace(' />', ' leak="r28-compile-canary" />')),
+                lambda d: d.update(privateXml=d['privateXml'].replace(' />', ' goTarget="." />')),
+                lambda d: d.update(copyStorageRemoved=False),
+                lambda d: d['originalAfterDelete'].update(sdk=''),
+                lambda d: d.update(managerRestored=False)):
+            data = json.loads(json.dumps(original)); mutate(data)
+            self.write(path, data)
+            self.assertFalse(self.evaluate('all')['success'])
+        self.write(path, original)
+        self.assertTrue(self.evaluate('all')['success'])
+
+    def test_r28_d_missing_option_screenshot_and_sdk_reachability_fail(self):
+        self.fill_ide('all')
+        (self.root / 'screenshots/U16-run-build-options-modify-options.png').unlink()
+        (self.root / f'execution-traces/{rf.SDK}-fixture-reachability.json').unlink()
+        result = self.evaluate('all')
+        self.assertFalse(result['success'])
+        self.assertTrue(any('U16-run-build-options: missing required evidence' in error for error in result['infrastructureErrors']))
+        self.assertTrue(any(f'{rf.SDK}: missing reachability evidence' in error for error in result['infrastructureErrors']))
+
+    def fill_matrix(self):
+        root = self.root
+        revision = 'a' * 40
+        for theme, scale in matrix.PROFILES:
+            lane = root / f'{theme}-{scale}'
+            try:
+                self.root = lane
+                (lane / 'cases').mkdir(parents=True)
+                self.fill_ide('all')
+                for path in lane.rglob('*.json'):
+                    data = json.loads(path.read_text())
+                    if data.get('runId') == 'fixture-run':
+                        data['runId'] = f'fixture-{theme}-{scale}'
+                    if path.name == 'runner.json':
+                        data.update(theme=theme, scale=scale)
+                    elif path.name == 'ide-environment.json':
+                        data.update(themeRequested=theme, themeDark=theme == 'dark', themeId='fixture-' + theme,
+                                    uiScaleRequested=scale, actualUiScale=float(scale))
+                    path.write_text(json.dumps(data))
+                records, errors = report.read_ide(lane, 'all')
+                self.assertFalse(errors)
+                report.write_report(lane, 'all', records, errors, revision)
+            finally:
+                self.root = root
+        return revision
+
+    def test_complete_matrix_validates_raw_evidence(self):
+        revision = self.fill_matrix()
+        result = matrix.aggregate(self.root, revision)
+        self.assertTrue(result['success'])
+        self.assertEqual(6 * len(report.expected_cases('all')), result['pass'])
+        self.assertFalse(result['r28ReleaseAccepted'])
+        self.assertEqual(0, result['r28OriginalPass'])
+        self.assertEqual(92, sum(result['r28PlanCounts'].values()))
+        (self.root / 'dark-2.0' / 'screenshots/I11-editor-completion-lookup.png').unlink()
+        result = matrix.aggregate(self.root, revision)
+        self.assertFalse(result['success'])
+        self.assertTrue(result['infrastructureErrors'])
+
+    def test_matrix_rejects_mixed_native_os(self):
+        revision = self.fill_matrix()
+        result = matrix.aggregate(self.root, revision, 'Windows')
+        self.assertFalse(result['success'])
+        self.assertTrue(any('wrong native OS' in error for error in result['infrastructureErrors']))
+
+    def test_matrix_missing_duplicate_mixed_revision(self):
+        import shutil
+        revision = self.fill_matrix()
+        lane = self.root / 'light-2.0'
+        shutil.rmtree(lane)
+        result = matrix.aggregate(self.root, revision)
+        self.assertFalse(result['success'])
+        self.assertEqual('NOT_RUN', result['status'])
+        shutil.copytree(self.root / 'dark-2.0', lane)
+        result = matrix.aggregate(self.root, revision)
+        self.assertTrue(any('duplicate profile' in error for error in result['infrastructureErrors']))
+        path = lane / 'summary.json'
+        summary = json.loads(path.read_text())
+        path.write_text(json.dumps(dict(summary, revision='b' * 40)))
+        result = matrix.aggregate(self.root, revision)
+        self.assertFalse(result['success'])
+        self.assertTrue(any('wrong revision' in error for error in result['infrastructureErrors']))
 
     def test_native_complete_and_skipped(self):
         directory = self.root / 'native-xml'
@@ -243,6 +780,44 @@ class LauncherTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_ide.select_launcher(sdk)
 
+    def test_native_launcher_metadata_windows_and_mac(self):
+        for system, os_name, root_path, files in (
+                ('Windows', 'Windows', 'win', ('bin/idea64.exe', 'bin/idea64.exe.vmoptions', 'jbr/bin/java.exe')),
+                ('Darwin', 'mac', 'Mac.app/Contents/Resources', ('../MacOS/idea', '../bin/idea.vmoptions', '../jbr/Contents/Home/bin/java'))):
+            metadata = self.root / root_path
+            metadata.mkdir(parents=True)
+            for path in files:
+                file = (metadata / path).resolve(); file.parent.mkdir(parents=True, exist_ok=True); file.touch()
+            info = {'productCode': 'IC', 'buildNumber': run_ide.BUILD,
+                    'launch': [{'os': os_name, 'arch': 'aarch64' if system == 'Darwin' else 'amd64',
+                                'launcherPath': files[0], 'vmOptionsFilePath': files[1], 'javaExecutablePath': files[2]}]}
+            (metadata / 'product-info.json').write_text(json.dumps(info))
+            sdk = self.root / ('Mac.app' if system == 'Darwin' else 'win')
+            with patch.object(run_ide.platform, 'system', return_value=system), patch.object(run_ide.platform, 'machine', return_value='arm64' if system == 'Darwin' else 'AMD64'):
+                self.assertEqual((metadata / files[0]).resolve(), run_ide.select_launcher(sdk)[0])
+                info['launch'][0]['launcherPath'] = str(self.root / 'outside.exe')
+                (self.root / 'outside.exe').touch()
+                (metadata / 'product-info.json').write_text(json.dumps(info))
+                with self.assertRaises(ValueError):
+                    run_ide.select_launcher(sdk)
+
+    def test_native_windows_archive_path_traversal(self):
+        archive = self.root / 'sdk.zip'
+        dest = self.root / 'sdk'; dest.mkdir()
+        with zipfile.ZipFile(archive, 'w') as stream:
+            stream.writestr('../outside.exe', 'bad')
+        with self.assertRaises(ValueError):
+            native_sdk.extract_windows(archive, dest)
+        self.assertFalse((self.root / 'outside.exe').exists())
+        with zipfile.ZipFile(archive, 'w') as stream:
+            stream.writestr('sdk/product-info.json', '{}')
+        self.assertEqual(dest / 'sdk', native_sdk.extract_windows(archive, dest))
+
+    def test_native_sdk_requires_https_and_checksum(self):
+        for url, sha in (('http://example.invalid/sdk.zip', 'a'*64), ('https://example.invalid/sdk.zip', 'wrong')):
+            with self.assertRaises(ValueError):
+                native_sdk.download(url, sha, self.root / 'download.zip')
+
     def test_noninteractive_properties_are_isolated(self):
         sdk = self.root / 'sdk'
         sdk.mkdir()
@@ -255,7 +830,7 @@ class LauncherTests(unittest.TestCase):
         self.fake_plugin(run_ide.PLUGIN, product, folder='product')
         self.fake_plugin(run_ide.COMPANION, companion, folder='companion')
         with patch.object(run_ide, 'select_launcher', return_value=(sdk / 'launcher', vendor_vm, sdk / 'jbr/bin/java')), \
-                patch.dict(os.environ, {'DISPLAY': ':99', 'GITHUB_TOKEN': 'not-for-IDE'}):
+                patch.dict(os.environ, {'DISPLAY': ':99', 'GITHUB_TOKEN': 'not-for-IDE', 'GO_ACCEPTANCE_SECONDARY_HOME': '/ci/go/1.26.0'}):
             _, env, project = run_ide.prepare(profile, sdk, product, companion, 'all', '1.0')
         policy = 'jb.consents.confirmation.enabled=false'
         self.assertIn(policy, (profile / 'idea.properties').read_text())
@@ -269,8 +844,14 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(str(profile / 'go-env'), env['GOENV'])
         self.assertEqual(0o700, stat.S_IMODE((profile / 'xdg-runtime').stat().st_mode))
         self.assertNotIn('GITHUB_TOKEN', env)
+        self.assertEqual('/ci/go/1.26.0', env['GO_ACCEPTANCE_SECONDARY_HOME'])
         self.assertNotIn('idea.trust.all.projects', env['JAVA_TOOL_OPTIONS'])
         self.assertEqual(profile / 'project', project)
+        import xml.etree.ElementTree as ET
+        trust = ET.parse(profile / 'config/options/trusted-paths.xml')
+        expected = {str(project), str(profile / 'r28-external-demand'), str(profile / 'r28-external-extra')}
+        self.assertEqual(expected, {e.attrib['key'] for e in trust.findall('.//map/entry')})
+        self.assertEqual(expected, {e.attrib['value'] for e in trust.findall('.//list/option')})
 
     def test_agreement_agent_is_explicit_and_build_pinned(self):
         agent = self.root / 'agent with spaces.jar'

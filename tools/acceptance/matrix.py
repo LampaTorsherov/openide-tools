@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Aggregate six actual same-revision all-suite reports, without reusing old PASS.
+
+Input is the extracted directory of downloaded GitHub Actions artifacts. This
+validator does not run the IDE, and never modifies individual report files.
+"""
+import argparse
+import json
+from pathlib import Path
+import re
+
+import report
+import r28_coverage
+
+PROFILES = [(theme, scale) for scale in ('1.0', '1.5', '2.0') for theme in ('dark', 'light')]
+
+
+def aggregate(root, revision, system="Linux"):
+    if not re.fullmatch(r'[0-9a-f]{40}', revision):
+        raise ValueError('Expected full 40-character git revision')
+    if system not in ('Linux', 'Windows', 'Darwin'):
+        raise ValueError('Unknown native matrix platform')
+    errors = []
+    profiles = {}
+    seen_runs = set()
+    architecture = None
+    expected = report.expected_cases('all')
+    for path in sorted(root.rglob('summary.json')):
+        try:
+            summary = report.json_file(path)
+            if summary.get('revision') != revision or summary.get('suite') != 'all':
+                raise ValueError('wrong revision or suite')
+            env = report.json_file(path.parent / 'ide-environment.json')
+            runner = report.json_file(path.parent / 'runner.json')
+            if runner.get('platform') != system:
+                raise ValueError('wrong native OS for this matrix')
+            arch = {'amd64': 'amd64', 'x86_64': 'amd64', 'arm64': 'aarch64', 'aarch64': 'aarch64'}.get(str(env.get('arch')).lower())
+            if not arch or architecture is not None and arch != architecture:
+                raise ValueError('wrong or mixed native architecture')
+            profile = (env.get('themeRequested'), env.get('uiScaleRequested'))
+            if profile not in PROFILES:
+                raise ValueError('unexpected theme/scale')
+            if profile in profiles:
+                raise ValueError(f'duplicate profile {profile}')
+            run_id = env.get('runId')
+            if not isinstance(run_id, str) or not run_id or run_id in seen_runs:
+                raise ValueError('missing or duplicate run ID')
+            records, lane_errors = report.read_ide(path.parent, 'all')
+            counts = {key: sum(item['status'] == status for item in records)
+                      for key, status in (('pass', 'PASS'), ('fail', 'FAIL'), ('notRun', 'NOT_RUN'))}
+            success = not lane_errors and bool(records) and counts['pass'] == len(expected)
+            if (summary.get('environment') != env or summary.get('cases') != records
+                    or summary.get('infrastructureErrors') != lane_errors
+                    or summary.get('r28') != r28_coverage.coverage(records, expected, lane_errors)
+                    or summary.get('success') is not success
+                    or any(summary.get(key) != value for key, value in counts.items())):
+                raise ValueError('summary disagrees with raw report evidence')
+            profiles[profile] = dict(theme=profile[0], scale=profile[1], runId=run_id,
+                                     status='PASS' if success else 'FAIL', **counts,
+                                     infrastructureErrors=lane_errors,
+                                     report=str(path.relative_to(root)))
+            seen_runs.add(run_id)
+            architecture = arch
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            errors.append(f'{path.relative_to(root)}: {error}')
+    lanes = []
+    for theme, scale in PROFILES:
+        lanes.append(profiles.get((theme, scale), dict(theme=theme, scale=scale, status='NOT_RUN',
+                                                       **{'pass': 0, 'fail': 0, 'notRun': len(expected)},
+                                                       infrastructureErrors=[])))
+    success = not errors and all(lane['status'] == 'PASS' for lane in lanes)
+    totals = {key: sum(lane[key] for lane in lanes) for key in ('pass', 'fail', 'notRun')}
+    r28 = r28_coverage.coverage([], expected)
+    return dict(r28PlanCounts=r28['counts'], r28OriginalPass=0, r28ReleaseAccepted=False,
+                revision=revision, suite='all', platform=system, architecture=architecture, expectedProfiles=len(PROFILES), casesPerProfile=len(expected),
+                success=success, status='PASS' if success else 'FAIL' if errors or any(lane['status'] == 'FAIL' for lane in lanes) else 'NOT_RUN',
+                profiles=lanes, infrastructureErrors=errors, **totals)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--reports', required=True, type=Path, help='Extracted parent directory of six report artifacts')
+    parser.add_argument('--platform', choices=('Linux', 'Windows', 'Darwin'), default='Linux', help='Do not mix reports from different OSes')
+    parser.add_argument('--revision', required=True, help='Full git commit SHA shared by every run')
+    parser.add_argument('--output', type=Path, help='Matrix summary JSON (default: matrix-summary.json in reports)')
+    args = parser.parse_args()
+    if not args.reports.is_dir():
+        parser.error('Reports directory does not exist')
+    try:
+        result = aggregate(args.reports, args.revision, args.platform)
+    except ValueError as error:
+        parser.error(str(error))
+    output = args.output or args.reports / 'matrix-summary.json'
+    output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    for lane in result['profiles']:
+        print(f"{lane['theme']} {lane['scale']}: {lane['status']} ({lane['pass']}/{result['casesPerProfile']})")
+        for error in lane['infrastructureErrors']:
+            print(f'  {error}')
+    for error in result['infrastructureErrors']:
+        print(error)
+    print(f"Matrix: {result['status']} — {result['pass']} PASS, {result['fail']} FAIL, {result['notRun']} NOT_RUN")
+    return 0 if result['success'] else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

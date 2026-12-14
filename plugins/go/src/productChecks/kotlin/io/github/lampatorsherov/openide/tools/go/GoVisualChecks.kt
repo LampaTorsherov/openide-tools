@@ -94,6 +94,27 @@ object GoVisualChecks {
         check(report.groups.size == 7 && report.groups.sumOf { it.occurrences.size } == 10)
         check(report.summary.length <= 500 && "5 more cause groups" in report.summary)
         for (secret in listOf("secret-user", "secret-password", "secret-token", "proxy.invalid")) check(secret !in report.toString() && secret !in report.summary)
+        // R28 D26-03: versions, HTTP status, TLS subtype and unresolved
+        // operation are independent keys, not only broad cause labels.
+        val distinctDiagnostics = listOf(
+            "go: go.mod requires go >= 1.27.2 (running go 1.23.2; GOTOOLCHAIN=local)",
+            "go: go.mod requires go >= 1.28.0 (running go 1.23.2; GOTOOLCHAIN=local)",
+            "go: go.mod requires go >= 1.27.2 (running go 1.26.0; GOTOOLCHAIN=local)",
+            "401 Unauthorized", "403 Forbidden", "407 Proxy Authentication Required", "404 Not Found", "503 Service Unavailable",
+            "x509: certificate signed by unknown authority", "x509: certificate has expired", "x509: certificate is not valid for host"
+        ).map { goExtractQueryDiagnostics(root, GoQueryOperation.MODULE_LIST, it, 1).single() } +
+            listOf(GoQueryDiagnostic(root, GoQueryOperation.ENV, GoQueryCause.UNKNOWN, 1),
+                GoQueryDiagnostic(root, GoQueryOperation.PACKAGE_LIST, GoQueryCause.UNKNOWN, 1))
+        fun collectDistinct(items: List<GoQueryDiagnostic>): GoDiagnosticReport = GoDiagnosticCollector().apply {
+            items.forEach { record(work, it) }
+        }.report()
+        val distinctReport = collectDistinct(distinctDiagnostics)
+        check(distinctReport.groups.size == distinctDiagnostics.size)
+        check(distinctReport.groups.all { it.occurrences.size == 1 })
+        check(distinctReport == collectDistinct(distinctDiagnostics.reversed()))
+        check(distinctReport.groups.count { it.key.cause == GoQueryCause.TOOLCHAIN } == 3)
+        check(distinctReport.groups.count { it.key.cause == GoQueryCause.TLS } == 3)
+        println("R28 D26-03 diagnostic grouping and deterministic ordering PASS")
         val bounded = GoDiagnosticCollector()
         repeat(300) { i -> bounded.record(root, GoQueryDiagnostic(root.resolve("$i"), GoQueryOperation.OTHER, GoQueryCause.UNKNOWN)) }
         check(bounded.report().groups.size == 256 && bounded.report().omitted == 44)

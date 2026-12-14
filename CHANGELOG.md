@@ -1,3 +1,28 @@
+## Go Tools — R28 acceptance expansion F2 (CI_PENDING)
+
+- Add I25–I27 for actual native toolbar Build, failed compilation preserving the old executable, and external-editor-only workspace membership/session transition. Add U23–U25 for actual resolution notification actions/recovery, native icon evidence, and unsupported Test/Debug capability boundaries. Add a mixed-project native model guard and optional Java descriptor assertion. All 92 original requirements now have direct links, but 91 remain partial; visual approval and target acceptance remain open. No production changes.
+
+## Go Tools — R28 acceptance reconciliation F (CI_PENDING)
+
+- Preserve the original approved 92-case plan and map each original ID/mode to concrete check references, partial/uncovered/complete-design assessment and remaining obligations. Individual and matrix reports distinguish IDE lane success from original acceptance. Add I21–I24 for unchanged refresh, actual runtime argv/cwd/environment/exit, automatic empty module transitions and incompatible local toolchain recovery; add D26-03 deterministic diagnostic grouping negative controls. No production changes. F reconciliation complete, closure of residual coverage gaps remains open.
+
+## Go Tools — R28 acceptance expansion E (CI_PENDING)
+
+- Add U20–U22: physical keyboard navigation and bidirectional focus cycles for selected native Project Structure, global settings and Go RunManager forms; check actual visible controls, reverse order, unchanged drafts, solid text contrast, label alignment and scaled row spacing. Require independent evidence and screenshots. Add experimental manually dispatched Windows/macOS desktop lane with explicit verified native SDK, genuine Robot prerequisite, isolated process lifetime and OS/architecture report gates. No production changes.
+
+## Go Tools — R28 acceptance expansion D (CI_PENDING)
+
+- Provision distinct real Go 1.27.5 and 1.26.0 SDKs in the acceptance workflow; U15 switches through native Settings, verifies project/module SDK, current resolver and reconciled gopls, exercises reference-protected removal, Cancel and unused SDK removal without deleting installation files. U16–U18 toggle all twelve Go-owned optional fragment instances through native Modify options, verify uncommitted draft preservation, Apply clears fields and local binding values, and reopen/Cancel behavior. U19 uses native Copy and Apply, checks distinct local identities, portable XML/privacy, detached round trip and stale-revision refusal, and native model removal. Add operation-specific evidence validators and negative contracts. No product code or dependencies changed.
+
+## Go Tools — R28 acceptance expansion C (CI_PENDING)
+
+- Add native workspace local replacement Cancel, publish, editor Undo/Redo, selected removal and actual resolver dependency-root transitions (U10). Add eight native wizard validation/overwrite guards (U11) and actual Module, Workspace and Empty project creation (U12–U14), with dedicated native module, root and SDK assertions and isolated close. Require exact project evidence and screenshots; retain earlier cases. No product, dependency, timeout or Remote Tools changes.
+
+## Go Tools — R28 acceptance expansions A+B (CI_PENDING)
+
+- Extend the companion with actual editor scenarios I11–I20: completion and native insertion, formatting and Undo/Redo, explicit and automatic unused imports with exact first Undo, installed Code Vision/gutter relations, default semantic/lexical colors, modifier hover/dismissal, standard-library auto-import completion, native parameter hint removal/restoration, and installed relation handlers with chooser navigation.
+- Require operation-specific evidence and add same-revision six-profile report aggregation with negative contracts for incomplete, stale, duplicate and corrupt evidence. Restore the original document, local setting and editor-owned popups after each case. No product, dependency, timeout or Remote Tools changes.
+
 ## Go Tools — FA checkpoint 5 CI correction 11 (unaccepted)
 
 - Reflow the existing Project Structure navigation list into a scrollable top row when the sidebar would leave insufficient page width; restore the sidebar on expansion. Preserve the selection, draft, cards and listeners without changing dialog minima. Fix the remaining 2.0-scale Workspace overflow and address related narrow-page width advisories. Use the enabled label foreground for inherited environment values.

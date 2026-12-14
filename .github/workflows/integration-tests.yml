@@ -40,10 +40,29 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '9.7.0'
+      # The secondary SDK is a CI fixture only, not a plugin downloader.
+      - name: Install secondary real Go SDK
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache: false
+      - name: Record secondary SDK home before switching PATH
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = go1.26.0
+          echo "GO_ACCEPTANCE_SECONDARY_HOME=$(go env GOROOT)" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.5'
           cache: false
+      - name: Verify two distinct installed SDKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = go1.27.5
+          test "$(realpath "$(go env GOROOT)")" != "$(realpath "$GO_ACCEPTANCE_SECONDARY_HOME")"
+          test "$(GOTOOLCHAIN=local "$GO_ACCEPTANCE_SECONDARY_HOME/bin/go" env GOVERSION)" = go1.26.0
       - name: Prepare diagnostics directory
         run: mkdir -p build/acceptance-report
       - name: Validate launcher and report contracts

@@ -1,0 +1,143 @@
+name: Go native desktop acceptance (experimental)
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Native graphical runner (not WSL or headless)
+        type: choice
+        options: [windows, macos]
+        required: true
+      sdk_url:
+        description: Official exact OpenIDE 263.7307.200.5 native ZIP (Windows) or DMG (macOS arm64) URL
+        type: string
+        required: true
+      sdk_sha256:
+        description: Vendor SHA-256 for that exact archive
+        type: string
+        required: true
+      suite:
+        type: choice
+        options: [all, integration, ui]
+        default: all
+      scale:
+        type: choice
+        options: ['1.0', '1.5', '2.0']
+        default: '1.0'
+      theme:
+        type: choice
+        options: [dark, light]
+        default: dark
+permissions:
+  contents: read
+jobs:
+  package:
+    # Build exactly the same portable plugin/companion against the already
+    # pinned Linux SDK. Do not copy its Linux JBR or IDE to the target runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.7.0'
+      - name: Validate launcher and report contracts
+        run: python3 -B -m unittest discover -s tools/acceptance -p 'test_*.py' -v
+      - name: Acquire exact compilation SDK
+        timeout-minutes: 15
+        run: bash tools/fetch-sdk.sh
+      - name: Package exact product, companion and narrowly scoped bootstrap
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --no-build-cache --console=plain --warning-mode=all \
+            -PgoAcceptanceChecks=true :go-tools:buildPlugin :go-tools:goAcceptancePlugin
+          mkdir -p build/native-bundle build/native-bootstrap
+          shopt -s nullglob
+          products=(plugins/go/build/distributions/*.zip)
+          test "${#products[@]}" = 1
+          cp "${products[0]}" build/native-bundle/product.zip
+          cp plugins/go/build/acceptance/go-acceptance.zip build/native-bundle/
+          javac --release 17 -encoding UTF-8 -d build/native-bootstrap tools/acceptance/bootstrap/GoAcceptanceAgreement.java
+          printf 'Premain-Class: GoAcceptanceAgreement\n' > build/native-bootstrap/manifest.mf
+          jar cfm build/native-bundle/go-acceptance-agreement.jar build/native-bootstrap/manifest.mf \
+            -C build/native-bootstrap GoAcceptanceAgreement.class -C build/native-bootstrap 'GoAcceptanceAgreement$Match.class'
+      - uses: actions/upload-artifact@v6
+        with:
+          name: native-desktop-input-${{ github.run_id }}
+          path: build/native-bundle/
+          if-no-files-found: error
+          retention-days: 1
+  acceptance:
+    needs: package
+    runs-on: ${{ inputs.target == 'windows' && 'windows-2025' || 'macos-15' }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v5
+        with:
+          name: native-desktop-input-${{ github.run_id }}
+          path: build/native-bundle
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache: false
+      - name: Record secondary SDK before switching PATH
+        run: python tools/acceptance/native_ci.py secondary
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Install pinned gopls and verify fixture SDKs
+        timeout-minutes: 8
+        run: python tools/acceptance/native_ci.py tools
+      - name: Acquire and validate the native OpenIDE archive
+        timeout-minutes: 18
+        shell: bash
+        env:
+          SDK_URL: ${{ inputs.sdk_url }}
+          SDK_SHA256: ${{ inputs.sdk_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/acceptance-report
+          python tools/acceptance/native_sdk.py --url "$SDK_URL" --sha256 "$SDK_SHA256" \
+            --work build/native-sdk --output build/acceptance-report/native-sdk.json
+      - name: Verify native desktop mouse, Tab, reverse Tab and screenshot permissions
+        timeout-minutes: 2
+        run: python tools/acceptance/native_ci.py desktop
+      - name: Run actual IDE on the native graphical desktop
+        timeout-minutes: 27
+        env:
+          ACCEPTANCE_SUITE: ${{ inputs.suite }}
+          ACCEPTANCE_SCALE: ${{ inputs.scale }}
+          ACCEPTANCE_THEME: ${{ inputs.theme }}
+          ACCEPTANCE_AGREEMENT_BUILD: ${{ vars.GO_ACCEPTANCE_AGREEMENT_BUILD }}
+        run: python tools/acceptance/native_ci.py run
+      - name: Validate scenario completion and generate report
+        if: always()
+        shell: bash
+        env:
+          ACCEPTANCE_SUITE: ${{ inputs.suite }}
+        run: |
+          mkdir -p build/acceptance-report
+          python tools/acceptance/report.py --suite "$ACCEPTANCE_SUITE" --report build/acceptance-report \
+            --revision "$GITHUB_SHA" --github-summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload native diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: go-native-desktop-report-${{ inputs.target }}-${{ inputs.suite }}-scale-${{ inputs.scale }}-${{ inputs.theme }}
+          path: build/acceptance-report/
+          if-no-files-found: error
+          retention-days: 14

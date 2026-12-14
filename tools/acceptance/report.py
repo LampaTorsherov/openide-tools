@@ -4,14 +4,24 @@ import argparse
 import html
 import json
 import math
+import re
 from pathlib import Path
 import xml.etree.ElementTree as ET
+
+from editor_fixtures import FIXTURE_ID, valid_editor_evidence
+from project_fixtures import SCREENSHOTS as PROJECT_SCREENSHOTS, valid_project_evidence
+from run_fixtures import SCREENSHOTS as RUN_SCREENSHOTS, SUFFIX as RUN_SUFFIX, valid_run_evidence
+
+from focus_fixtures import SCREENSHOTS as FOCUS_SCREENSHOTS, valid_focus_evidence
+from r28_fixtures import SCREENSHOTS as F_SCREENSHOTS, valid_evidence as valid_f_evidence
+from f2_fixtures import SCREENSHOTS as F2_SCREENSHOTS, valid_evidence as valid_f2_evidence
+import r28_coverage
 
 HERE = Path(__file__).resolve().parent
 NATIVE_CASES = ['testDocumentLexicalInvalidation', 'testAdaptiveNativeFieldLayout',
                 'testLiveDefaultRunTemplateApplyAndDetachedRoundTrip',
                 'testBeforeLaunchStateRoundTrip', 'testGlobalSettingsDraftDoesNotPublish',
-                'testEnvironmentDraftOperationPreservesValue']
+                'testEnvironmentDraftOperationPreservesValue', 'testMixedProjectGuardLeavesNativeModuleModel']
 
 
 # Feature coverage is intentionally narrower than product capability or the 92-case R28 plan.
@@ -20,7 +30,27 @@ FEATURE_CASES = {
     'workspace-resolution-and-native-projection': ['I03-workspace'],
     'gopls-initialize': ['I04-gopls'],
     'native-build-run-test-tool-before-launch': ['I05-build', 'I06-run', 'I07-test', 'I08-tool', 'I09-before-launch'],
+    'two-completed-unchanged-refreshes-same-client-and-no-root-events': ['I21-unchanged-refresh'],
+    'native-runtime-exit-7-argv-cwd-and-environment-overrides': ['I22-runtime-arguments-exit'],
+    'automatic-empty-nested-module-and-package-transitions': ['I23-empty-module-transition'],
+    'incompatible-local-toolchain-diagnostic-and-manifest-recovery': ['I24-incompatible-manifest-recovery'],
+    'visible-single-hammer-transient-selected-build': ['I25-toolbar-build'],
+    'failed-native-compile-preserves-real-old-artifact': ['I26-failed-build-old-artifact'],
+    'external-only-editor-automatic-workspace-session-reconciliation': ['I27-external-editor-workspace-change'],
+    'native-resolution-notification-action-routing-dismissal-and-recovery': ['U23-resolution-notifications'],
+    'actual-icon-loader-rendering-and-file-provider-mapping': ['U24-native-icon-sheet'],
+    'native-test-editor-capability-boundary-no-debug-runner': ['U25-run-capability-boundary'],
     'editor-definition-navigation': ['I10-editor-navigation'],
+    'editor-completion-cross-file-members': ['I11-editor-completion'],
+    'editor-whole-file-format-undo-redo': ['I12-editor-formatting'],
+    'editor-explicit-organize-imports-undo': ['I13-editor-imports'],
+    'editor-auto-unused-imports-first-undo': ['I14-editor-auto-imports'],
+    'editor-native-code-vision-and-gutter-counts': ['I15-editor-relations'],
+    'editor-installed-default-semantic-and-lexical-colors': ['I16-editor-semantic-colors'],
+    'editor-modifier-hover-definition-dismissal': ['I17-editor-hover'],
+    'editor-completion-stdlib-auto-import': ['I18-editor-import-completion'],
+    'editor-native-parameter-inlay-removal-and-restoration': ['I19-editor-inlay-lifecycle'],
+    'editor-installed-relation-handler-and-chooser-navigation': ['I20-editor-relation-navigation'],
     'project-modal-observations': ['U02-project-structure'],
     'global-settings-search': ['U03-global-settings'],
     'native-run-manager-default-expanded': ['U04-run-build', 'U05-run-test', 'U06-run-tool'],
@@ -29,18 +59,35 @@ FEATURE_CASES = {
     'populated-sdk-workspace-vendor': ['U08-populated-project'],
     'workspace-use-cancel-conflict-remove': ['U08-populated-project'],
     'wizard-modes-advanced-cancel': ['U09-new-project-wizard'],
+    'workspace-local-replacement-cancel-native-undo-redo-remove': ['U10-workspace-replace-undo'],
+    'wizard-invalid-plan-no-publication': ['U11-wizard-invalid-plans'],
+    'wizard-create-native-module-workspace-empty': ['U12-wizard-create-module', 'U13-wizard-create-workspace', 'U14-wizard-create-empty'],
+    'two-real-SDKs-native-switch-and-reference-protected-removal': ['U15-sdk-registry-switch'],
+    'Go-specific-native-modify-options-toggle-apply-reopen-cancel': ['U16-run-build-options', 'U17-run-test-options', 'U18-run-tool-options'],
+    'native-run-copy-detached-binding-serialization-and-model-delete': ['U19-run-local-bindings'],
+    'keyboard-tab-and-reverse-focus-selected-project-global-run-forms': list(FOCUS_SCREENSHOTS),
+    'solid-text-contrast-side-by-side-label-alignment-and-form-row-spacing': list(FOCUS_SCREENSHOTS),
 }
 UNCOVERED_FEATURES = [
-    'all-92-R28-cases', 'editor-completion', 'editor-code-vision-and-gutters',
-    'editor-format-organize-imports-undo', 'editor-semantic-colors-and-hover',
-    'workspace-native-undo-and-replace', 'wizard-successful-create-and-negative-plan',
-    'two-distinct-SDKs-and-reference-protected-removal', 'native-modify-options-toggle-matrix',
+    'all-92-R28-cases', 'editor-completion-other-auto-import-variants',
+    'editor-code-vision-gutter-hit-testing-method-relations-and-toggles',
+    'editor-format-on-save-range-and-project', 'editor-auto-import-negative-controls',
+    'editor-custom-color-scheme-and-hover-variants', 'editor-inlay-labels-and-other-hint-kinds',
+    'workspace-versioned-replacement-and-use-undo', 'wizard-explicit-SDK-and-advanced-create-reopen',
+    'native-content-root-attach-exclude-and-trust-transitions',
+    'sdk-native-add-chooser-alias-invalid-and-multiple-project-references',
+    'sdk-strict-incompatible-directive-recovery-and-toolchain-auto',
+    'run-full-IDE-restart-template-reload-rename-collision-and-output-consent',
+    'native-platform-log-options-and-other-run-target-test-mode-variants',
+    'exhaustive-keyboard-navigation-and-nonfocusable-control-access',
+    'visual-density-other-layouts-custom-painted-contrast-and-pixel-review',
     'windows-macos-graphical-acceptance', 'all-theme-scale-combinations-same-revision',
 ]
 MINIMUM_GEOMETRY = {'U02-project-structure': 28, 'U03-global-settings': 4,
                     'U04-run-build': 4, 'U05-run-test': 4, 'U06-run-tool': 4,
                     'U07-settings-apply-cancel': 1, 'U08-populated-project': 4,
-                    'U09-new-project-wizard': 1}
+                    'U09-new-project-wizard': 1, 'U15-sdk-registry-switch': 6,
+                    'U16-run-build-options': 2, 'U17-run-test-options': 2, 'U18-run-tool-options': 2}
 REQUIRED_EVIDENCE = {
     'I10-editor-navigation': ['execution-traces/I10-editor-navigation-navigation.json',
                               'screenshots/I10-editor-navigation-declaration.png'],
@@ -49,6 +96,44 @@ REQUIRED_EVIDENCE = {
     'U09-new-project-wizard': ['screenshots/U09-new-project-wizard-module.png',
                                 'screenshots/U09-new-project-wizard-workspace.png'],
 }
+EDITOR_SCREENSHOTS = {
+    'I11-editor-completion': ('lookup', 'inserted'),
+    'I12-editor-formatting': ('before', 'after'),
+    'I13-editor-imports': ('optimized', 'undo'),
+    'I14-editor-auto-imports': ('optimized', 'undo'),
+    'I15-editor-relations': ('1', '2', '3'),
+    'I16-editor-semantic-colors': ('colors',),
+    'I17-editor-hover': ('hover', 'dismissed'),
+    'I18-editor-import-completion': ('lookup', 'inserted'),
+    'I19-editor-inlay-lifecycle': ('initial', 'one-removed', 'all-removed', 'restored'),
+    'I20-editor-relation-navigation': tuple(f'{kind}-{phase}' for kind in ('usages', 'forward', 'reverse')
+                                             for phase in ('chooser', 'target')),
+}
+REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-editor.json',
+    *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
+    for case, screenshots in EDITOR_SCREENSHOTS.items()})
+
+
+REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-project.json',
+    *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
+    for case, screenshots in PROJECT_SCREENSHOTS.items()})
+
+REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-{RUN_SUFFIX[case]}.json',
+    *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
+    for case, screenshots in RUN_SCREENSHOTS.items()})
+
+
+REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-keyboard.json',
+    *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
+    for case, screenshots in FOCUS_SCREENSHOTS.items()})
+
+REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-r28-f.json',
+    *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
+    for case, screenshots in F_SCREENSHOTS.items()})
+
+REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-r28-f2.json',
+    *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
+    for case, screenshots in F2_SCREENSHOTS.items()})
 
 
 def feature_coverage(records, evidence_errors=()):
@@ -142,6 +227,24 @@ def read_ide(report, suite):
             if metadata.get('build') != '263.7307.200.5' or metadata.get('runId') != run_id:
                 errors.append('IDE build or run ID mismatch in metadata')
             runner = json_file(report / 'runner.json')
+            system, os_name = runner.get('platform'), metadata.get('os')
+            os_prefix = {'Linux': 'Linux', 'Windows': 'Windows', 'Darwin': 'Mac OS X'}.get(system)
+            if not os_prefix or not isinstance(os_name, str) or not os_name.startswith(os_prefix):
+                errors.append('Requested/actual native OS mismatch')
+            def arch(value):
+                return {'x86_64': 'amd64', 'amd64': 'amd64', 'arm64': 'aarch64', 'aarch64': 'aarch64'}.get(str(value).lower())
+            if not arch(runner.get('arch')) or arch(runner.get('arch')) != arch(metadata.get('arch')):
+                errors.append('Requested/actual native architecture mismatch')
+            if system in ('Windows', 'Darwin'):
+                try:
+                    sdk = json_file(report / 'native-sdk.json')
+                    if (sdk.get('platform') != system or arch(sdk.get('arch')) != arch(metadata.get('arch'))
+                            or not isinstance(sdk.get('archiveSha256'), str) or not re.fullmatch(r'[0-9a-f]{64}', sdk['archiveSha256'])
+                            or not (report / 'desktop-prerequisite.png').is_file()
+                            or 'Native desktop prerequisite PASS' not in (report / 'desktop-prerequisite.log').read_text(encoding='utf-8')):
+                        raise ValueError('Missing or inconsistent native desktop prerequisite')
+                except (OSError, ValueError, TypeError) as error:
+                    errors.append(f'Native desktop prerequisite: {error}')
             requested = runner.get('theme')
             if requested not in ('dark', 'light') or metadata.get('themeRequested') != requested or metadata.get('themeDark') is not (requested == 'dark') or not metadata.get('themeId'):
                 errors.append('Requested native IDE theme was not verified')
@@ -149,7 +252,7 @@ def read_ide(report, suite):
             actual = metadata.get('actualUiScale')
             if scale not in ('1.0', '1.5', '2.0') or metadata.get('uiScaleRequested') != scale or not isinstance(actual, (int, float)) or isinstance(actual, bool) or not math.isfinite(actual) or actual <= 0 or abs(actual - float(scale)) > 0.02:
                 errors.append('Requested/actual IDE scale metadata missing or invalid')
-            if metadata.get('fixture') != 'single-module-then-populated-v1':
+            if metadata.get('fixture') != FIXTURE_ID:
                 errors.append('Wrong or missing acceptance fixture identity')
         except (OSError, ValueError) as error:
             errors.append(f'IDE environment: {error}')
@@ -180,6 +283,18 @@ def read_ide(report, suite):
                 if id == 'I10-editor-navigation':
                     offset, actual = data.get('declarationOffset'), data.get('actualOffset')
                     valid = valid and type(offset) is int and offset >= 0 and type(actual) is int and offset <= actual < offset + 5
+                elif id in EDITOR_SCREENSHOTS:
+                    valid = valid and valid_editor_evidence(id, data)
+                elif id in PROJECT_SCREENSHOTS:
+                    valid = valid and valid_project_evidence(id, data)
+                elif id in RUN_SCREENSHOTS:
+                    valid = valid and valid_run_evidence(id, data)
+                elif id in FOCUS_SCREENSHOTS:
+                    valid = valid and valid_focus_evidence(id, data)
+                elif id in F_SCREENSHOTS:
+                    valid = valid and valid_f_evidence(id, data)
+                elif id in F2_SCREENSHOTS:
+                    valid = valid and valid_f2_evidence(id, data)
                 elif id == 'U08-populated-project':
                     valid = valid and data.get('modules') == ['example.invalid/acceptance', 'example.invalid/member'] and bool(data.get('registeredSdk')) and all(data.get(key) is True for key in ('vendorTransition', 'cancel', 'conflict', 'addAndRemoveUse'))
                 if not valid:
@@ -188,7 +303,8 @@ def read_ide(report, suite):
                 errors.append(f'{id}: {path}: {error}')
     # Reachability traces are emitted for each capture group (top/bottom + anchors).
     # A reported PASS cannot omit a reachability trace or hide a missing target.
-    for id in ('U02-project-structure', 'U03-global-settings', 'U04-run-build', 'U05-run-test', 'U06-run-tool', 'U08-populated-project', 'U09-new-project-wizard'):
+    for id in ('U02-project-structure', 'U03-global-settings', 'U04-run-build', 'U05-run-test', 'U06-run-tool', 'U08-populated-project', 'U09-new-project-wizard',
+               'U15-sdk-registry-switch', 'U16-run-build-options', 'U17-run-test-options', 'U18-run-tool-options'):
         if records.get(id, {}).get('status') != 'PASS':
             continue
         paths = list((report / 'execution-traces').glob(id + '-*-reachability.json'))
@@ -246,6 +362,7 @@ def write_report(report, suite, records, errors, revision=None):
                'infrastructureErrors': errors, 'cases': records}
     success = not errors and bool(records) and all(r['status'] == 'PASS' for r in records)
     summary['success'] = success
+    summary['r28'] = r28_coverage.coverage(records, expected_cases('all'), errors)
     if suite != 'native':
         summary['coverage'] = feature_coverage(records, errors)
         try:
@@ -270,6 +387,15 @@ def write_report(report, suite, records, errors, revision=None):
                             for name, item in summary.get('coverage', {}).items())
     coverage_html = ('<h2>Feature coverage (this run only)</h2><table><thead><tr><th>Feature</th><th>Status</th><th>Cases</th></tr></thead><tbody>'
                      + coverage_rows + '</tbody></table>') if coverage_rows else ''
+    r28_rows = ''.join(f'<tr><td>{html.escape(item["id"])}</td><td>{html.escape(item["mode"])}</td>'
+                       f'<td>{html.escape(item["coverage"])}</td><td>{html.escape(item["originalAcceptance"])}</td>'
+                       f'<td>{html.escape(", ".join(case + ": " + status for case, status in item["linkedIDEResults"].items()))}</td>'
+                       f'<td>{html.escape(", ".join(case + ": " + status for case, status in item["linkedOtherResults"].items()))}</td>'
+                       f'<td>{html.escape(item["assessment"])}</td></tr>' for item in summary['r28']['cases'])
+    r28_html = ('<h2>Original 92-case R28 plan — traceability only</h2><p>No original release PASS inferred from linked scenarios.</p>'
+                '<table><thead><tr><th>ID</th><th>Mode</th><th>Coverage design</th><th>Original acceptance</th>'
+                '<th>Linked IDE checks</th><th>Other checks</th><th>Assessment / gaps</th></tr></thead><tbody>'
+                + r28_rows + '</tbody></table>')
     files = ''.join(f'<li><a href="{html.escape(f.relative_to(report).as_posix(), quote=True)}">{html.escape(f.relative_to(report).as_posix())}</a></li>'
                     for f in sorted(report.rglob('*')) if f.is_file() and f.name not in ('report.html',) and not f.is_symlink())
     (report / 'report.html').write_text('''<!doctype html><meta charset="utf-8"><title>Go Tools acceptance</title>
@@ -280,7 +406,7 @@ th,td{border-bottom:1px solid #ccc;padding:8px;text-align:left;vertical-align:to
         + f'<h2>{"PASS" if success else "FAILED / INCOMPLETE"}</h2><p>{summary["pass"]} passed · {summary["fail"]} failed · {summary["notRun"]} not run</p>'
         + '<h3>Infrastructure</h3><pre>' + html.escape('\n'.join(errors) or 'No reported infrastructure error') + '</pre>'
         + '<table><thead><tr><th>Case</th><th>Status</th><th>Seconds</th><th>Diagnostics</th></tr></thead><tbody>' + rows
-        + '</tbody></table>' + coverage_html + '<h2>Evidence files</h2><ul>' + files + '</ul>', encoding='utf-8')
+        + '</tbody></table>' + coverage_html + r28_html + '<h2>Evidence files</h2><ul>' + files + '</ul>', encoding='utf-8')
     return summary
 
 
