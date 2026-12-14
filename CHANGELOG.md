@@ -1,3 +1,7 @@
+## Go Tools — FA checkpoint 5 CI correction 1 (unaccepted)
+
+- Restore the missing Path import in Run UI product checks; remove a redundant safe call in the package picker observer. Preserve existing platform warning allowances.
+
 ## Go Tools — FA corrective checkpoint 5 (unaccepted)
 
 - Harden test-only geometry with real hit targets, scroll reveal and run-bound per-group reachability; add negative controls and current modal observation assertions.

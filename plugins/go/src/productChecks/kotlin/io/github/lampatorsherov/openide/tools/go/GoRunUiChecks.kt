@@ -1,6 +1,7 @@
 package io.github.lampatorsherov.openide.tools.go
 
 import java.nio.file.Files
+import java.nio.file.Path
 
 /** UI policy regressions without an IDE, Go processes or network. */
 object GoRunUiChecks {

@@ -98,7 +98,7 @@ internal class GoPackagePicker(private val project: Project, owner: JComponent,
         try {
             unsubscribe = synchronizer?.observe { observation ->
                 // A notification after a queued refresh may be an invalidation, not a result.
-                if (observation.status == GoResolutionStatus.RESOLVING || synchronizer?.packageRefreshPending() != true) queued = false
+                if (observation.status == GoResolutionStatus.RESOLVING || !synchronizer.packageRefreshPending()) queued = false
                 if (!queued && observation.status != GoResolutionStatus.RESOLVING) cancelOwnedRefresh = null
                 invalidate()
             }

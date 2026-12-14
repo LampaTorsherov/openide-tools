@@ -1,5 +1,9 @@
 # Status
 
+## FA checkpoint 5 CI correction 1 — rerun pending
+
+CI run 133001677419 on `b7009b4bc95f3f33372679539774344e197854c5`: all six Go host jobs and the build failed on the missing `Path` import in `GoRunUiChecks.kt`; main Go and Remote Kotlin compilation completed. Remove the additional unnecessary safe call in `GoPackagePicker.kt` without changing refresh behavior. Keep the four existing platform compiler warnings. Native and Integration/UI results were not included in this archive; no acceptance claim.
+
 ## FA corrective checkpoint 5 — stage V and FA-0 acceptance hardening, target NOT_RUN
 
 Cumulative patch against `e600f6ebf5058a96efd7b1987e4935ae5a3c28b7`. Earlier D01–D05/U01–U18 candidate corrections retained. New work is acceptance-only; no change to product versions, dependencies, Remote Tools, agreed compiler warnings or bootstrap authorization.
