@@ -187,7 +187,7 @@ class LauncherTests(unittest.TestCase):
         sdk = self.root / 'sdk'
         sdk.mkdir()
         vendor_vm = sdk / 'vendor.vmoptions'
-        vendor_vm.write_text('-Xmx2048m\n-Djb.privacy.policy.text=vendor\n')
+        vendor_vm.write_text('-Xmx2048m\n-Djb.consents.confirmation.enabled=true\n')
         profile = self.root / 'profile'
         profile.mkdir()
         product = self.root / 'product.zip'
@@ -197,17 +197,56 @@ class LauncherTests(unittest.TestCase):
         with patch.object(run_ide, 'select_launcher', return_value=(sdk / 'launcher', vendor_vm, sdk / 'jbr/bin/java')), \
                 patch.dict(os.environ, {'DISPLAY': ':99', 'GITHUB_TOKEN': 'not-for-IDE'}):
             _, env, project = run_ide.prepare(profile, sdk, product, companion, 'all', '1.0')
-        policy = 'jb.privacy.policy.text=<!--999.999-->'
+        policy = 'jb.consents.confirmation.enabled=false'
         self.assertIn(policy, (profile / 'idea.properties').read_text())
         self.assertIn('-D' + policy, (profile / 'acceptance.vmoptions').read_text().splitlines())
         self.assertIn('"-D' + policy + '"', env['JAVA_TOOL_OPTIONS'])
-        self.assertNotIn('-Djb.privacy.policy.text=vendor', (profile / 'acceptance.vmoptions').read_text())
-        self.assertEqual('-Xmx2048m\n-Djb.privacy.policy.text=vendor\n', vendor_vm.read_text())
+        self.assertNotIn('-Djb.consents.confirmation.enabled=true', (profile / 'acceptance.vmoptions').read_text())
+        self.assertNotIn('jb.privacy.policy.text=', env['JAVA_TOOL_OPTIONS'])
+        self.assertNotIn('jb.privacy.policy.text=', (profile / 'idea.properties').read_text())
+        self.assertEqual('-Xmx2048m\n-Djb.consents.confirmation.enabled=true\n', vendor_vm.read_text())
         self.assertEqual(str(profile / 'xdg-runtime'), env['XDG_RUNTIME_DIR'])
         self.assertEqual(0o700, stat.S_IMODE((profile / 'xdg-runtime').stat().st_mode))
         self.assertNotIn('GITHUB_TOKEN', env)
         self.assertNotIn('idea.trust.all.projects', env['JAVA_TOOL_OPTIONS'])
         self.assertEqual(profile / 'project', project)
+
+    def test_agreement_agent_is_explicit_and_build_pinned(self):
+        agent = self.root / 'agent with spaces.jar'
+        with zipfile.ZipFile(agent, 'w') as stream:
+            stream.writestr('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\r\nPremain-Class: GoAcceptanceAgreement\r\n\r\n')
+        for approval in ('', run_ide.BUILD):
+            env = {'JAVA_TOOL_OPTIONS': '"-Dexisting=1"'}
+            run_ide.configure_agreement_agent(env, agent, approval)
+            self.assertIn(f'"-javaagent:{agent}"', env['JAVA_TOOL_OPTIONS'])
+            self.assertIn(f'"-Dgo.acceptance.agreement.build={approval}"', env['JAVA_TOOL_OPTIONS'])
+        with self.assertRaises(ValueError):
+            run_ide.configure_agreement_agent({'JAVA_TOOL_OPTIONS': ''}, agent, 'true')
+        with zipfile.ZipFile(agent, 'w') as stream:
+            stream.writestr('META-INF/MANIFEST.MF', 'Premain-Class: Other\n')
+        with self.assertRaises(ValueError):
+            run_ide.configure_agreement_agent({'JAVA_TOOL_OPTIONS': ''}, agent, run_ide.BUILD)
+
+    def test_agreement_blocker_is_not_startup_success(self):
+        destination = self.root / 'results'
+        args = Namespace(report=destination, sdk=self.root, plugin=self.root, companion=self.root,
+                         suite='all', scale='1.0', timeout=1500)
+        def prepare(root, *unused):
+            (root / 'report').mkdir()
+            (root / 'report/agreement-blocked.txt').write_text('Explicit authorization required')
+            return root / 'launcher', {}, root / 'project'
+        process = Mock(pid=1234)
+        with patch.dict(os.environ, {'RUNNER_TEMP': str(self.root)}), \
+                patch.object(run_ide, 'prepare', side_effect=prepare), \
+                patch.object(run_ide.subprocess, 'Popen', return_value=process), \
+                patch.object(run_ide, 'failure_evidence') as evidence, \
+                patch.object(run_ide, 'terminate_group') as terminate:
+            self.assertEqual(1, run_ide.run(args))
+        data = json.loads((destination / 'runner.json').read_text())
+        self.assertFalse(data['startupSeen'])
+        self.assertEqual('Explicit authorization required', data['error'])
+        evidence.assert_called_once()
+        terminate.assert_called_once_with(process)
 
     def test_startup_marker_validates_run_and_phase(self):
         (self.root / 'report').mkdir()

@@ -151,9 +151,8 @@ def prepare(root, sdk, plugin, companion, suite, scale):
     # of the fixture is checked independently in the companion.
     props = {**paths, 'go.acceptance.root': str(root), 'go.acceptance.suite': suite,
              'idea.initially.ask.config': 'false', 'ide.show.tips.on.startup.default.value': 'false',
-             # Same test-only noninteractive agreement fixture as JetBrains UI Robot.
-             # It does not record agreement acceptance in a user's profile.
-             'jb.privacy.policy.text': '<!--999.999-->',
+             # Do not replace the real agreement text. The optional bootstrap
+             # agent handles the pinned OpenIDE dialog after explicit authorization.
              'jb.consents.confirmation.enabled': 'false', 'user.language': 'en', 'user.country': 'US',
              'user.home': str(root / 'home'), 'java.io.tmpdir': str(root / 'tmp'),
              'idea.auto.reload.plugins': 'false', 'ide.ui.scale': scale}
@@ -184,6 +183,23 @@ def prepare(root, sdk, plugin, companion, suite, scale):
     if not env.get('DISPLAY'):
         raise ValueError('DISPLAY is not set; launch under xvfb-run')
     return launcher, env, project
+
+
+def configure_agreement_agent(env, agent, approval):
+    """Use a test-only JVM agent once; never inject it into the vendor SDK."""
+    if approval not in ('', BUILD):
+        raise ValueError(f'Agreement authorization must be empty or the exact SDK build {BUILD}')
+    agent = agent.resolve(strict=True)
+    if not agent.is_file():
+        raise ValueError('Missing agreement bootstrap agent JAR')
+    with zipfile.ZipFile(agent) as archive:
+        manifest = archive.read('META-INF/MANIFEST.MF').decode('utf-8')
+        if 'Premain-Class: GoAcceptanceAgreement' not in manifest.splitlines():
+            raise ValueError('Wrong agreement bootstrap agent')
+    def quote(option):
+        return '"' + option.replace('\\', '\\\\').replace('"', '\\"') + '"'
+    env['JAVA_TOOL_OPTIONS'] += ' ' + quote('-javaagent:' + str(agent))
+    env['JAVA_TOOL_OPTIONS'] += ' ' + quote('-Dgo.acceptance.agreement.build=' + approval)
 
 
 def group_alive(pid):
@@ -262,6 +278,8 @@ def run(args):
     startup_seen = False
     try:
         launcher, env, project = prepare(root, args.sdk.resolve(), args.plugin.resolve(), args.companion.resolve(), args.suite, args.scale)
+        if getattr(args, 'agreement_agent', None) is not None:
+            configure_agreement_agent(env, args.agreement_agent, args.agreement_build)
         with (root / 'report/launcher.log').open('wb') as log:
             process = subprocess.Popen([str(launcher), str(project)], cwd=root, env=env,
                                        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -270,6 +288,10 @@ def run(args):
             startup_deadline = min(deadline, launched + STARTUP_TIMEOUT)
             while time.monotonic() < deadline:
                 if not startup_seen:
+                    blocked = root / 'report/agreement-blocked.txt'
+                    if blocked.is_file():
+                        message = blocked.read_text(encoding='utf-8').strip()
+                        break
                     startup_seen = startup_received(root, args.suite)
                     if not startup_seen and time.monotonic() >= startup_deadline:
                         message = 'IDE startup timeout: project activity never started; see screenshot and thread dump'
@@ -328,6 +350,8 @@ def main():
     parser.add_argument('--scale', choices=('1.0', '1.5', '2.0'), default='1.0')
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--timeout', type=int, default=1200)
+    parser.add_argument('--agreement-agent', type=Path, help='CI-only first-run dialog observer JAR')
+    parser.add_argument('--agreement-build', default='', help='Explicit authorization for the observed agreement, pinned to the SDK build')
     args = parser.parse_args()
     if not 60 <= args.timeout <= 1800:
         parser.error('timeout must be between 60 and 1800 seconds')

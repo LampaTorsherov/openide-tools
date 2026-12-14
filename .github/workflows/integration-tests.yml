@@ -49,6 +49,27 @@ jobs:
           set -euo pipefail
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends xvfb xauth openbox imagemagick fonts-dejavu-core
+      - name: Compile and verify test-only first-run bootstrap
+        shell: bash
+        run: |
+          set -euo pipefail
+          classes="$RUNNER_TEMP/go-acceptance-bootstrap"
+          mkdir -p "$classes"
+          javac --release 17 -encoding UTF-8 -d "$classes" tools/acceptance/bootstrap/*.java \
+            tools/acceptance/bootstrap/fixture/com/intellij/ide/gdpr/AgreementUiBuilder.java
+          xvfb-run -a java -cp "$classes" GoAcceptanceAgreementChecks 2>&1 | tee build/acceptance-report/agreement-checks.log
+          printf 'Premain-Class: GoAcceptanceAgreement\n' > "$RUNNER_TEMP/go-acceptance-manifest.mf"
+          jar cfm "$RUNNER_TEMP/go-acceptance-agreement.jar" "$RUNNER_TEMP/go-acceptance-manifest.mf" -C "$classes" GoAcceptanceAgreement.class -C "$classes" 'GoAcceptanceAgreement$Match.class'
+          for mode in deny allow; do
+            fixture=$(mktemp -d "$RUNNER_TEMP/agreement-fixture.XXXXXX")
+            mkdir "$fixture/report"
+            touch "$fixture/fixture.marker"
+            approval=''
+            if [ "$mode" = allow ]; then approval='263.7307.200.5'; fi
+            xvfb-run -a java "-javaagent:$RUNNER_TEMP/go-acceptance-agreement.jar" \
+              "-Dgo.acceptance.root=$fixture" "-Dgo.acceptance.agreement.build=$approval" \
+              -cp "$classes" GoAcceptanceAgreementChecks "$mode" 2>&1 | tee -a build/acceptance-report/agreement-checks.log
+          done
       - name: Install pinned gopls for CI fixtures only
         timeout-minutes: 8
         shell: bash
@@ -78,6 +99,7 @@ jobs:
         env:
           ACCEPTANCE_SUITE: ${{ inputs.suite || 'all' }}
           ACCEPTANCE_SCALE: ${{ inputs.scale || '1.0' }}
+          ACCEPTANCE_AGREEMENT_BUILD: ${{ vars.GO_ACCEPTANCE_AGREEMENT_BUILD }}
         shell: bash
         run: |
           set -euo pipefail
@@ -93,7 +115,8 @@ jobs:
             trap "kill $wm 2>/dev/null || true" EXIT
             python3 tools/acceptance/run_ide.py --sdk "$OPENIDE_HOME" \
               --plugin "$ACCEPTANCE_PLUGIN" --companion plugins/go/build/acceptance/go-acceptance.zip \
-              --suite "$ACCEPTANCE_SUITE" --scale "$ACCEPTANCE_SCALE" --report build/acceptance-report --timeout 1500
+              --suite "$ACCEPTANCE_SUITE" --scale "$ACCEPTANCE_SCALE" --report build/acceptance-report --timeout 1500 \
+              --agreement-agent "$RUNNER_TEMP/go-acceptance-agreement.jar" --agreement-build "$ACCEPTANCE_AGREEMENT_BUILD"
           '
       - name: Validate scenario completion and generate report
         if: always()
