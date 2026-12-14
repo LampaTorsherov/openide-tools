@@ -1,6 +1,10 @@
 import json
 from pathlib import Path
 import platform
+import os
+import stat
+from argparse import Namespace
+from unittest.mock import patch, Mock
 import tempfile
 import unittest
 import zipfile
@@ -26,7 +30,8 @@ class ReportTests(unittest.TestCase):
     def fill_ide(self, suite='integration'):
         for id in report.expected_cases(suite):
             self.write(f'cases/{id}.json', {'runId': 'fixture-run', 'id': id, 'status': 'PASS', 'seconds': 1})
-        self.write('runner.json', {'runId': 'fixture-run', 'suite': suite, 'error': None})
+        self.write('runner.json', {'runId': 'fixture-run', 'suite': suite, 'startupSeen': True, 'error': None})
+        self.write('started.json', {'runId': 'fixture-run', 'suite': suite, 'phase': 'project-activity'})
         self.write('finished.json', {'runId': 'fixture-run', 'suite': suite, 'failed': []})
         self.write('ide-environment.json', {'runId': 'fixture-run', 'build': run_ide.BUILD})
         if suite in ('ui', 'all'):
@@ -65,6 +70,16 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(result['success'])
         self.assertEqual(len(report.expected_cases('ui')), result['notRun'])
         self.assertTrue(result['infrastructureErrors'])
+
+    def test_complete_records_without_startup_marker_do_not_pass(self):
+        self.fill_ide()
+        (self.root / 'started.json').unlink()
+        self.assertFalse(self.evaluate('integration')['success'])
+        self.write('started.json', {'runId': 'stale', 'suite': 'integration', 'phase': 'project-activity'})
+        self.assertFalse(self.evaluate('integration')['success'])
+        self.write('started.json', {'runId': 'fixture-run', 'suite': 'integration', 'phase': 'project-activity'})
+        self.write('runner.json', {'runId': 'fixture-run', 'suite': 'integration', 'startupSeen': False, 'error': None})
+        self.assertFalse(self.evaluate('integration')['success'])
 
     def test_failed_case_and_inconsistent_completion(self):
         self.fill_ide()
@@ -167,6 +182,67 @@ class LauncherTests(unittest.TestCase):
         (sdk / 'product-info.json').write_text(json.dumps(info))
         with self.assertRaises(ValueError):
             run_ide.select_launcher(sdk)
+
+    def test_noninteractive_properties_are_isolated(self):
+        sdk = self.root / 'sdk'
+        sdk.mkdir()
+        vendor_vm = sdk / 'vendor.vmoptions'
+        vendor_vm.write_text('-Xmx2048m\n-Djb.privacy.policy.text=vendor\n')
+        profile = self.root / 'profile'
+        profile.mkdir()
+        product = self.root / 'product.zip'
+        companion = self.root / 'companion.zip'
+        self.fake_plugin(run_ide.PLUGIN, product, folder='product')
+        self.fake_plugin(run_ide.COMPANION, companion, folder='companion')
+        with patch.object(run_ide, 'select_launcher', return_value=(sdk / 'launcher', vendor_vm, sdk / 'jbr/bin/java')), \
+                patch.dict(os.environ, {'DISPLAY': ':99', 'GITHUB_TOKEN': 'not-for-IDE'}):
+            _, env, project = run_ide.prepare(profile, sdk, product, companion, 'all', '1.0')
+        policy = 'jb.privacy.policy.text=<!--999.999-->'
+        self.assertIn(policy, (profile / 'idea.properties').read_text())
+        self.assertIn('-D' + policy, (profile / 'acceptance.vmoptions').read_text().splitlines())
+        self.assertIn('"-D' + policy + '"', env['JAVA_TOOL_OPTIONS'])
+        self.assertNotIn('-Djb.privacy.policy.text=vendor', (profile / 'acceptance.vmoptions').read_text())
+        self.assertEqual('-Xmx2048m\n-Djb.privacy.policy.text=vendor\n', vendor_vm.read_text())
+        self.assertEqual(str(profile / 'xdg-runtime'), env['XDG_RUNTIME_DIR'])
+        self.assertEqual(0o700, stat.S_IMODE((profile / 'xdg-runtime').stat().st_mode))
+        self.assertNotIn('GITHUB_TOKEN', env)
+        self.assertNotIn('idea.trust.all.projects', env['JAVA_TOOL_OPTIONS'])
+        self.assertEqual(profile / 'project', project)
+
+    def test_startup_marker_validates_run_and_phase(self):
+        (self.root / 'report').mkdir()
+        self.assertFalse(run_ide.startup_received(self.root, 'all'))
+        marker = self.root / 'report/started.json'
+        for data in ({'runId': 'stale', 'suite': 'all', 'phase': 'project-activity'},
+                     {'runId': self.root.name, 'suite': 'ui', 'phase': 'project-activity'},
+                     {'runId': self.root.name, 'suite': 'all', 'phase': 'wrong'}):
+            marker.write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                run_ide.startup_received(self.root, 'all')
+        marker.write_text(json.dumps({'runId': self.root.name, 'suite': 'all', 'phase': 'project-activity'}))
+        self.assertTrue(run_ide.startup_received(self.root, 'all'))
+
+    def test_startup_timeout_is_distinct_from_suite_timeout(self):
+        destination = self.root / 'results'
+        args = Namespace(report=destination, sdk=self.root, plugin=self.root, companion=self.root,
+                         suite='all', scale='1.0', timeout=1500)
+        def prepare(root, *unused):
+            (root / 'report').mkdir()
+            return root / 'launcher', {}, root / 'project'
+        process = Mock(pid=1234)
+        with patch.dict(os.environ, {'RUNNER_TEMP': str(self.root)}), \
+                patch.object(run_ide, 'prepare', side_effect=prepare), \
+                patch.object(run_ide.subprocess, 'Popen', return_value=process), \
+                patch.object(run_ide, 'failure_evidence') as evidence, \
+                patch.object(run_ide, 'terminate_group') as terminate, \
+                patch.object(run_ide.time, 'monotonic', side_effect=[0, 1, 182, 182, 183]):
+            self.assertEqual(1, run_ide.run(args))
+        data = json.loads((destination / 'runner.json').read_text())
+        self.assertFalse(data['startupSeen'])
+        self.assertIn('IDE startup timeout', data['error'])
+        self.assertLess(data['seconds'], args.timeout)
+        evidence.assert_called_once()
+        terminate.assert_called_once_with(process)
 
     def test_fixture_is_fresh_and_has_no_go_dependencies(self):
         project = run_ide.make_fixture(self.root)

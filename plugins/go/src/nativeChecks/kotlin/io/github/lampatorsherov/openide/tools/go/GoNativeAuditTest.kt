@@ -2,10 +2,11 @@ package io.github.lampatorsherov.openide.tools.go
 
 import com.intellij.execution.RunManager
 import com.intellij.execution.configurations.ConfigurationTypeUtil
-import com.intellij.openapi.application.WriteAction
+import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.util.Disposer
+import com.intellij.testFramework.LoggedErrorProcessor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.components.JBTextField
 import org.jdom.Element
@@ -18,6 +19,30 @@ import javax.swing.SwingUtilities
  * These are native model/component fixtures, not a substitute for window/DPI or
  * IDE restart acceptance. */
 class GoNativeAuditTest : BasePlatformTestCase() {
+    // OpenIDE IC-263.7307.200.5: the bundled DataGrid action group has a
+    // missing resource key. In the actual IDE BundleBase logs and falls back;
+    // TestLoggerFactory instead throws, poisoning CustomActionsSchema before
+    // our fixture can run. Permit ONLY the original resource lookup error,
+    // not exceptions from services or unrelated ERRORs. Keep it in the XML
+    // diagnostics and restore the framework's normal processor after the test.
+    override fun runBare() {
+        val processor = object : LoggedErrorProcessor() {
+            override fun processError(category: String, message: String, details: Array<String>, t: Throwable?): Set<Action> {
+                val knownKey = "'group.Console.TableResult.ColumnsList.Popup.text' is not found (baseBundleName=messages.DataGridBundle, bundle="
+                val trace = t?.stackTrace.orEmpty().asSequence() + Thread.currentThread().stackTrace.asSequence()
+                if (message.startsWith(knownKey) && trace.any {
+                        it.className == "com.intellij.database.run.ui.columns.ColumnsListCustomizableGroupProvider" &&
+                            it.methodName == "registerGroups"
+                    }) {
+                    System.err.println("OPENIDE SDK COMPATIBILITY (native fixture only): $message")
+                    return Action.NONE
+                }
+                return super.processError(category, message, details, t)
+            }
+        }
+        LoggedErrorProcessor.executeWith(processor).use { super.runBare() }
+    }
+
     fun testBeforeLaunchStateRoundTrip() {
         val id = java.util.UUID.randomUUID().toString()
         for (enabled in listOf(false, true)) for (inherit in listOf(false, true)) {
@@ -63,9 +88,9 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         val document = EditorFactory.getInstance().createDocument(text)
         val cache = goDocumentIndent(document)
         assertEquals(GoIndent.State.CODE, cache.stateAt(document.charsSequence, document.textLength))
-        WriteAction.run<RuntimeException> { document.replaceString(0, 2, "/*") }
+        WriteCommandAction.runWriteCommandAction(project, Runnable { document.replaceString(0, 2, "/*") })
         assertTrue(GoIndent.isProtected(cache.stateAt(document.charsSequence, document.textLength)))
-        WriteAction.run<RuntimeException> { document.replaceString(0, 2, "//") }
+        WriteCommandAction.runWriteCommandAction(project, Runnable { document.replaceString(0, 2, "//") })
         assertEquals(GoIndent.State.CODE, cache.stateAt(document.charsSequence, document.textLength))
     }
 

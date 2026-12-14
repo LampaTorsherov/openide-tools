@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILD = '263.7307.200.5'
 PLUGIN = 'io.github.lampatorsherov.go.tools'
 COMPANION = PLUGIN + '.acceptance'
+# Startup is distinct from the full integration suite's execution budget.
+STARTUP_TIMEOUT = 180
 
 
 def install_plugin(archive, destination, expected_id):
@@ -128,6 +130,7 @@ def prepare(root, sdk, plugin, companion, suite, scale):
     launcher, vendor_vm, java = select_launcher(sdk)
     for name in ('config', 'system', 'plugins', 'logs', 'report', 'home', 'tmp', 'cache', 'go-path'):
         (root / name).mkdir()
+    (root / 'xdg-runtime').mkdir(mode=0o700)
     project = make_fixture(root)
     install_plugin(plugin, root / 'plugins', PLUGIN)
     install_plugin(companion, root / 'plugins', COMPANION)
@@ -148,6 +151,9 @@ def prepare(root, sdk, plugin, companion, suite, scale):
     # of the fixture is checked independently in the companion.
     props = {**paths, 'go.acceptance.root': str(root), 'go.acceptance.suite': suite,
              'idea.initially.ask.config': 'false', 'ide.show.tips.on.startup.default.value': 'false',
+             # Same test-only noninteractive agreement fixture as JetBrains UI Robot.
+             # It does not record agreement acceptance in a user's profile.
+             'jb.privacy.policy.text': '<!--999.999-->',
              'jb.consents.confirmation.enabled': 'false', 'user.language': 'en', 'user.country': 'US',
              'user.home': str(root / 'home'), 'java.io.tmpdir': str(root / 'tmp'),
              'idea.auto.reload.plugins': 'false', 'ide.ui.scale': scale}
@@ -169,6 +175,7 @@ def prepare(root, sdk, plugin, companion, suite, scale):
     java_options = ' '.join('"-D' + k + '=' + v.replace('\\', '\\\\').replace('"', '\\"') + '"' for k, v in props.items())
     env.update(JAVA_TOOL_OPTIONS=java_options, HOME=str(root / 'home'), XDG_CONFIG_HOME=str(root / 'home/config'),
                XDG_CACHE_HOME=str(root / 'home/cache'), XDG_DATA_HOME=str(root / 'home/data'),
+               XDG_RUNTIME_DIR=str(root / 'xdg-runtime'),
                TMPDIR=str(root / 'tmp'), IDEA_PROPERTIES=str(properties), OPENIDE_PROPERTIES=str(properties),
                IDEA_VM_OPTIONS=str(vm_options), OPENIDE_VM_OPTIONS=str(vm_options),
                IDEA_JDK=str(java.parent.parent), OPENIDE_JDK=str(java.parent.parent),
@@ -234,6 +241,16 @@ def failure_evidence(root, process):
             pass
 
 
+def startup_received(root, suite):
+    marker = root / 'report/started.json'
+    if not marker.is_file():
+        return False
+    data = json.loads(marker.read_text(encoding='utf-8'))
+    if data != {'runId': root.name, 'suite': suite, 'phase': 'project-activity'}:
+        raise ValueError('Malformed or stale IDE startup marker')
+    return True
+
+
 def run(args):
     destination = args.report.resolve()
     destination.mkdir(parents=True, exist_ok=True)
@@ -242,13 +259,21 @@ def run(args):
     process = None
     message = None
     started = time.monotonic()
+    startup_seen = False
     try:
         launcher, env, project = prepare(root, args.sdk.resolve(), args.plugin.resolve(), args.companion.resolve(), args.suite, args.scale)
         with (root / 'report/launcher.log').open('wb') as log:
             process = subprocess.Popen([str(launcher), str(project)], cwd=root, env=env,
                                        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            launched = time.monotonic()
             deadline = started + args.timeout
+            startup_deadline = min(deadline, launched + STARTUP_TIMEOUT)
             while time.monotonic() < deadline:
+                if not startup_seen:
+                    startup_seen = startup_received(root, args.suite)
+                    if not startup_seen and time.monotonic() >= startup_deadline:
+                        message = 'IDE startup timeout: project activity never started; see screenshot and thread dump'
+                        break
                 if (root / 'report/finished.json').is_file():
                     result = json.loads((root / 'report/finished.json').read_text())
                     if result.get('runId') != root.name or result.get('suite') != args.suite or not isinstance(result.get('failed'), list):
@@ -261,7 +286,8 @@ def run(args):
                     break
                 time.sleep(1)
             else:
-                message = 'IDE acceptance timeout: startup, modal dialog or scenario did not finish'
+                message = ('IDE acceptance timeout: a scenario or modal dialog did not finish' if startup_seen
+                           else 'IDE startup timeout: project activity never started')
         if message:
             failure_evidence(root, process)
     except Exception as error:
@@ -286,7 +312,7 @@ def run(args):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(f, target)
         (destination / 'runner.json').write_text(json.dumps({'runId': root.name, 'suite': args.suite, 'scale': args.scale,
-            'seconds': round(time.monotonic() - started, 2), 'error': message}, indent=2))
+            'seconds': round(time.monotonic() - started, 2), 'startupSeen': startup_seen, 'error': message}, indent=2))
         # Never recursively remove anything outside the directory created here.
         shutil.rmtree(root, ignore_errors=True)
     print(message or 'IDE scenarios completed; report validation follows')

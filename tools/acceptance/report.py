@@ -58,13 +58,18 @@ def read_ide(report, suite):
             records[id] = result(id, status, data['seconds'], data.get('error'))
         except (OSError, ValueError, KeyError, TypeError) as error:
             errors.append(f'{path.name}: {error}')
-    for filename in ('runner.json', 'finished.json'):
+    for filename in ('runner.json', 'started.json', 'finished.json'):
         try:
             data = json_file(report / filename)
             if data.get('suite') != suite or not run_id or data.get('runId') != run_id:
                 raise ValueError('suite or run ID mismatch')
-            if filename == 'runner.json' and data.get('error'):
-                errors.append(str(data['error']))
+            if filename == 'runner.json':
+                if data.get('error'):
+                    errors.append(str(data['error']))
+                if data.get('startupSeen') is not True:
+                    errors.append('Runner did not observe IDE startup')
+            if filename == 'started.json' and data.get('phase') != 'project-activity':
+                raise ValueError('invalid startup phase')
             if filename == 'finished.json':
                 failed = data.get('failed')
                 if not isinstance(failed, list) or set(failed) != {k for k, r in records.items() if r['status'] == 'FAIL'}:

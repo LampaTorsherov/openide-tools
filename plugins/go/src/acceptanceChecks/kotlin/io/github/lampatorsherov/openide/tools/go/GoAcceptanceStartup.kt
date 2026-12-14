@@ -73,6 +73,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         // Avoid even test UI/setting writes unless the exact sandbox is active.
         try {
             for (p in listOf(output, screens, geometry, traces, cases)) Files.createDirectories(p)
+            writeJson(output.resolve("started.json"), mapOf("runId" to runId, "suite" to suite, "phase" to "project-activity"))
             if (suite == "all" || suite == "integration") {
                 if (case("I01-environment", ::environment)) {
                     case("I02-import-sdk", ::importSdk)
