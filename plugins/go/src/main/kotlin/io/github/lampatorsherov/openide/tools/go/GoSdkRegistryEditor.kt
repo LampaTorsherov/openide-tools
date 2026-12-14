@@ -20,7 +20,6 @@ import com.intellij.openapi.ui.Messages
 import com.intellij.ui.ToolbarDecorator
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
-import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import java.awt.FlowLayout
@@ -58,7 +57,7 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
             .setPreferredSize(JBUI.size(480, 108))
             .setMinimumSize(java.awt.Dimension(JBUI.scale(120), maxOf(JBUI.scale(108), list.getFontMetrics(list.font).height * 3 + JBUI.scale(12))))
             .createPanel(), BorderLayout.CENTER)
-        add(JBLabel("Registered Go SDKs (changes apply on OK / Apply)"), BorderLayout.NORTH)
+        add(GoComment("Registered Go SDKs (changes apply on OK / Apply)"), BorderLayout.NORTH)
         val use = JButton("Use selected").apply {
             addActionListener { list.selectedValuesList.singleOrNull()?.let(::launcher)?.let { selection.selection = it } }
         }

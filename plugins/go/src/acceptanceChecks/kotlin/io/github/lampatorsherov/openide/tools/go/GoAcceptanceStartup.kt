@@ -592,10 +592,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 resize(dialog, width, height)
                 for ((i, page) in pages.withIndex()) {
                     // Real pointer event in the actual native modal window.
+                    ui { nav.ensureIndexIsVisible(i); dialog.validate() }
+                    robot.waitForIdle()
                     val point = edt {
-                        nav.ensureIndexIsVisible(i)
                         val bounds = requireNotNull(nav.getCellBounds(i, i))
-                        nav.locationOnScreen.let { java.awt.Point(it.x + bounds.x + bounds.width / 2, it.y + bounds.y + bounds.height / 2) }
+                        val visible = bounds.intersection(nav.visibleRect)
+                        check(visible.height == bounds.height && visible.width > 0) { "Navigation row $page is not reachable after scrolling" }
+                        nav.locationOnScreen.let { java.awt.Point(it.x + visible.x + visible.width / 2, it.y + visible.y + visible.height / 2) }
                     }
                     robot.mouseMove(point.x, point.y)
                     robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
@@ -740,14 +743,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     val t = table("Module", "Go", "Context", "Status")
                     (0 until t.rowCount).map { t.getValueAt(it, 0) }.containsAll(listOf("example.invalid/acceptance", "example.invalid/member"))
                 } }
-                check(captureTabs("$activeCase-modules", dialog).isEmpty())
+                val moduleGeometry = captureTabs("$activeCase-modules", dialog)
+                check(moduleGeometry.isEmpty()) { moduleGeometry.joinToString("\n") }
                 page("Dependencies")
                 click(edt { find<JToggleButton>(dialog) { it.text == "Details" }.single() })
                 await("actual vendored dependency row", 30) { edt {
                     val t = table("Kind", "Module / item", "Version", "Context")
                     (0 until t.rowCount).any { t.getValueAt(it, 0) == "VENDOR" && t.getValueAt(it, 1) == "example.invalid/dependency" }
                 } }
-                check(captureTabs("$activeCase-dependencies", dialog).isEmpty())
+                val dependencyGeometry = captureTabs("$activeCase-dependencies", dialog)
+                check(dependencyGeometry.isEmpty()) { dependencyGeometry.joinToString("\n") }
                 page("SDKs")
                 val registered = edt { find<JList<*>>(dialog) { it.accessibleContext.accessibleName == "Registered Go SDKs" }.single() }
                 val use = edt { find<JButton>(dialog) { it.text == "Use selected" }.single() }

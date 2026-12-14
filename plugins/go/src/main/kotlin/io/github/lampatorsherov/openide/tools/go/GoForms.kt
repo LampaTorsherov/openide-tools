@@ -63,7 +63,7 @@ internal fun goRowsScroll(area: JTextArea): JComponent = object : com.intellij.u
         height = maxOf(height, area.getFontMetrics(area.font).height * area.rows + area.insets.top + area.insets.bottom + insets.top + insets.bottom + horizontalScrollBar.preferredSize.height)
     }
 }
-internal fun goFormScroll(form: JComponent): JComponent = com.intellij.ui.components.JBScrollPane(form).apply {
+internal fun goFormScroll(form: JComponent): JScrollPane = com.intellij.ui.components.JBScrollPane(form).apply {
     border = JBUI.Borders.empty(); horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED
 }
 
@@ -82,7 +82,9 @@ internal class GoComment(text: String = "") : com.intellij.ui.components.JBTextA
     }
     private fun updateCommentStyle() {
         font = UIManager.getFont("Label.font") ?: font
-        foreground = UIManager.getColor("Label.infoForeground") ?: UIManager.getColor("Label.disabledForeground") ?: foreground
+        // This is enabled, readable explanatory content, not a disabled label.
+        // Islands Dark's info/disabled foreground is too faint on its panel background.
+        foreground = UIManager.getColor("Label.foreground") ?: foreground
         border = JBUI.Borders.empty()
     }
     override fun updateUI() {
@@ -310,9 +312,23 @@ internal fun installationHelp(owner: JComponent) {
 
 /** Read-only observation view. Paths and diagnostic values remain data, never HTML.
  * Selection is preserved when the observation is unchanged or the row survives. */
-internal class GoObservationTable(vararg columns: String, details: Boolean = false) : JPanel(BorderLayout(0, JBUI.scale(6))) {
-    override fun getMinimumSize() = JBUI.size(180, 150)
-    override fun getPreferredSize() = JBUI.size(440, 265)
+internal class GoObservationTable(vararg columns: String, details: Boolean = false) : JPanel(BorderLayout(0, JBUI.scale(6))), GoWidthAware {
+    // Keep a useful table viewport even when the page itself needs scrolling.
+    // Measure both headers and selected-entry details at the allocated width.
+    override fun preferredAtWidth(width: Int): Dimension {
+        val available = width.coerceAtLeast(1)
+        val layout = layout as BorderLayout
+        val height = listOf(BorderLayout.NORTH, BorderLayout.CENTER, BorderLayout.SOUTH).sumOf { key ->
+            val child = layout.getLayoutComponent(this, key)?.takeIf { it.isVisible } ?: return@sumOf 0
+            goPreferredAtWidth(child, available).height + if (key == BorderLayout.CENTER) 0 else layout.vgap
+        }
+        return Dimension(available, height + insets.top + insets.bottom)
+    }
+    override fun getMinimumSize(): Dimension = preferredAtWidth(super.getMinimumSize().width.coerceAtLeast(JBUI.scale(100)))
+    override fun getPreferredSize(): Dimension = preferredAtWidth(width.takeIf { it > 0 } ?: JBUI.scale(440)).apply {
+        // Packing must not inherit the last, wider allocated table width.
+        width = JBUI.scale(440)
+    }
     private var rows = emptyList<GoObservationRow>()
     private var source = emptyList<GoObservationRow>()
     private var selection: GoObservationKey? = null
@@ -395,7 +411,16 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
         accessibleContext.accessibleName = "Selected observation details"
     }
     init {
-        val scroll = com.intellij.ui.components.JBScrollPane(table)
+        val scroll = object : com.intellij.ui.components.JBScrollPane(table) {
+            override fun getPreferredSize(): Dimension {
+                // The data model may have thousands of rows. The enclosing page
+                // scrolls its controls, while the table scrolls its own rows.
+                val native = super.getPreferredSize()
+                native.height = maxOf(JBUI.scale(110), table.rowHeight * 5 + table.tableHeader.preferredSize.height +
+                    insets.top + insets.bottom + horizontalScrollBar.preferredSize.height)
+                return native
+            }
+        }
         add(JPanel(BorderLayout(0, JBUI.scale(4))).apply {
             add(JPanel(BorderLayout(JBUI.scale(6), 0)).apply {
                 add(filter, BorderLayout.CENTER); add(count, BorderLayout.EAST)

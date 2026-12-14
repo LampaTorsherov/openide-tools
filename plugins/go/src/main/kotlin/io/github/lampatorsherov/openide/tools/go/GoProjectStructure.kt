@@ -40,6 +40,50 @@ internal fun showGoProjectStructure(project: Project, page: String = "Project") 
     ShowSettingsUtil.getInstance().editConfigurable(project, "GoTools.ProjectStructure", configurable, true)
 }
 
+/** The navigation list needs its own real viewport: at high UI scale even
+ * seven native list rows do not fit in the short Settings shell. Reserve the
+ * scrollbar's width so showing it cannot clip the row labels. */
+internal fun goProjectNavigationScroll(navigation: JList<*>): JScrollPane = object : JBScrollPane(navigation) {
+    override fun getPreferredSize(): java.awt.Dimension {
+        val natural = super.getPreferredSize()
+        val list = viewport?.view as? JList<*> ?: return natural
+        natural.width = list.preferredSize.width + (verticalScrollBar?.preferredSize?.width ?: 0) + insets.left + insets.right
+        return natural
+    }
+}.apply {
+    border = JBUI.Borders.empty(8, 4, 0, 4)
+    horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
+    verticalScrollBarPolicy = JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED
+}
+
+/** Scroll actions and content together. A wrapped action row must not steal
+ * the entire height from a separate settings/table viewport. The same draft
+ * components remain attached; toggling Details only changes presentation. */
+internal class GoProjectStructurePage(form: JComponent, observed: JComponent, refresh: JButton, caption: String) : JPanel(BorderLayout()) {
+    private val toggle = JToggleButton("Details").apply { toolTipText = caption }
+    private val body = GoForm().apply {
+        border = JBUI.Borders.empty(8)
+        full(GoActionPanel().apply { add(toggle); add(refresh) })
+        full(form)
+        full(observed)
+        observed.isVisible = false
+        finish()
+    }
+    private val scroll = goFormScroll(body)
+    init {
+        add(scroll, BorderLayout.CENTER)
+        toggle.addActionListener {
+            form.isVisible = !toggle.isSelected
+            observed.isVisible = toggle.isSelected
+            toggle.text = if (toggle.isSelected) "Back to settings" else "Details"
+            body.revalidate(); body.repaint()
+            resetPosition()
+        }
+    }
+    fun resetPosition() { scroll.viewport.viewPosition = java.awt.Point(0, 0) }
+    fun showSettings() { if (toggle.isSelected) toggle.doClick() }
+}
+
 /** A single Configurable, seven views of one draft. Observations never change the draft.
  * No additional resolver or process is launched by creating the pages. */
 class GoProjectConfigurable(private val project: Project) : Configurable {
@@ -87,17 +131,8 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         isEnabled = isDedicatedGoProject(project)
         addActionListener { if (!project.isDisposed) project.getService(GoLibrarySynchronizer::class.java).request(explicit = true) }
     }
-    private fun longPage(form: JComponent, observed: JComponent, caption: String): JComponent = JPanel(BorderLayout(0, JBUI.scale(6))).apply {
-        border = JBUI.Borders.empty(8, 12, 12, 12)
-        val layout = java.awt.CardLayout()
-        val views = JPanel(layout).apply { add(goFormScroll(form), "settings"); add(observed, "details") }
-        val toggle = JToggleButton("Details").apply {
-            toolTipText = caption
-            addActionListener { layout.show(views, if (isSelected) "details" else "settings"); text = if (isSelected) "Back to settings" else "Details" }
-        }
-        add(GoActionPanel().apply { add(toggle); add(refreshButton()) }, BorderLayout.NORTH)
-        add(views, BorderLayout.CENTER)
-    }
+    private fun longPage(form: JComponent, observed: JComponent, caption: String): JComponent =
+        GoProjectStructurePage(form, observed, refreshButton(), caption)
     override fun createComponent(): JComponent {
         if (!goProjectStructureAvailable(project)) return GoComment("Go Project Structure is available in local Go projects.")
         val root = GoSettingsHost { JBUI.size(850, 560) }.also { settingsRoot = it }
@@ -156,9 +191,8 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
             heading.text = name; layout.show(cards, name)
             if (name == "Build" && firstBuild) {
                 firstBuild = false
-                val card = pages[name]?.components?.filterIsInstance<JPanel>()?.firstOrNull { it.layout is java.awt.CardLayout }
-                val scroll = card?.components?.filterIsInstance<JScrollPane>()?.firstOrNull()
-                SwingUtilities.invokeLater { if (navigation.selectedValue == "Build" && scroll?.isShowing == true) scroll.verticalScrollBar.value = scroll.verticalScrollBar.minimum }
+                val page = pages[name] as? GoProjectStructurePage
+                SwingUtilities.invokeLater { if (navigation.selectedValue == "Build" && page?.isShowing == true) page.resetPosition() }
             }
         } }
         navigation.setSelectedValue(initialPage.takeIf(pages::containsKey) ?: "Project", true)
@@ -166,15 +200,14 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         workspace.onPublished(workspaceEditor::observationsPublished)
         revealError = { error ->
             navigation.setSelectedValue(error.page, true)
-            pages[error.page]?.components?.filterIsInstance<GoActionPanel>()?.flatMap { it.components.toList() }
-                ?.filterIsInstance<JToggleButton>()?.firstOrNull { it.isSelected }?.doClick()
+            (pages[error.page] as? GoProjectStructurePage)?.showSettings()
             if (error.field === fields.advanced) fields.advanced.reveal()
             goFocusDraftField(error)
         }
         unsubscribe?.invoke()
         unsubscribe = project.getService(GoLibrarySynchronizer::class.java).observe(::render)
         root.apply {
-            add(JPanel(BorderLayout()).apply { border = JBUI.Borders.empty(8, 4, 0, 4); add(navigation, BorderLayout.NORTH) }, BorderLayout.WEST)
+            add(goProjectNavigationScroll(navigation), BorderLayout.WEST)
             add(JPanel(BorderLayout()).apply {
                 add(JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
                     border = JBUI.Borders.empty(10, 12, 4, 12)

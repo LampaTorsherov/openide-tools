@@ -165,7 +165,7 @@ internal class GoToolchainField(private val scale: (Int) -> Int = { it }) : JPan
         toolTipText = GO_TOOLCHAIN_HELP
         mode.toolTipText = GO_TOOLCHAIN_HELP
         mode.accessibleContext.accessibleName = "Go toolchain policy"
-        add(GoAdaptivePair(mode, custom, gap = { scale(6) }, minimumSecond = { scale(96) }, naturalFirst = true), BorderLayout.CENTER)
+        add(GoAdaptivePair(mode, custom, gap = { scale(6) }, minimumSecond = { scale(96) }), BorderLayout.CENTER)
         mode.addActionListener { updateCustom() }
         updateCustom()
     }

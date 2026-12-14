@@ -1,3 +1,9 @@
+## Go Tools — FA checkpoint 5 CI correction 10 (unaccepted)
+
+- Give Project Structure navigation its own vertical viewport and scroll wrapped page actions together with editable fields or observations. Preserve the same draft, page selection, explicit refresh, details and validation navigation; never shrink a table viewport to zero to fit the dialog. Measure observations at the allocated width with a bounded native table viewport and reachable selected-entry details. Wrap the SDK registration caption instead of letting it impose a fixed minimum width.
+- Use the active enabled label foreground for readable explanatory text in both themes and let the non-custom toolchain policy combo occupy its available input slot. Keep all geometry gates and real pointer navigation; verify the entire navigation row is reachable before clicking and report the full populated-page geometry failure.
+- Extend the existing Native layout regression with short navigation, short Details/settings pages, repeated resize, draft preservation and readable comments. Actual target Build/Native/Integration/UI remain CI_PENDING; no dependency or version changes.
+
 ## Go Tools — FA checkpoint 5 CI correction 9 (unaccepted)
 
 - Preserve the real Environment keyboard action and verify the native pressed state before release. On failure unarm the abandoned press before moving focus; identify newly shown dialogs, including recycled windows. Track queued native modal launches and cancel only those not entered. Close test-owned child dialogs on failure, verify non-modal dispatch and abort with recorded failure if isolation cannot be restored. Keep synchronous fixture VFS lookup inside the bounded dispatcher. No production changes or assertion/timeout relaxation.

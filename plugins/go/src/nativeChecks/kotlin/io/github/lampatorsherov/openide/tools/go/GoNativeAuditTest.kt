@@ -176,6 +176,49 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         }
         assertEquals("test value", input.text)
         assertEquals("go1.27.5+auto", policy.text)
+        // A non-custom policy should use the allotted input width instead of
+        // truncating its native renderer while unused space remains alongside it.
+        policy.text = ""
+        form.setSize(540, 1200)
+        repeat(4) { visit(form) }
+        assertEquals(policy.width, children(policy).filterIsInstance<javax.swing.JComboBox<*>>().single().width)
+        javax.swing.UIManager.getColor("Label.foreground")?.let { assertEquals(it.rgb, comment.foreground.rgb) }
+        // Reproduce the short HiDPI Settings region without changing window minima.
+        // Navigation must scroll the last row, and wrapped toolbar actions must
+        // not steal the viewport allocated to the settings/observation content.
+        val nav = javax.swing.JList(arrayOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")).apply {
+            fixedCellHeight = 40; visibleRowCount = 7
+        }
+        val navScroll = goProjectNavigationScroll(nav)
+        navScroll.setSize(200, 180)
+        repeat(4) { visit(navScroll) }
+        nav.ensureIndexIsVisible(6)
+        assertTrue("last navigation row must be visible", nav.visibleRect.contains(nav.getCellBounds(6, 6)))
+        val draft = JBTextField("retained draft", 12)
+        val settings = GoForm().apply { field("Value", draft); full(JButton("Another action")); finish() }
+        val observations = GoObservationTable("Module", "Context", details = true)
+        val page = GoProjectStructurePage(settings, observations, JButton("Refresh observations"), "Observations")
+        val pageScroll = children(page).filterIsInstance<javax.swing.JScrollPane>().first()
+        val details = children(page).filterIsInstance<javax.swing.JToggleButton>().single { it.text == "Details" }
+        for ((step, size) in listOf(Dimension(320, 183), Dimension(299, 225), Dimension(650, 400), Dimension(320, 183)).withIndex()) {
+            if (step == 1) observations.replace(List(1079) { index ->
+                GoObservationRow(listOf("module $index", "context"), identity = GoObservationKey("module", null, listOf(index)))
+            })
+            page.setSize(size)
+            repeat(4) { visit(page) }
+            assertTrue("page has a real viewport", pageScroll.viewport.extentSize.height > 0)
+            details.doClick()
+            repeat(4) { visit(page) }
+            val table = children(observations).filterIsInstance<javax.swing.JTable>().single()
+            val extent = (table.parent as javax.swing.JViewport).extentSize
+            assertTrue("table keeps usable width and at least one row", extent.width > 0 && extent.height >= table.rowHeight)
+            assertTrue("details remain inside the scrollable page", observations.y + observations.height <= pageScroll.viewport.view.height)
+            page.showSettings()
+            repeat(4) { visit(page) }
+            assertTrue(settings.isVisible && !observations.isVisible)
+            assertEquals("retained draft", draft.text)
+        }
+        observations.dispose()
         // Registered Settings wraps the host in an ordinary JPanel before the
         // platform viewport. Direct Scrollable alone cannot constrain that wrapper.
         val host = GoSettingsHost { Dimension(850, 560) }
