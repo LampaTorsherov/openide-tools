@@ -36,6 +36,26 @@ class ReportTests(unittest.TestCase):
     def write(self, name, obj):
         (self.root / name).write_text(json.dumps(obj))
 
+    @staticmethod
+    def formatting_proof(with_formatting, grouped):
+        typed = ef.FORMAT_BEFORE.replace('42', '142')
+        formatted = ef.FORMAT_AFTER.replace('42', '142')
+        undone = ef.FORMAT_BEFORE if grouped else typed
+        restored = formatted if with_formatting else typed
+        fresh = ef.FORMAT_AFTER if with_formatting else ef.FORMAT_BEFORE
+        def state(phase, text, available):
+            return dict(phase=phase, text=text, selected=True, focused=True, redoAvailable=available)
+        return dict(runId='fixture-run', action='ReformatCode', before=ef.FORMAT_BEFORE,
+                    after=ef.FORMAT_AFTER, undo=ef.FORMAT_BEFORE, redo=fresh,
+                    redoBehavior='WITH_FORMATTING' if with_formatting else 'WITHOUT_FORMATTING',
+                    freshBeforeRedo=state('beforeRedo', ef.FORMAT_BEFORE, with_formatting),
+                    freshAfterRedo=state('afterRedo', fresh, False),
+                    controlBeforeRedo=state('controlBeforeRedo', undone, grouped or with_formatting),
+                    controlAfterRedo=state('controlAfterRedo', restored, False),
+                    controls=dict(controlTyped=typed, controlTypedUndo=ef.FORMAT_BEFORE,
+                                  controlTypedRedo=typed, controlFormat=formatted,
+                                  controlFormatUndo=undone, controlFormatRedo=restored, controlFinal=formatted))
+
     def fill_ide(self, suite='integration'):
         for id in report.expected_cases(suite):
             self.write(f'cases/{id}.json', {'runId': 'fixture-run', 'id': id, 'status': 'PASS', 'seconds': 1})
@@ -62,7 +82,7 @@ class ReportTests(unittest.TestCase):
                         if id == 'I11-editor-completion':
                             proof = dict(action='CodeCompletion', items=['R28Alpha', 'R28Alpine'], before=ef.COMPLETION_BEFORE, after=ef.COMPLETION_AFTER)
                         elif id == 'I12-editor-formatting':
-                            proof = dict(action='ReformatCode', before=ef.FORMAT_BEFORE, after=ef.FORMAT_AFTER, undo=ef.FORMAT_BEFORE, redo=ef.FORMAT_AFTER)
+                            proof = self.formatting_proof(True, False)
                         elif id in ('I13-editor-imports', 'I14-editor-auto-imports'):
                             automatic = id == 'I14-editor-auto-imports'
                             before, after = ef.import_expected(automatic)
@@ -516,6 +536,35 @@ class ReportTests(unittest.TestCase):
                 self.write(path, data)
         (self.root / 'screenshots/I11-editor-completion-lookup.png').unlink()
         self.assertFalse(self.evaluate('all')['success'])
+
+    def test_formatting_accepts_both_redo_modes_with_exact_user_history(self):
+        self.fill_ide('all')
+        path = 'execution-traces/I12-editor-formatting-editor.json'
+        for with_formatting in (False, True):
+            for grouped in (False, True):
+                with self.subTest(with_formatting=with_formatting, grouped=grouped):
+                    proof = self.formatting_proof(with_formatting, grouped)
+                    self.write(path, proof)
+                    outcome = self.evaluate('all')
+                    self.assertTrue(outcome['success'])
+                    coverage = outcome['coverage']['editor-whole-file-format-undo-redo']
+                    self.assertEqual('PASS', coverage['status'])
+                    self.assertEqual(proof['redoBehavior'], coverage['redoBehavior'])
+        proof = self.formatting_proof(False, True)
+        for group, key, wrong in ((None, 'redoBehavior', 'WITH_FORMATTING'),
+                                  (None, 'redo', 'unexpected'), (None, 'controls', None),
+                                  ('freshAfterRedo', 'focused', False),
+                                  ('controlBeforeRedo', 'redoAvailable', False),
+                                  ('controlAfterRedo', 'text', 'unexpected'),
+                                  ('controls', 'controlTypedRedo', ef.FORMAT_BEFORE),
+                                  ('controls', 'controlFormatRedo', ef.FORMAT_BEFORE),
+                                  ('controls', 'controlFinal', ef.FORMAT_BEFORE)):
+            with self.subTest(group=group, key=key):
+                changed = json.loads(json.dumps(proof))
+                target = changed if group is None else changed[group]
+                target[key] = wrong
+                self.write(path, changed)
+                self.assertFalse(self.evaluate('all')['success'])
 
     def test_r28_b_semantic_italic_and_wrong_color_rejected(self):
         self.fill_ide('all')

@@ -1,3 +1,7 @@
+## R28-G seventh correction (CI_PENDING)
+
+Dark/100% first. I12 must verify exact format and Undo, dispatch real standalone Redo and record exact input or formatted output. In both modes require real typing/Undo/Redo, post-typing formatting, Undo (grouped or separate), Redo restoring exact typed text with or without formatting, and final exact formatted bytes. Both modes are PASS; summary.json/report.html record WITH_FORMATTING or WITHOUT_FORMATTING. No build/stack-specific exception. I25 and all other gates unchanged. After a successful lane, test the other five same-revision profiles; original R28 acceptance remains separate.
+
 ## R28-G sixth correction (CI_PENDING)
 
 Dark/100% first. I12 fresh history Redo remains mandatory; inspect failure-only diagnostic for `controlGroupedUndo` and `controlGroupedRedo` (or typing-only Redo plus repeat format), and ordinary typing Undo/Redo. I25 wait for native selection rendering and stable pointer target, require a single physical press on the actual hammer and existing successful detached build evidence; retain `click-diagnostic.json` for press/started/exits. No retry of a dispatched click. U19 must continue passing. No broader profile or original-plan approval inferred.

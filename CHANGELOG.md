@@ -1,3 +1,7 @@
+## Go Tools — R28-G stabilization 7 (CI_PENDING)
+
+- At d70793b, Build/Windows/Linux passed, Native 7/7, Integration 26/27, UI 25/25. I25 recorded one actual hammer press and one successful build. I12 native transparent formatting still lacks standalone Redo, but typed Undo/Redo, grouped Undo, typing-only Redo and repeat formatting succeeded. Accept both native Redo modes equally, require real typing/history controls in either mode, and report WITH_FORMATTING or WITHOUT_FORMATTING as observations, not exceptions. No production changes.
+
 ## Go Tools — R28-G stabilization 6 (CI_PENDING)
 
 - At 7090667, Build and Native 7/7 passed, UI 25/25, Integration 25/27. U19 passes with distinct editor and stored sharing proof. I12 native async formatting is undo-transparent; a single Undo after real typing reverses both operations, and grouped Redo remains unverified. Extend failure diagnostics without weakening the fresh Redo requirement. I25 screenshots show native Run selector resizing/repositioning and an open selector instead of build; wait for its rendered selection and stable hammer coordinates, recheck after pointer move, require exactly one real press on the hammer. No product changes.

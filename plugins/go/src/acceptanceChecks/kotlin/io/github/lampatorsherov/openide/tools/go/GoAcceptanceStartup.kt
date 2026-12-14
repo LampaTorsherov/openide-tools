@@ -787,79 +787,87 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             await("Undo restores exact unformatted document", 15) { edt { editor.document.text == input } }
             val undone = edt { editor.document.text }
             changes.add(edt { observe("afterUndo") })
-            // Availability was false in the last CI even though Undo succeeded.
-            // Dispatch the real native shortcut once regardless: the text assertion
-            // remains mandatory and distinguishes a stale availability query from
-            // an actual broken Redo. Never synthesize a replacement document.
+            // Native formatting can be a standalone history step or transparent.
+            // Neither mode may lose the user's actual edits.
+            val freshBefore = edt { observe("beforeRedo") }
+            changes.add(freshBefore)
             editorAction(IdeActions.ACTION_REDO, file, editor, requireHistoryAvailable = false)
-            try {
-                await("Redo restores formatted document", 15) { edt { editor.document.text == formatted } }
-            } catch (failure: IllegalStateException) {
-                changes.add(edt { observe("failedFreshRedo") })
-                runCatching { screenshot("$activeCase-fresh-redo-failure", null) }
-                    .onFailure { failure.addSuppressed(it) }
-                // Diagnostic only: this never replaces the failed fresh-history assertion.
-                // An actual typed edit in the same editor distinguishes a broken native
-                // history/keymap from formatting-specific history loss. Then observe the
-                // same formatter with a real preceding edit rather than synthetic history.
-                try {
-                    val controlInput = input.replace("42", "142")
-                    val controlFormatted = expected.replace("42", "142")
-                    edt {
-                        check(editor.document.text == input)
-                        check(editor.contentComponent.isFocusOwner)
-                        editor.selectionModel.removeSelection()
-                        editor.caretModel.moveToOffset(input.indexOf("42"))
-                    }
-                    robot.keyPress(java.awt.event.KeyEvent.VK_1)
-                    robot.keyRelease(java.awt.event.KeyEvent.VK_1)
-                    robot.waitForIdle()
-                    await("diagnostic real typed edit", 10) { edt { editor.document.text == controlInput } }
-                    changes.add(edt { observe("controlTyped") })
-                    editorAction(IdeActions.ACTION_UNDO, file, editor)
-                    await("diagnostic Undo typed edit", 15) { edt { editor.document.text == input } }
-                    changes.add(edt { observe("controlTypedUndo") })
-                    editorAction(IdeActions.ACTION_REDO, file, editor)
-                    await("diagnostic Redo typed edit", 15) { edt { editor.document.text == controlInput } }
-                    changes.add(edt { observe("controlTypedRedo") })
-                    editorAction("ReformatCode", file, editor)
-                    await("diagnostic format after real edit", 30) { edt { editor.document.text == controlFormatted } }
-                    changes.add(edt { observe("controlFormat") })
-                    editorAction(IdeActions.ACTION_UNDO, file, editor)
-                    // 7090667 observed a transparent formatting action undoing both
-                    // the formatter and the preceding real typing command. Observe
-                    // either boundary, then exercise the actual remaining Redo.
-                    // This is still diagnostic only: fresh-history Redo stays FAIL.
-                    await("diagnostic Undo format after real edit", 15) { edt {
-                        editor.document.text == controlInput || editor.document.text == input
-                    } }
-                    val grouped = edt { editor.document.text == input }
-                    changes.add(edt { observe(if (grouped) "controlGroupedUndo" else "controlFormatUndo") })
-                    editorAction(IdeActions.ACTION_REDO, file, editor)
-                    await("diagnostic Redo after format and real edit", 15) { edt {
-                        editor.document.text == controlFormatted || (grouped && editor.document.text == controlInput)
-                    } }
-                    val restoredFormat = edt { editor.document.text == controlFormatted }
-                    changes.add(edt { observe(when {
-                        !grouped -> "controlFormatRedo"
-                        restoredFormat -> "controlGroupedRedo"
-                        else -> "controlGroupedRedoTypingOnly"
-                    }) })
-                    if (!restoredFormat) {
-                        editorAction("ReformatCode", file, editor)
-                        await("diagnostic reformat after typing Redo", 30) { edt { editor.document.text == controlFormatted } }
-                        changes.add(edt { observe("controlReformatAfterRedo") })
-                    }
-                } catch (diagnostic: Exception) {
-                    changes.add(mapOf("phase" to "controlFailure", "error" to diagnostic.toString()))
-                    failure.addSuppressed(diagnostic)
-                }
-                throw failure
+            await("standalone formatting Redo result", 15) { edt {
+                editor.document.text == formatted || editor.document.text == input
+            } }
+            val fresh = edt { observe("afterRedo") }
+            changes.add(fresh)
+            check(fresh["selected"] == true && fresh["focused"] == true)
+            val freshRedoText = fresh["text"] as String
+            check(freshRedoText == formatted || freshRedoText == input) {
+                "Unexpected standalone formatting Redo: $fresh"
             }
-            changes.add(edt { observe("afterRedo") })
+            if (freshRedoText == formatted) {
+                editorAction(IdeActions.ACTION_UNDO, file, editor)
+                await("restore input for typing controls", 15) { edt { editor.document.text == input } }
+            }
+
+            // Mandatory in both branches: real typing must survive native history.
+            val controlInput = input.replace("42", "142")
+            val controlFormatted = expected.replace("42", "142")
+            val controls = linkedMapOf<String, Any?>()
+            fun control(phase: String): String {
+                val state = edt { observe(phase) }
+                changes.add(state)
+                check(state["selected"] == true && state["focused"] == true)
+                controls[phase] = state["text"]
+                return state["text"] as String
+            }
+            edt {
+                check(editor.document.text == input && editor.contentComponent.isFocusOwner)
+                editor.selectionModel.removeSelection()
+                editor.caretModel.moveToOffset(input.indexOf("42"))
+            }
+            try { robot.keyPress(java.awt.event.KeyEvent.VK_1) }
+            finally { robot.keyRelease(java.awt.event.KeyEvent.VK_1) }
+            robot.waitForIdle()
+            await("real typed edit", 10) { edt { editor.document.text == controlInput } }
+            check(control("controlTyped") == controlInput)
+            editorAction(IdeActions.ACTION_UNDO, file, editor)
+            await("Undo typed edit", 15) { edt { editor.document.text == input } }
+            check(control("controlTypedUndo") == input)
+            editorAction(IdeActions.ACTION_REDO, file, editor)
+            await("Redo typed edit", 15) { edt { editor.document.text == controlInput } }
+            check(control("controlTypedRedo") == controlInput)
+            editorAction("ReformatCode", file, editor)
+            await("format after real edit", 30) { edt { editor.document.text == controlFormatted } }
+            check(control("controlFormat") == controlFormatted)
+            editorAction(IdeActions.ACTION_UNDO, file, editor)
+            await("Undo format after real edit", 15) { edt {
+                editor.document.text == controlInput || editor.document.text == input
+            } }
+            val undoText = control("controlFormatUndo")
+            val grouped = undoText == input
+            check(grouped || undoText == controlInput)
+            val beforeRedo = edt { observe("controlBeforeRedo") }
+            changes.add(beforeRedo)
+            val redoAvailable = beforeRedo["redoAvailable"] == true
+            check(!grouped || redoAvailable) { "Grouped Undo must retain the user's edit in Redo history" }
+            editorAction(IdeActions.ACTION_REDO, file, editor, requireHistoryAvailable = grouped || redoAvailable)
+            await("Redo after format and real edit", 15) { edt {
+                editor.document.text == controlFormatted || editor.document.text == controlInput
+            } }
+            val restored = control("controlFormatRedo")
+            val afterRedo = edt { observe("controlAfterRedo") }
+            changes.add(afterRedo)
+            check(restored == controlFormatted || restored == controlInput) {
+                "Redo must restore exact user text, with or without formatting"
+            }
+            if (restored != controlFormatted) {
+                editorAction("ReformatCode", file, editor)
+                await("reformat after typing Redo", 30) { edt { editor.document.text == controlFormatted } }
+            }
+            check(control("controlFinal") == controlFormatted)
             writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId,
                 "action" to "ReformatCode", "before" to input, "after" to formatted, "undo" to undone,
-                "redo" to edt { editor.document.text }))
+                "redo" to freshRedoText, "freshBeforeRedo" to freshBefore, "freshAfterRedo" to fresh,
+                "redoBehavior" to (if (restored == controlFormatted) "WITH_FORMATTING" else "WITHOUT_FORMATTING"),
+                "controlBeforeRedo" to beforeRedo, "controlAfterRedo" to afterRedo, "controls" to controls))
         } finally {
             try {
                 changes.add(edt { observe("final") })

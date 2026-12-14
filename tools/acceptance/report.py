@@ -374,6 +374,10 @@ def write_report(report, suite, records, errors, revision=None):
     summary['r28'] = r28_coverage.coverage(records, expected_cases('all'), errors)
     if suite != 'native':
         summary['coverage'] = feature_coverage(records, errors)
+        # Both native Redo modes are PASS; record the observed mode separately.
+        if summary['coverage']['editor-whole-file-format-undo-redo']['status'] == 'PASS':
+            proof = json_file(report / 'execution-traces/I12-editor-formatting-editor.json')
+            summary['coverage']['editor-whole-file-format-undo-redo']['redoBehavior'] = proof['redoBehavior']
         try:
             summary['environment'] = json_file(report / 'ide-environment.json')
         except (OSError, ValueError):
@@ -392,7 +396,7 @@ def write_report(report, suite, records, errors, revision=None):
     ET.ElementTree(xml).write(report / 'junit.xml', encoding='utf-8', xml_declaration=True)
     rows = ''.join(f'<tr><td>{html.escape(r["id"])}</td><td class="{r["status"]}">{r["status"]}</td>'
                    f'<td>{r["seconds"]:.2f}</td><td><pre>{html.escape(str(r["error"] or ""))}</pre></td></tr>' for r in records)
-    coverage_rows = ''.join(f'<tr><td>{html.escape(name)}</td><td class="{item["status"]}">{item["status"]}</td><td>{html.escape(", ".join(item["cases"]))}</td></tr>'
+    coverage_rows = ''.join(f'<tr><td>{html.escape(name)}</td><td class="{item["status"]}">{item["status"]}</td><td>{html.escape(", ".join(item["cases"]) + (" · " + item["redoBehavior"] if "redoBehavior" in item else ""))}</td></tr>'
                             for name, item in summary.get('coverage', {}).items())
     coverage_html = ('<h2>Feature coverage (this run only)</h2><table><thead><tr><th>Feature</th><th>Status</th><th>Cases</th></tr></thead><tbody>'
                      + coverage_rows + '</tbody></table>') if coverage_rows else ''

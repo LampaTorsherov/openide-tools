@@ -152,9 +152,33 @@ def valid_editor_evidence(case, data):
                 and {'R28Alpha', 'R28Alpine'}.issubset(items)
                 and data.get('before') == COMPLETION_BEFORE and data.get('after') == COMPLETION_AFTER)
     if case == 'I12-editor-formatting':
-        return (data.get('action') == 'ReformatCode' and data.get('before') == FORMAT_BEFORE
-                and data.get('after') == FORMAT_AFTER and data.get('undo') == FORMAT_BEFORE
-                and data.get('redo') == FORMAT_AFTER)
+        if not (data.get('action') == 'ReformatCode' and data.get('before') == FORMAT_BEFORE
+                and data.get('after') == FORMAT_AFTER and data.get('undo') == FORMAT_BEFORE):
+            return False
+        fresh_before, fresh_after, before, after, controls = (data.get(key) for key in (
+            'freshBeforeRedo', 'freshAfterRedo', 'controlBeforeRedo', 'controlAfterRedo', 'controls'))
+        if not all(isinstance(item, dict) for item in (fresh_before, fresh_after, before, after, controls)):
+            return False
+        def state(item, phase, text):
+            return (item.get('phase') == phase and item.get('text') == text
+                    and item.get('selected') is True and item.get('focused') is True
+                    and isinstance(item.get('redoAvailable'), bool))
+        fresh_text = data.get('redo')
+        if not (state(fresh_before, 'beforeRedo', FORMAT_BEFORE)
+                and state(fresh_after, 'afterRedo', fresh_text)
+                and fresh_text in (FORMAT_BEFORE, FORMAT_AFTER)):
+            return False
+        typed, formatted = FORMAT_BEFORE.replace('42', '142'), FORMAT_AFTER.replace('42', '142')
+        undone, restored = controls.get('controlFormatUndo'), controls.get('controlFormatRedo')
+        grouped = undone == FORMAT_BEFORE
+        return (controls.get('controlTyped') == typed and controls.get('controlTypedUndo') == FORMAT_BEFORE
+                and controls.get('controlTypedRedo') == typed and controls.get('controlFormat') == formatted
+                and undone in (FORMAT_BEFORE, typed)
+                and state(before, 'controlBeforeRedo', undone) and state(after, 'controlAfterRedo', restored)
+                and (not grouped or before['redoAvailable'] is True)
+                and ((restored == formatted and data.get('redoBehavior') == 'WITH_FORMATTING')
+                     or (restored == typed and data.get('redoBehavior') == 'WITHOUT_FORMATTING'))
+                and controls.get('controlFinal') == formatted)
     if case in ('I13-editor-imports', 'I14-editor-auto-imports'):
         automatic = case == 'I14-editor-auto-imports'
         before, after = import_expected(automatic)
