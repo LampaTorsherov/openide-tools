@@ -4429,6 +4429,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun writeJson(path: Path, value: Any) {
         val temporary = path.resolveSibling(path.fileName.toString() + ".tmp")
         Files.writeString(temporary, gson.toJson(value))
-        Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING)
+        // Publish complete records atomically. REPLACE_EXISTING alone may
+        // unlink the old marker before renaming the new one on the runner.
+        Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 }

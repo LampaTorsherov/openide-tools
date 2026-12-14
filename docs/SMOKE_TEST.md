@@ -1,3 +1,7 @@
+## R28-G thirteenth correction (CI_PENDING)
+
+The companion publishes JSON with an atomic same-directory move. The runner must survive a missing progress snapshot without changing the last checkpoint or the 90s/240s idle deadlines, continue observing completed cases, and reject malformed or unreadable records. Run all 52 IDE scenarios again; U10 was not reached in d7451c1, so require its existing preview-click evidence. Complete all six profiles on the same revision only after the default lane passes. No changes to product behavior or dependency cache.
+
 ## R28-G twelfth correction (CI_PENDING)
 
 U10 must await an active native diff preview with a stable unobstructed button before exactly one physical click per cancel/replace/remove. Both press and release must reach that button. Inspect per-phase preview-click diagnostics even on failure; action count is diagnostic, not a substitute for the original manifest/resolver, cancel, Undo/Redo and removal checks. Require all three click proofs in the final report. Re-run default lane, then complete the six-profile matrix on the same revision. Cache hits were observed on c0f7d95; no further cache changes.

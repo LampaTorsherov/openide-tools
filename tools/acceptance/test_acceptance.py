@@ -1091,6 +1091,58 @@ class LauncherTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             monitor.poll(332)
 
+    def test_progress_marker_disappears_during_read_without_resetting_watchdog(self):
+        report_dir = self.root / 'report'
+        (report_dir / 'cases').mkdir(parents=True)
+        marker = report_dir / 'progress.json'
+        case = 'I12-editor-formatting'
+        data = dict(runId=self.root.name, suite='integration', id=case,
+                    sequence=1, phase='wait', label='formatting')
+        monitor = run_ide.ProgressMonitor(self.root, 'integration', 0)
+        self.assertIsNone(monitor.poll(0))  # Not published yet.
+        marker.write_text(json.dumps(data))
+        self.assertIsNone(monitor.poll(1))
+        original_read = Path.read_text
+
+        def missing_progress(path, *args, **kwargs):
+            if path == marker:
+                raise FileNotFoundError(path)
+            return original_read(path, *args, **kwargs)
+
+        # Simulate the old is_file/read_text race with a path which still
+        # exists when inspected but cannot be opened during replacement.
+        with patch.object(Path, 'read_text', missing_progress):
+            self.assertEqual('diagnostic', monitor.poll(91))
+            self.assertEqual('timeout', monitor.poll(241))
+        self.assertEqual(1, monitor.sequence)
+        self.assertEqual(1, monitor.last)
+        self.assertEqual(case, monitor.active)
+        marker.write_text(json.dumps(dict(data, sequence=2, phase='ready')))
+        self.assertIsNone(monitor.poll(242))
+        self.assertEqual(2, monitor.sequence)
+        self.assertEqual(242, monitor.last)
+        record = report_dir / 'cases' / f'{case}.json'
+        record.write_text(json.dumps(dict(runId=self.root.name, id=case, status='PASS', seconds=1)))
+        with patch.object(Path, 'read_text', missing_progress):
+            self.assertIsNone(monitor.poll(243))
+            self.assertIn(case, monitor.completed)
+            self.assertEqual(243, monitor.last)
+            self.assertEqual('timeout', monitor.poll(483))
+
+    def test_progress_monitor_does_not_ignore_malformed_or_unreadable_marker(self):
+        report_dir = self.root / 'report'
+        report_dir.mkdir()
+        marker = report_dir / 'progress.json'
+        monitor = run_ide.ProgressMonitor(self.root, 'integration', 0)
+        marker.write_text('{')
+        with self.assertRaises(json.JSONDecodeError):
+            monitor.poll(1)
+        with patch.object(Path, 'read_text', side_effect=PermissionError('unreadable')):
+            with self.assertRaises(PermissionError):
+                monitor.poll(2)
+        self.assertEqual(0, monitor.last)
+        self.assertEqual(0, monitor.sequence)
+
     def test_progress_monitor_rejects_foreign_run_and_case(self):
         report_dir = self.root / 'report'
         report_dir.mkdir()

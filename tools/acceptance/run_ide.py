@@ -345,8 +345,14 @@ class ProgressMonitor:
 
     def poll(self, now):
         marker = self.root / 'report/progress.json'
-        if marker.is_file():
-            value = json.loads(marker.read_text(encoding='utf-8'))
+        # Open directly: a separate existence check races publication of the
+        # next checkpoint. Absence is not progress and never resets the budget.
+        try:
+            raw = marker.read_text(encoding='utf-8')
+        except FileNotFoundError:
+            pass
+        else:
+            value = json.loads(raw)
             seq = value.get('sequence')
             case = value.get('id')
             phase = value.get('phase')

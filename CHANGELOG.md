@@ -1,3 +1,7 @@
+## Go Tools — R28-G stabilization 13 (CI_PENDING)
+
+- At d7451c1, Build/hosts and Native 7/7 passed, Integration 27/27, UI 1 PASS and 24 NOT_RUN after the runner failed reading a transiently missing progress marker. Publish companion JSON atomically and tolerate missing progress snapshots without refreshing the watchdog or bypassing record validation. No product changes; U10 and the full matrix remain open.
+
 ## Go Tools — R28-G stabilization 12 (CI_PENDING)
 
 - At c0f7d95, Build/hosts and Native 7/7 passed, IDE 51/52. U10 timed out with the diff preview still open. Stabilize the active modal button target, verify one physical press/release for cancel/replace/remove, retain action/window diagnostics and all existing state assertions. Linux dependency cache hits and Windows setup-go confirmed. No production changes.
