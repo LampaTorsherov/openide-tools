@@ -15,6 +15,9 @@ internal class GoLifecycleState<T> {
     private var serial = 0L
     private var stopping = false
     private var restartAfterStop = false
+    /** Read-only acknowledgement; a registered client alone is not a settled session. */
+    fun reconciled(intent: T): Boolean = !stopping && pending == null && desired == intent && applied == listOf(intent)
+
     fun submitted(intent: T): Long { check(pending == null); pending = intent; return ++serial }
     /** Completion is for the native request, not proof of client registration. */
     fun completed(ticket: Long): Boolean {

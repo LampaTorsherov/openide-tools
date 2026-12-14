@@ -95,6 +95,16 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
         }, this, false)
     }
 
+    /** Diagnostic observation on EDT; does not request, start or retain a client. */
+    fun isReconciled(client: LspClient): Boolean {
+        check(app.isDispatchThread)
+        if (closed || project.isDisposed || dirty || queued || computing || sdkTransition.deferReplacement) return false
+        if (manager.getClients(provider).singleOrNull() !== client || !goSessionCurrent(project, client)) return false
+        val descriptor = client.descriptor as? GoLspDescriptor ?: return false
+        val intent = if (descriptor === confirmedDescriptor) confirmedIntent ?: descriptor.intent else descriptor.intent
+        return state.reconciled(intent)
+    }
+
     /** Called by SDK reconciliation on EDT. Its async callbacks share this epoch. */
     fun beginSdkChange(explicit: Boolean): Long = sdkTransition.begin(explicit).also { request(GoLifecycleReason.SDK) }
     fun isCurrentSdkChange(ticket: Long): Boolean = !closed && !project.isDisposed && sdkTransition.current(ticket)

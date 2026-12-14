@@ -32,6 +32,8 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
 import java.awt.Component
 import java.awt.Dialog
@@ -213,28 +215,37 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             "modules" to s.workspaceRoots.map(Path::toString)))
     }
 
-    private fun gopls() {
+    private fun openGoSource(): VirtualFile {
         val file = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(root.resolve("project/main.go")))
         edt { OpenFileDescriptor(project, file).navigate(true) }
-        await("source opened", 60) { edt { FileEditorManager.getInstance(project).openFiles.contains(file) } }
-        await("gopls initialized", 150) { edt {
-            LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
-                .count { it.initializeResult != null } == 1
+        await("source opened and selected", 60) { edt {
+            val manager = FileEditorManager.getInstance(project)
+            manager.openFiles.contains(file) && manager.selectedFiles.contains(file) && manager.selectedTextEditor != null
         } }
-        val state = edt {
-            val clients = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
-            check(clients.size == 1) { "Expected one registered Go LSP client; got ${clients.size}" }
-            val result = requireNotNull(clients.single().initializeResult)
-            mapOf("clients" to clients.size, "serverName" to result.serverInfo?.name, "serverVersion" to result.serverInfo?.version)
+        return file
+    }
+
+    /** Observe the client and its initialization result in the same EDT operation. */
+    private fun gopls() {
+        openGoSource()
+        var state: Map<String, Any?>? = null
+        await("gopls initialized", 150) {
+            state = edt {
+                val clients = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
+                val client = clients.singleOrNull() ?: return@edt null
+                val result = client.initializeResult ?: return@edt null
+                if (!goSessionCurrent(project, client)) return@edt null
+                mapOf("clients" to clients.size, "serverName" to result.serverInfo?.name, "serverVersion" to result.serverInfo?.version)
+            }
+            state != null
         }
-        writeJson(traces.resolve("$activeCase.json"), state)
+        writeJson(traces.resolve("$activeCase.json"), requireNotNull(state))
         screenshot("$activeCase-editor", null)
     }
 
     /** Actual editor navigation through the registered Go declaration action and its LSP session. */
     private fun editorNavigation() {
-        gopls()
-        val file = requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(root.resolve("project/main.go")))
+        val file = openGoSource()
         val editor = edt { requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor) }
         val expected = edt {
             val text = editor.document.text
@@ -249,22 +260,66 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val action = edt { requireNotNull(ActionManager.getInstance().getAction("GotoDeclaration")) }
         check(action is GoDeclarationOrUsages) { "Registered Go navigation action was replaced by ${action.javaClass.name}" }
         val beforeOffset = edt { editor.caretModel.offset }
-        val client = edt { LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).single() }
+        val documentStamp = edt { editor.document.modificationStamp }
         val position = edt { org.eclipse.lsp4j.Position(editor.document.getLineNumber(beforeOffset),
             beforeOffset - editor.document.getLineStartOffset(editor.document.getLineNumber(beforeOffset))) }
-        val definitions = client.sendRequestSync(2500) { it.textDocumentService.definition(org.eclipse.lsp4j.DefinitionParams(client.getDocumentIdentifier(file), position)) }
-        writeJson(traces.resolve("$activeCase-definition-before.json"), mapOf("runId" to runId, "action" to action.javaClass.name,
-            "caret" to beforeOffset, "expected" to expected, "definition" to definitions?.toString()))
-        edt {
-            // The platform declaration implementation requires a supported, cacheable DataContext.
-            // Obtain the real context of the focused editor, not a handmade DataContext lambda.
-            val context = DataManager.getInstance().getDataContext(editor.contentComponent)
-            check(context.getData(CommonDataKeys.PROJECT) === project)
-            check(context.getData(CommonDataKeys.EDITOR) === editor)
-            check(context.getData(CommonDataKeys.VIRTUAL_FILE) == file)
-            action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val revision = project.getService(GoVisionRevision::class.java)
+        val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
+        // I08/I09 leave real resolver work in flight. A client can be initialized
+        // while the coordinator is preparing to replace it. Observe readiness,
+        // not an assumed delay or a previously successful initialization check.
+        fun candidate(): Triple<LspClient, GoProjectSnapshot, Long>? {
+            val snapshot = sync.snapshot
+            if (sync.packageRefreshPending() || !sync.packagesCurrent() ||
+                snapshot.status != GoResolutionStatus.RESOLVED || snapshot.nativeProjection != GoNativeProjectionStatus.CURRENT) return null
+            val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).singleOrNull() ?: return null
+            if (client.initializeResult == null || !lifecycle.isReconciled(client)) return null
+            return Triple(client, snapshot, revision.value)
         }
+        fun current(observed: Triple<LspClient, GoProjectSnapshot, Long>): Boolean {
+            val now = candidate() ?: return false
+            return now.first === observed.first && now.second === observed.second && now.third == observed.third
+        }
+        var attempts = 0
+        var dispatched = false
+        screenshot("$activeCase-editor", null)
         try {
+            // Reuse the initialization budget for a current session. Only the
+            // diagnostic preflight may repeat on replacement; never retry the action.
+            await("settled workspace and current gopls for navigation", 150) {
+                val observed = edt { candidate() } ?: return@await false
+                val client = observed.first
+                val result = client.initializeResult ?: return@await false
+                attempts++
+                val definitions = try {
+                    client.sendRequestSync(2500) { it.textDocumentService.definition(org.eclipse.lsp4j.DefinitionParams(client.getDocumentIdentifier(file), position)) }
+                } catch (e: Exception) {
+                    if (e is InterruptedException || edt { current(observed) }) throw e
+                    return@await false // Discard only a request to a superseded session.
+                }
+                writeJson(traces.resolve("$activeCase.json"), mapOf("clients" to 1,
+                    "serverName" to result.serverInfo?.name, "serverVersion" to result.serverInfo?.version))
+                writeJson(traces.resolve("$activeCase-definition-before.json"), mapOf("runId" to runId, "action" to action.javaClass.name,
+                    "caret" to beforeOffset, "expected" to expected, "definition" to definitions?.toString(), "preflightAttempts" to attempts))
+                edt {
+                    if (!current(observed)) return@edt false
+                    check(!editor.isDisposed && file.isValid && editor.document.modificationStamp == documentStamp &&
+                        editor.caretModel.offset == beforeOffset) { "Source editor changed before navigation" }
+                    if (!editor.contentComponent.isFocusOwner) return@edt false
+                    // The platform declaration implementation requires a supported, cacheable DataContext.
+                    val context = DataManager.getInstance().getDataContext(editor.contentComponent)
+                    check(context.getData(CommonDataKeys.PROJECT) === project)
+                    check(context.getData(CommonDataKeys.EDITOR) === editor)
+                    check(context.getData(CommonDataKeys.VIRTUAL_FILE) == file)
+                    if (!current(observed)) return@edt false
+                    check(!dispatched) { "Navigation action must be invoked once" }
+                    dispatched = true
+                    action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+                    true
+                }
+            }
+            check(dispatched)
             await("gopls declaration navigation to value", 30) { edt {
                 val selected = FileEditorManager.getInstance(project).selectedTextEditor
                 selected != null && FileEditorManager.getInstance(project).selectedFiles.contains(file) &&
@@ -273,7 +328,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         } finally {
             val observation = ui { mapOf("runId" to runId, "actualOffset" to FileEditorManager.getInstance(project).selectedTextEditor?.caretModel?.offset,
                 "expectedOffset" to expected, "sourceFocus" to editor.contentComponent.isFocusOwner,
-                "selectedFiles" to FileEditorManager.getInstance(project).selectedFiles.map { it.path }) }
+                "selectedFiles" to FileEditorManager.getInstance(project).selectedFiles.map { it.path },
+                "preflightAttempts" to attempts, "actionDispatched" to dispatched) }
             writeJson(traces.resolve("$activeCase-navigation-observed.json"), observation)
         }
         writeJson(traces.resolve("$activeCase-navigation.json"), mapOf("runId" to runId, "declarationOffset" to expected,

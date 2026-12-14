@@ -1,3 +1,7 @@
+## Go Tools — FA checkpoint 5 CI correction 8 (unaccepted)
+
+- Capture the initialized native client and I04 evidence together. In I10, wait for the real resolver to finish and a single initialized running client; fence the diagnostic definition query and action dispatch against session, snapshot and editor revision changes. Preserve a single real GotoDeclaration invocation and the existing destination assertion. Expose a read-only lifecycle reconciliation observation and cover stop/start acknowledgement in the pure policy check; no product behavior changes.
+
 ## Go Tools — FA checkpoint 5 CI correction 7 (unaccepted)
 
 - Invalidate only the enclosing layout chain on real viewport-width changes, after Swing layout completes, so native fragment hosts remeasure even when their children still have the previous bounds. Detach the listener with the form; no polling, new platform APIs or forced dialog dimensions.

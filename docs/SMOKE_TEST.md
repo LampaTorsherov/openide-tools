@@ -1,5 +1,9 @@
 # Smoke tests
 
+## FA checkpoint 5 CI correction 8 — I04/I10 session readiness
+
+- I04 must observe exactly one running initialized client and capture its initialization metadata in the same EDT operation. I10 follows the real mutating Tool and Before Launch cases; wait for current resolved observations, current projection, no pending resolver refresh or lifecycle reconciliation and a single initialized running session, using the existing 150s initialization budget. If the diagnostic request's session/snapshot/vision epoch changes before dispatch, discard that preflight and observe readiness again. The registered GotoDeclaration action itself is invoked exactly once, with the original 30s destination assertion. Record preflight attempts and whether the action was dispatched; do not restart gopls or trigger a refresh from the test. The deterministic lifecycle policy check must reject readiness during replacement, stop and pending native start, then accept the reconciled client. Native and Integration/UI verification remain delegated to CI.
+
 ## FA checkpoint 5 CI correction 7 — fragment viewport reflow
 
 - Standalone geometry self-check: width-aware child inside a non-Scrollable cached parent; 686→536→898 viewport widths, actual child bounds, width-dependent heights and listener removal. The unbound negative control reproduces the stale 686-wide parent at extent 536.
