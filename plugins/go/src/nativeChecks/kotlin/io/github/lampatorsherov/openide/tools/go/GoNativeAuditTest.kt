@@ -25,7 +25,10 @@ class GoNativeAuditTest : BasePlatformTestCase() {
     // our fixture can run. Permit ONLY the original resource lookup error,
     // not exceptions from services or unrelated ERRORs. Keep it in the XML
     // diagnostics and restore the framework's normal processor after the test.
-    override fun runBare() {
+    private var sdkLogScope: AutoCloseable? = null
+
+    override fun setUp() {
+        check(sdkLogScope == null)
         val processor = object : LoggedErrorProcessor() {
             override fun processError(category: String, message: String, details: Array<String>, t: Throwable?): Set<Action> {
                 val knownKey = "'group.Console.TableResult.ColumnsList.Popup.text' is not found (baseBundleName=messages.DataGridBundle, bundle="
@@ -40,7 +43,35 @@ class GoNativeAuditTest : BasePlatformTestCase() {
                 return super.processError(category, message, details, t)
             }
         }
-        LoggedErrorProcessor.executeWith(processor).use { super.runBare() }
+        // Install before BasePlatformTestCase creates the platform fixture.
+        // UsefulTestCase.runBare() is final on the pinned SDK.
+        sdkLogScope = LoggedErrorProcessor.executeWith(processor)
+        try {
+            super.setUp()
+        } catch (failure: Throwable) {
+            // Do not leak a process-wide processor if fixture initialization fails.
+            try {
+                closeSdkLogScope()
+            } catch (cleanup: Throwable) {
+                failure.addSuppressed(cleanup)
+            }
+            throw failure
+        }
+    }
+
+    override fun tearDown() {
+        // Platform cleanup itself can trigger CustomActionsSchema initialization.
+        try {
+            super.tearDown()
+        } finally {
+            closeSdkLogScope()
+        }
+    }
+
+    private fun closeSdkLogScope() {
+        val scope = sdkLogScope
+        sdkLogScope = null
+        scope?.close()
     }
 
     fun testBeforeLaunchStateRoundTrip() {
