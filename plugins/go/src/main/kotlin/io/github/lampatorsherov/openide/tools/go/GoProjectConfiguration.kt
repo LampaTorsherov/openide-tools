@@ -217,6 +217,18 @@ internal data class GoRunLocalState(val selection: String = "", val policy: Stri
                                    val privateIntent: Map<String, String> = emptyMap(), val delveSelection: String = "",
                                    val replacementConsent: String = "", val pickedPackage: GoPickedPackage? = null)
 
+/** Cache only the latest editor draft; no secret-derived hashes are written into XML. */
+internal class GoRunDraftRevision {
+    private data class Draft(val base: String, val state: GoRunLocalState, val reset: Boolean)
+    private var previous: Draft? = null
+    private var token = ""
+    fun revision(base: String, state: GoRunLocalState, reset: Boolean): String {
+        val next = Draft(base, state, reset)
+        if (previous != next) { previous = next; token = newGoRunLocalId() }
+        return token
+    }
+}
+
 internal fun newGoRunLocalId(): String = UUID.randomUUID().toString()
 internal fun validGoRunLocalId(id: String?): String? = id?.takeIf {
     runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false)

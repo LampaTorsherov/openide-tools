@@ -103,7 +103,34 @@ internal class GoComment(text: String = "") : com.intellij.ui.components.JBTextA
 /** Settings hosts contain their own scrollable pages. The outer IDE wrapper
  * must follow the actual viewport, not preserve the initial dialog size. */
 internal class GoSettingsHost(private val initial: () -> Dimension) : JPanel(BorderLayout()), Scrollable {
-    override fun getPreferredSize(): Dimension = (parent as? JViewport)?.extentSize?.takeIf { it.width > 0 && it.height > 0 } ?: initial()
+    private var observedViewport: JViewport? = null
+    private val viewportResize = object : java.awt.event.ComponentAdapter() {
+        override fun componentResized(e: java.awt.event.ComponentEvent) { revalidate() }
+    }
+    private fun enclosingViewport() = generateSequence(parent) { it.parent }.filterIsInstance<JViewport>().firstOrNull()
+    override fun addNotify() {
+        super.addNotify()
+        observedViewport = enclosingViewport()?.also { it.addComponentListener(viewportResize) }
+    }
+    override fun removeNotify() {
+        observedViewport?.removeComponentListener(viewportResize); observedViewport = null
+        super.removeNotify()
+    }
+    override fun getPreferredSize(): Dimension {
+        var child: Component = this
+        var horizontal = 0; var vertical = 0
+        while (true) {
+            val ancestor = child.parent ?: return initial()
+            if (ancestor is JViewport) {
+                val extent = ancestor.extentSize
+                if (extent.width <= 0 || extent.height <= 0) return initial()
+                return Dimension((extent.width - horizontal).coerceAtLeast(1), (extent.height - vertical).coerceAtLeast(1))
+            }
+            horizontal += ancestor.insets.left + ancestor.insets.right
+            vertical += ancestor.insets.top + ancestor.insets.bottom
+            child = ancestor
+        }
+    }
     override fun getPreferredScrollableViewportSize(): Dimension = initial()
     override fun getScrollableTracksViewportWidth() = true
     override fun getScrollableTracksViewportHeight() = true

@@ -19,8 +19,8 @@ import org.eclipse.lsp4j.ReferenceParams
 import java.awt.event.MouseEvent
 
 /** Narrow override of the existing action ID: no new keymap or mouse listener.
- * Delegate non-Go and normal references to the original platform implementation.
- * Only a server-confirmed self-definition takes the references branch. */
+ * Resolve one concrete local Go definition through the existing guarded target path.
+ * Delegate other targets to the platform; only a server-confirmed self-definition takes the references branch. */
 class GoDeclarationOrUsages : GotoDeclarationAction() {
     private fun native(e: AnActionEvent) = super.actionPerformed(e)
 
@@ -62,6 +62,7 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
             private var builtin = false
             private var staleTargets = false
             private var targets: List<GoVisionQueries.Target>? = null
+            private var directDefinition: GoVisionQueries.Target? = null
             override fun run(indicator: ProgressIndicator) {
                 if (!targetsCurrent()) return
                 val id = client.getDocumentIdentifier(file)
@@ -84,7 +85,18 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
                     declaration = goFunctionSymbolAt(client, file, pos, 1200) != null
                 }
                 indicator.checkCanceled()
-                if (!declaration || doc.modificationStamp != stamp || project.isDisposed) return
+                if (doc.modificationStamp != stamp || project.isDisposed) return
+                if (!declaration) {
+                    val raw = definitions?.let { result ->
+                        if (result.isLeft) result.left.singleOrNull()?.let { GoVisionQueries.Target(it.uri, it.range.start.line, it.range.start.character) }
+                        else result.right.singleOrNull()?.let { GoVisionQueries.Target(it.targetUri, it.targetSelectionRange.start.line, it.targetSelectionRange.start.character) }
+                    }
+                    if (raw != null && raw.uri.endsWith(".go", true)) {
+                        directDefinition = GoTargetResolver(client).resolve(listOf(raw))?.singleOrNull()
+                        staleTargets = directDefinition == null
+                    }
+                    return
+                }
                 // gopls does not support universe references. Do not query the
                 // documentation pseudo-package as if it represented actual usages.
                 if (builtin) return
@@ -98,7 +110,13 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
             override fun onSuccess() {
                 if (!live()) return
                 if (!targetsCurrent()) { HintManager.getInstance().showInformationHint(editor, "Go source changed; retry navigation"); return }
-                if (!declaration) { native(e); return }
+                if (!declaration) {
+                    val target = directDefinition
+                    if (target != null) goNavigateTarget(project, editor, client, target, ::targetsCurrent)
+                    else if (staleTargets) goTargetsOutdated(project, editor)
+                    else native(e)
+                    return
+                }
                 val usages = targets
                 when {
                     builtin && usages.isNullOrEmpty() -> HintManager.getInstance().showInformationHint(editor, "Built-in usages are not supported by gopls")

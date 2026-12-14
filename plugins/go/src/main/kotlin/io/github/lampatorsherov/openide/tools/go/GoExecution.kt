@@ -138,6 +138,23 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         requireLocalBinding()
         editLocal(next.copy(privateIntent = if (shareIntent) emptyMap() else intentFields()))
     }
+    /** A native snapshot can be manufactured from the template rather than cloned from
+     * this instance. Carry the edited instance's binding, never the temporary object's ID.
+     * Revision is an opaque editor-issued token, shared by preview and actual Apply. */
+    fun captureEditorIntent(source: GoExecutionConfiguration, next: GoRunLocalState, resetMissingBinding: Boolean,
+                            revisionFor: (String, GoRunLocalState, Boolean) -> String) {
+        val draft = next.copy(privateIntent = if (shareIntent) emptyMap() else intentFields())
+        val reset = resetMissingBinding && source.localBindingIssue != null
+        require(source.localBindingIssue == null || reset) { "Review the Go configuration and select Reset local binding in Sharing." }
+        val changed = reset || draft != source.local
+        val revision = if (changed) revisionFor(source.localRevision, draft, reset) else source.localRevision
+        localId = source.localId
+        localRevision = revision
+        boundOwner = source.boundOwner
+        localBindingIssue = if (reset) null else source.localBindingIssue
+        localDirty = source.localDirty || changed
+        local = draft
+    }
     fun persistLocal() {
         // Do not turn a missing/corrupt binding into inherited defaults on a model event.
         if (hasLocalBindingIssue()) return
@@ -372,6 +389,7 @@ internal fun goExpandRunArguments(project: Project, text: String): List<String> 
 
 private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigurationFragmentedEditor<GoExecutionConfiguration>(configuration) {
     private val original = configuration
+    private val draftRevision = GoRunDraftRevision()
     private val runProject = configuration.project
     private fun isLiveTemplate(s: GoExecutionConfiguration): Boolean = s === original &&
         !runProject.isDisposed && s.factory?.let { factory ->
@@ -560,7 +578,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
     override fun applyEditorTo(s: GoExecutionConfiguration) {
         try {
             getFragments() // native lazy fragment construction
-            require(!s.hasLocalBindingIssue() || resetBinding.isSelected) { "Review the Go configuration and select Reset local binding in Sharing." }
+            require(!original.hasLocalBindingIssue() || resetBinding.isSelected) { "Review the Go configuration and select Reset local binding in Sharing." }
             // Read/validate all visible Go fields before changing the configuration.
             val compileEnv = if (visible("go.environment")) environment.read().toMap() else emptyMap()
             val runtimeEnv = if (!tool && !test && visible("go.runtimeDetails")) {
@@ -591,7 +609,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
                 s.buildOnly = !tool && !test && visible("go.runtime") && !run.isSelected
                 s.testMode = testMode.selectedItem as GoTestMode; s.pattern = pattern.text; s.includeTests = includeTests.isSelected; s.fuzzTime = fuzzTime.text
                 s.shareIntent = share.isSelected
-                s.captureIntent(localDraft.copy(replacementConsent = consent), resetMissingBinding = resetBinding.isSelected)
+                s.captureEditorIntent(original, localDraft.copy(replacementConsent = consent), resetBinding.isSelected, draftRevision::revision)
             }
             // The live template has a separate local store. Validate a detached
             // draft before touching either the live intent or that store. Empty

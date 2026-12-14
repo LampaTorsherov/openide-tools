@@ -81,8 +81,19 @@ internal object GoAcceptanceGeometry {
         if (!target.isShowing || !target.isEnabled || root !is Container) return false
         val rect = target.visibleRect
         if (rect.width < minOf(8, target.width) || rect.height < minOf(8, target.height) || rect.isEmpty) return false
-        val point = SwingUtilities.convertPoint(target, rect.x + rect.width / 2, rect.y + rect.height / 2, root)
-        val hit = SwingUtilities.getDeepestComponentAt(root, point.x, point.y) ?: return false
+        // IDE glass pane is installed even when no overlay is active and may be
+        // returned by generic AWT hit testing. Inspect the layered content, but
+        // still reject a real covering child of the glass pane (or a foreign glass pane).
+        val pane = (root as? RootPaneContainer)?.rootPane
+        val scope = pane?.layeredPane ?: root
+        val point = SwingUtilities.convertPoint(target, rect.x + rect.width / 2, rect.y + rect.height / 2, scope)
+        val glass = pane?.glassPane
+        if (glass is Container && glass.isShowing) {
+            val at = SwingUtilities.convertPoint(scope, point, glass)
+            val cover = SwingUtilities.getDeepestComponentAt(glass, at.x, at.y)
+            if (cover != null && (cover !== glass || glass.javaClass.name != "com.intellij.openapi.wm.impl.IdeGlassPaneImpl")) return false
+        }
+        val hit = SwingUtilities.getDeepestComponentAt(scope, point.x, point.y) ?: return false
         return hit === target || SwingUtilities.isDescendingFrom(hit, target)
     }
 
@@ -145,6 +156,11 @@ internal object GoAcceptanceGeometry {
             if (c is JButton && text in setOf("Edit…", "Choose…") && c.width > preferred.width * 1.5) {
                 val productForm = generateSequence(c.parent) { it.parent }.any { it.javaClass.simpleName == "GoForm" }
                 (if (productForm) violations else advisories).add("$key: secondary action stretched beyond natural width")
+            }
+            if (c.javaClass.simpleName == "GoSettingsHost") {
+                val viewport = generateSequence(c.parent) { it.parent }.filterIsInstance<JViewport>().firstOrNull()
+                if (viewport != null && viewport.extentSize.width > 0 && c.width > viewport.extentSize.width + 2)
+                    violations.add("$key: settings host width ${c.width} exceeds enclosing viewport ${viewport.extentSize.width}")
             }
             if (c.javaClass.simpleName == "GoForm") {
                 val viewport = generateSequence(c.parent) { it.parent }.filterIsInstance<JViewport>().firstOrNull()

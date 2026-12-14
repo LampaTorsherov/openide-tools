@@ -12,6 +12,7 @@ import com.intellij.ui.components.JBTextField
 import org.jdom.Element
 import java.awt.Component
 import java.awt.Container
+import java.awt.Dimension
 import javax.swing.JButton
 import javax.swing.SwingUtilities
 
@@ -175,6 +176,20 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         }
         assertEquals("test value", input.text)
         assertEquals("go1.27.5+auto", policy.text)
+        // Registered Settings wraps the host in an ordinary JPanel before the
+        // platform viewport. Direct Scrollable alone cannot constrain that wrapper.
+        val host = GoSettingsHost { Dimension(850, 560) }
+        val wrapper = javax.swing.JPanel(java.awt.BorderLayout()).apply {
+            border = javax.swing.BorderFactory.createEmptyBorder(11, 16, 11, 16)
+            add(host, java.awt.BorderLayout.CENTER)
+        }
+        val scroll = javax.swing.JScrollPane(wrapper)
+        for (width in listOf(900, 690, 540, 900)) {
+            scroll.setSize(width, 420)
+            repeat(4) { visit(scroll) }
+            assertEquals(scroll.viewport.extentSize.width - 32, host.width)
+            assertEquals(scroll.viewport.extentSize.height - 22, host.height)
+        }
     }
 
     fun testEnvironmentDraftOperationPreservesValue() {
@@ -269,6 +284,50 @@ class GoNativeAuditTest : BasePlatformTestCase() {
                 a.editLocal(a.local.copy(environment = emptyMap()))
                 assertEquals("harmless", b.local.environment["GO_AUDIT_FIXTURE"])
                 assertEquals(saved, ProbeSettings.get(key))
+                // The native ConfigurationSettingsEditor may create a fresh object
+                // for each XML comparison. It must inherit the edited instance's
+                // opaque identity, not the factory-generated snapshot identity.
+                val source = b
+                source.target = target
+                source.captureIntent(source.local, resetMissingBinding = true)
+                val instanceEditor = source.getConfigurationEditor()
+                try {
+                    instanceEditor.component; instanceEditor.resetFrom(source)
+                    fun revision(c: GoExecutionConfiguration) = Element("configuration").also(c::writeExternal).getAttributeValue("goLocalRevision")
+                    fun snapshot(): GoExecutionConfiguration = (factory.createConfiguration(source.name, live) as GoExecutionConfiguration).also {
+                        assertFalse(source.localId == it.localId)
+                        instanceEditor.applyTo(it)
+                    }
+                    val originalRevision = revision(source)
+                    val unchanged = snapshot()
+                    assertEquals(source.localId, unchanged.localId)
+                    assertEquals(originalRevision, revision(unchanged))
+                    assertEquals(source.local, unchanged.local)
+                    fun fields(c: Component): Sequence<Component> = sequence {
+                        yield(c); if (c is Container) for (child in c.components) yieldAll(fields(child))
+                    }
+                    val targetName = when (source.kind) {
+                        GoExecutionKind.TOOL -> "Go command input"
+                        GoExecutionKind.TEST -> if (source.targetKind == GoTargetKind.DIRECTORY) "Go target directory" else "Go target input"
+                        else -> if (source.targetKind == GoTargetKind.DIRECTORY) "Go target directory" else "Go target input"
+                    }
+                    val targetField = fields(instanceEditor.component).filterIsInstance<javax.swing.JTextField>()
+                        .single { it.accessibleContext.accessibleName == targetName }
+                    val changedTarget = if (source.kind == GoExecutionKind.TOOL) "env GOMOD" else "./changed"
+                    targetField.text = changedTarget
+                    val first = snapshot(); val second = snapshot()
+                    assertEquals(source.localId, first.localId)
+                    assertEquals(first.localId, second.localId)
+                    assertEquals(revision(first), revision(second))
+                    assertFalse(originalRevision == revision(first))
+                    assertEquals(target, source.target)
+                    assertEquals(originalRevision, revision(source))
+                    instanceEditor.applyTo(source)
+                    assertEquals(changedTarget, source.target)
+                    assertEquals(revision(first), revision(source))
+                    assertEquals(revision(source), revision(snapshot()))
+                    assertEquals(saved, ProbeSettings.get(key))
+                } finally { Disposer.dispose(instanceEditor) }
             } finally {
                 ProbeSettings.put(key, oldRaw)
                 live.readExternal(oldXml)

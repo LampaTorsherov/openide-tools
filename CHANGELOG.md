@@ -1,3 +1,10 @@
+## Go Tools — FA checkpoint 5 CI correction 5 (unaccepted)
+
+- Preserve the edited Run configuration's local identity and one opaque revision per current draft across native comparison snapshots and real Apply. Keep local secrets outside XML, detached validation non-publishing, and explicit missing-binding recovery.
+- Resolve a single server-confirmed Go definition through the existing guarded target resolver/navigation path instead of replaying the old action context; preserve self-definition usages and native fallback for other cases.
+- Fit Settings hosts to the actual enclosing viewport through native wrapper panels; distinguish an empty IDE glass pane from a genuine covering component. Observe registered Settings and wizard windows via Swing UI dispatch and unwind failed windows before the next case.
+- Add snapshot identity/revision, wrapped Settings sizing and glass-pane regressions, and navigation failure evidence. Keep all existing acceptance assertions.
+
 ## Go Tools — FA checkpoint 5 CI correction 4 (unaccepted)
 
 - Correct native acceptance action contexts, modal dispatch, nullable label inspection, loading-overlay readiness and RunManager Close after Apply; retain draft and hit-target assertions.

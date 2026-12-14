@@ -247,6 +247,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
         await("source editor focus", 10) { edt { editor.contentComponent.isFocusOwner } }
         val action = edt { requireNotNull(ActionManager.getInstance().getAction("GotoDeclaration")) }
+        check(action is GoDeclarationOrUsages) { "Registered Go navigation action was replaced by ${action.javaClass.name}" }
+        val beforeOffset = edt { editor.caretModel.offset }
+        val client = edt { LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).single() }
+        val position = edt { org.eclipse.lsp4j.Position(editor.document.getLineNumber(beforeOffset),
+            beforeOffset - editor.document.getLineStartOffset(editor.document.getLineNumber(beforeOffset))) }
+        val definitions = client.sendRequestSync(2500) { it.textDocumentService.definition(org.eclipse.lsp4j.DefinitionParams(client.getDocumentIdentifier(file), position)) }
+        writeJson(traces.resolve("$activeCase-definition-before.json"), mapOf("runId" to runId, "action" to action.javaClass.name,
+            "caret" to beforeOffset, "expected" to expected, "definition" to definitions?.toString()))
         edt {
             // The platform declaration implementation requires a supported, cacheable DataContext.
             // Obtain the real context of the focused editor, not a handmade DataContext lambda.
@@ -256,11 +264,18 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             check(context.getData(CommonDataKeys.VIRTUAL_FILE) == file)
             action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
         }
-        await("gopls declaration navigation to value", 30) { edt {
-            val selected = FileEditorManager.getInstance(project).selectedTextEditor
-            selected != null && FileEditorManager.getInstance(project).selectedFiles.contains(file) &&
-                selected.caretModel.offset in expected until expected + "value".length
-        } }
+        try {
+            await("gopls declaration navigation to value", 30) { edt {
+                val selected = FileEditorManager.getInstance(project).selectedTextEditor
+                selected != null && FileEditorManager.getInstance(project).selectedFiles.contains(file) &&
+                    selected.caretModel.offset in expected until expected + "value".length
+            } }
+        } finally {
+            val observation = ui { mapOf("runId" to runId, "actualOffset" to FileEditorManager.getInstance(project).selectedTextEditor?.caretModel?.offset,
+                "expectedOffset" to expected, "sourceFocus" to editor.contentComponent.isFocusOwner,
+                "selectedFiles" to FileEditorManager.getInstance(project).selectedFiles.map { it.path }) }
+            writeJson(traces.resolve("$activeCase-navigation-observed.json"), observation)
+        }
         writeJson(traces.resolve("$activeCase-navigation.json"), mapOf("runId" to runId, "declarationOffset" to expected,
             "actualOffset" to edt { FileEditorManager.getInstance(project).selectedTextEditor?.caretModel?.offset }))
         screenshot("$activeCase-declaration", null)
@@ -725,14 +740,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun dialogButtonOnEdt(dialog: Dialog, text: String): AbstractButton? =
         find<AbstractButton>(dialog) { it.text?.replace("&", "")?.trim() == text }.singleOrNull()
 
-    private fun dialogButton(dialog: Dialog, text: String): AbstractButton = edt {
+    private fun dialogButton(dialog: Dialog, text: String): AbstractButton = ui {
         requireNotNull(dialogButtonOnEdt(dialog, text)) { "Missing native $text button" }
     }
 
     private fun awaitDialog(title: String, existing: Set<Window>, seconds: Long = 30, ready: (Dialog) -> Boolean = { true }): Dialog {
         var result: Dialog? = null
         await("modal $title", seconds) {
-            result = edt { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { it !in existing && it.isShowing && it.isModal && it.title == title && ready(it) } }
+            result = ui { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { it !in existing && it.isShowing && it.isModal && it.title == title && ready(it) } }
             result != null
         }
         return requireNotNull(result)
@@ -740,8 +755,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     /** Registered native New Project shell. Exercise Go-specific controls and Cancel without opening a second project. */
     private fun newProjectWizard() {
-        val existing = edt { Window.getWindows().toSet() }
-        val action = edt { requireNotNull(ActionManager.getInstance().getAction("NewProject")) }
+        val existing = ui { Window.getWindows().filter { it.isShowing }.toSet() }
+        val action = ui { requireNotNull(ActionManager.getInstance().getAction("NewProject")) }
         val before = Files.list(root.resolve("project")).use { stream -> stream.map(Path::toString).sorted().toList() }
         val task = FutureTask(Callable {
             val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
@@ -751,7 +766,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         var wizard: Dialog? = null
         try {
             await("native New Project wizard with Go language", 45) {
-                wizard = edt { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { window ->
+                wizard = ui { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { window ->
                     window !in existing && window.isShowing && window.isModal && (window.title == "New Project" || window.title == "New project")
                 } }
                 wizard != null
@@ -759,7 +774,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val dialog = requireNotNull(wizard)
             activeDialog = dialog
             fun kinds() = find<JComboBox<*>>(dialog) { it.itemCount == GoProjectKind.entries.size && it.getItemAt(0) is GoProjectKind }.singleOrNull()
-            edt {
+            ui {
                 if (kinds() == null) {
                     // Match the native renderer, not the implementation's model class or toString alone.
                     @Suppress("UNCHECKED_CAST")
@@ -780,40 +795,47 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     choices.single().let { (list, index) -> list.selectedIndex = index; list.ensureIndexIsVisible(index) }
                 }
             }
-            await("Go wizard fields", 20) { edt { kinds() != null } }
-            val kind = edt { requireNotNull(kinds()) }
-            fun select(value: GoProjectKind) { edt { kind.selectedItem = value; dialog.validate() }; robot.waitForIdle() }
+            await("Go wizard fields", 20) { ui { kinds() != null } }
+            val kind = ui { requireNotNull(kinds()) }
+            fun select(value: GoProjectKind) { ui { kind.selectedItem = value; dialog.validate() }; robot.waitForIdle() }
             select(GoProjectKind.MODULE)
-            val sample = edt { find<JCheckBox>(dialog) { it.text == "Add sample main.go" }.single() }
-            check(edt { sample.isEnabled })
-            screenshot("$activeCase-module", edt { Rectangle(dialog.locationOnScreen, dialog.size) })
+            val sample = ui { find<JCheckBox>(dialog) { it.text == "Add sample main.go" }.single() }
+            check(ui { sample.isEnabled })
+            screenshot("$activeCase-module", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
             select(GoProjectKind.WORKSPACE)
-            check(edt { !sample.isShowing })
-            screenshot("$activeCase-workspace", edt { Rectangle(dialog.locationOnScreen, dialog.size) })
+            check(ui { !sample.isShowing })
+            screenshot("$activeCase-workspace", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
             select(GoProjectKind.EMPTY)
-            check(edt { !sample.isShowing })
-            val beforeAdvanced = edt { Window.getWindows().toSet() }
-            click(edt { find<JButton>(dialog) { it.text == "Advanced Go settings…" }.single() })
+            check(ui { !sample.isShowing })
+            val beforeAdvanced = ui { Window.getWindows().toSet() }
+            click(ui { find<JButton>(dialog) { it.text == "Advanced Go settings…" }.single() })
             val advanced = awaitDialog("Advanced Go Project Settings", beforeAdvanced)
-            val tabs = edt { find<JTabbedPane>(advanced) { it.tabCount == 6 }.single() }
-            edt { tabs.selectedIndex = 3 }
+            val tabs = ui { find<JTabbedPane>(advanced) { it.tabCount == 6 }.single() }
+            ui { tabs.selectedIndex = 3 }
             check(captureTabs("$activeCase-advanced", advanced).isEmpty())
-            edt {
+            ui {
                 tabs.selectedIndex = tabs.indexOfTab("Environment")
                 find<JTextArea>(advanced) { it.accessibleContext.accessibleName == "Advanced gopls JSON" }.single().text = "["
             }
             click(dialogButton(advanced, "OK"))
-            await("wizard rejects invalid advanced JSON", 15) { edt {
+            await("wizard rejects invalid advanced JSON", 15) { ui {
                 advanced.isShowing && GoAcceptanceGeometry.descendants(advanced).any { c ->
                     c.isShowing && ((c as? JLabel)?.text ?: (c as? JTextArea)?.text.orEmpty()).contains("Environment:")
                 }
             } }
             click(dialogButton(advanced, "Cancel"))
-            await("wizard advanced cancel", 15) { edt { !advanced.isShowing && kind.selectedItem == GoProjectKind.EMPTY } }
+            await("wizard advanced cancel", 15) { ui { !advanced.isShowing && kind.selectedItem == GoProjectKind.EMPTY } }
             click(dialogButton(dialog, "Cancel"))
             task.get(30, TimeUnit.SECONDS)
             check(Files.list(root.resolve("project")).use { stream -> stream.map(Path::toString).sorted().toList() } == before) { "Canceled wizard changed fixture project entries" }
-        } finally { edt { wizard?.takeIf { it.isShowing }?.dispose() }; activeDialog = null }
+        } catch (e: Throwable) {
+            runCatching { screenshot("$activeCase-wizard-desktop-failure", null) }
+            runCatching { wizard?.let { capture("$activeCase-wizard-failure", it, false) } }
+            throw e
+        } finally {
+            ui { Window.getWindows().filterIsInstance<Dialog>().filter { it !in existing && it.isShowing }.reversed().forEach { it.dispose() } }
+            activeDialog = null
+        }
     }
 
     /** Independent populated view fixture; never substitute rows in the real project snapshot. */
@@ -922,17 +944,17 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             check(errors.isEmpty()) { errors.joinToString("\n") }
         }
         withRegisteredSettings("Go", { dialog -> tabs(dialog) != null }) { dialog ->
-            val tab = edt { requireNotNull(tabs(dialog)) }
-            val search = edt { find<com.intellij.ui.SearchTextField>(dialog) { true }.singleOrNull() }
+            val tab = ui { requireNotNull(tabs(dialog)) }
+            val search = ui { find<com.intellij.ui.SearchTextField>(dialog) { true }.singleOrNull() }
                 ?: error("Settings search control not found")
-            edt { search.text = "CGO_ENABLED" }
+            ui { search.text = "CGO_ENABLED" }
             // Unique Go setting, not a generic editor option shared with other plugins.
-            await("registered Go search result", 15) { edt { tab.isShowing && tab.selectedIndex == sections.indexOf("Build") } }
-            edt { search.text = "" }
-            await("registered Settings restored after clearing search", 15) { edt {
-                val current = tabs(dialog) ?: return@edt false
-                if (settingsLoading(dialog)) return@edt false
-                if (current.selectedIndex != 0) { current.selectedIndex = 0; return@edt false }
+            await("registered Go search result", 15) { ui { tab.isShowing && tab.selectedIndex == sections.indexOf("Build") } }
+            ui { search.text = "" }
+            await("registered Settings restored after clearing search", 15) { ui {
+                val current = tabs(dialog) ?: return@ui false
+                if (settingsLoading(dialog)) return@ui false
+                if (current.selectedIndex != 0) { current.selectedIndex = 0; return@ui false }
                 GoAcceptanceGeometry.semanticTargets(dialog).any { GoAcceptanceGeometry.hitTarget(dialog, it) }
             } }
             val problems = captureTabs("$activeCase-registered", dialog)
@@ -1101,6 +1123,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 click(dialogButton(dialog, "Apply"))
                 await("native RunManager Apply saved target", 20) { edt { savedTarget() == next } }
                 await("native RunManager clean after Apply", 15) { edt { dialogButtonOnEdt(dialog, "Apply")?.isEnabled == false } }
+                check(edt { savedTarget() == next })
                 val updated = edt { find<JTextField>(dialog) { it.accessibleContext.accessibleName in setOf("Go target input", "Go target directory", "Go command input") }.single() }
                 edt { updated.text = old }
                 await("native RunManager changed draft", 15) { edt { dialogButtonOnEdt(dialog, "Apply")?.isEnabled == true } }
@@ -1168,24 +1191,30 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     }
 
     private fun withRegisteredSettings(name: String, match: (Dialog) -> Boolean, test: (Dialog) -> Unit) {
-        val existing = edt { Window.getWindows().toSet() }
+        val existing = ui { Window.getWindows().filter { it.isShowing }.toSet() }
         val result = FutureTask(Callable { ShowSettingsUtil.getInstance().showSettingsDialog(project, name) })
         ApplicationManager.getApplication().invokeLater(result, ModalityState.nonModal())
         var dialog: Dialog? = null
-        await("registered Settings $name", 45) {
-            dialog = edt { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { it !in existing && it.isShowing && match(it) } }
-            dialog != null
-        }
-        val owned = requireNotNull(dialog)
-        activeDialog = owned
         try {
+            await("registered Settings $name", 45) {
+                dialog = ui { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { it !in existing && it.isShowing && match(it) } }
+                dialog != null
+            }
+            val owned = requireNotNull(dialog)
+            activeDialog = owned
             test(owned)
-            click(edt { find<AbstractButton>(owned) { it.text?.replace("&", "")?.trim() == "Cancel" }.single() })
+            click(dialogButton(owned, "Cancel"))
+            await("registered Settings closed", 15) { ui { !owned.isShowing } }
             result.get(30, TimeUnit.SECONDS)
         } catch (e: Throwable) {
             runCatching { screenshot("$activeCase-registered-settings-desktop-failure", null) }
-            runCatching { capture("$activeCase-registered-settings-failure", owned, false) }
-            runCatching { edt { if (owned.isShowing) owned.dispose() }; result.get(30, TimeUnit.SECONDS) }
+            runCatching { dialog?.let { capture("$activeCase-registered-settings-failure", it, false) } }
+            runCatching {
+                // Cleanup even if the matching content never materialized. Do not retain
+                // a live floating Settings window into the following acceptance case.
+                ui { Window.getWindows().filterIsInstance<Dialog>().filter { it !in existing && it.isShowing }.reversed().forEach { it.dispose() } }
+                result.get(30, TimeUnit.SECONDS)
+            }
             throw e
         } finally { activeDialog = null }
     }
@@ -1228,7 +1257,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         GoAcceptanceGeometry.descendants(root).filterIsInstance<T>().filter { it.isShowing && predicate(it) }.toList()
 
     private fun awaitUnobstructed(component: Component, label: String) {
-        await("unobstructed test window for $label", 10) { edt {
+        await("unobstructed test window for $label", 10) { ui {
             val window = (component as? Window) ?: SwingUtilities.getWindowAncestor(component)
             val owners = generateSequence(window) { it.owner }.toSet()
             Window.getWindows().filterIsInstance<Dialog>().none { it.isShowing && it.isModal && it !in owners }
@@ -1237,9 +1266,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     private fun click(button: AbstractButton) {
         awaitUnobstructed(button, button.text ?: "button")
-        edt { GoAcceptanceGeometry.reveal(button) }
+        ui { GoAcceptanceGeometry.reveal(button) }
         robot.waitForIdle()
-        val point = edt {
+        val point = ui {
             check(button.isShowing && button.isEnabled) { "Button not available: ${button.text}" }
             val window = requireNotNull(SwingUtilities.getWindowAncestor(button))
             check(GoAcceptanceGeometry.hitTarget(window, button)) { "Button hit target is obstructed: ${button.text}" }
@@ -1256,9 +1285,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     private val sizes = listOf(900 to 640, 690 to 520, 540 to 420, 900 to 640)
     private fun resize(dialog: Dialog, width: Int, height: Int) {
-        edt { dialog.size = Dimension(width, height); dialog.setLocationRelativeTo(mainWindow()); dialog.validate() }
+        ui { dialog.size = Dimension(width, height); dialog.setLocationRelativeTo(mainWindow()); dialog.validate() }
         robot.waitForIdle()
-        edt { dialog.validate() }
+        ui { dialog.validate() }
     }
 
     /** The native Settings editor temporarily installs a covering LoadingLayer on search/reset.
@@ -1273,52 +1302,52 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         // Capture the top deliberately, not whichever viewport a previous tab
         // happened to leave selected. Also capture the bottom for scrollable forms.
         fun captureView(name: String) {
-            await("native loading layer dismissed for $name", 15) { edt { !settingsLoading(dialog) } }
-            val targets = edt { GoAcceptanceGeometry.semanticTargets(content) }
+            await("native loading layer dismissed for $name", 15) { ui { !settingsLoading(dialog) } }
+            val targets = ui { GoAcceptanceGeometry.semanticTargets(content) }
             val reached = mutableSetOf<JComponent>()
-            fun markReached() { reached.addAll(edt { targets.filter { GoAcceptanceGeometry.hitTarget(content, it) } }) }
-            val bars = edt { find<JScrollPane>(content) { true }.flatMap { listOf(it.verticalScrollBar, it.horizontalScrollBar) }
+            fun markReached() { reached.addAll(ui { targets.filter { GoAcceptanceGeometry.hitTarget(content, it) } }) }
+            val bars = ui { find<JScrollPane>(content) { true }.flatMap { listOf(it.verticalScrollBar, it.horizontalScrollBar) }
                 .filter { it.isEnabled && it.maximum - it.visibleAmount > it.minimum } }
-            val original = edt { bars.map { it.value } }
+            val original = ui { bars.map { it.value } }
             try {
-                edt { bars.forEach { it.value = it.minimum }; dialog.validate() }
+                ui { bars.forEach { it.value = it.minimum }; dialog.validate() }
                 robot.waitForIdle()
                 problems.addAll(capture("$name-top", content, true)); markReached()
                 if (bars.isNotEmpty()) {
-                    edt { bars.filter { it.orientation == JScrollBar.VERTICAL }.forEach { it.value = it.maximum - it.visibleAmount }; dialog.validate() }
+                    ui { bars.filter { it.orientation == JScrollBar.VERTICAL }.forEach { it.value = it.maximum - it.visibleAmount }; dialog.validate() }
                     robot.waitForIdle()
                     problems.addAll(capture("$name-bottom", content, true)); markReached()
                 }
                 for ((index, target) in targets.withIndex()) {
                     if (target in reached) continue
-                    edt { GoAcceptanceGeometry.reveal(target); dialog.validate() }
+                    ui { GoAcceptanceGeometry.reveal(target); dialog.validate() }
                     robot.waitForIdle()
                     markReached()
                     if (target !in reached) problems.add("$name: unreachable active control #$index ${target.javaClass.simpleName}")
                     else problems.addAll(capture("$name-anchor$index", content, true))
                 }
                 writeJson(traces.resolve("$name-reachability.json"), mapOf("runId" to runId, "targets" to targets.size, "reached" to reached.size))
-            } finally { edt { bars.zip(original).forEach { (bar, value) -> bar.value = value }; dialog.validate() } }
+            } finally { ui { bars.zip(original).forEach { (bar, value) -> bar.value = value }; dialog.validate() } }
         }
         // Discover nested tabs only after their parent is selected. Scope each
         // recursive visit to that parent, so sibling tab groups are not revisited.
         fun visit(scope: Component, name: String) {
-            val tabs = edt { find<JTabbedPane>(scope) { tab ->
+            val tabs = ui { find<JTabbedPane>(scope) { tab ->
                 tab.tabCount > 1 && (tab === scope || generateSequence(tab.parent) { it.parent }
                     .takeWhile { it !== scope }.none { it is JTabbedPane })
             } }
             for ((index, tab) in tabs.withIndex()) {
-                val original = edt { tab.selectedIndex }
+                val original = ui { tab.selectedIndex }
                 try {
-                    for (i in 0 until edt { tab.tabCount }) {
-                        if (!edt { tab.isShowing && tab.isEnabledAt(i) }) continue
-                        val selected = edt { tab.selectedIndex = i; dialog.validate(); tab.getComponentAt(i) }
+                    for (i in 0 until ui { tab.tabCount }) {
+                        if (!ui { tab.isShowing && tab.isEnabledAt(i) }) continue
+                        val selected = ui { tab.selectedIndex = i; dialog.validate(); tab.getComponentAt(i) }
                         robot.waitForIdle()
                         val childName = "$name-tab$index-$i"
                         captureView(childName)
                         visit(selected, childName)
                     }
-                } finally { edt { tab.selectedIndex = original; dialog.validate() } }
+                } finally { ui { tab.selectedIndex = original; dialog.validate() } }
             }
         }
         captureView("$label-main")
@@ -1328,9 +1357,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     private fun capture(label: String, component: Component, checkGeometry: Boolean): List<String> {
         if (checkGeometry) awaitUnobstructed(component, label)
-        val snapshot = edt { GoAcceptanceGeometry.inspect(component) }
+        val snapshot = ui { GoAcceptanceGeometry.inspect(component) }
         writeJson(geometry.resolve("$label.json"), snapshot)
-        screenshot(label, edt { ((component as? Window) ?: SwingUtilities.getWindowAncestor(component))
+        screenshot(label, ui { ((component as? Window) ?: SwingUtilities.getWindowAncestor(component))
             ?.let { Rectangle(it.locationOnScreen, it.size) } })
         return if (checkGeometry) snapshot.violations.map { "$label: $it" } else emptyList()
     }
@@ -1344,6 +1373,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun mainWindow(): Window = Window.getWindows().filter { it.isShowing && it is java.awt.Frame && it.width > 300 && it.height > 200 }
         .maxByOrNull { it.width.toLong() * it.height } ?: error("No visible IDE frame")
 
+    /** Pure Swing inspection and controls can be dispatched in a coroutine-opened
+     * wizard before the platform flush queue sees its modal state. Model writes
+     * remain on the application dispatcher (edt). */
+    private fun <T> ui(action: () -> T): T {
+        check(!SwingUtilities.isEventDispatchThread())
+        val task = FutureTask(Callable(action))
+        SwingUtilities.invokeLater(task)
+        try { return task.get(30, TimeUnit.SECONDS) } finally { if (!task.isDone) task.cancel(false) }
+    }
+
     private fun <T> edt(action: () -> T): T {
         check(!SwingUtilities.isEventDispatchThread())
         val task = FutureTask(Callable(action))
@@ -1353,7 +1392,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         SwingUtilities.invokeLater {
             ApplicationManager.getApplication().invokeLater(task, ModalityState.current())
         }
-        return task.get(30, TimeUnit.SECONDS)
+        try { return task.get(30, TimeUnit.SECONDS) } finally { if (!task.isDone) task.cancel(false) }
     }
     private fun await(label: String, seconds: Long, condition: () -> Boolean) {
         val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)

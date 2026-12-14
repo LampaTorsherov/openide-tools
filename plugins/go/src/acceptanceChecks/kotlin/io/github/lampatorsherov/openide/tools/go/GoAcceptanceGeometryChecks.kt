@@ -42,6 +42,12 @@ object GoAcceptanceGeometryChecks {
                 check(!GoAcceptanceGeometry.hitTarget(hitPanel, hidden)) { "Covered button was accepted" }
                 overlay.isVisible = false
                 check(GoAcceptanceGeometry.hitTarget(hitPanel, hidden)) { "Normal button was rejected" }
+                check(GoAcceptanceGeometry.hitTarget(window, hidden)) { "Normal window hit was rejected" }
+                val glass = JPanel().apply { isOpaque = false }
+                window.glassPane = glass; glass.isVisible = true
+                check(!GoAcceptanceGeometry.hitTarget(window, hidden)) { "Visible foreign glass pane was ignored" }
+                glass.isVisible = false
+                check(GoAcceptanceGeometry.hitTarget(window, hidden)) { "Hidden glass pane blocked hit" }
                 val form = GoForm().apply {
                     preferredSize = Dimension(600, 400); minimumSize = Dimension(100, 100)
                     add(JButton("+-wide").apply { text = "+"; setBounds(10, 10, 100, 30) })

@@ -66,6 +66,19 @@ object GoAuditPureChecks {
                 !goRunLocalBindingMatches(owner, revision, owner, newGoRunLocalId()) &&
                 !goRunLocalBindingMatches(owner, revision, "OpenIDEGoBuild:Go Build", revision)
         }
+        test("FA native draft revision stability") {
+            val revisions = GoRunDraftRevision()
+            val base = newGoRunLocalId()
+            val first = GoRunLocalState(environment = mapOf("DEMO" to "one"))
+            val second = first.copy(environment = mapOf("DEMO" to "two"))
+            val firstToken = revisions.revision(base, first, false)
+            val repeated = revisions.revision(base, first.copy(), false)
+            val changed = revisions.revision(base, second, false)
+            val reset = revisions.revision(base, second, true)
+            val rebased = revisions.revision(changed, second, false)
+            firstToken == repeated && listOf(firstToken, changed, reset, rebased).distinct().size == 4 &&
+                listOf(firstToken, changed, reset, rebased).all { validGoRunLocalId(it) == it }
+        }
         test("GT-U14 stable unique identity across pages and mutable details") {
             val root = java.nio.file.Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath()
             val a = GoObservationKey("module", root.resolve("a"), listOf("same"))
