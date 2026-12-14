@@ -17,6 +17,9 @@ public final class GoAcceptanceAgreementChecks {
             check(false, false);
             check(true, false);
             check(true, true);
+            offerCheck(false, false, false);
+            offerCheck(true, true, false);
+            offerCheck(true, false, false);
         });
         System.out.println("Agreement bootstrap Swing checks PASS");
     }
@@ -53,6 +56,39 @@ public final class GoAcceptanceAgreementChecks {
         for (int attempt = 0; attempt < 30 && !Files.exists(expected); attempt++) Thread.sleep(100);
         if (!Files.exists(expected) || clicks.get() != (approved ? 1 : 0)) throw new AssertionError("Unexpected bootstrap outcome: " + mode);
         System.out.println("Agreement premain " + mode + " PASS");
+        if (approved) {
+            // The real agent must keep watching after the first modal closed.
+            SwingUtilities.invokeAndWait(() -> offerCheck(true, false, true));
+            Path declined = report.resolve("upgrade-declined.txt");
+            for (int attempt = 0; attempt < 30 && !Files.exists(declined); attempt++) Thread.sleep(100);
+            if (!Files.exists(declined)) throw new AssertionError("Missing delayed promotion diagnostic");
+        }
+    }
+
+    private static void offerCheck(boolean known, boolean duplicate, boolean agent) {
+        JDialog dialog = new JDialog((Window) null, "", Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.add(new JLabel(known ? "OpenIDE Pro — 60 дней бесплатно" : "Another application"), BorderLayout.CENTER);
+        AtomicInteger declines = new AtomicInteger(), purchases = new AtomicInteger();
+        JButton trial = new JButton("Начать триал"), key = new JButton("Ввести ключ"), later = new JButton("Не сейчас");
+        trial.addActionListener(e -> purchases.incrementAndGet());
+        key.addActionListener(e -> purchases.incrementAndGet());
+        later.addActionListener(e -> { declines.incrementAndGet(); dialog.dispose(); });
+        JPanel actions = new JPanel(); actions.add(trial); actions.add(key); actions.add(later);
+        if (duplicate) actions.add(new JButton("Не сейчас"));
+        dialog.add(actions, BorderLayout.SOUTH); dialog.pack();
+        final Throwable[] error = {null};
+        Timer watchdog = new Timer(8_000, e -> dialog.dispose());
+        watchdog.setRepeats(false); watchdog.start();
+        if (!agent) SwingUtilities.invokeLater(() -> {
+            try {
+                if (GoAcceptanceAgreement.declineUpgrade() != (known && !duplicate)) throw new AssertionError("Wrong offer recognition");
+            } catch (Throwable t) { error[0] = t; }
+            finally { dialog.dispose(); }
+        });
+        try { dialog.setVisible(true); } finally { watchdog.stop(); dialog.dispose(); }
+        if (error[0] != null) throw new AssertionError(error[0]);
+        if (purchases.get() != 0 || declines.get() != (known && !duplicate ? 1 : 0))
+            throw new AssertionError("Wrong promotion interaction");
     }
 
     private static void check(boolean correctTitle, boolean correctBody) {

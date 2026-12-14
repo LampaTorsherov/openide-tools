@@ -274,6 +274,7 @@ def run(args):
     root = Path(tempfile.mkdtemp(prefix='go-acceptance-', dir=base)).resolve()
     process = None
     message = None
+    scenario_failures = []
     started = time.monotonic()
     startup_seen = False
     try:
@@ -298,10 +299,12 @@ def run(args):
                         break
                 if (root / 'report/finished.json').is_file():
                     result = json.loads((root / 'report/finished.json').read_text())
-                    if result.get('runId') != root.name or result.get('suite') != args.suite or not isinstance(result.get('failed'), list):
+                    if (result.get('runId') != root.name or result.get('suite') != args.suite
+                            or not isinstance(result.get('failed'), list)
+                            or not all(isinstance(item, str) for item in result['failed'])):
                         message = 'Malformed completion record'
                     elif result['failed']:
-                        message = 'IDE scenarios failed: ' + ', '.join(result['failed'])
+                        scenario_failures = result['failed']
                     break
                 if process.poll() is not None and not group_alive(process.pid):
                     message = f'IDE exited before test completion (launcher exit {process.returncode})'
@@ -310,7 +313,7 @@ def run(args):
             else:
                 message = ('IDE acceptance timeout: a scenario or modal dialog did not finish' if startup_seen
                            else 'IDE startup timeout: project activity never started')
-        if message:
+        if message or scenario_failures:
             failure_evidence(root, process)
     except Exception as error:
         message = f'{type(error).__name__}: {error}'
@@ -334,11 +337,13 @@ def run(args):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(f, target)
         (destination / 'runner.json').write_text(json.dumps({'runId': root.name, 'suite': args.suite, 'scale': args.scale,
-            'seconds': round(time.monotonic() - started, 2), 'startupSeen': startup_seen, 'error': message}, indent=2))
+            'seconds': round(time.monotonic() - started, 2), 'startupSeen': startup_seen, 'error': message,
+            'scenarioFailures': scenario_failures}, indent=2))
         # Never recursively remove anything outside the directory created here.
         shutil.rmtree(root, ignore_errors=True)
-    print(message or 'IDE scenarios completed; report validation follows')
-    return 1 if message else 0
+    print(message or ('IDE scenarios failed: ' + ', '.join(scenario_failures) if scenario_failures
+                      else 'IDE scenarios completed; report validation follows'))
+    return 1 if message or scenario_failures else 0
 
 
 def main():

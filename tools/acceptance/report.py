@@ -68,6 +68,14 @@ def read_ide(report, suite):
                     errors.append(str(data['error']))
                 if data.get('startupSeen') is not True:
                     errors.append('Runner did not observe IDE startup')
+                # A completed failing case is not also a runner failure. Verify
+                # the runner's failure list independently instead of trusting it.
+                if 'scenarioFailures' in data:
+                    failed = data['scenarioFailures']
+                    if (not isinstance(failed, list) or not all(isinstance(x, str) for x in failed)
+                            or len(failed) != len(set(failed))
+                            or set(failed) != {k for k, r in records.items() if r['status'] == 'FAIL'}):
+                        errors.append('Runner scenario failures do not match failed cases')
             if filename == 'started.json' and data.get('phase') != 'project-activity':
                 raise ValueError('invalid startup phase')
             if filename == 'finished.json':

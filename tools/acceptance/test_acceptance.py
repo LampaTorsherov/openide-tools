@@ -90,6 +90,21 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(result['infrastructureErrors'])
         self.assertIn('&lt;unsafe&gt;', (self.root / 'report.html').read_text())
 
+    def test_completed_failed_case_is_not_an_infrastructure_error(self):
+        self.fill_ide()
+        failed = 'I09-before-launch'
+        self.write(f'cases/{failed}.json', {'runId': 'fixture-run', 'id': failed, 'status': 'FAIL', 'seconds': 1, 'error': 'assertion'})
+        self.write('finished.json', {'runId': 'fixture-run', 'suite': 'integration', 'failed': [failed]})
+        runner = {'runId': 'fixture-run', 'suite': 'integration', 'startupSeen': True,
+                  'error': None, 'scenarioFailures': [failed]}
+        self.write('runner.json', runner)
+        result = self.evaluate('integration')
+        self.assertFalse(result['success'])
+        self.assertEqual(1, result['fail'])
+        self.assertEqual([], result['infrastructureErrors'])
+        self.write('runner.json', dict(runner, scenarioFailures=[]))
+        self.assertTrue(self.evaluate('integration')['infrastructureErrors'])
+
     def test_unexpected_and_corrupt_cases_do_not_pass(self):
         self.fill_ide()
         self.write('cases/unexpected.json', {'id': 'unexpected', 'status': 'PASS', 'seconds': 0})
@@ -280,6 +295,29 @@ class LauncherTests(unittest.TestCase):
         self.assertFalse(data['startupSeen'])
         self.assertIn('IDE startup timeout', data['error'])
         self.assertLess(data['seconds'], args.timeout)
+        evidence.assert_called_once()
+        terminate.assert_called_once_with(process)
+
+    def test_runner_reports_completed_scenario_failure_separately(self):
+        destination = self.root / 'results'
+        args = Namespace(report=destination, sdk=self.root, plugin=self.root, companion=self.root,
+                         suite='integration', scale='1.0', timeout=1500)
+        def prepare(root, *unused):
+            (root / 'report').mkdir()
+            (root / 'report/started.json').write_text(json.dumps({'runId': root.name, 'suite': args.suite, 'phase': 'project-activity'}))
+            (root / 'report/finished.json').write_text(json.dumps({'runId': root.name, 'suite': args.suite, 'failed': ['I09-before-launch']}))
+            return root / 'launcher', {}, root / 'project'
+        process = Mock(pid=1234)
+        with patch.dict(os.environ, {'RUNNER_TEMP': str(self.root)}), \
+                patch.object(run_ide, 'prepare', side_effect=prepare), \
+                patch.object(run_ide.subprocess, 'Popen', return_value=process), \
+                patch.object(run_ide, 'failure_evidence') as evidence, \
+                patch.object(run_ide, 'terminate_group') as terminate:
+            self.assertEqual(1, run_ide.run(args))
+        data = json.loads((destination / 'runner.json').read_text())
+        self.assertTrue(data['startupSeen'])
+        self.assertIsNone(data['error'])
+        self.assertEqual(['I09-before-launch'], data['scenarioFailures'])
         evidence.assert_called_once()
         terminate.assert_called_once_with(process)
 

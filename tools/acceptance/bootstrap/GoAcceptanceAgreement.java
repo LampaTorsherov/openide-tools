@@ -54,6 +54,11 @@ public final class GoAcceptanceAgreement {
             report = root.resolve("report");
             if (!Files.isRegularFile(root.resolve("fixture.marker")) || !Files.isDirectory(report)
                     || Files.exists(report.resolve("started.json"))) return;
+            // This promotion can arrive long after the EULA has been closed.
+            // Its own Not now action is the only allowed interaction.
+            Thread promotion = new Thread(() -> watchUpgrade(root), "go-acceptance-upgrade-decline");
+            promotion.setDaemon(true);
+            promotion.start();
             long firstSeen = 0;
             while (System.nanoTime() < deadline && !Files.exists(report.resolve("started.json"))) {
                 final Match[] match = new Match[1];
@@ -89,6 +94,63 @@ public final class GoAcceptanceAgreement {
             failure.printStackTrace(System.err);
             try { if (report != null) block(report, "Agreement bootstrap failed: " + failure.getClass().getName()); }
             catch (Exception ignored) { /* runner still requires actual startup */ }
+        }
+    }
+
+    private static void watchUpgrade(Path root) {
+        Path report = root.resolve("report");
+        long deadline = System.nanoTime() + 1_800_000_000_000L;
+        try {
+            while (System.nanoTime() < deadline && !Files.exists(report.resolve("finished.json"))
+                    && !Files.exists(report.resolve("agreement-blocked.txt"))) {
+                final boolean[] declined = {false};
+                SwingUtilities.invokeAndWait(() -> declined[0] = declineUpgrade());
+                if (declined[0]) {
+                    Files.writeString(report.resolve("upgrade-declined.txt"),
+                            "Clicked the recognized OpenIDE Pro promotion's Not now button; no trial or license was activated.\n");
+                    System.out.println("[Go acceptance] declined recognized OpenIDE Pro promotion");
+                    return; // A repeated or changed offer is left visible for diagnosis.
+                }
+                Thread.sleep(250);
+            }
+        } catch (Exception failure) {
+            failure.printStackTrace(System.err);
+        }
+    }
+
+    /** The observed offer is a modal dialog with three exact choices and the
+     * Russian promotional heading. Never close another dialog by Escape, and
+     * never click the trial or license entry actions. Called on EDT only. */
+    static boolean declineUpgrade() {
+        List<JButton> matches = new ArrayList<>();
+        for (Window w : Window.getWindows()) {
+            if (!(w instanceof Dialog d) || !d.isShowing() || !d.isModal()) continue;
+            StringBuilder body = new StringBuilder(d.getTitle() == null ? "" : d.getTitle()).append('\n');
+            collect(d, new ArrayList<>(), new ArrayList<>(), body);
+            String text = normalized(body.toString());
+            if (!text.contains("OpenIDE Pro") || !text.contains("60 дней бесплатно")) continue;
+            List<JButton> trial = new ArrayList<>(), key = new ArrayList<>(), later = new ArrayList<>();
+            offerButtons(d, trial, key, later);
+            if (trial.size() == 1 && key.size() == 1 && later.size() == 1 && later.get(0).isEnabled()) {
+                matches.add(later.get(0));
+            }
+        }
+        if (matches.size() != 1) return false;
+        matches.get(0).doClick(0);
+        return true;
+    }
+
+    private static void offerButtons(Component c, List<JButton> trial, List<JButton> key, List<JButton> later) {
+        if (!c.isShowing()) return;
+        if (c instanceof JButton b) {
+            switch (normalized(b.getText())) {
+                case "Начать триал" -> trial.add(b);
+                case "Ввести ключ" -> key.add(b);
+                case "Не сейчас" -> later.add(b);
+            }
+        }
+        if (c instanceof Container parent) {
+            for (Component child : parent.getComponents()) offerButtons(child, trial, key, later);
         }
     }
 

@@ -115,7 +115,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             error = e.stackTraceToString()
             failures.add(id)
             // Screen evidence is still useful if the EDT is blocked.
-            runCatching { screenshot("$id-failure", null) }
+            runCatching { screenshot("$id-desktop-failure", null) }
             runCatching { capture("$id-failure", activeDialog ?: edt { mainWindow() }, checkGeometry = false) }
         } finally {
             val dialog = activeDialog
@@ -227,6 +227,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 cfg.captureIntent(cfg.local, resetMissingBinding = true)
                 cfg.checkConfiguration()
                 manager.addConfiguration(s)
+                if (before != null) check(cfg.beforeRunTasks.any { it is GoBeforeRunTask && it.isEnabled && it.toolId == before.toolId }) {
+                    "Before Launch task lost during native registration"
+                }
                 manager.selectedConfiguration = s
             }
         }
@@ -263,6 +266,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         } finally {
             writeJson(traces.resolve("$activeCase.json"), mapOf("kind" to kind.name, "exitCode" to exit.get(),
                 "buildOnly" to buildOnly, "handler" to handler.get()?.javaClass?.name,
+                "beforeLaunchRequested" to (before != null), "preparationMarkerPresent" to Files.isRegularFile(directory.resolve("prepare-marker.txt")),
+                "executionMarkerPresent" to Files.isRegularFile(marker),
                 "consolePrefix" to synchronized(console) { console.toString() }))
             handler.get()?.takeUnless { it.isProcessTerminated }?.let { edt { it.destroyProcess() } }
             connection.disconnect()
@@ -335,18 +340,33 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         withSettings(configuration, "GoTools.ProjectStructure", { dialog -> navigation(dialog, pages) != null }) { dialog ->
             edt { requireNotNull(navigation(dialog, pages)).selectedIndex = pages.indexOf("Dependencies") }
             val checkbox = edt { find<JCheckBox>(dialog) { it.text == "Automatic dependency refresh" }.single() }
+            fun trace(stage: String) {
+                writeJson(traces.resolve("$activeCase-$stage.json"), edt {
+                    mapOf("checked" to checkbox.isSelected, "draftModified" to configuration.isModified(),
+                        "saved" to ProbeSettings.autoLibraries(project), "applyEnabled" to
+                            find<AbstractButton>(dialog) { it.text?.replace("&", "")?.trim() == "Apply" }.singleOrNull()?.isEnabled)
+                })
+            }
             fun publish(expected: Boolean) {
-                edt { checkbox.doClick() }
-                await("enabled Apply button", 10) { edt {
-                    find<AbstractButton>(dialog) { it.text?.replace("&", "")?.trim() == "Apply" && it.isEnabled }.size == 1
-                } }
-                edt { find<AbstractButton>(dialog) { it.text?.replace("&", "")?.trim() == "Apply" && it.isEnabled }.single().doClick() }
-                await("persisted auto-sync setting", 30) { ProbeSettings.autoLibraries(project) == expected && edt { !configuration.isModified() } }
+                // Native settings modification tracking observes real input events;
+                // do not simulate Apply by directly invoking Configurable.apply().
+                click(checkbox)
+                try {
+                    await("changed auto-sync draft", 10) { edt { checkbox.isSelected == expected && configuration.isModified() } }
+                    check(ProbeSettings.autoLibraries(project) != expected) { "Draft was published before Apply" }
+                    await("enabled Apply button", 10) { edt {
+                        find<AbstractButton>(dialog) { it.text?.replace("&", "")?.trim() == "Apply" && it.isEnabled }.size == 1
+                    } }
+                    click(edt { find<AbstractButton>(dialog) { it.text?.replace("&", "")?.trim() == "Apply" && it.isEnabled }.single() })
+                    await("persisted auto-sync setting", 30) { ProbeSettings.autoLibraries(project) == expected && edt { !configuration.isModified() } }
+                } finally { trace("apply-$expected") }
             }
             publish(!initial)
             capture("$activeCase-applied", (dialog as? JDialog)?.contentPane ?: dialog, false)
             publish(initial)
-            edt { checkbox.doClick(); check(configuration.isModified()) }
+            click(checkbox)
+            await("uncommitted Cancel draft", 10) { edt { configuration.isModified() && checkbox.isSelected != initial } }
+            trace("before-cancel")
             // Cancel closes the dialog without publishing this last edit.
         }
         check(ProbeSettings.autoLibraries(project) == initial) { "Cancel published an uncommitted draft" }
@@ -380,7 +400,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val (cfg, editor, dialog) = edt {
             val cfg = RunManager.getInstance(project).createConfiguration("UI $kind", factory(kind)).configuration as GoExecutionConfiguration
             cfg.target = if (kind == GoExecutionKind.TOOL) "version" else "."
-            if (kind != GoExecutionKind.TOOL) cfg.flags = "-trimpath"
+            if (kind != GoExecutionKind.TOOL) cfg.flags = "-v" // Valid per-run flag; -trimpath belongs to the project resolution layer.
             // Make all supported optional compile/SDK/build fragments visible
             // using a valid, harmless fixture draft, not reflection.
             cfg.captureIntent(GoRunLocalState(selection = go, policy = "inherit",
@@ -401,7 +421,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val (width, height) = size
                 resize(dialog, width, height); errors.addAll(captureTabs("$activeCase-step$step-$width-$height", dialog))
             }
-            edt { editor.applyTo(cfg); cfg.checkConfiguration() }
+            edt {
+                editor.applyTo(cfg); cfg.checkConfiguration()
+                if (kind != GoExecutionKind.TOOL) check(cfg.flags == "-v") { "Build options lost the per-run flag" }
+            }
             check(errors.isEmpty()) { errors.joinToString("\n") }
         } finally { edt { dialog.dispose(); Disposer.dispose(editor) }; activeDialog = null }
     }
@@ -418,10 +441,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val owned = requireNotNull(dialog)
         activeDialog = owned
         test(owned)
-        edt {
-            val cancel = find<AbstractButton>(owned) { it.text?.replace("&", "")?.trim() == "Cancel" }.singleOrNull()
-            checkNotNull(cancel) { "Native Cancel button not found" }.doClick()
-        }
+        val cancel = edt { find<AbstractButton>(owned) { it.text?.replace("&", "")?.trim() == "Cancel" }.singleOrNull() }
+        click(checkNotNull(cancel) { "Native Cancel button not found" })
         check(!result.get(30, TimeUnit.SECONDS)) { "Cancel unexpectedly applied the dialog" }
         activeDialog = null
     }
@@ -432,6 +453,29 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     private inline fun <reified T : Component> find(root: Component, noinline predicate: (T) -> Boolean): List<T> =
         GoAcceptanceGeometry.descendants(root).filterIsInstance<T>().filter { it.isShowing && predicate(it) }.toList()
+
+    private fun awaitUnobstructed(component: Component, label: String) {
+        await("unobstructed test window for $label", 10) { edt {
+            val window = (component as? Window) ?: SwingUtilities.getWindowAncestor(component)
+            val owners = generateSequence(window) { it.owner }.toSet()
+            Window.getWindows().filterIsInstance<Dialog>().none { it.isShowing && it.isModal && it !in owners }
+        } }
+    }
+
+    private fun click(button: AbstractButton) {
+        awaitUnobstructed(button, button.text ?: "button")
+        val point = edt {
+            check(button.isShowing && button.isEnabled) { "Button not available: ${button.text}" }
+            val rect = button.visibleRect
+            check(rect.width > 0 && rect.height > 0) { "Button not visible: ${button.text}" }
+            val origin = button.locationOnScreen
+            val x = if (button is JCheckBox) rect.x + minOf(10, rect.width / 2) else rect.x + rect.width / 2
+            java.awt.Point(origin.x + x, origin.y + rect.y + rect.height / 2)
+        }
+        robot.mouseMove(point.x, point.y)
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+        robot.waitForIdle()
+    }
 
     private val sizes = listOf(900 to 640, 690 to 520, 540 to 420, 900 to 640)
     private fun resize(dialog: Dialog, width: Int, height: Int) {
@@ -460,10 +504,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     }
 
     private fun capture(label: String, component: Component, checkGeometry: Boolean): List<String> {
+        if (checkGeometry) awaitUnobstructed(component, label)
         val snapshot = edt { GoAcceptanceGeometry.inspect(component) }
         writeJson(geometry.resolve("$label.json"), snapshot)
-        screenshot(label, edt { SwingUtilities.getWindowAncestor(component)?.let { Rectangle(it.locationOnScreen, it.size) }
-            ?: (component as? Window)?.let { Rectangle(it.locationOnScreen, it.size) } })
+        screenshot(label, edt { ((component as? Window) ?: SwingUtilities.getWindowAncestor(component))
+            ?.let { Rectangle(it.locationOnScreen, it.size) } })
         return if (checkGeometry) snapshot.violations.map { "$label: $it" } else emptyList()
     }
 
