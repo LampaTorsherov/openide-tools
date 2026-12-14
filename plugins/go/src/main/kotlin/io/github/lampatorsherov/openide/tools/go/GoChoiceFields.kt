@@ -13,6 +13,12 @@ internal interface GoWidthAware {
 internal fun goPreferredAtWidth(component: java.awt.Component, width: Int): java.awt.Dimension {
     val available = width.coerceAtLeast(0)
     if (component is GoWidthAware) return component.preferredAtWidth(available)
+    if (component is JPanel && component.layout is java.awt.CardLayout) {
+        val insets = component.insets
+        val child = component.components.firstOrNull { it.isVisible }
+        val inner = (available - insets.left - insets.right).coerceAtLeast(0)
+        return java.awt.Dimension(available, (child?.let { goPreferredAtWidth(it, inner).height } ?: 0) + insets.top + insets.bottom)
+    }
     // Native compound panels with BorderLayout may contain further adaptive
     // children. Measure the same regions as BorderLayout, without mutating bounds.
     val layout = (component as? java.awt.Container)?.layout as? BorderLayout
@@ -35,7 +41,8 @@ internal fun goPreferredAtWidth(component: java.awt.Component, width: Int): java
 /** Two native controls, side-by-side when they fit and stacked otherwise. */
 internal class GoAdaptivePair(private val first: javax.swing.JComponent, private val second: javax.swing.JComponent,
                               private val gap: () -> Int = { 6 }, private val minimumSecond: () -> Int = { 96 },
-                              private val firstColumn: () -> Int = { 0 }, private val alwaysStack: () -> Boolean = { false }) : JPanel(), GoWidthAware {
+                              private val firstColumn: () -> Int = { 0 }, private val alwaysStack: () -> Boolean = { false },
+                              private val naturalFirst: Boolean = false) : JPanel(), GoWidthAware {
     private fun firstWidth() = maxOf(first.preferredSize.width, firstColumn())
     private fun stacked(available: Int) = alwaysStack() || available < firstWidth() + gap() + maxOf(minimumSecond(), second.minimumSize.width)
     override fun preferredAtWidth(width: Int): java.awt.Dimension {
@@ -67,16 +74,18 @@ internal class GoAdaptivePair(private val first: javax.swing.JComponent, private
             }
             override fun layoutContainer(parent: java.awt.Container) {
                 val available = parent.width.coerceAtLeast(0)
-                if (!second.isVisible) { first.setBounds(0, 0, available, goPreferredAtWidth(first, available).height); return }
+                if (!second.isVisible) { val w = if (naturalFirst) minOf(available, firstWidth()) else available; first.setBounds(0, 0, w, goPreferredAtWidth(first, w).height); return }
                 if (!first.isVisible) { second.setBounds(0, 0, available, goPreferredAtWidth(second, available).height); return }
                 if (stacked(available)) {
                     val a = goPreferredAtWidth(first, available).height
-                    first.setBounds(0, 0, available, a)
+                    first.setBounds(0, 0, if (naturalFirst) minOf(available, firstWidth()) else available, a)
                     second.setBounds(0, a + gap(), available, goPreferredAtWidth(second, available).height)
                 } else {
                     val left = firstWidth(); val right = (available - left - gap()).coerceAtLeast(0)
-                    first.setBounds(0, 0, left, goPreferredAtWidth(first, left).height)
-                    second.setBounds(left + gap(), 0, right, goPreferredAtWidth(second, right).height)
+                    val a = goPreferredAtWidth(first, left).height
+                    val b = goPreferredAtWidth(second, right).height
+                    first.setBounds(0, if (a < b && b <= a * 2) (b - a) / 2 else 0, left, a)
+                    second.setBounds(left + gap(), 0, right, b)
                 }
             }
         }
@@ -94,7 +103,7 @@ internal class GoAdaptivePair(private val first: javax.swing.JComponent, private
  * editor during pack/layout of editable combos. A separate native text field
  * preserves arbitrary values without relying on ComboBoxEditor state. */
 internal class GoTypedEnvironmentField(private val key: String, suggestions: List<String> = emptyList(),
-                                       selectSuggestions: Boolean = false) : JPanel(BorderLayout(6, 0)) {
+                                       selectSuggestions: Boolean = false, private val scale: (Int) -> Int = { it }) : JPanel(BorderLayout()) {
     private var originalKey = key
     private val choices = if (selectSuggestions) suggestions.distinct() else emptyList()
     private val mode = JComboBox(arrayOf("Inherit", "Value", "Unset"))
@@ -103,20 +112,30 @@ internal class GoTypedEnvironmentField(private val key: String, suggestions: Lis
         if (suggestions.isNotEmpty()) toolTipText = "Examples: ${suggestions.joinToString(", ")}"
         accessibleContext.accessibleName = "$key value"
     }
+    private val input: javax.swing.JComponent = if (choices.isEmpty()) value else GoAdaptivePair(preset, value, gap = { scale(6) }, minimumSecond = { scale(96) }, naturalFirst = true)
+    private val inherited = javax.swing.JLabel().apply { putClientProperty("html.disable", true) }
+    private val cards = JPanel(java.awt.CardLayout()).apply { add(input, "value"); add(inherited, "inherited") }
+    private var inheritedPreview = "Go / host default (not observed here)"
+    fun setInheritedPreview(text: String) { inheritedPreview = text; updateControls() }
     init {
         mode.accessibleContext.accessibleName = "$key input mode"
         preset.accessibleContext.accessibleName = "$key preset"
-        val input: javax.swing.JComponent = if (choices.isEmpty()) value else GoAdaptivePair(preset, value)
-        add(GoAdaptivePair(mode, input), BorderLayout.CENTER)
+        add(GoAdaptivePair(mode, cards, gap = { scale(6) }, minimumSecond = { scale(96) }, naturalFirst = true), BorderLayout.CENTER)
         preset.selectedIndex = choices.size
         mode.addActionListener { updateControls() }
         preset.addActionListener { updateControls() }
         updateControls()
     }
     private fun updateControls() {
-        preset.isEnabled = mode.selectedIndex == 1
-        value.isVisible = choices.isEmpty() || preset.selectedIndex == choices.size
-        value.isEnabled = mode.selectedIndex == 1 && value.isVisible
+        val active = mode.selectedIndex == 1
+        inherited.text = if (mode.selectedIndex == 2) "Remove inherited variable" else inheritedPreview
+        inherited.toolTipText = inherited.text
+        inherited.foreground = javax.swing.UIManager.getColor("Label.infoForeground") ?: javax.swing.UIManager.getColor("Label.disabledForeground") ?: inherited.foreground
+        (cards.layout as java.awt.CardLayout).show(cards, if (active) "value" else "inherited")
+        preset.isEnabled = active
+        preset.isVisible = active && choices.isNotEmpty()
+        value.isVisible = active && (choices.isEmpty() || preset.selectedIndex == choices.size)
+        value.isEnabled = value.isVisible
         revalidate(); repaint()
     }
     fun reset(env: Map<String, String?>) {
@@ -135,7 +154,7 @@ internal class GoTypedEnvironmentField(private val key: String, suggestions: Lis
 }
 
 internal const val GO_TOOLCHAIN_HELP = "Inherit lower layer, reset to Go default, or select a Go toolchain policy. Use Custom for a version or other explicit policy."
-internal class GoToolchainField : JPanel(BorderLayout(6, 0)) {
+internal class GoToolchainField(private val scale: (Int) -> Int = { it }) : JPanel(BorderLayout()) {
     private val policies = listOf("", "inherit", "local", "auto", "path")
     private val mode = JComboBox(arrayOf("Inherit lower layer", "Go default", "local", "auto", "path", "Custom…"))
     private val custom = JTextField(16).apply {
@@ -146,7 +165,7 @@ internal class GoToolchainField : JPanel(BorderLayout(6, 0)) {
         toolTipText = GO_TOOLCHAIN_HELP
         mode.toolTipText = GO_TOOLCHAIN_HELP
         mode.accessibleContext.accessibleName = "Go toolchain policy"
-        add(GoAdaptivePair(mode, custom), BorderLayout.CENTER)
+        add(GoAdaptivePair(mode, custom, gap = { scale(6) }, minimumSecond = { scale(96) }, naturalFirst = true), BorderLayout.CENTER)
         mode.addActionListener { updateCustom() }
         updateCustom()
     }
@@ -175,4 +194,41 @@ internal class GoToolchainField : JPanel(BorderLayout(6, 0)) {
             mode.selectedIndex = if (index < 0) policies.size else index
             updateCustom()
         }
+}
+
+/** Secondary actions must keep their native preferred width, even when stacked. */
+internal class GoValueAction(private val value: javax.swing.JComponent, private val action: javax.swing.JComponent,
+                             private val scale: (Int) -> Int = { it },
+                             private val actionPreferred: () -> java.awt.Dimension = { action.preferredSize }) : JPanel(), GoWidthAware {
+    private fun gap() = scale(6)
+    private fun actionWidth() = actionPreferred().width
+    private fun stacked(width: Int) = value.isVisible && action.isVisible && width < maxOf(scale(120), value.minimumSize.width) + gap() + actionWidth()
+    override fun preferredAtWidth(width: Int): java.awt.Dimension {
+        val a = if (action.isVisible) goPreferredAtWidth(action, minOf(width, actionWidth())).height else 0
+        val v = if (value.isVisible) goPreferredAtWidth(value, if (stacked(width) || !action.isVisible) width else (width - actionWidth() - gap()).coerceAtLeast(0)).height else 0
+        return java.awt.Dimension(width, if (stacked(width)) v + gap() + a else maxOf(v, a))
+    }
+    init {
+        isOpaque = false
+        add(value); add(action)
+        layout = object : java.awt.LayoutManager {
+            override fun addLayoutComponent(name: String?, comp: java.awt.Component?) = Unit
+            override fun removeLayoutComponent(comp: java.awt.Component?) = Unit
+            override fun preferredLayoutSize(parent: java.awt.Container): java.awt.Dimension {
+                val width = (if (value.isVisible) value.preferredSize.width else 0) + (if (action.isVisible) actionWidth() else 0) + if (value.isVisible && action.isVisible) gap() else 0
+                return preferredAtWidth(width)
+            }
+            override fun minimumLayoutSize(parent: java.awt.Container) = preferredAtWidth(maxOf(if (value.isVisible) value.minimumSize.width else 0, if (action.isVisible) action.minimumSize.width else 0))
+            override fun layoutContainer(parent: java.awt.Container) {
+                val width = parent.width.coerceAtLeast(0)
+                val stack = stacked(width)
+                val aw = if (action.isVisible) minOf(width, actionWidth()) else 0
+                val vw = if (stack || !action.isVisible) width else (width - aw - gap()).coerceAtLeast(0)
+                val vh = if (value.isVisible) goPreferredAtWidth(value, vw).height else 0
+                val ah = if (action.isVisible) goPreferredAtWidth(action, aw).height else 0
+                if (value.isVisible) value.setBounds(0, if (!stack) maxOf(0, (ah - vh) / 2) else 0, vw, vh)
+                if (action.isVisible) action.setBounds(if (stack || !value.isVisible) 0 else width - aw, if (stack) vh + gap() else maxOf(0, (vh - ah) / 2), aw, ah)
+            }
+        }
+    }
 }

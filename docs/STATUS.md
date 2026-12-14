@@ -1,5 +1,81 @@
 # Status
 
+## FA corrective checkpoint 5 — stage V and FA-0 acceptance hardening, target NOT_RUN
+
+Cumulative patch against `e600f6ebf5058a96efd7b1987e4935ae5a3c28b7`. Earlier D01–D05/U01–U18 candidate corrections retained. New work is acceptance-only; no change to product versions, dependencies, Remote Tools, agreed compiler warnings or bootstrap authorization.
+
+| FA | Disposition |
+|---|---|
+| T01 | Actual viewport scrolling and Swing hit testing for active product form inputs/actions, top/bottom/semantic anchor capture, hard gates for oversized +/- and secondary actions and excessive form width above minimum. Synthetic negative controls for occlusion, width and disabled scrolling; per-control evidence required. Complete keyboard traversal, alignment/density and platform toolbar-action hit matrix remain open. |
+| T02 | Real modal module/toolchain rows with current graph/packages/projection and no loading/update failure; Run resolved cwd and SDK preview; delayed-source negative fixture prevents stale filtered rows from announcing a fresh publication. Exact target readiness and modal scheduling still pending. |
+| T03 | Actual registered RunManager shell, default/expanded, first viewport essentials, native Apply/Cancel transaction, nested tabs and scroll anchors. Full Modify options/Before Launch UI toggle matrix remains open (existing Before Launch execution case retained). |
+| T04 | Three separate cases: I10 real editor declaration navigation; U08 real offline multi-module/workspace/vendor transition, registered SDK selection draft, use add/remove + diff Cancel/conflict; U09 actual New Project wizard, three modes, advanced settings, invalid JSON and Cancel. Report binds proof to run ID and records revision/build/LAF/requested+actual scale/fixture, with explicit uncovered feature statuses. |
+
+CI registry: six Native methods, ten Integration and nine UI scenarios (19 IDE cases). Default push remains one Ubuntu dark 1.0 lane. Optional separate dispatch selects `light`/`dark` and 1.0/1.5/2.0; no automatic six-lane fan-out. Native and IDE integration/UI compilation and execution deliberately delegated to GitHub Actions by owner. Independent Python contract tests 24/24 locally; not a product acceptance result. Historical results cannot establish PASS for this revision. Remaining explicit NOT_COVERED: complete R28/editor completion, Code Vision, gutters, formatting/imports/Undo, semantic rendering/hover, native workspace Undo and replace, wizard successful creation and invalid creation plan, two distinct SDKs with reference-guarded removal, full optional fragments, Windows/macOS graphics and full same-SHA theme/scale matrix. Do not equate risk-oriented expansion with full feature parity or 27/27 acceptance.
+
+## FA corrective checkpoint 4 — stage IV source changes, target NOT_RUN
+
+Cumulative patch against `e600f6eb`. Candidate dispositions, not accepted on OpenIDE:
+
+| FA | Disposition |
+|---|---|
+| U09 | Compact Project Structure navigation, editable draft first, contextual Details/Refresh, actionable observation states and validation navigation. Exact-target geometry pending. |
+| U10 | One master-detail observation table, off-EDT filtering/sorting, stable row identity, raw path/row copy and canceled/superseded publication guards. No product paging. Independent fixtures up to 1079 rows; native populated table evidence added to U02. |
+| U11 | Active go.work selection, selection-aware add/remove, inline unavailability, structured replacement input and native diff preview. Preserve staged Go edit, source-byte conflict detection, trust and write-command publication. Full real multi-module UI operations, Cancel/conflict/Undo and modal lifetime acceptance remain open. |
+| U14 | Six global settings sections with one draft, validation navigation and searchable option contributor. U03 exercises both direct configurable and registered settings shell; actual indexing/search and geometry pending. |
+| U18 | Collapsible multiline raw JSON, explicit example, debounced inline validation, Undo/Redo and preservation of raw whitespace. Uses JBTextArea instead of a JSON-language editor to avoid a new plugin dependency; no syntax highlighting. Native invalid/owned-key/Reset and raw draft assertions added. |
+
+Independent observation/search policy checks passed with local Kotlin 1.9/Java 21; Python runner/report tests 21/21. Exact OpenIDE 263.7307.200.5/Java 25 unavailable; six Native methods and sixteen Integration/UI cases NOT_RUN. No version, dependency, Remote Tools or warning allowance changes. Host-check source list includes the previously missing Run UI policy. Stage V and remaining acceptance hardening are open.
+
+## FA corrective checkpoint 3 — stage III source changes, target NOT_RUN
+
+Cumulative patch against `e600f6eb`. Candidate dispositions, not accepted on OpenIDE:
+
+| FA | Disposition |
+|---|---|
+| U05 | Compact adaptive target/output rows; primary Run/Test controls before local tool overrides. Runtime details and Delve are optional fragments. U04–U06 now open actual registered Edit Run Configurations action for default/expanded profiles in addition to the editor stress fixture. First viewport target/Run/Test controls checked. Full optional-fragment toggling/Apply density matrix is still open. |
+| U06 | Product enum titles with unchanged `.name`/`.valueOf` XML contract. Independent label/ID tests and existing Native template XML round-trip assertions. Wizard already uses product titles; full Wizard visual acceptance remains open. |
+| U08 | Read-only saved-project observations (freshness, version, root, source/policy) or filesystem-only installed candidate (not effective execution validation). No Go invocation or registration. Candidate preview uses saved application/project environment and Run draft overrides, not unsaved project/application environment edits; actual Run context may differ. Missing/conflicting SDK actionable; full populated two-SDK fixture pending. |
+| U13 | Compact Delve editor, optional Run fragment and collapsed global subsection. Explicit Check does not mutate selection; preserve native template override round-trip. No download or Debug runner. Full native missing/available/inherited/invalid fixture pending. |
+| U15 | Target, flags, additional environment groups; inherited flag summaries and active one-argument-per-line editors; retain drafts and scroll to top at initial Build selection. Full native scroll/focus/Apply matrix pending. |
+| U17 | One owner-bound picker: explicit refresh, live observation updates, stale/loading/retry, cancellable owned request, off-EDT sort/filter, distinct context/workspace/cwd identity, guard across confirmation, same preflight. U04 includes stale→refresh→choose inside native modal. Pure 323-entry check. Native refresh scheduling under nested modality, cancellation and process-count proof remain target gates. |
+
+Local Linux Java 21/Kotlin 1.9: independent Run UI policy checks, execution policy/registration + actual local Go CLI, choice field and geometry self-check (Xvfb), 21 Python runner/report tests passed. Exact OpenIDE 263.7307.200.5/Java 25 unavailable. Native six methods and all sixteen integration/UI scenarios NOT_RUN; no transfer of historical PASS. No SDK/dependency/version/Remote Tools changes. Stages IV–V and full density, focus/hit testing and populated registry/root coverage remain open.
+
+
+## FA corrective checkpoint 2 — stage II source changes, target NOT_RUN
+
+Cumulative patch against the same `e600f6eb` baseline. Stage II dispositions (not accepted):
+
+| FA | Disposition |
+|---|---|
+| U01/U02 | Native `ToolbarDecorator` add/remove in SDK, roots and environment; compact `GoValueAction` for Edit/Choose/SDK actions. Independent width regression; product stretched secondary actions become geometry violations. |
+| U03/U04 | Scrollable Settings host follows actual viewport; width-aware Run fragments, shared label alignment, nested form sizing and active input focus association. Native wrapper geometry still needs CI. |
+| U07 | Count-only environment summary, native activity events on changed accepted draft, keyboard-opened modal test of Cancel and same-count edits. Effective Go/host environment is not claimed to be observed by these previews. |
+| U12 | Hide inactive typed fields, build flag text areas and Run/test mode-specific controls while retaining draft values; inherited previews reflect configured layers only. |
+| U16 | Selection-aware SDK/root actions and preserved logical selection. Existing guards revalidate removals; full populated multi-root and SDK alias/reference cases remain open. |
+| T01–T03 | More focused width, label target and modal assertions; real outer RunManager shell, all-control focus/hit testing and complete density criteria remain open. |
+
+Local: independent choice-field checks (Metal/Nimbus), geometry self-check (Xvfb), execution checks and 21 Python runner/report tests pass. Exact OpenIDE 263.7307.200.5/Java 25 unavailable locally. Native (six methods) and Integration/UI (16 scenarios) NOT_RUN; previous historical results not transferred. Later stages III–V and full R28 remain open.
+
+
+## FA corrective checkpoint 1 — source fixes, target NOT_RUN
+
+Baseline `e600f6ebf5058a96efd7b1987e4935ae5a3c28b7` (fourth audit handoff). D01–D05 have source corrections and regression coverage; none is declared accepted on the target SDK.
+
+| FA | Disposition |
+|---|---|
+| D01 | Guard pure Swing observation publication by owner/revision; U02 requires actual module and SDK rows in two modal openings. |
+| D02 | Mutating Tool completion uses invalidation coordinator; I08 checks read-only version, auto-sync off, explicit refresh and auto-sync on with isolated GOENV. |
+| D03 | Validate a detached candidate before updating the template; empty target alone is permitted for a template. Native fixture checks rejection and preserved stored intent. |
+| D04 | Cancellation checks in staging traversal, content hashing and publication; partial publication retained, no renewal on canceled path. Independent regression. |
+| D05 | Preserve entered value in operation-independent draft model; hide/disable value when Unset. Native model regression. |
+| T01–T03 | Partial: scroll range/enablement, size advisories, actual rows/cwd, top/bottom/nested captures. Real RunManager shell, per-control focus/hit testing and complete density gates remain open. |
+| U01–U18, T04 | Later stages, not closed by this checkpoint. |
+
+Local Linux Java 21/Kotlin 1.9: independent execution and Swing geometry checks passed; 21 Python runner/report tests passed. Exact OpenIDE 263.7307.200.5/Java 25 Native and Integration/UI are NOT_RUN for this patch. Prior Native 5/5 (`04de272c`) and Integration 16/16 (`e600f6eb`) are historical results on different revisions. No claim of full R28 acceptance.
+
+
 ## Automated acceptance bootstrap — source checkpoint, NOT_RUN on target
 
 Two independent CI lanes now cover optional exact-platform tests and actual IDE integration/UI scenarios. Initial registry: 5 native methods, 9 integration scenarios, 7 UI scenarios. The ordinary build/host workflow is unchanged. GoLand and Starter/Driver are not required: the long lane builds a test-only companion with a dependency on Go Tools and uses an isolated real OpenIDE session. Missing cases/evidence fail the report. See `tools/acceptance/README.md` for scope, triggers and triage.

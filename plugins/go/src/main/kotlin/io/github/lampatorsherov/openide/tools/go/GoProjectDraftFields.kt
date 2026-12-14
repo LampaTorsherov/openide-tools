@@ -8,6 +8,8 @@ import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.table.JBTable
+import com.intellij.ui.ToolbarDecorator
+import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import java.awt.FlowLayout
 import java.nio.file.Path
@@ -17,17 +19,37 @@ import javax.swing.table.DefaultTableModel
 internal val GO_BUILD_ENV = setOf("GOOS", "GOARCH", "GOAMD64", "GOARM", "GOARM64", "GO386", "GOMIPS", "GOMIPS64",
     "GOPPC64", "GORISCV64", "GOWASM", "GOEXPERIMENT", "CGO_ENABLED", "CC", "CXX", "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_LDFLAGS")
 
+/** Operation changes only the draft's interpretation, never its entered value. */
+internal class GoEnvironmentDraftRows(values: Map<String, String?>) : DefaultTableModel(arrayOf("Variable", "Operation", "Value"), 0) {
+    init { values.forEach { (name, value) -> addRow(arrayOf(name, if (value == null) "Unset" else "Set", value.orEmpty())) } }
+    override fun isCellEditable(row: Int, column: Int) = column != 2 || getValueAt(row, 1) == "Set"
+    override fun setValueAt(value: Any?, row: Int, column: Int) {
+        super.setValueAt(value, row, column)
+        if (column == 1) fireTableCellUpdated(row, 2)
+    }
+    fun entries(): List<Pair<String, String?>> = (0 until rowCount).map { row ->
+        getValueAt(row, 0).toString() to if (getValueAt(row, 1) == "Set") getValueAt(row, 2).toString() else null
+    }
+}
+
 /** Native editor for Set values, explicit Unset list, absence = inherit.
  * Values remain masked outside the explicitly opened native editor. */
-internal class GoEnvironmentEditor(private val project: Project?, private val accepts: (String) -> Boolean) : JPanel(BorderLayout()) {
+internal class GoEnvironmentEditor(private val project: Project?, private val accepts: (String) -> Boolean) : JPanel(BorderLayout()), com.intellij.ui.UserActivityProviderComponent {
     private var values: Map<String, String?> = emptyMap()
-    private val summary = JBTextField().apply { isEditable = false }
+    private val summary = GoComment()
+    private val draftListeners = javax.swing.event.EventListenerList()
+    private val editButton = JButton("Edit…").apply {
+        accessibleContext.accessibleName = "Edit environment overrides"
+        addActionListener { edit() }
+    }
+    override fun addChangeListener(listener: javax.swing.event.ChangeListener) { draftListeners.add(javax.swing.event.ChangeListener::class.java, listener) }
+    override fun removeChangeListener(listener: javax.swing.event.ChangeListener) { draftListeners.remove(javax.swing.event.ChangeListener::class.java, listener) }
     init {
-        add(GoAdaptivePair(JButton("Edit…").apply { addActionListener { edit() } }, summary, alwaysStack = { true }), BorderLayout.CENTER)
+        add(GoValueAction(summary, editButton, JBUI::scale), BorderLayout.CENTER)
         updateSummary()
     }
     private fun updateSummary() {
-        // Text changes also notify the platform SettingsEditor watcher. Do not expose values.
+        // Counts only; never expose values or use presentation as a change signal.
         summary.text = "${values.count { it.value != null }} set, ${values.count { it.value == null }} unset; other variables inherit"
     }
     fun reset(env: Map<String, String?>) { values = env.filterKeys(accepts).toMap(); updateSummary() }
@@ -41,39 +63,41 @@ internal class GoEnvironmentEditor(private val project: Project?, private val ac
     fun read(): Map<String, String?> = goEnvironmentEdits(values.mapNotNull { (k, v) -> v?.let { k to it } }.toMap(),
         values.filterValues { it == null }.keys, GoHost.current(), accepts)
     private fun edit() {
-        val rows = object : DefaultTableModel(arrayOf("Variable", "Operation", "Value"), 0) {
-            override fun isCellEditable(row: Int, column: Int) = column != 2 || getValueAt(row, 1) == "Set"
-            override fun setValueAt(value: Any?, row: Int, column: Int) {
-                super.setValueAt(value, row, column)
-                if (column == 1 && value == "Unset") super.setValueAt("", row, 2)
-            }
-        }
-        values.forEach { (name, value) -> rows.addRow(arrayOf(name, if (value == null) "Unset" else "Set", value.orEmpty())) }
+        val rows = GoEnvironmentDraftRows(values)
         val table = JBTable(rows).apply {
             putClientProperty("terminateEditOnFocusLost", true)
             setDefaultRenderer(Any::class.java, object : javax.swing.table.DefaultTableCellRenderer() {
                 override fun getTableCellRendererComponent(table: JTable, value: Any?, selected: Boolean, focus: Boolean, row: Int, column: Int): java.awt.Component {
                     putClientProperty("html.disable", true)
-                    return super.getTableCellRendererComponent(table, value, selected, focus, row, column)
+                    val hidden = table.convertColumnIndexToModel(column) == 2 &&
+                        rows.getValueAt(table.convertRowIndexToModel(row), 1) == "Unset"
+                    return super.getTableCellRendererComponent(table, if (hidden) "" else value, selected, focus, row, column)
                 }
             })
             columnModel.getColumn(1).cellEditor = DefaultCellEditor(JComboBox(arrayOf("Set", "Unset")))
         }
         val form = GoForm().apply {
             full(GoComment("Set supplies an explicit value (including empty); Unset removes a variable. Other variables inherit from the preceding configuration layer (or host when no override exists). Runtime overrides inherit the effective compile environment."))
-            full(JBScrollPane(table).apply { preferredSize = com.intellij.util.ui.JBUI.size(440, 200); minimumSize = java.awt.Dimension(com.intellij.util.ui.JBUI.scale(160), table.rowHeight * 3 + table.tableHeader.preferredSize.height + com.intellij.util.ui.JBUI.scale(8)) })
-            full(GoActionPanel().apply {
-                add(JButton("+").apply { accessibleContext.accessibleName = "Add environment variable"; addActionListener {
-                    if (table.isEditing && !table.cellEditor.stopCellEditing()) return@addActionListener
-                    rows.addRow(arrayOf("", "Set", ""))
-                    val row = table.convertRowIndexToView(rows.rowCount - 1)
-                    table.setRowSelectionInterval(row, row); table.editCellAt(row, 0); table.editorComponent?.requestFocusInWindow()
-                } })
-                add(JButton("−").apply { accessibleContext.accessibleName = "Remove selected environment variables"; addActionListener {
+            full(ToolbarDecorator.createDecorator(table)
+                .setAddActionName("Add environment variable")
+                .setRemoveActionName("Remove selected environment variables")
+                .setAddAction {
+                    if (!table.isEditing || table.cellEditor.stopCellEditing()) {
+                        rows.addRow(arrayOf("", "Set", ""))
+                        val row = table.convertRowIndexToView(rows.rowCount - 1)
+                        table.setRowSelectionInterval(row, row)
+                        table.editCellAt(row, 0); table.editorComponent?.requestFocusInWindow()
+                    }
+                }
+                .setRemoveAction {
                     table.cellEditor?.cancelCellEditing()
                     table.selectedRows.map(table::convertRowIndexToModel).sortedDescending().forEach(rows::removeRow)
-                } })
-            })
+                }
+                .setRemoveActionUpdater { table.selectedRowCount > 0 }
+                .disableUpDownActions()
+                .setPreferredSize(JBUI.size(440, 200))
+                .setMinimumSize(java.awt.Dimension(JBUI.scale(160), table.rowHeight * 3 + table.tableHeader.preferredSize.height + JBUI.scale(8)))
+                .createPanel())
             finish()
         }
         val dialog = object : com.intellij.openapi.ui.DialogWrapper(this@GoEnvironmentEditor, true) {
@@ -83,10 +107,7 @@ internal class GoEnvironmentEditor(private val project: Project?, private val ac
             override fun doOKAction() {
                 try {
                     require(!table.isEditing || table.cellEditor.stopCellEditing()) { "Finish editing the environment variable" }
-                    val entries = (0 until rows.rowCount).map { row ->
-                        rows.getValueAt(row, 0).toString() to if (rows.getValueAt(row, 1) == "Set") rows.getValueAt(row, 2).toString() else null
-                    }
-                    next = goEnvironmentRows(entries, GoHost.current(), accepts)
+                    next = goEnvironmentRows(rows.entries(), GoHost.current(), accepts)
                 } catch (e: IllegalArgumentException) {
                     setErrorText(e.message ?: "Invalid environment overrides")
                     return
@@ -99,9 +120,9 @@ internal class GoEnvironmentEditor(private val project: Project?, private val ac
             val next = requireNotNull(dialog.result())
             if (next != values) {
                 values = next
-                // Even a same-size value change must signal a native editor change.
-                summary.text = ""
                 updateSummary()
+                val event = javax.swing.event.ChangeEvent(this)
+                draftListeners.getListeners(javax.swing.event.ChangeListener::class.java).forEach { it.stateChanged(event) }
             }
         }
     }
@@ -152,9 +173,8 @@ internal class GoSdkSelection(private val project: Project?, private val inherit
     }
     init {
         selector.addActionListener { selector.toolTipText = selection.ifEmpty { inheritLabel } }
-        add(selector, BorderLayout.NORTH)
-        add(GoActionPanel().apply {
-            add(JButton("+").apply {
+        val actions = GoActionPanel().apply {
+            add(JButton("Add SDK…").apply {
                 toolTipText = "Select installed Go SDK directory"
                 addActionListener {
                     val initial = lastSdkDirectory?.takeIf { it.isValid } ?: goAbsoluteHostPath(selection)?.parent?.parent?.let {
@@ -168,7 +188,8 @@ internal class GoSdkSelection(private val project: Project?, private val inherit
                 }
             })
             add(JButton("Detect…").apply { addActionListener { detect() } })
-        }, BorderLayout.CENTER)
+        }
+        add(GoValueAction(selector, actions, JBUI::scale) { actions.preferredAtWidth(Int.MAX_VALUE / 4) }, BorderLayout.CENTER)
         reload("")
     }
     private fun detect() {
@@ -216,10 +237,11 @@ internal fun goFocusDraftField(error: GoDraftValidation) {
 }
 
 /** Shared project draft controls. They never start resolution or save on editing. */
-internal class GoProjectDraftFields(project: Project?) {
+internal class GoProjectDraftFields(private val project: Project?) {
     val sdk = GoSdkSelection(project)
     val delve = GoDelveEditor(project) { ProbeSettings.delveSelection() }
-    val toolchain = GoToolchainField()
+    val toolchain = GoToolchainField(JBUI::scale)
+    val sdkPreview = GoSdkPreview(project) { goSdkPreviewInput(project, sdk.selection, runCatching { toolchain.text }.getOrNull()) }
     val autoSync = JBCheckBox("Automatic dependency refresh")
     val dependencyMode = JComboBox(arrayOf("Inherit", "Auto", "Vendor", "Readonly", "Mod"))
     val sharedDependencyMode = JComboBox(arrayOf("Inherit", "Auto", "Vendor", "Readonly", "Mod"))
@@ -227,20 +249,25 @@ internal class GoProjectDraftFields(project: Project?) {
     val buildFlags = JBTextArea(4, 36)
     val overrideResolutionFlags = JBCheckBox("Override resolution flags")
     val overrideBuildFlags = JBCheckBox("Override build-only flags")
+    private val inheritedResolution = GoComment()
+    private val inheritedBuild = GoComment()
+    private val resolutionScroll = goRowsScroll(resolutionFlags)
+    private val buildScroll = goRowsScroll(buildFlags)
     private val typedBuild = linkedMapOf(
-        "GOOS" to GoTypedEnvironmentField("GOOS", listOf("linux", "windows", "darwin", "freebsd", "android", "ios", "js", "wasip1"), true),
-        "GOARCH" to GoTypedEnvironmentField("GOARCH", listOf("amd64", "arm64", "386", "arm", "riscv64", "ppc64le", "s390x", "wasm"), true),
-        "CGO_ENABLED" to GoTypedEnvironmentField("CGO_ENABLED", listOf("1", "0"), true),
-        "CC" to GoTypedEnvironmentField("CC"), "CXX" to GoTypedEnvironmentField("CXX"),
-        "GOEXPERIMENT" to GoTypedEnvironmentField("GOEXPERIMENT"))
+        "GOOS" to GoTypedEnvironmentField("GOOS", listOf("linux", "windows", "darwin", "freebsd", "android", "ios", "js", "wasip1"), true, JBUI::scale),
+        "GOARCH" to GoTypedEnvironmentField("GOARCH", listOf("amd64", "arm64", "386", "arm", "riscv64", "ppc64le", "s390x", "wasm"), true, JBUI::scale),
+        "CGO_ENABLED" to GoTypedEnvironmentField("CGO_ENABLED", listOf("1", "0"), true, JBUI::scale),
+        "CC" to GoTypedEnvironmentField("CC", scale = JBUI::scale), "CXX" to GoTypedEnvironmentField("CXX", scale = JBUI::scale),
+        "GOEXPERIMENT" to GoTypedEnvironmentField("GOEXPERIMENT", scale = JBUI::scale))
     private val tags = JBTextField(32)
     private val overrideTags = JBCheckBox("Override build tags")
     val buildEnv = GoEnvironmentEditor(project) { GoHost.current().key(it) in GO_BUILD_ENV && GoHost.current().key(it) !in typedBuild }
-    val workEnv = GoTypedEnvironmentField("GOWORK", listOf("auto", "off"))
+    val workEnv = GoTypedEnvironmentField("GOWORK", listOf("auto", "off"), scale = JBUI::scale)
     val environment = GoEnvironmentEditor(project) { GoHost.current().key(it) !in GO_BUILD_ENV + setOf("GOWORK", "GOTOOLCHAIN") }
-    val advanced = JBTextArea(5, 36)
+    val advanced = GoAdvancedJson()
     private var baseline = GoProjectCoreDraft("", true, GoConfigurationLayer(), GoConfigurationLayer(), "")
     init {
+        sdk.onChanged { sdkPreview.refresh() }; toolchain.onChanged { sdkPreview.refresh() }
         overrideResolutionFlags.addActionListener { updateFlagControls() }
         overrideTags.addActionListener { updateFlagControls() }
         overrideBuildFlags.addActionListener { updateFlagControls() }
@@ -248,9 +275,17 @@ internal class GoProjectDraftFields(project: Project?) {
     }
     private fun updateFlagControls() {
         overrideTags.isEnabled = overrideResolutionFlags.isSelected
+        overrideTags.isVisible = overrideTags.isEnabled
         tags.isEnabled = overrideResolutionFlags.isSelected && overrideTags.isSelected
+        tags.isVisible = tags.isEnabled
         resolutionFlags.isEnabled = overrideResolutionFlags.isSelected
+        resolutionScroll.isVisible = overrideResolutionFlags.isSelected
+        inheritedResolution.isVisible = !overrideResolutionFlags.isSelected
+        resolutionFlags.accessibleContext.accessibleName = "Resolution flags (one argument per line)"
+        buildFlags.accessibleContext.accessibleName = "Build-only flags (one argument per line)"
         buildFlags.isEnabled = overrideBuildFlags.isSelected
+        buildScroll.isVisible = overrideBuildFlags.isSelected
+        inheritedBuild.isVisible = !overrideBuildFlags.isSelected
     }
     fun reset(draft: GoProjectCoreDraft) {
         baseline = draft
@@ -267,7 +302,23 @@ internal class GoProjectDraftFields(project: Project?) {
         overrideBuildFlags.isSelected = draft.local.buildFlags != null
         buildEnv.reset(draft.local.environment); workEnv.reset(draft.local.environment); environment.reset(draft.local.environment)
         typedBuild.values.forEach { it.reset(draft.local.environment) }
-        advanced.text = draft.advanced
+        // This is a lower-layer configuration preview, not a fresh Go observation.
+        // Do not run Go, read GOENV, or disclose arbitrary environment values here.
+        val defaults = if (project == null) GoConfigurationLayer() else try { ProbeSettings.applicationCoreLayer() }
+            catch (_: GoStoredLayerFailure) { null } // Wizard preflight still rejects invalid stored settings.
+        fun flagsPreview(shared: List<String>?, application: List<String>?): String = when {
+            shared != null -> "Inherit: ${shared.size} configured argument(s) from shared project settings"
+            application != null -> "Inherit: ${application.size} configured argument(s) from application defaults"
+            defaults == null -> "Application defaults unavailable; repair settings before applying"
+            else -> "Inherit: no configured arguments"
+        }
+        inheritedResolution.text = flagsPreview(draft.shared.resolutionFlags, defaults?.resolutionFlags)
+        inheritedBuild.text = flagsPreview(draft.shared.buildFlags, defaults?.buildFlags)
+        val lower = defaults?.environment
+        fun preview(key: String) = if (lower == null) "Application defaults unavailable" else goInheritedEnvironmentPreview(key, lower)
+        typedBuild.forEach { (key, field) -> field.setInheritedPreview(preview(key)) }
+        workEnv.setInheritedPreview(preview("GOWORK"))
+        advanced.resetRaw(draft.advanced)
         updateFlagControls()
     }
     private fun readFlags(text: String, previous: List<String>?): List<String> {
@@ -316,7 +367,7 @@ internal class GoProjectDraftFields(project: Project?) {
     }
     fun read(validateEffective: Boolean = true): GoProjectCoreDraft {
         val local = readLocal()
-        val draft = baseline.copy(selection = sdk.selection, delveSelection = delve.selection, local = local, autoSync = autoSync.isSelected, advanced = advanced.text.trim(),
+        val draft = baseline.copy(selection = sdk.selection, delveSelection = delve.selection, local = local, autoSync = autoSync.isSelected, advanced = advanced.text,
             shared = baseline.shared.copy(dependencyMode = GoDependencyMode.entries.getOrNull(sharedDependencyMode.selectedIndex - 1)))
         if (!validateEffective) return draft
         try { resolveGoConfiguration(draft.selection.ifBlank { ProbeSettings.get("go") }, ProbeSettings.applicationCoreLayer(), draft.shared, draft.local) }
@@ -326,7 +377,18 @@ internal class GoProjectDraftFields(project: Project?) {
         checked("Environment", advanced) { ProbeSettings.semanticObject(draft.advanced) }
         return draft
     }
-    fun projectPage() = GoForm().apply { field("Go SDK:", sdk); field("Toolchain policy:", toolchain); full(GoComment("Delve (optional). Empty inherits application settings. Missing Delve does not prevent Run.")); full(delve); finish() }
+    private fun goInheritedEnvironmentPreview(key: String, lower: Map<String, String?>): String {
+        val entry = lower.entries.firstOrNull { GoHost.current().key(it.key) == key }
+        return when {
+            entry == null -> "Go / host default (not observed here)"
+            entry.value == null -> "Unset — application defaults"
+            entry.value == "" -> "Empty — application defaults"
+            // Only these typed, finite-choice settings may reveal a lower-layer value.
+            key in setOf("GOOS", "GOARCH", "CGO_ENABLED") && entry.value!!.matches(Regex("[A-Za-z0-9_]+")) -> "${entry.value} — application defaults"
+            else -> "Configured value — application defaults"
+        }
+    }
+    fun projectPage() = GoForm().apply { field("Go SDK:", sdk); field("Toolchain policy:", toolchain); full(sdkPreview.component); full(GoComment("Delve (optional). Empty inherits application settings. Missing Delve does not prevent Run.")); full(delve); finish() }
     fun workspacePage() = GoForm().apply { field("GOWORK", workEnv, "Inherit, unset, auto/off, or explicit local workspace path."); finish() }
     fun dependenciesPage() = GoForm().apply {
         field("Local dependency mode", dependencyMode)
@@ -334,12 +396,16 @@ internal class GoProjectDraftFields(project: Project?) {
         full(autoSync); finish()
     }
     fun buildPage() = GoForm().apply {
-        typedBuild.forEach { (key, control) -> field(key, control) }
-        heading("Additional target tuning and CGO flags"); full(buildEnv)
-        full(GoComment("Enter one argument per line in each flags editor."))
-        full(overrideResolutionFlags); full(overrideTags); field("Build tags", tags, "Applied only when overriding resolution flags.")
-        full(goRowsScroll(resolutionFlags)); full(overrideBuildFlags); full(goRowsScroll(buildFlags))
-        full(GoComment("Go applies GOFLAGS first; explicit command flags take precedence. Target values are not host restrictions.")); finish()
+        heading("Target")
+        typedBuild.filterKeys { it in setOf("GOOS", "GOARCH", "CGO_ENABLED") }.forEach { (key, control) -> field(key, control) }
+        heading("Flags")
+        full(overrideResolutionFlags); full(inheritedResolution); full(overrideTags); field("Build tags", tags, "Applied only when overriding resolution flags.")
+        full(resolutionScroll); full(overrideBuildFlags); full(inheritedBuild); full(buildScroll)
+        resolutionFlags.toolTipText = "One argument per line; GOFLAGS is applied first."
+        buildFlags.toolTipText = "One argument per line; GOFLAGS is applied first."
+        heading("Additional build environment")
+        typedBuild.filterKeys { it !in setOf("GOOS", "GOARCH", "CGO_ENABLED") }.forEach { (key, control) -> field(key, control) }
+        full(buildEnv); finish()
     }
     fun environmentPage() = GoForm().apply {
         full(GoComment("Local overrides only. No row = inherit; Unset removes the key; empty Value is explicit.")); full(environment)
@@ -352,5 +418,5 @@ internal class GoProjectDraftFields(project: Project?) {
         heading("Build defaults"); full(buildPage())
         full(environmentPage()); finish()
     }
-    fun dispose() = sdk.dispose()
+    fun dispose() { sdk.dispose(); advanced.dispose() }
 }

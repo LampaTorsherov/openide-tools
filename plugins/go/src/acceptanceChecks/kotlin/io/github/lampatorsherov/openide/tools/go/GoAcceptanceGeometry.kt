@@ -12,7 +12,8 @@ import javax.swing.text.JTextComponent
 internal object GoAcceptanceGeometry {
     data class Node(val id: String, val parent: String?, val type: String, val text: String?, val enabled: Boolean,
                     val focusable: Boolean, val accessibleName: String?, val bounds: List<Int>,
-                    val visibleBounds: List<Int>, val labelTarget: String?)
+                    val visibleBounds: List<Int>, val labelTarget: String?,
+                    val preferred: List<Int>, val minimum: List<Int>, val scrollRanges: List<Int>?)
     data class Snapshot(val width: Int, val height: Int, val lookAndFeel: String, val focusOwner: String?,
                         val nodes: List<Node>, val violations: List<String>, val advisories: List<String>)
 
@@ -28,6 +29,16 @@ internal object GoAcceptanceGeometry {
         inner.x >= outer.x - tolerance && inner.y >= outer.y - tolerance &&
             inner.x.toLong() + inner.width <= outer.x.toLong() + outer.width + tolerance &&
             inner.y.toLong() + inner.height <= outer.y.toLong() + outer.height + tolerance
+
+    /** A scrollbar policy alone does not establish reachability. Verify the
+     * actual model, extent and target coordinates in the view. A table/text
+     * area larger than its viewport is intentionally readable in pieces. */
+    private fun axisReachable(start: Int, length: Int, extent: Int, bar: JScrollBar?): Boolean {
+        if (bar == null || !bar.isEnabled || extent <= 0) return false
+        val min = bar.minimum.toLong()
+        val max = bar.maximum.toLong() - bar.visibleAmount
+        return max > min && start.toLong() >= min - 1 && start.toLong() + length <= max + extent + 1
+    }
 
     /** Geometry of a child can extend beyond a scroll viewport, not beyond an
      * ordinary parent. After reaching a viewport, test the viewport itself
@@ -52,11 +63,45 @@ internal object GoAcceptanceGeometry {
                 if (yClipped && (scroll == null || scroll.verticalScrollBarPolicy == ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER))
                     return "vertical clipping without scrolling"
                 if (outer.width <= 0 || outer.height <= 0) return "empty viewport"
+                val viewPosition = parent.viewPosition
+                if (xClipped && !axisReachable(area.x + viewPosition.x, area.width, outer.width, scroll?.horizontalScrollBar))
+                    return "horizontal clipping outside actual scroll range"
+                if (yClipped && !axisReachable(area.y + viewPosition.y, area.height, outer.height, scroll?.verticalScrollBar))
+                    return "vertical clipping outside actual scroll range"
                 area = outer
             } else if (!contains(outer, area)) return "clipped by ${parent.javaClass.simpleName}"
             child = parent
         }
         return null
+    }
+
+    /** A usable point must hit the actual control or its child, not an overlapping sibling.
+     * This tests the Swing hierarchy after scrolling; external modal windows are checked by the caller. */
+    fun hitTarget(root: Component, target: JComponent): Boolean {
+        if (!target.isShowing || !target.isEnabled || root !is Container) return false
+        val rect = target.visibleRect
+        if (rect.width < minOf(8, target.width) || rect.height < minOf(8, target.height) || rect.isEmpty) return false
+        val point = SwingUtilities.convertPoint(target, rect.x + rect.width / 2, rect.y + rect.height / 2, root)
+        val hit = SwingUtilities.getDeepestComponentAt(root, point.x, point.y) ?: return false
+        return hit === target || SwingUtilities.isDescendingFrom(hit, target)
+    }
+
+    /** Product form fields/actions, not nested Swing implementation children or platform chrome. */
+    fun semanticTargets(root: Component): List<JComponent> = descendants(root).filterIsInstance<JComponent>().filter { c ->
+        c.isShowing && c.isEnabled && (c is JButton || c is JCheckBox || c is JToggleButton ||
+            c is JTextField && c.isEditable || c is JComboBox<*>) &&
+            generateSequence(c.parent) { it.parent }.any { it.javaClass.simpleName in setOf("GoForm", "GoValueAction", "GoAdaptivePair", "GoActionPanel") } &&
+            generateSequence(c.parent) { it.parent }.none { it is JComboBox<*> || it is JTable || it is JScrollBar }
+    }.toList()
+
+    fun reveal(target: JComponent) {
+        // Propagate through all viewport ancestors, including nested Settings hosts.
+        target.scrollRectToVisible(Rectangle(0, 0, target.width, target.height))
+        for (viewport in generateSequence(target.parent) { it.parent }.filterIsInstance<JViewport>()) {
+            val view = viewport.view as? JComponent ?: continue
+            val area = SwingUtilities.convertRectangle(target, Rectangle(0, 0, target.width, target.height), view)
+            view.scrollRectToVisible(area)
+        }
     }
 
     fun inspect(root: Component): Snapshot {
@@ -87,9 +132,29 @@ internal object GoAcceptanceGeometry {
                 advisories.add("$key: text preferred width ${c.preferredSize.width}, actual ${c.width}")
             if (labelTarget != null && c.isEnabled && (!labelTarget.isShowing || !labelTarget.isEnabled))
                 advisories.add("$key: label target hidden or disabled")
+            val preferred = c.preferredSize
+            val minimum = c.minimumSize
+            val scroll = (c as? JScrollPane)?.let { pane ->
+                listOf(pane.horizontalScrollBar, pane.verticalScrollBar).flatMap { bar ->
+                    listOf(bar.minimum, bar.maximum, bar.visibleAmount, bar.value)
+                }
+            }
+            // Known product secondary actions must retain their native width.
+            if (c is JButton && text in setOf("+", "−", "-") && c.width > c.height * 2)
+                (if (generateSequence(c.parent) { it.parent }.any { it.javaClass.simpleName == "GoForm" }) violations else advisories).add("$key: text add/remove action occupies more than two action slots")
+            if (c is JButton && text in setOf("Edit…", "Choose…") && c.width > preferred.width * 1.5) {
+                val productForm = generateSequence(c.parent) { it.parent }.any { it.javaClass.simpleName == "GoForm" }
+                (if (productForm) violations else advisories).add("$key: secondary action stretched beyond natural width")
+            }
+            if (c.javaClass.simpleName == "GoForm") {
+                val viewport = generateSequence(c.parent) { it.parent }.filterIsInstance<JViewport>().firstOrNull()
+                if (viewport != null && c.width > viewport.extentSize.width + 2)
+                    (if (viewport.extentSize.width >= minimum.width && viewport.extentSize.width > 0) violations else advisories).add("$key: form width ${c.width} exceeds viewport ${viewport.extentSize.width} (minimum ${minimum.width})")
+            }
             Node(name, c.parent?.let(ids::get), c.javaClass.name, text, c.isEnabled, c.isFocusable,
                 runCatching { c.accessibleContext?.accessibleName?.take(256) }.getOrNull(),
-                rect(bounds), rect(visible), labelTarget?.let(ids::get))
+                rect(bounds), rect(visible), labelTarget?.let(ids::get), listOf(preferred.width, preferred.height),
+                listOf(minimum.width, minimum.height), scroll)
         }
         // Sibling overlap is advisory: custom layered controls can deliberately
         // overlap. Scroll views, tabs and descendants are not compared as peers.

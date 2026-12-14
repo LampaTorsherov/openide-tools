@@ -1,3 +1,37 @@
+## Go Tools — FA corrective checkpoint 5 (unaccepted)
+
+- Harden test-only geometry with real hit targets, scroll reveal and run-bound per-group reachability; add negative controls and current modal observation assertions.
+- Extend actual RunManager Apply/Cancel; add separate editor navigation, offline populated multi-module/SDK/workspace/vendor and native wizard scenarios (19 IDE cases total, six Native methods unchanged).
+- Add native light/dark dispatch selection, validate observed scale and theme, and publish per-feature coverage with explicit NOT_COVERED entries. Preserve single default Ubuntu dark 1.0 run and the existing bootstrap/trust contract.
+- Python contract checks 24/24; exact-target compilation and native/IDE execution left to CI by owner. Remaining gaps listed in STATUS; no acceptance claim.
+
+## Go Tools — FA corrective checkpoint 4 (unaccepted)
+
+- Separate editable Project Structure settings from contextual observations; replace paged/nested observation views with filterable, sortable master-detail tables and raw value copying.
+- Bind workspace operations to the active file and selected observation, preview staged changes with the native diff panel, and retain existing trust, conflict and write-command guards.
+- Group global settings into six searchable sections with one Apply/Reset draft; provide a collapsible raw semantic JSON editor with inline validation and Undo/Redo.
+- Extend U02/U03 and independent observation/search policy checks. Exact-target acceptance remains pending; full workspace operation/conflict/Undo coverage remains open.
+
+## Go Tools — FA corrective checkpoint 3 (unaccepted)
+
+- Reorder native Run fragments around target and execution controls; use product enum labels without changing XML identifiers. Keep runtime details and Delve as separate optional fragments.
+- Show a filesystem-only SDK candidate and existing saved-project toolchain observations with provenance/freshness; no automatic tool validation or SDK registration. Delve Check does not write the detected path.
+- Group Build target/flag/environment controls, hide inherited flag editors, and reset initial Build scroll. Use one live, filterable, owner-bound package picker with explicit refresh, cancellation and context revalidation.
+- Exercise default/expanded native RunManager profiles and stale-to-refresh picker in the IDE companion. Add independent SDK/package/enum/cancellation policy regressions. Target acceptance remains NOT_RUN.
+
+## Go Tools — FA corrective checkpoint 2 (unaccepted)
+
+- Use native toolbar actions for environment rows, SDK registry and content roots; keep secondary buttons at natural width and make Settings hosts follow the viewport.
+- Align form labels, use actual editable focus targets and hide inapplicable controls while preserving draft values. Show inherited-layer previews without exposing arbitrary environment values or invoking tools.
+- Notify native editor listeners of accepted environment changes even when summary counts are unchanged. Add independent width/visibility regressions, native focus-target checks and an actual modal environment edit scenario.
+- Cumulative over checkpoint 1; exact-platform results remain pending. See STATUS for partial dispositions.
+
+## Go Tools — FA corrective checkpoint 1 (unaccepted)
+
+- Publish resolved Project Structure observations within the originating modal owner, guarded by current revision and owner lifetime; distinguish loading, stale and failed states.
+- Invalidate workspace observations after mutating Go Tool commands even with auto-sync disabled; validate detached Run template drafts before writing; make output verification cancellation-aware and preserve environment draft values across operation changes.
+- Strengthen automated evidence for populated tables, effective cwd, mutation/refresh transitions, scroll reachability, nested tabs and control-width advisories. Exact-platform acceptance remains pending; later FA UI redesign is not included.
+
 ## Go Tools — TA corrective source checkpoint (unaccepted)
 
 ## Go Tools — automated acceptance bootstrap (unaccepted)

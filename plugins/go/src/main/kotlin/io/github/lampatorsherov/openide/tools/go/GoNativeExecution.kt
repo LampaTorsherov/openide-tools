@@ -75,8 +75,11 @@ internal class GoNativeExecution(private val project: Project, private val prepa
                 val plan = prepare { if (!allowed()) throw java.util.concurrent.CancellationException("Go execution canceled") }
                 if (plan.kind == GoExecutionKind.TOOL) {
                     launch(plan.go(plan.targets), input = true) { exit ->
+                        // A started command may have changed persistent Go inputs
+                        // even if it exits nonzero or is stopped. Invalidation is
+                        // independent of automatic refresh (GOENV may be unwatched).
                         if (goToolMayMutate(plan.targets) && !project.isDisposed)
-                            project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.request()
+                            project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.settingsChanged()
                         finish(exit)
                     }
                 } else preflight(plan)
@@ -168,12 +171,14 @@ internal class GoNativeExecution(private val project: Project, private val prepa
             // before reservation wins; once reserved, completed moves are retained.
             if (!gate.reserve { !project.isDisposed && TrustedProjects.isProjectTrusted(project) }) { finish(1); return@launch }
             if (owned?.output != null) notifyTextAvailable("Publishing Go output…\n", ProcessOutputTypes.SYSTEM)
-            val published = owned?.publishAll()
-            owned?.renewedConsent?.let { plan.renewReplacementConsent?.invoke(it) }
+            val published = owned?.publishAll {
+                if (!allowed()) throw java.util.concurrent.CancellationException("Go execution canceled")
+            }
             if (!allowed()) {
                 if (owned?.output != null && !published.isNullOrEmpty()) notifyTextAvailable("Go execution stopped after output publication; published files were retained.\n", ProcessOutputTypes.STDERR)
                 finish(1); return@launch
             }
+            owned?.renewedConsent?.let { plan.renewReplacementConsent?.invoke(it) }
             if (plan.runAfterBuild) {
                 val executable = requireNotNull(published).single()
                 launch(plan.command(listOf(executable.toString()) + plan.arguments, plan.runtimeCwd, plan.runtimeEnvironment),
@@ -234,6 +239,7 @@ internal class GoNativeExecution(private val project: Project, private val prepa
     private fun attempt(action: () -> Unit) {
         if (finished.get()) return
         try { action() }
+        catch (_: java.util.concurrent.CancellationException) { fail("Go execution canceled") }
         catch (_: java.nio.file.InvalidPathException) { fail("Invalid local execution path") }
         catch (e: IllegalArgumentException) { fail(e.message ?: "Invalid Go execution configuration") }
         catch (_: Exception) { fail("Go execution failed while preparing a local phase") }

@@ -126,7 +126,7 @@ func main() {
     return project
 
 
-def prepare(root, sdk, plugin, companion, suite, scale):
+def prepare(root, sdk, plugin, companion, suite, scale, theme="dark"):
     launcher, vendor_vm, java = select_launcher(sdk)
     for name in ('config', 'system', 'plugins', 'logs', 'report', 'home', 'tmp', 'cache', 'go-path'):
         (root / name).mkdir()
@@ -149,7 +149,7 @@ def prepare(root, sdk, plugin, companion, suite, scale):
     ET.ElementTree(app).write(options / 'trusted-paths.xml', encoding='utf-8')
     # Suppress first-run prompts only in the throw-away profile. Explicit trust
     # of the fixture is checked independently in the companion.
-    props = {**paths, 'go.acceptance.root': str(root), 'go.acceptance.suite': suite,
+    props = {**paths, 'go.acceptance.root': str(root), 'go.acceptance.suite': suite, 'go.acceptance.theme': theme,
              'idea.initially.ask.config': 'false', 'ide.show.tips.on.startup.default.value': 'false',
              # Do not replace the real agreement text. The optional bootstrap
              # agent handles the pinned OpenIDE dialog after explicit authorization.
@@ -178,7 +178,7 @@ def prepare(root, sdk, plugin, companion, suite, scale):
                TMPDIR=str(root / 'tmp'), IDEA_PROPERTIES=str(properties), OPENIDE_PROPERTIES=str(properties),
                IDEA_VM_OPTIONS=str(vm_options), OPENIDE_VM_OPTIONS=str(vm_options),
                IDEA_JDK=str(java.parent.parent), OPENIDE_JDK=str(java.parent.parent),
-               GOPROXY='off', GOSUMDB='off', GOTOOLCHAIN='local', GOENV='off', GOWORK='off', GOFLAGS='',
+               GOPROXY='off', GOSUMDB='off', GOTOOLCHAIN='local', GOENV=str(root / 'go-env'), GOWORK='off', GOFLAGS='',
                GOPATH=str(root / 'go-path'), GOCACHE=str(root / 'cache'), GOMODCACHE=str(root / 'go-path/pkg/mod'))
     if not env.get('DISPLAY'):
         raise ValueError('DISPLAY is not set; launch under xvfb-run')
@@ -278,7 +278,7 @@ def run(args):
     started = time.monotonic()
     startup_seen = False
     try:
-        launcher, env, project = prepare(root, args.sdk.resolve(), args.plugin.resolve(), args.companion.resolve(), args.suite, args.scale)
+        launcher, env, project = prepare(root, args.sdk.resolve(), args.plugin.resolve(), args.companion.resolve(), args.suite, args.scale, getattr(args, 'theme', 'dark'))
         if getattr(args, 'agreement_agent', None) is not None:
             configure_agreement_agent(env, args.agreement_agent, args.agreement_build)
         with (root / 'report/launcher.log').open('wb') as log:
@@ -336,7 +336,7 @@ def run(args):
                     target = logs / f.relative_to(root / 'logs')
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(f, target)
-        (destination / 'runner.json').write_text(json.dumps({'runId': root.name, 'suite': args.suite, 'scale': args.scale,
+        (destination / 'runner.json').write_text(json.dumps({'runId': root.name, 'suite': args.suite, 'scale': args.scale, 'theme': getattr(args, 'theme', 'dark'),
             'seconds': round(time.monotonic() - started, 2), 'startupSeen': startup_seen, 'error': message,
             'scenarioFailures': scenario_failures}, indent=2))
         # Never recursively remove anything outside the directory created here.
@@ -353,6 +353,7 @@ def main():
     parser.add_argument('--companion', type=Path, required=True)
     parser.add_argument('--suite', choices=('all', 'integration', 'ui'), default='all')
     parser.add_argument('--scale', choices=('1.0', '1.5', '2.0'), default='1.0')
+    parser.add_argument('--theme', choices=('dark', 'light'), default='dark')
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--timeout', type=int, default=1200)
     parser.add_argument('--agreement-agent', type=Path, help='CI-only first-run dialog observer JAR')

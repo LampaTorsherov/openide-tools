@@ -17,6 +17,7 @@ import com.intellij.openapi.projectRoots.SdkType
 import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.openapi.roots.ProjectRootManager
 import com.intellij.openapi.ui.Messages
+import com.intellij.ui.ToolbarDecorator
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBLabel
@@ -46,31 +47,56 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
                 if (value.sdk == null) append(" (pending Add)", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
             }
         }
-        add(JBScrollPane(list).apply { preferredSize = JBUI.size(480, 108); minimumSize = java.awt.Dimension(JBUI.scale(120), maxOf(JBUI.scale(108), list.getFontMetrics(list.font).height * 3 + JBUI.scale(12))) }, BorderLayout.CENTER)
+        list.accessibleContext.accessibleName = "Registered Go SDKs"
+        add(ToolbarDecorator.createDecorator(list)
+            .setAddActionName("Add Go SDK")
+            .setRemoveActionName("Remove selected Go SDKs")
+            .setAddAction { addSdk() }
+            .setRemoveAction { removeSelected() }
+            .setRemoveActionUpdater { removableSelection() }
+            .disableUpDownActions()
+            .setPreferredSize(JBUI.size(480, 108))
+            .setMinimumSize(java.awt.Dimension(JBUI.scale(120), maxOf(JBUI.scale(108), list.getFontMetrics(list.font).height * 3 + JBUI.scale(12))))
+            .createPanel(), BorderLayout.CENTER)
         add(JBLabel("Registered Go SDKs (changes apply on OK / Apply)"), BorderLayout.NORTH)
-        add(GoActionPanel().apply {
-            add(JButton("+").apply { addActionListener { addSdk() } })
-            add(JButton("−").apply { addActionListener {
-                val chosen = selection.selection
-                val removing = list.selectedIndices.map { entries.getElementAt(it) }
-                if (removing.any { launcher(it) == chosen }) {
-                    Messages.showInfoMessage(project, "Select another SDK before removing the currently selected registration.", "Go SDKs")
-                    return@addActionListener
-                }
-                list.selectedIndices.sortedDescending().forEach { entries.remove(it) }
-                updateSelectionDraft()
-            } })
-            add(JButton("Use selected").apply { addActionListener {
-                list.selectedValue?.let { entry ->
-                    goAbsoluteHostPath(entry.home)?.resolve("bin/go${GoHost.current().executableSuffix}")?.let { selection.selection = it.toString() }
-                }
-            } })
-        }, BorderLayout.SOUTH)
+        val use = JButton("Use selected").apply {
+            addActionListener { list.selectedValuesList.singleOrNull()?.let(::launcher)?.let { selection.selection = it } }
+        }
+        fun updateUse() {
+            val chosen = list.selectedValue?.let(::launcher)
+            use.isEnabled = list.selectedIndices.size == 1 && chosen != null && chosen != selection.selection
+            use.toolTipText = if (use.isEnabled) "Use this SDK for the project" else "Select a different Go SDK"
+        }
+        list.addListSelectionListener { updateUse() }
+        selection.onChanged { updateUse() }
+        updateUse()
+        add(GoActionPanel().apply { add(use) }, BorderLayout.SOUTH)
+    }
+    private fun removableSelection(): Boolean {
+        val chosen = list.selectedValuesList
+        return chosen.isNotEmpty() && chosen.none { launcher(it) == selection.selection || referenced(it, selection.selection) }
+    }
+    private fun removeSelected() {
+        if (!removableSelection()) return
+        val removing = list.selectedValuesList
+        if (removing.any { referenced(it, selection.selection) }) {
+            Messages.showInfoMessage(project, "A selected Go SDK is referenced by an open project or configured launcher. Switch and apply that selection first.", "Go SDKs")
+            return
+        }
+        val index = list.selectedIndex
+        list.selectedIndices.sortedDescending().forEach { entries.remove(it) }
+        if (entries.size() > 0) list.selectedIndex = minOf(index, entries.size() - 1)
+        updateSelectionDraft()
     }
     private fun draft() = (0 until entries.size()).map(entries::getElementAt)
     private fun launcher(entry: Entry) = goAbsoluteHostPath(entry.home)?.resolve("bin/go${GoHost.current().executableSuffix}")?.toString()
     private fun updateSelectionDraft() = selection.useRegistryDraft(draft().mapNotNull { e -> launcher(e)?.let { it to (e.name + if (e.sdk == null) " (pending Add)" else "") } })
-    fun reset() { baseline = current(); entries.clear(); baseline.forEach(entries::addElement); updateSelectionDraft() }
+    fun reset() {
+        val previous = list.selectedValuesList.map { it.home }.toSet()
+        baseline = current(); entries.clear(); baseline.forEach(entries::addElement)
+        list.selectedIndices = baseline.indices.filter { baseline[it].home in previous }.toIntArray()
+        updateSelectionDraft()
+    }
     fun isModified() = draft() != baseline
     private var lastSdkDirectory: com.intellij.openapi.vfs.VirtualFile? = null
     private fun addSdk() {
@@ -98,6 +124,8 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
             Messages.showErrorDialog(project, if (duplicate) "This SDK is already in the draft" else "Invalid installed Go SDK", "Go SDKs"); return
         }
         entries.addElement(entry)
+        list.selectedIndex = entries.size() - 1
+        list.ensureIndexIsVisible(list.selectedIndex)
         updateSelectionDraft()
     }
     private fun removed() = baseline.filter { it !in draft() }

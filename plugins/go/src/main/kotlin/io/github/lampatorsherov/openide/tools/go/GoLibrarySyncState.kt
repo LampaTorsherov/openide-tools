@@ -12,6 +12,11 @@ internal class GoLibrarySyncState {
     var active: Ticket? = null
         private set
     val hasPending get() = pending != null
+    val revision get() = generation
+    fun cancelOwned(revision: Long): Boolean {
+        if (revision != generation || (active == null && pending == null)) return false
+        invalidate(); return true
+    }
     val hasExplicit get() = pending == true || active?.explicit == true
 
     /** Toggling automatic sync is not cancellation of a user's explicit refresh. */

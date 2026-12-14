@@ -8,26 +8,59 @@ import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.vfs.LocalFileSystem
-import java.awt.FlowLayout
 import java.nio.file.Files
 import java.nio.file.Path
 import javax.swing.*
 
 /** Explicit operations on a saved manifest; Go edits a private copy and native
  * WriteCommandAction publishes it only if the live file is still unchanged. */
-internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt.BorderLayout()) {
+internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt.BorderLayout()), GoWidthAware {
     companion object {
         private val editingWorkspaces = mutableSetOf<Path>()
     }
     private var contexts = emptyList<GoResolutionContext>()
+    private var selectedEntry: GoObservationKey? = null
+    private val active = JComboBox<Path>()
+    private val status = GoComment()
+    private val addUse = JButton("Add use…")
+    private val addReplace = JButton("Add replace…")
+    private val remove = JButton("Remove selected")
     private var busy = false
+    private var observationsReady = false
+    fun observationsPublished() { observationsReady = true; updateActions() }
+    override fun preferredAtWidth(width: Int): java.awt.Dimension = (components.firstOrNull() as? GoForm)?.preferredAtWidth(width) ?: preferredSize
     private fun setBusy(value: Boolean) { busy = value; updateActions() }
-    private fun updateActions() {
-        val enabled = !busy && !project.isDisposed && isDedicatedGoProject(project) && TrustedProjects.isProjectTrusted(project) && contexts.isNotEmpty()
-        components.filterIsInstance<GoActionPanel>().flatMap { it.components.toList() }.forEach {
-            it.isEnabled = enabled
-            (it as? JComponent)?.toolTipText = if (busy) "Workspace operation in progress" else if (enabled) null else "Requires a trusted dedicated Go project and an observed workspace"
+    private fun current() = contexts.firstOrNull { it.workspace == active.selectedItem }
+    private fun selectedOperation(): GoWorkspaceEdit? {
+        val context = current() ?: return null
+        val key = selectedEntry ?: return null
+        if (key.context != context.key || key.subject.firstOrNull() != context.workspace) return null
+        return when (key.kind) {
+            "workspace-use" -> context.workspaceUses.singleOrNull { it.diskPath == key.subject.getOrNull(1) }
+                ?.let { GoWorkspaceEdit(GoWorkspaceEditKind.DROP_USE, it.diskPath) }
+            "workspace-replace" -> context.workspaceReplacements.singleOrNull { it.oldPath == key.subject.getOrNull(1) && it.oldVersion == key.subject.getOrNull(2) }
+                ?.let { GoWorkspaceEdit(GoWorkspaceEditKind.DROP_REPLACE, versioned(it.oldPath, it.oldVersion)) }
+            else -> null
         }
+    }
+    private fun updateActions() {
+        val enabled = observationsReady && !busy && !project.isDisposed && isDedicatedGoProject(project) && TrustedProjects.isProjectTrusted(project) && current() != null
+        active.isEnabled = !busy && contexts.isNotEmpty()
+        active.toolTipText = (active.selectedItem as? Path)?.let(::goDisplayNativePath)
+        addUse.isEnabled = enabled; addReplace.isEnabled = enabled; remove.isEnabled = enabled && selectedOperation() != null
+        status.text = when {
+            busy -> "Editing saved workspace…"
+            project.isDisposed || !isDedicatedGoProject(project) || !TrustedProjects.isProjectTrusted(project) -> "Workspace edits require a trusted local Go project."
+            current() == null -> "No current go.work observed. Select a workspace or refresh saved configuration."
+            !observationsReady -> "Updating saved workspace observations…"
+            else -> "Changes to saved go.work are previewed before writing; unsaved Settings are not used."
+        }
+    }
+    fun selectEntry(key: GoObservationKey?) {
+        selectedEntry = key
+        val path = key?.subject?.firstOrNull() as? Path
+        if (path != null && contexts.any { it.workspace == path }) active.selectedItem = path
+        updateActions()
     }
     private data class WorkspaceIdentity(val real: Path, val key: Any?, val created: java.nio.file.attribute.FileTime)
     private fun workspaceIdentity(path: Path): WorkspaceIdentity {
@@ -41,43 +74,96 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
             init { title = "Edit Go Workspace"; init() }
             override fun createCenterPanel(): JComponent = JPanel(java.awt.BorderLayout()).apply {
                 add(GoComment("Apply the following Go-generated changes to ${goDisplayNativePath(path)}? Unsaved Project Structure settings are not used."), java.awt.BorderLayout.NORTH)
-                fun view(text: String) = JScrollPane(JTextArea(text, 12, 64).apply { isEditable = false; caretPosition = 0 })
-                add(JTabbedPane().apply {
-                    addTab("Changes", view(changes))
-                    addTab("Before", view(before.toString(Charsets.UTF_8)))
-                    addTab("After", view(after.toString(Charsets.UTF_8)))
-                }, java.awt.BorderLayout.CENTER)
+                val factory = com.intellij.diff.DiffContentFactory.getInstance()
+                val panel = com.intellij.diff.DiffManager.getInstance().createRequestPanel(project, disposable, null)
+                panel.setRequest(com.intellij.diff.requests.SimpleDiffRequest("Saved go.work changes",
+                    factory.create(project, before.toString(Charsets.UTF_8)), factory.create(project, after.toString(Charsets.UTF_8)), "Before", "After"))
+                add(panel.component.apply { preferredSize = com.intellij.util.ui.JBUI.size(720, 420) }, java.awt.BorderLayout.CENTER)
+                add(goRowsScroll(JTextArea(changes, 3, 40).apply { isEditable = false; lineWrap = true; caretPosition = 0 }), java.awt.BorderLayout.SOUTH)
             }
         }
         return dialog.showAndGet()
     }
     private fun bounded(file: Path): ByteArray? = Files.newInputStream(file).use { it.readNBytes(1024 * 1024 + 1) }.takeIf { it.size <= 1024 * 1024 }
     init {
-        add(JLabel("Edit saved go.work:"), java.awt.BorderLayout.NORTH)
-        add(GoActionPanel().apply {
-        for ((label, kind) in listOf("Add use…" to GoWorkspaceEditKind.USE, "Drop use…" to GoWorkspaceEditKind.DROP_USE,
-            "Add replace…" to GoWorkspaceEditKind.REPLACE, "Drop replace…" to GoWorkspaceEditKind.DROP_REPLACE)) {
-            add(JButton(label).apply { addActionListener { edit(kind) } })
+        active.renderer = object : DefaultListCellRenderer() {
+            override fun getListCellRendererComponent(list: JList<*>?, value: Any?, index: Int, selected: Boolean, focus: Boolean): java.awt.Component {
+                super.getListCellRendererComponent(list, value, index, selected, focus)
+                putClientProperty("html.disable", true)
+                val path = value as? Path
+                text = path?.let { goDisplayNativePath(it) } ?: "No workspace"
+                toolTipText = text
+                return this
+            }
         }
+        active.prototypeDisplayValue = Path.of("go.work")
+        active.addActionListener { updateActions() }
+        addUse.addActionListener { edit(GoWorkspaceEditKind.USE) }
+        addReplace.addActionListener { edit(GoWorkspaceEditKind.REPLACE) }
+        remove.addActionListener { selectedOperation()?.let { edit(it.kind, it) } }
+        add(GoForm().apply {
+            field("Saved workspace", active)
+            full(status)
+            full(GoActionPanel().apply { add(addUse); add(addReplace); add(remove) })
+            finish()
         }, java.awt.BorderLayout.CENTER)
+        updateActions()
     }
     fun observe(snapshot: GoProjectSnapshot) {
-        contexts = snapshot.currentContexts.filter { it.workspace != null }.distinctBy { it.workspace }
+        val prior = active.selectedItem
+        observationsReady = false; selectedEntry = null
+        contexts = snapshot.currentContexts.filter { it.workspace != null && it.status in setOf(GoResolutionStatus.RESOLVED, GoResolutionStatus.PARTIAL) }.distinctBy { it.workspace }
+        active.model = DefaultComboBoxModel(contexts.mapNotNull { it.workspace }.toTypedArray())
+        if (contexts.any { it.workspace == prior }) active.selectedItem = prior
         updateActions()
     }
     private fun report(message: String) = Messages.showErrorDialog(project, message, "Go Workspace")
-    private fun choose(prompt: String, choices: List<String>): String? {
-        if (choices.isEmpty()) { report("No saved workspace entries are available. Refresh the saved configuration first."); return null }
-        return if (choices.size == 1) choices.single() else JOptionPane.showInputDialog(this, prompt, "Go Workspace", JOptionPane.PLAIN_MESSAGE,
-            null, choices.toTypedArray(), null) as? String
-    }
-    private fun input(prompt: String) = Messages.showInputDialog(project, prompt, "Go Workspace", null)
     private fun versioned(path: String, version: String) = if (version.isBlank()) path else "$path@$version"
-    private fun edit(kind: GoWorkspaceEditKind) {
-        if (busy || project.isDisposed) return
+    private fun directoryField(field: JTextField): JComponent = com.intellij.openapi.ui.TextFieldWithBrowseButton(field).apply {
+        addBrowseFolderListener(project, com.intellij.openapi.fileChooser.FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle("Choose local module directory"))
+    }
+    private fun operationForm(kind: GoWorkspaceEditKind, path: Path): GoWorkspaceEdit? {
+        val old = com.intellij.ui.components.JBTextField(28)
+        val oldVersion = com.intellij.ui.components.JBTextField(18)
+        val directory = com.intellij.ui.components.JBTextField(28)
+        val newModule = com.intellij.ui.components.JBTextField(28)
+        val newVersion = com.intellij.ui.components.JBTextField(18)
+        val type = JComboBox(arrayOf("Local directory", "Module version"))
+        val local = directoryField(directory)
+        val module = GoForm().apply { field("New module", newModule); field("New version", newVersion); finish() }
+        module.isVisible = false
+        type.addActionListener { local.isVisible = type.selectedIndex == 0; module.isVisible = type.selectedIndex == 1 }
+        fun operation(): GoWorkspaceEdit = if (kind == GoWorkspaceEditKind.USE) GoWorkspaceEdit(kind, directory.text)
+            else GoWorkspaceEdit(kind, versioned(old.text.trim(), oldVersion.text.trim()),
+                if (type.selectedIndex == 0) directory.text else versioned(newModule.text.trim(), newVersion.text.trim()))
+        val form = GoForm().apply {
+            full(GoComment("Saved workspace: ${goDisplayNativePath(path)}"))
+            if (kind == GoWorkspaceEditKind.USE) field("Module directory", local, "Relative to go.work or absolute.")
+            else {
+                field("Old module", old); field("Old version", oldVersion, "Blank applies to all versions.")
+                field("Replacement", type); full(local); full(module)
+            }
+            finish()
+        }
+        val dialog = object : com.intellij.openapi.ui.DialogWrapper(this@GoWorkspaceEditor, true) {
+            init { title = if (kind == GoWorkspaceEditKind.USE) "Add Workspace Module" else "Add Workspace Replacement"; init() }
+            override fun createCenterPanel(): JComponent = form
+            override fun getPreferredFocusedComponent(): JComponent = if (kind == GoWorkspaceEditKind.USE) directory else old
+            override fun doValidate(): com.intellij.openapi.ui.ValidationInfo? {
+                if (kind == GoWorkspaceEditKind.REPLACE && old.text.isBlank()) return com.intellij.openapi.ui.ValidationInfo("Enter the old module path.", old)
+                if (kind == GoWorkspaceEditKind.REPLACE && type.selectedIndex == 1 && (newModule.text.isBlank() || newVersion.text.isBlank()))
+                    return com.intellij.openapi.ui.ValidationInfo("Enter a replacement module and version.", newModule)
+                if ((kind == GoWorkspaceEditKind.USE || type.selectedIndex == 0) && directory.text.isBlank()) return com.intellij.openapi.ui.ValidationInfo("Choose or enter a directory.", directory)
+                if (runCatching { operation().arguments(path) }.isFailure) return com.intellij.openapi.ui.ValidationInfo("Invalid workspace operation.")
+                return null
+            }
+        }
+        return if (dialog.showAndGet()) operation() else null
+    }
+    private fun edit(kind: GoWorkspaceEditKind, selected: GoWorkspaceEdit? = null) {
+        if (busy || !observationsReady || project.isDisposed) return
         if (!isDedicatedGoProject(project) || !TrustedProjects.isProjectTrusted(project)) { report("A trusted dedicated Go project is required."); return }
-        val selected = choose("Choose saved workspace", contexts.mapNotNull { it.workspace?.toString() }) ?: return
-        val context = contexts.firstOrNull { it.workspace?.toString() == selected } ?: return
+        val context = current() ?: return
         val path = context.workspace ?: return
         val cwd = path.parent ?: return
         val file = LocalFileSystem.getInstance().findFileByNioFile(path) ?: run { report("Workspace file is unavailable."); return }
@@ -94,20 +180,14 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
         if (originalBytes == null || !file.isValid || unsaved() || file.modificationStamp != stamp) {
             report("Cannot read the unchanged workspace. Refresh before retrying."); return
         }
-        val operand = when (kind) {
-            GoWorkspaceEditKind.USE -> input("Module directory (relative to go.work or absolute)")
-            GoWorkspaceEditKind.DROP_USE -> choose("Choose original use path", context.workspaceUses.map { it.diskPath })
-            GoWorkspaceEditKind.REPLACE -> input("Old module path[@version]")
-            GoWorkspaceEditKind.DROP_REPLACE -> choose("Choose replacement", context.workspaceReplacements.map { versioned(it.oldPath, it.oldVersion) })
-        } ?: return
-        val replacement = if (kind == GoWorkspaceEditKind.REPLACE) input("New module path@version or local directory") ?: return else null
-        val operation = GoWorkspaceEdit(kind, operand, replacement)
+        val operation = selected ?: operationForm(kind, path) ?: return
+        val operand = operation.operand
         if (runCatching { operation.arguments(path) }.isFailure) { report("Invalid workspace operation."); return }
         val expectedReplacement = context.workspaceReplacements.singleOrNull { versioned(it.oldPath, it.oldVersion) == operand }
         val config = runCatching { ProbeSettings.projectConfiguration(project) }.getOrNull() ?: return
-        if (!file.isValid || unsaved() || file.modificationStamp != stamp) { report("Workspace changed; refresh before retrying."); return }
+        if (!observationsReady || current() != context || !file.isValid || unsaved() || file.modificationStamp != stamp) { report("Workspace changed; refresh before retrying."); return }
         setBusy(true)
-        object : Task.Backgroundable(project, "Edit Go Workspace", true) {
+        object : Task.Modal(project, "Edit Go Workspace", true) {
             private var original: ByteArray? = null
             private var changed: ByteArray? = null
             private var preview: String = ""

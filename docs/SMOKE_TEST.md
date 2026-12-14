@@ -1,5 +1,49 @@
 # Smoke tests
 
+## FA checkpoint 5 — stage V and FA-0 gates
+
+- Geometry: actual Swing hit point, scroll reveal, top/bottom/semantic anchors and run-bound reachability traces; require at least one measured control per applicable case. Negative fixtures include occluded action, oversized +/- and stretched Edit, fixed form and disabled scroll. Focus association/keyboard Environment opening retained; exhaustive traversal/alignment/density remains open.
+- U02 waits for current graph/packages/projection and matching modal module/toolchain rows. Separate delayed-source negative fixture distinguishes filtering retained stale rows from fresh publication.
+- U04–U06 exercise default/expanded RunManager; expanded profile must save target via native Apply and discard a subsequent draft via native Cancel. Existing Before Launch execution assertion retained.
+- I10 opens a real source editor and invokes the registered declaration action; checks same-file declaration caret, saves trace and screenshot.
+- U08 creates offline member, external local dependency and go.work, builds workspace vendor, verifies removal/restoration, real observation rows and registered SDK draft. Verifies diff Cancel, externally changed bytes not overwritten, actual add/remove use. U09 checks actual wizard modes, advanced invalid JSON rejected and cancellation.
+- Report validates expected evidence, run identity, theme and actual scale; absent features are NOT_COVERED. Full same-revision six-lane matrix, editor feature suite, native workspace Undo/replace, actual wizard creation/invalid plan, reference-protected multi-SDK removal and complete Modify options remain outstanding.
+
+Do not run Native or actual IDE integration/UI locally for this checkpoint; owner will provide GitHub Actions reports. Python runner/report contracts passed 24/24; target gates remain NOT_RUN.
+
+## FA checkpoint 4 — stage IV gates
+
+- Independent observation/search policy checks: 1/100/101/250/1079 rows, distinct keys, full/raw-path filtering, sort direction, cancellation and global Settings search routing.
+- U02: compact Project Structure pages, contextual details, actual resolved rows, separate populated table fixture, filtering, retained selection and exact raw path clipboard copy. No-workspace fixture asserts unavailable mutation and reason.
+- U03: six global sections, direct configurable and registered Settings entry, search routing for CGO_ENABLED. Native draft test includes invalid/owned JSON, raw whitespace preservation, local Undo and Reset without publication.
+- Still required: native multi-module workspace use/drop/replace, staged diff Cancel, optimistic conflict and Undo; complete width/scale/focus gates, actual Settings indexing and editor validation delivery. Exact target NOT_RUN.
+
+## FA checkpoint 3 — stage III gates
+
+- Product Run UI policy: labels and serialized IDs, 323 distinct package identities including duplicate names and separate workspaces, case-insensitive filtering, owned/superseded refresh cancellation, PATH/GOROOT/explicit SDK layout and missing/version/conflict states without running a launcher.
+- Native template test: Delve override survives Reset/Apply and detached round-trip; verify persisted enum identifiers. Existing six native methods retained.
+- U04–U06: open actual Edit Run Configurations via platform action, default and expanded, assert primary controls in first viewport at 900×640, resolved cwd, SDK preview and geometry. Independent stress fixture covers existing widths; U04 native picker starts stale and refreshes/selects in the same modal. The global settings case no longer incorrectly requires Run cwd.
+- Still required: all native optional-fragment toggle/restore cases, full Build page initial scroll/override matrix, populated SDK registry and missing SDK fixture, picker Cancel/superseded context and process-count checks, Wizard snapshots. Exact target NOT_RUN.
+
+
+## FA checkpoint 2 — stage II gates
+
+- Choice fields: visible active controls, preserved draft when switching Inherit/Value/Unset, natural-width secondary action at wide/narrow/wide sizes, Metal/Nimbus layout.
+- Native adaptive layout: Edit button remains natural width, label targets actual Edit action, summary excludes values. Existing native methods retained.
+- UI Go Tool editor: keyboard-open actual environment dialog, cancel without changing intent, accept same-count value edit and require native editor change event before Apply; verify final configuration. Product Edit/Choose stretch is a geometry violation.
+- CI must verify actual viewport behavior, native toolbar state and appearance at working/stress widths; actual RunManager shell and populated SDK/root fixture coverage are not yet complete.
+
+
+## FA checkpoint 1 — automated gates
+
+- Native: reject invalid live template edits without changing stored intent; allow incomplete template target, not incomplete executable configuration; preserve Set/Unset/Set draft value.
+- I08: actual Go Tool commands in disposable GOENV; read-only command retains observations; mutating command with auto-sync off marks stale without resolving, explicit refresh recovers, auto-sync on resolves again.
+- U02: resolved real module/toolchain rows appear while Settings remains modal, including reopening. U04–U06: resolved cwd is populated. Capture nested tabs and both scroll endpoints; disabled scrollbars must not make clipped controls pass.
+- Product execution checks: deterministic cancellation after first published file retains completed work and does not renew replacement consent.
+
+All target native/integration/UI gates are NOT_RUN for this patch; use CI artifacts. Real RunManager shell and full density/focus checks remain open.
+
+
 ## Automated acceptance lanes (initial coverage)
 
 Prefer `native-tests.yml` and `integration-tests.yml` for automated acceptance; send their report ZIPs, not separate manual screenshots. The first infrastructure push triggers both. The actual IDE lane uses Ubuntu/Xvfb and pinned OpenIDE, Go 1.27.5 and gopls 0.25.0. See `tools/acceptance/README.md` and `cases.json` for precise scope and required evidence. Manual acceptance remains for unautomated or subjective scenarios only. No previous test result is transferred automatically to these new cases.

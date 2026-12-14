@@ -82,7 +82,7 @@ internal class GoComment(text: String = "") : com.intellij.ui.components.JBTextA
     }
     private fun updateCommentStyle() {
         font = UIManager.getFont("Label.font") ?: font
-        foreground = UIManager.getColor("Label.foreground") ?: foreground
+        foreground = UIManager.getColor("Label.infoForeground") ?: UIManager.getColor("Label.disabledForeground") ?: foreground
         border = JBUI.Borders.empty()
     }
     override fun updateUI() {
@@ -100,6 +100,18 @@ internal class GoComment(text: String = "") : com.intellij.ui.components.JBTextA
     override fun getMinimumSize(): Dimension = Dimension(JBUI.scale(80), preferredSize.height)
 }
 
+/** Settings hosts contain their own scrollable pages. The outer IDE wrapper
+ * must follow the actual viewport, not preserve the initial dialog size. */
+internal class GoSettingsHost(private val initial: () -> Dimension) : JPanel(BorderLayout()), Scrollable {
+    override fun getPreferredSize(): Dimension = (parent as? JViewport)?.extentSize?.takeIf { it.width > 0 && it.height > 0 } ?: initial()
+    override fun getPreferredScrollableViewportSize(): Dimension = initial()
+    override fun getScrollableTracksViewportWidth() = true
+    override fun getScrollableTracksViewportHeight() = true
+    override fun getScrollableUnitIncrement(visibleRect: Rectangle, orientation: Int, direction: Int) = JBUI.scale(16)
+    override fun getScrollableBlockIncrement(visibleRect: Rectangle, orientation: Int, direction: Int) =
+        (if (orientation == SwingConstants.VERTICAL) visibleRect.height else visibleRect.width).coerceAtLeast(JBUI.scale(16))
+}
+
 /** Natural-height controls; let the enclosing IDE settings dialog own scrolling. */
 internal class GoForm : JPanel(), Scrollable, GoWidthAware {
     private fun rows() = components.filter { it.isVisible }
@@ -109,13 +121,33 @@ internal class GoForm : JPanel(), Scrollable, GoWidthAware {
         val inner = (width - insets.left - insets.right).coerceAtLeast(0)
         return Dimension(width, insets.top + insets.bottom + rows().sumOf { goPreferredAtWidth(it, inner).height + JBUI.scale(6) })
     }
+    /** Run fragments are children of a native, non-Scrollable panel. Its preferred
+     * size must not be a feedback loop from the last, wider fragment bounds.
+     * Direct settings forms have a single viewport; nested GoForms are measured
+     * explicitly by their outer form. */
+    private fun viewportWidth(): Int? {
+        var child: Component = this
+        var margins = 0
+        while (true) {
+            val container = child.parent ?: return null
+            if (container is GoForm) return null
+            if (container is JViewport) return (container.extentSize.width - margins).takeIf { it > 0 }
+            margins += maxOf(child.x, container.insets.left) + container.insets.right
+            child = container
+        }
+    }
     override fun getPreferredSize(): Dimension {
-        val available = (parent as? JViewport)?.width?.takeIf { it > 0 } ?: width.takeIf { it > 0 } ?: naturalWidth()
-        return preferredAtWidth(maxOf(available, minimumWidth()))
+        val natural = naturalWidth()
+        val available = viewportWidth() ?: width.takeIf { it > 0 } ?: natural
+        val measured = preferredAtWidth(maxOf(available, minimumWidth()))
+        // Non-viewport hosts may use preferred width to pack a dialog; a nested
+        // form should never demand the width left over from a previous layout.
+        if (viewportWidth() == null && parent !is JViewport) measured.width = natural
+        return measured
     }
     override fun getMinimumSize(): Dimension = preferredAtWidth(minimumWidth())
     override fun getPreferredScrollableViewportSize(): Dimension = preferredSize
-    override fun getScrollableTracksViewportWidth() = (parent as? JViewport)?.width?.let { it >= minimumWidth() } ?: true
+    override fun getScrollableTracksViewportWidth() = (parent as? JViewport)?.extentSize?.width?.let { it >= minimumWidth() } ?: true
     override fun getScrollableTracksViewportHeight() = false
     override fun getScrollableUnitIncrement(visibleRect: Rectangle, orientation: Int, direction: Int) = JBUI.scale(16)
     override fun getScrollableBlockIncrement(visibleRect: Rectangle, orientation: Int, direction: Int) =
@@ -148,15 +180,18 @@ internal class GoForm : JPanel(), Scrollable, GoWidthAware {
         fun focusTarget(component: Component): JComponent? {
             if (!component.isVisible || !component.isEnabled) return null
             return when (component) {
-            is JTextField, is JTextArea, is JComboBox<*> -> component as JComponent
-            is Container -> component.components.filter { it.isVisible && it.isEnabled }.firstNotNullOfOrNull(::focusTarget)
-            else -> null
+                is JTextField -> component.takeIf { it.isEditable }
+                is JTextArea -> component.takeIf { it.isEditable }
+                is JComboBox<*>, is AbstractButton -> component as JComponent
+                is Container -> component.components.filter { it.isVisible && it.isEnabled }.firstNotNullOfOrNull(::focusTarget)
+                else -> null
             }
         }
         val caption = JBLabel(label).apply { toolTipText = help }
         fun updateTarget() {
             val target = focusTarget(control)
-            if (target != null && target.accessibleContext?.accessibleName.isNullOrBlank()) target.accessibleContext?.accessibleName = label
+            if (control is GoEnvironmentEditor && target is AbstractButton) target.accessibleContext?.accessibleName = "Edit $label"
+            else if (target != null && target.accessibleContext?.accessibleName.isNullOrBlank()) target.accessibleContext?.accessibleName = label
             caption.labelFor = target
         }
         val watched = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Component, Boolean>())
@@ -176,12 +211,25 @@ internal class GoForm : JPanel(), Scrollable, GoWidthAware {
             }
         }
         watch(control); updateTarget()
-        val labelControl = if (help == null) caption else withGoHelp(caption, help)
-        full(GoAdaptivePair(labelControl, control, gap = { JBUI.scale(12) }, minimumSecond = { JBUI.scale(120) },
-            firstColumn = { JBUI.scale(160) }, alwaysStack = { control is GoSdkSelection || caption.preferredSize.width > JBUI.scale(160) }))
+        val labelControl = if (help == null) caption else JPanel(BorderLayout(JBUI.scale(4), 0)).apply {
+            isOpaque = false
+            add(caption, BorderLayout.CENTER)
+            add(ContextHelpLabel.create(help), BorderLayout.EAST)
+        }
+        val row = GoAdaptivePair(labelControl, control, gap = { JBUI.scale(12) }, minimumSecond = { JBUI.scale(120) },
+            firstColumn = { JBUI.scale(180) }, alwaysStack = { labelControl.preferredSize.width > JBUI.scale(180) })
+        row.isVisible = control.isVisible
+        control.addComponentListener(object : java.awt.event.ComponentAdapter() {
+            override fun componentShown(e: java.awt.event.ComponentEvent) { row.isVisible = true; revalidate() }
+            override fun componentHidden(e: java.awt.event.ComponentEvent) { row.isVisible = false; revalidate() }
+        })
+        full(row)
         if (help != null) control.toolTipText = help
     }
-    fun full(control: JComponent) { add(control) }
+    fun full(control: JComponent) {
+        if (control is GoForm) control.border = JBUI.Borders.empty()
+        add(control)
+    }
     fun heading(text: String) {
         full(JBLabel(text).apply { font = font.deriveFont(Font.BOLD); border = JBUI.Borders.empty(8, 0, 0, 0) })
     }
@@ -226,9 +274,46 @@ internal fun installationHelp(owner: JComponent) {
 
 /** Read-only observation view. Paths and diagnostic values remain data, never HTML.
  * Selection is preserved when the observation is unchanged or the row survives. */
-internal data class GoObservationRow(val cells: List<String>, val detail: String = "", val fullCells: Map<Int, String> = emptyMap(), val identity: GoObservationKey, val lazyDetail: (() -> String)? = null, val rawPaths: Map<Int, String> = emptyMap(), val detailPaths: Map<String, String> = emptyMap())
 internal class GoObservationTable(vararg columns: String, details: Boolean = false) : JPanel(BorderLayout(0, JBUI.scale(6))) {
+    override fun getMinimumSize() = JBUI.size(180, 150)
+    override fun getPreferredSize() = JBUI.size(440, 265)
     private var rows = emptyList<GoObservationRow>()
+    private var source = emptyList<GoObservationRow>()
+    private var selection: GoObservationKey? = null
+    private var publishing = false
+    private var sourceFresh = false
+    private var worker: SwingWorker<List<GoObservationRow>, Void>? = null
+    private val filter = com.intellij.ui.components.JBTextField(12).apply {
+        accessibleContext.accessibleName = "Filter observations"
+        toolTipText = "Filter entries by text or path"
+    }
+    private val count = JBLabel("0 entries")
+    private var orderColumn = -1
+    private var ascending = true
+    private val selectionListeners = mutableListOf<(GoObservationKey?) -> Unit>()
+    private val publishedListeners = mutableListOf<() -> Unit>()
+    fun onPublished(listener: () -> Unit) { publishedListeners.add(listener) }
+    fun onSelection(listener: (GoObservationKey?) -> Unit) { selectionListeners.add(listener) }
+    fun dispose() { worker?.cancel(true); worker = null; selectionListeners.clear(); publishedListeners.clear() }
+    fun beginObservationUpdate() {
+        sourceFresh = false; worker?.cancel(true); worker = null
+        observationState("Updating observations…")
+    }
+    private fun schedule() {
+        worker?.cancel(true)
+        val input = source
+        val query = filter.text.trim()
+        val column = orderColumn
+        val asc = ascending
+        if (query.isEmpty() && column < 0) { worker = null; publish(input); return }
+        val job = object : SwingWorker<List<GoObservationRow>, Void>() {
+            override fun doInBackground(): List<GoObservationRow> {
+                return goFilterObservations(input, query, column, asc) { isCancelled }
+            }
+            override fun done() { if (worker === this && !isCancelled) { worker = null; runCatching { get() }.onSuccess(::publish) } }
+        }
+        worker = job; job.execute()
+    }
     private val model = object : javax.swing.table.AbstractTableModel() {
         override fun getColumnCount() = columns.size
         override fun getColumnName(column: Int) = columns[column]
@@ -261,54 +346,103 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
             }
         })
     }
-    private val copyPath = JButton("Copy path").apply { isEnabled = false }
-    private fun selectedPath(): String? = table.selectedColumn.takeIf { it >= 0 }?.let { selected()?.rawPaths?.get(table.convertColumnIndexToModel(it)) }
-    private val copyDetailPath = JButton("Copy detail path…").apply { isEnabled = false }
-    private fun updateCopy() {
-        copyPath.isEnabled = selectedPath() != null
-        copyDetailPath.isEnabled = selected()?.detailPaths?.isNotEmpty() == true
+    private val observationStatus = JBLabel().apply { isVisible = false }
+    fun observationState(message: String) {
+        observationStatus.text = message
+        observationStatus.isVisible = message.isNotBlank()
+        table.emptyText.text = message.ifBlank { "No observations available" }
     }
-    private val detail = com.intellij.ui.components.JBTextArea(4, 40).apply {
+    private fun selectedPath(): String? = table.selectedColumn.takeIf { it >= 0 }?.let { selected()?.rawPaths?.get(table.convertColumnIndexToModel(it)) }
+    private fun copy(value: String) { CopyPasteManager.getInstance().setContents(StringSelection(value)) }
+    private val detail = com.intellij.ui.components.JBTextArea(3, 32).apply {
         isEditable = false; lineWrap = true; wrapStyleWord = true
+        accessibleContext.accessibleName = "Selected observation details"
     }
     init {
         val scroll = com.intellij.ui.components.JBScrollPane(table)
-        table.selectionModel.addListSelectionListener { updateCopy() }
-        table.columnModel.selectionModel.addListSelectionListener { updateCopy() }
-        copyPath.addActionListener { selectedPath()?.let { CopyPasteManager.getInstance().setContents(StringSelection(it)) } }
-        copyDetailPath.addActionListener {
-            val paths = selected()?.detailPaths.orEmpty()
-            val key = if (paths.size == 1) paths.keys.single() else JOptionPane.showInputDialog(this,
-                "Select path to copy", "Go observation", JOptionPane.PLAIN_MESSAGE, null, paths.keys.toTypedArray(), null) as? String
-            paths[key]?.let { CopyPasteManager.getInstance().setContents(StringSelection(it)) }
+        add(JPanel(BorderLayout(0, JBUI.scale(4))).apply {
+            add(JPanel(BorderLayout(JBUI.scale(6), 0)).apply {
+                add(filter, BorderLayout.CENTER); add(count, BorderLayout.EAST)
+            }, BorderLayout.NORTH)
+            add(observationStatus, BorderLayout.SOUTH)
+        }, BorderLayout.NORTH)
+        filter.document.addDocumentListener(object : javax.swing.event.DocumentListener {
+            override fun insertUpdate(e: javax.swing.event.DocumentEvent) = schedule()
+            override fun removeUpdate(e: javax.swing.event.DocumentEvent) = schedule()
+            override fun changedUpdate(e: javax.swing.event.DocumentEvent) = schedule()
+        })
+        table.tableHeader.toolTipText = "Click a column to sort"
+        table.tableHeader.addMouseListener(object : java.awt.event.MouseAdapter() {
+            override fun mouseClicked(e: java.awt.event.MouseEvent) {
+                val view = table.columnAtPoint(e.point); if (view < 0) return
+                val column = table.convertColumnIndexToModel(view)
+                ascending = if (orderColumn == column) !ascending else true
+                orderColumn = column; schedule()
+            }
+        })
+        table.selectionModel.addListSelectionListener {
+            if (!it.valueIsAdjusting && !publishing) {
+                selection = selected()?.identity; updateDetails(); selectionListeners.forEach { listener -> listener(selection) }
+            }
         }
-        add(GoActionPanel().apply { add(copyPath); if (details) add(copyDetailPath) }, BorderLayout.SOUTH)
-        if (details) {
-            add(JTabbedPane().apply {
-                addTab("Entries", scroll)
-                addTab("Selected entry", goRowsScroll(detail))
-            }, BorderLayout.CENTER)
-            table.selectionModel.addListSelectionListener { if (!it.valueIsAdjusting) updateDetails() }
-        } else add(scroll, BorderLayout.CENTER)
+        val copyAction = object : AbstractAction("Copy") {
+            override fun actionPerformed(e: java.awt.event.ActionEvent?) {
+                val row = selected() ?: return
+                copy(selectedPath() ?: table.selectedColumn.takeIf { it >= 0 }?.let { col ->
+                    val i = table.convertColumnIndexToModel(col); row.fullCells[i] ?: row.cells[i]
+                } ?: row.cells.joinToString("\t"))
+            }
+        }
+        table.actionMap.put("go.copyObservation", copyAction)
+        val menuMask = if (GraphicsEnvironment.isHeadless()) java.awt.event.KeyEvent.CTRL_DOWN_MASK else Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx
+        table.inputMap.put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_C, menuMask), "go.copyObservation")
+        table.addMouseListener(object : java.awt.event.MouseAdapter() {
+            private fun popup(e: java.awt.event.MouseEvent) {
+                if (!e.isPopupTrigger) return
+                val r = table.rowAtPoint(e.point); val c = table.columnAtPoint(e.point)
+                if (r < 0 || c < 0) return
+                table.changeSelection(r, c, false, false)
+                val row = selected() ?: return
+                JPopupMenu().apply {
+                    add(JMenuItem(copyAction))
+                    add(JMenuItem("Copy row").apply { addActionListener { copy(row.cells.mapIndexed { i, value -> row.fullCells[i] ?: value }.joinToString("\t")) } })
+                    row.detailPaths.forEach { (name, value) -> add(JMenuItem("Copy $name").apply { addActionListener { copy(value) } }) }
+                }.show(table, e.x, e.y)
+            }
+            override fun mousePressed(e: java.awt.event.MouseEvent) = popup(e)
+            override fun mouseReleased(e: java.awt.event.MouseEvent) = popup(e)
+        })
+        add(scroll, BorderLayout.CENTER)
+        if (details) add(JPanel(BorderLayout(0, JBUI.scale(2))).apply {
+            val content = goRowsScroll(detail)
+            val toggle = JToggleButton("Selected entry details", true).apply {
+                addActionListener { content.isVisible = isSelected; this@GoObservationTable.revalidate() }
+            }
+            add(GoActionPanel().apply { add(toggle) }, BorderLayout.NORTH)
+            add(content, BorderLayout.CENTER)
+        }, BorderLayout.SOUTH)
     }
     private fun selected() = table.selectedRow.takeIf { it >= 0 }?.let { rows.getOrNull(table.convertRowIndexToModel(it)) }
     private fun updateDetails() {
         val next = selected()?.let { (it.cells.mapIndexed { index, value -> it.fullCells[index] ?: value } + (it.lazyDetail?.invoke() ?: it.detail)).filter(String::isNotBlank).joinToString("\n").let { text -> if (text.length > 32768) text.take(32768) + "\n… additional details omitted" else text } }.orEmpty()
         if (detail.text != next) { detail.text = next; detail.caretPosition = 0 }
     }
-    fun selectedIdentity(): GoObservationKey? = selected()?.identity?.takeIf { key ->
-        goUniqueObservationIndex(rows, key) { it.identity } >= 0
+    fun selectedIdentity(): GoObservationKey? = selection
+    private fun publish(next: List<GoObservationRow>) {
+        val prior = selection
+        publishing = true
+        try {
+            rows = next; model.changed()
+            val index = goUniqueObservationIndex(rows, prior) { it.identity }
+            val view = if (index >= 0) table.convertRowIndexToView(index) else -1
+            if (view >= 0) table.setRowSelectionInterval(view, view) else table.clearSelection()
+            count.text = "${rows.size} / ${source.size} entries"
+        } finally { publishing = false }
+        updateDetails(); selectionListeners.forEach { it(selected()?.identity) }; if (sourceFresh) publishedListeners.forEach { it() }
     }
     fun replace(next: List<GoObservationRow>, preserve: Boolean = true) {
-        if (rows == next && preserve) return
-        require(next.all { it.cells.size == model.getColumnCount() })
-        val prior = if (preserve) selectedIdentity() else null
-        rows = next.toList(); model.changed()
-        val index = goUniqueObservationIndex(rows, prior) { it.identity }
-        val view = if (index >= 0) table.convertRowIndexToView(index) else -1
-        if (view >= 0) table.setRowSelectionInterval(view, view) else table.clearSelection()
-        updateDetails()
-        updateCopy()
+        if (!preserve) selection = null
+        source = next; sourceFresh = true; schedule()
     }
 }
 

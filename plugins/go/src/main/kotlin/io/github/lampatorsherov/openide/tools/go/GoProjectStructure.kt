@@ -81,47 +81,26 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
             } while (pendingDependencies.get() != null && dependencyWorker.compareAndSet(false, true))
         }
     }
-    private var dependencyPage = 0
-    private var dependencyRows = emptyList<GoObservationRow>()
-    private val dependencyPageLabel = JBLabel(" ")
-    private val previousDependencies = JButton("Previous")
-    private val nextDependencies = JButton("Next")
-    private fun dependencyNavigation(): JComponent = GoActionPanel().apply {
-        previousDependencies.addActionListener { if (dependencyPage > 0) { dependencyPage--; renderDependencyPage(preserve = false) } }
-        nextDependencies.addActionListener { if ((dependencyPage + 1) * 100 < dependencyRows.size) { dependencyPage++; renderDependencyPage(preserve = false) } }
-        add(previousDependencies); add(dependencyPageLabel); add(nextDependencies)
-        add(JButton("Refresh").apply {
-            toolTipText = "Resolve dependencies using saved configuration"
-            isEnabled = isDedicatedGoProject(project)
-            addActionListener { if (!project.isDisposed) project.getService(GoLibrarySynchronizer::class.java).request(explicit = true) }
-        })
-    }
-    private fun renderDependencyPage(preserve: Boolean = true) {
-        val page = goObservationPage(dependencyRows, dependencyPage, 100)
-        dependencyPage = page.index
-        dependencies.replace(page.items, preserve)
-        dependencyPageLabel.text = "${page.index + 1} / ${page.count} (${dependencyRows.size} entries)"
-        previousDependencies.isEnabled = page.index > 0
-        nextDependencies.isEnabled = page.index + 1 < page.count
-    }
     override fun getDisplayName() = "Go Project Structure"
-    private fun section(name: String, component: JComponent): JComponent = JPanel(BorderLayout(0, JBUI.scale(6))).apply {
-        add(JBLabel(name).apply { font = font.deriveFont(java.awt.Font.BOLD) }, BorderLayout.NORTH)
-        add(component, BorderLayout.CENTER)
+    private fun refreshButton() = JButton("Refresh observations").apply {
+        toolTipText = "Resolve using saved configuration"
+        isEnabled = isDedicatedGoProject(project)
+        addActionListener { if (!project.isDisposed) project.getService(GoLibrarySynchronizer::class.java).request(explicit = true) }
     }
-    private fun longPage(form: JComponent, observed: JComponent, caption: String): JComponent = JPanel(BorderLayout()).apply {
-        border = JBUI.Borders.empty(12)
-        val scroll = JBScrollPane(form).apply { border = JBUI.Borders.empty(); horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED }
-        // Editing and inspection each get the full available height. Do not nest
-        // independently scrolling views in an unthemed Swing splitter.
-        add(JTabbedPane().apply {
-            addTab("Settings", scroll)
-            addTab(caption, observed)
-        }, BorderLayout.CENTER)
+    private fun longPage(form: JComponent, observed: JComponent, caption: String): JComponent = JPanel(BorderLayout(0, JBUI.scale(6))).apply {
+        border = JBUI.Borders.empty(8, 12, 12, 12)
+        val layout = java.awt.CardLayout()
+        val views = JPanel(layout).apply { add(goFormScroll(form), "settings"); add(observed, "details") }
+        val toggle = JToggleButton("Details").apply {
+            toolTipText = caption
+            addActionListener { layout.show(views, if (isSelected) "details" else "settings"); text = if (isSelected) "Back to settings" else "Details" }
+        }
+        add(GoActionPanel().apply { add(toggle); add(refreshButton()) }, BorderLayout.NORTH)
+        add(views, BorderLayout.CENTER)
     }
     override fun createComponent(): JComponent {
         if (!goProjectStructureAvailable(project)) return GoComment("Go Project Structure is available in local Go projects.")
-        val root = JPanel(BorderLayout()).also { settingsRoot = it }
+        val root = GoSettingsHost { JBUI.size(850, 560) }.also { settingsRoot = it }
         reset()
         if (recovery.active) return root
         val pages = linkedMapOf(
@@ -129,6 +108,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                 field("Name:", JBLabel(goDisplayText(project.name)).apply { putClientProperty("html.disable", true) })
                 field("Project SDK:", fields.sdk)
                 field("Toolchain policy:", fields.toolchain, GO_TOOLCHAIN_HELP)
+                full(fields.sdkPreview.component)
                 full(GoComment("Manage content and excluded roots in Modules.")); finish()
             }, projectInfo, "Effective toolchains"),
             "Modules" to longPage(GoForm().apply {
@@ -139,14 +119,14 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                     addActionListener { roots.addRoot(requireManifest = true) }
                 }); finish()
             }, modules, "Discovered modules"),
-            "Workspace" to longPage(GoForm().apply { full(fields.workspacePage()); full(workspaceEditor); finish() }, workspace, "Saved workspace"),
-            "Dependencies" to longPage(fields.dependenciesPage(), JPanel(BorderLayout(0, JBUI.scale(4))).apply {
-                add(dependencies, BorderLayout.CENTER); add(dependencyNavigation(), BorderLayout.SOUTH)
-            }, "Observations"),
+            "Workspace" to goFormScroll(GoForm().apply {
+                full(fields.workspacePage()); full(workspaceEditor); action(refreshButton()); full(workspace); finish()
+            }),
+            "Dependencies" to longPage(fields.dependenciesPage(), dependencies, "Observations"),
             "Build" to longPage(fields.buildPage(), effectiveBuild, "Effective build environment"),
             "Environment" to longPage(GoForm().apply {
                 full(fields.environmentPage()); heading("Additional gopls semantic options (JSON)")
-                full(goRowsScroll(fields.advanced)); finish()
+                full(fields.advanced.disclosure()); finish()
             }, effectiveEnv, "Effective environment (masked)"),
             "SDKs" to longPage(GoForm().apply {
                 full(registry); heading("Optional tools — Delve"); full(fields.delve); finish()
@@ -171,17 +151,30 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         val layout = java.awt.CardLayout()
         val cards = JPanel(layout).apply { pages.forEach { (name, component) -> add(component, name) } }
         val heading = JBLabel().apply { font = font.deriveFont(java.awt.Font.BOLD, font.size2D + 2f) }
-        navigation.addListSelectionListener { if (!it.valueIsAdjusting) navigation.selectedValue?.let { name -> heading.text = name; layout.show(cards, name) } }
+        var firstBuild = true
+        navigation.addListSelectionListener { if (!it.valueIsAdjusting) navigation.selectedValue?.let { name ->
+            heading.text = name; layout.show(cards, name)
+            if (name == "Build" && firstBuild) {
+                firstBuild = false
+                val card = pages[name]?.components?.filterIsInstance<JPanel>()?.firstOrNull { it.layout is java.awt.CardLayout }
+                val scroll = card?.components?.filterIsInstance<JScrollPane>()?.firstOrNull()
+                SwingUtilities.invokeLater { if (navigation.selectedValue == "Build" && scroll?.isShowing == true) scroll.verticalScrollBar.value = scroll.verticalScrollBar.minimum }
+            }
+        } }
         navigation.setSelectedValue(initialPage.takeIf(pages::containsKey) ?: "Project", true)
+        workspace.onSelection(workspaceEditor::selectEntry)
+        workspace.onPublished(workspaceEditor::observationsPublished)
         revealError = { error ->
             navigation.setSelectedValue(error.page, true)
-            pages[error.page]?.components?.filterIsInstance<JTabbedPane>()?.firstOrNull()?.selectedIndex = 0
+            pages[error.page]?.components?.filterIsInstance<GoActionPanel>()?.flatMap { it.components.toList() }
+                ?.filterIsInstance<JToggleButton>()?.firstOrNull { it.isSelected }?.doClick()
+            if (error.field === fields.advanced) fields.advanced.reveal()
             goFocusDraftField(error)
         }
         unsubscribe?.invoke()
         unsubscribe = project.getService(GoLibrarySynchronizer::class.java).observe(::render)
         root.apply {
-            add(JBScrollPane(navigation).apply { preferredSize = java.awt.Dimension(navigation.preferredSize.width + JBUI.scale(24), navigation.preferredSize.height) }, BorderLayout.WEST)
+            add(JPanel(BorderLayout()).apply { border = JBUI.Borders.empty(8, 4, 0, 4); add(navigation, BorderLayout.NORTH) }, BorderLayout.WEST)
             add(JPanel(BorderLayout()).apply {
                 add(JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
                     border = JBUI.Borders.empty(10, 12, 4, 12)
@@ -189,7 +182,6 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                 }, BorderLayout.NORTH)
                 add(cards, BorderLayout.CENTER)
             }, BorderLayout.CENTER)
-            preferredSize = JBUI.size(850, 560)
         }
         return root
     }
@@ -312,17 +304,29 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
     override fun disposeUIResources() {
         unsubscribe?.invoke(); unsubscribe = null; fields.dispose(); baseline = null; revealError = null; settingsRoot = null; recovery.clear()
         lastRenderedObservation = null; dependencyRevision++; pendingDependencies.set(null)
+        listOf(projectInfo, sdks, modules, workspace, effectiveBuild, effectiveEnv, dependencies).forEach { it.dispose() }
     }
     private fun render(snapshot: GoProjectSnapshot) {
         if (project.isDisposed) return
+        val owner = settingsRoot ?: return
         val synchronizer = project.getService(GoLibrarySynchronizer::class.java)
-        status.text = "Graph: ${snapshot.status} · Packages: ${if (synchronizer.packagesCurrent()) "Current" else "Stale / not observed"} · IDE libraries: ${snapshot.nativeProjection}" + (snapshot.diagnosticReport.groups.firstOrNull()?.let { " — ${it.description}" } ?: if (snapshot.failure != null) " — previous observation unavailable" else "")
+        status.text = when {
+            snapshot.status == GoResolutionStatus.RESOLVED && synchronizer.packagesCurrent() && snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT -> "Go configuration is up to date."
+            snapshot.status == GoResolutionStatus.FAILED -> "Resolution failed. See dependency details."
+            else -> "Go observations are not current. Refresh to update."
+        }
+        status.toolTipText = "Graph: ${snapshot.status} · Packages: ${if (synchronizer.packagesCurrent()) "Current" else "Stale / not observed"} · IDE libraries: ${snapshot.nativeProjection}"
         if (lastRenderedObservation === snapshot) return // package freshness notification only
         lastRenderedObservation = snapshot
         workspaceEditor.observe(snapshot)
         val revision = ++dependencyRevision
-        dependencyPageLabel.text = "Updating observations…"
-        previousDependencies.isEnabled = false; nextDependencies.isEnabled = false
+        val tables = listOf(projectInfo, sdks, modules, workspace, effectiveBuild, effectiveEnv, dependencies)
+        tables.forEach { it.beginObservationUpdate() }
+        // Presentation only: Swing's event queue also dispatches inside modal
+        // Settings. Never use this path for VFS, PSI or project model writes.
+        fun deliver(update: () -> Unit) = SwingUtilities.invokeLater {
+            if (!project.isDisposed && settingsRoot === owner && baseline != null && revision == dependencyRevision) update()
+        }
         queueDependencies {
             try {
                 val contexts = snapshot.contexts.values
@@ -388,22 +392,21 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                         if (entry.bindings.size > 200) appendLine("… additional bindings omitted")
                     }, identity = GoObservationKey("library", null, listOf(entry.root.directory)), rawPaths = mapOf(3 to entry.root.directory.toString())))
                 }.sortedBy { if (it.cells.firstOrNull() in setOf("Status", "Diagnostic")) 0 else 1 }
-                com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
-                    if (!project.isDisposed && baseline != null && revision == dependencyRevision) {
-                        projectInfo.replace(toolchains); sdks.replace(sdkRows); modules.replace(moduleRows); workspace.replace(workspaceRows)
-                        effectiveBuild.replace(buildRows); effectiveEnv.replace(envRows)
-                        val selection = dependencies.selectedIdentity()
-                        val previousIndex = goUniqueObservationIndex(dependencyRows, selection) { it.identity }
-                        val index = if (previousIndex >= 0) goUniqueObservationIndex(prepared, selection) { it.identity } else -1
-                        if (index >= 0) dependencyPage = index / 100
-                        dependencyRows = prepared; renderDependencyPage(preserve = index >= 0)
+                deliver {
+                    projectInfo.replace(toolchains); sdks.replace(sdkRows); modules.replace(moduleRows); workspace.replace(workspaceRows)
+                    effectiveBuild.replace(buildRows); effectiveEnv.replace(envRows)
+                    dependencies.replace(prepared)
+                    val state = when (snapshot.status) {
+                        GoResolutionStatus.RESOLVED -> ""
+                        GoResolutionStatus.STALE -> "Stale observations — refresh to update"
+                        GoResolutionStatus.FAILED -> "Resolution failed — previous observations may be retained"
+                        else -> "Graph: ${snapshot.status}"
                     }
+                    tables.forEach { it.observationState(state) }
                 }
             } catch (e: Exception) {
-                com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
-                    if (!project.isDisposed && baseline != null && revision == dependencyRevision) {
-                        renderDependencyPage(); dependencyPageLabel.text = "Observation update failed — previous entries retained"
-                    }
+                deliver {
+                    tables.forEach { it.observationState("Observation update failed — previous entries retained") }
                 }
                 throw e
             }

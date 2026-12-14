@@ -110,18 +110,6 @@ internal fun goLibraryPresentations(bindings: List<GoProjectionBinding>): List<G
         .sortedWith(compareBy({ it.label }, { it.root.directory.toString() }))
 }
 
-/** The native details view displays one bounded page without truncating the observation. */
-/** Match a unique logical object, never an arbitrary duplicate or rendered value. */
-internal data class GoObservationKey(val kind: String, val context: Path?, val subject: List<Any?> = emptyList())
-internal fun <T> goUniqueObservationIndex(items: List<T>, key: GoObservationKey?, identity: (T) -> GoObservationKey): Int {
-    if (key == null) return -1
-    var found = -1
-    for ((index, item) in items.withIndex()) if (identity(item) == key) {
-        if (found >= 0) return -1
-        found = index
-    }
-    return found
-}
 internal data class GoObservationPage<T>(val index: Int, val count: Int, val items: List<T>)
 internal fun <T> goObservationPage(items: List<T>, requested: Int, pageSize: Int): GoObservationPage<T> {
     require(pageSize > 0)

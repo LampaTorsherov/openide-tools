@@ -8,7 +8,8 @@
     "I06-run",
     "I07-test",
     "I08-tool",
-    "I09-before-launch"
+    "I09-before-launch",
+    "I10-editor-navigation"
   ],
   "ui": [
     "U01-environment",
@@ -17,6 +18,8 @@
     "U04-run-build",
     "U05-run-test",
     "U06-run-tool",
-    "U07-settings-apply-cancel"
+    "U07-settings-apply-cancel",
+    "U08-populated-project",
+    "U09-new-project-wizard"
   ]
 }

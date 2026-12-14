@@ -1,3 +1,27 @@
+## FA checkpoint 5 — stage V and FA-0 evidence (target NOT_RUN)
+
+Registry: six Native methods and 19 IDE cases (10 Integration + 9 UI). New required cases I10 (real editor declaration navigation), U08 (offline populated multimodule/workspace/vendor, actual registered SDK and draft, workspace add/remove + diff Cancel/conflict), U09 (native New Project wizard modes, advanced validation and Cancel). Original single-module tests run before the populated fixture. No observation rows are injected in U08. U02 adds a delayed-source negative control to the independent table fixture. Expanded RunManager shell tests perform real Apply and Cancel; captured form controls must have an actual reachable Swing hit point. Negative geometry tests detect known regressions; no blanket pixel matching or automatic visual PASS.
+
+Push still runs `all`, dark, 1.0 on Ubuntu. Manual dispatch selects `suite`, `scale` (1.0/1.5/2.0), `theme` (dark/light); each run is independent, not automatic six-way fan-out. Compare only reports from the same commit/build. Artifact name now `go-integration-report-<suite>-scale-<scale>-<theme>`. `summary.json` records revision, native IDE build/LAF/theme, requested and measured UI scale, fixture ID and coverage per feature. Report rejects missing/invalid scenario proof, mismatched run IDs, missing reachability evidence, wrong native theme or measured scale differing from request by over 0.02. Features lacking a scenario remain NOT_COVERED and do not alone fail CI. A mapped feature is not accepted on an infrastructure failure; no previous PASS is reused.
+
+Not covered: full editor interactions (completion, markers, Code Vision, formatting/imports/Undo, semantic rendering, hover), actual wizard creation and invalid creation plan, workspace native Undo/replace, full distinct SDK/reference-protection and optional fragment toggle matrix, exhaustive keyboard/focus/alignment/density, Windows/macOS graphical suite and all six theme/scale combinations of one commit. Full R28 remains open. Native and Integration/UI are deliberately not run locally; owner provides CI artifacts. Independent Python contracts: 24 tests.
+
+## FA checkpoint 3 — stage III assertions (target NOT_RUN)
+
+## FA checkpoint 4 — stage IV assertions (target NOT_RUN)
+
+U02 captures the contextual Project Structure pages, verifies actual resolved rows, and uses a separate populated observation fixture to check filtering, retained selection and original raw path clipboard copy. Its no-workspace case checks disabled mutation and an inline explanation. U03 exercises the six-section global draft and registered Settings entry, including CGO_ENABLED search routing. Native draft assertions include raw JSON, invalid/owned keys, Undo and Reset. Six Native and sixteen Integration/UI case IDs retained. Actual native search indexing, modal workspace use/drop/replace, conflict/Cancel/Undo and complete geometry evidence remain outstanding.
+
+U04–U06 additionally open the real RunManager dialog through `editRunConfigurations` for default and expanded fixtures, check current resolved cwd and SDK preview, and capture first viewport and scroll endpoints. Primary target and Run/Test mode must be reachable in the first viewport. U04 invalidates package observations, opens Choose, filters and explicitly Refreshes, then selects the result in that same modal. Native template test verifies Delve and enum XML round-trip. Independent editor stress fixtures and scenario registry (six Native, sixteen IDE) retained. No target execution is claimed. Optional fragment toggling and full picker cancellation/process counts, SDK fixture, Build scroll/focus matrix and Wizard remain open.
+
+## FA checkpoint 2 — stage II assertions (target NOT_RUN)
+
+Product Edit/Choose stretch is a hard geometry violation within GoForm, with a negative self-check. Existing native adaptive test verifies actual environment Edit label target, natural width and count-only summary. The existing Go Tool UI scenario opens the production modal via keyboard, checks Cancel and same-count accepted edit, requires a native editor change notification and verifies Apply. Scenario IDs and native method registry unchanged. Real RunManager shell, complete per-control hit testing and populated SDK/root fixtures remain open. Independent Swing checks do not substitute for target native execution.
+
+## FA checkpoint 1 — additional assertions (target NOT_RUN)
+
+Native registry adds the environment draft operation test (six methods total); live template validation also checks rejected edits and preserved intent. I08 uses isolated `GOENV` inside the disposable profile for mutation/refresh assertions. U02 requires actual module and toolchain table rows in the modal owner, including a second opening; Run editors require populated effective cwd. UI captures visit nested tabs and scroll endpoints; geometry detects disabled/unreachable scroll paths and records control-width advisories. Size advisories are not yet density gates. Per-control focus/hit testing and the actual RunManager outer shell remain uncovered. Existing 16 integration/UI scenario IDs are unchanged. Historical reports are not acceptance of these new assertions.
+
 # Go Tools automated acceptance
 
 The existing build and cross-platform Go checks remain the fast lane. The two new workflows are independent of it and do not install GoLand or require a GoLand license.
@@ -5,9 +29,9 @@ The existing build and cross-platform Go checks remain the fast lane. The two ne
 | Workflow | Trigger | Evidence |
 |---|---|---|
 | `native-tests.yml` | Relevant plugin/build/test changes, manual dispatch | `go-native-report`: Gradle logs, actual JUnit XML, HTML/JSON summary |
-| `integration-tests.yml` | Acceptance infrastructure changes (including the first dev push), manual dispatch | `go-integration-report-<suite>-scale-<scale>`: logs, actual case results, screenshots, geometry, HTML/JSON/JUnit |
+| `integration-tests.yml` | Acceptance infrastructure changes (including the first dev push), manual dispatch | `go-integration-report-<suite>-scale-<scale>-<theme>`: logs, actual case results, screenshots, geometry, HTML/JSON/JUnit |
 
-Manual dispatch is available after the workflow exists on the default branch. The first push that adds these files triggers both lanes without needing to merge to the default branch. The long lane defaults to `all`, scale `1.0`. After default-branch publication, `integration` and `ui` can be run separately at requested scales 1.0, 1.5, 2.0. Screenshots record actual geometry/graphics transforms, not just the requested scale.
+Manual dispatch is available after the workflow exists on the default branch. The first push that adds these files triggers both lanes without needing to merge to the default branch. The long lane defaults to `all`, dark, scale `1.0`. After default-branch publication, `integration` and `ui` can be run separately at requested scales 1.0, 1.5, 2.0 with light or dark theme. Screenshots record actual geometry/graphics transforms, not just the requested scale.
 
 ## Implementation
 

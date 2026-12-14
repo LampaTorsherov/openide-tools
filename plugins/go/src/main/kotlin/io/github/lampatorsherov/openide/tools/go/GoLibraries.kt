@@ -266,6 +266,26 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     private fun eligible() = !closed && !project.isDisposed && base != null && isLocalProject(project) &&
         isDedicatedGoProject(project) && TrustedProjects.isProjectTrusted(project)
 
+    fun canRefreshPackages(): Boolean = eligible()
+    fun packageRefreshPending(): Boolean = state.hasPending || state.active != null
+
+    /** The picker may cancel only a refresh it started, not unrelated project
+     * work or a request superseded by another user action or manifest change. */
+    fun requestPickerRefresh(): (() -> Unit)? {
+        check(app.isDispatchThread)
+        if (!eligible()) return null
+        val owned = !packageRefreshPending()
+        request(explicit = true)
+        if (!owned) return null
+        val revision = state.revision
+        return cancel@{
+            if (closed || project.isDisposed || !state.cancelOwned(revision)) return@cancel
+            currentTicket = null; indicator?.cancel(); alarm.cancelAllRequests()
+            snapshot = settled
+            project.getServiceIfCreated(GoLifecycleCoordinator::class.java)?.resolutionSettled()
+        }
+    }
+
     fun request(explicit: Boolean = false) {
         if (!app.isDispatchThread) { app.invokeLater { request(explicit) }; return }
         if (!eligible() || (!explicit && !ProbeSettings.autoLibraries(project))) return
@@ -475,7 +495,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 }
                 state.finish(ticket)
                 if (currentTicket == ticket) currentTicket = null
-                if (!closed && !project.isDisposed) schedule()
+                if (!closed && !project.isDisposed) { schedule(); snapshot = snapshot }
             }
         }.queue()
     }

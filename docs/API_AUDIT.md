@@ -1,5 +1,23 @@
 # OpenIDE Go / Remote SSH — P0 research
 
+## FA checkpoint 5 — test-only native theme and shell API
+
+Acceptance companion uses registered actions (`GotoDeclaration`, `editRunConfigurations`, `NewProject`), native SDK registry fixture and `LafManager` default theme selection/`updateUI`. Theme API compared against upstream [`LafManager.java`](https://github.com/JetBrains/intellij-community/blob/master/platform/platform-api/src/com/intellij/ide/ui/LafManager.java) and [`UIThemeLookAndFeelInfo.kt`](https://github.com/JetBrains/intellij-community/blob/master/platform/platform-api/src/com/intellij/ide/ui/laf/UIThemeLookAndFeelInfo.kt); exact pinned OpenIDE compatibility is an unexecuted CI gate, not inferred from upstream. No new production platform API or changed agreed warning allowances.
+
+## FA checkpoint 4 — settings and workspace UI
+
+Reuse native `DiffManager.createRequestPanel` / `DiffContentFactory` for staged workspace previews (see [IntelliJ diff integration](https://plugins.jetbrains.com/docs/intellij/diff.html)), `Task.Modal` for the originating modal operation, and `SearchableConfigurable` / `SearchableOptionContributor` for platform Settings search (see [upstream contributor](https://github.com/JetBrains/intellij-community/blob/master/platform/platform-api/src/com/intellij/ide/ui/search/SearchableOptionContributor.kt)). Exact pinned SDK signatures, native search indexing and modal behavior remain CI gates. The advanced JSON field uses JBTextArea with existing semantic validation, not an optional JSON plugin. No private reflection or new warning allowances.
+
+## FA checkpoint 3 — Run UX and package picker
+
+Reuse native `SettingsEditorFragment`, `DialogWrapper`, `JBList`/`ColoredListCellRenderer`, existing project resolver/Alarm and explicit cancellable background refresh. No separate Go query implementation or new private production API. Pure Swing observation delivery is guarded by view/generation, not used to bypass modality for model writes. Companion opens registered `editRunConfigurations` with `AnActionEvent.createEvent` / `ActionUiKind.NONE`; compare [upstream EditRunConfigurationsAction](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution-impl/src/com/intellij/execution/actions/EditRunConfigurationsAction.java) and [AnActionEvent](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/editor-ui-api/src/com/intellij/openapi/actionSystem/AnActionEvent.java). Target signature, fragment option persistence and modal scheduling/publication remain CI gates; no new warning allowances.
+
+
+## FA checkpoint 2 — native UI API use
+
+Use `com.intellij.ui.ToolbarDecorator` for standard list/table actions and `com.intellij.ui.UserActivityProviderComponent` for explicit `ChangeListener` notifications from the modal environment editor (upstream public interface). No private API, reflection or new suppression is introduced. Exact pinned OpenIDE signature/behavior, action updater states and native fragment listener delivery must be confirmed by CI. Existing warning allowances unchanged.
+
+
 ## dev.36.2.4 — CI warning inventory and migration gates
 
 Input `3_build.txt`, lines 606–623 in run 49112059960. K01–K18 follow log order. Target SDK `IC-263.7307.200.5`. The earlier exact JVM signature dump covers only a subset of the APIs. Candidate replacements require a build and native acceptance.

@@ -23,6 +23,37 @@ object GoAcceptanceGeometryChecks {
                 pane.horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
                 window.validate()
                 check(GoAcceptanceGeometry.inspect(pane).violations.any { "Reachable" in it && "horizontal" in it }) { "Disabled horizontal scrolling was missed" }
+                val actions = JPanel(null).apply {
+                    add(JButton("+").apply { setBounds(5, 5, 78, 30) })
+                    add(JButton("Choose…").apply { setBounds(5, 45, 280, 30) })
+                }
+                window.contentPane = actions; window.validate()
+                val quality = GoAcceptanceGeometry.inspect(actions).advisories
+                check(quality.any { "action slots" in it } && quality.any { "stretched" in it })
+                class GoForm : JPanel(null)
+                val productForm = GoForm().apply { add(JButton("Edit…").apply { setBounds(5, 5, 260, 30) }) }
+                window.contentPane = productForm; window.validate()
+                check(GoAcceptanceGeometry.inspect(productForm).violations.any { "stretched" in it })
+                val hitPanel = JPanel(null)
+                val hidden = JButton("Occluded").apply { setBounds(10, 10, 100, 30) }
+                val overlay = JPanel().apply { setBounds(10, 10, 100, 30) }
+                hitPanel.add(overlay); hitPanel.add(hidden)
+                window.contentPane = hitPanel; window.validate()
+                check(!GoAcceptanceGeometry.hitTarget(hitPanel, hidden)) { "Covered button was accepted" }
+                overlay.isVisible = false
+                check(GoAcceptanceGeometry.hitTarget(hitPanel, hidden)) { "Normal button was rejected" }
+                val form = GoForm().apply {
+                    preferredSize = Dimension(600, 400); minimumSize = Dimension(100, 100)
+                    add(JButton("+-wide").apply { text = "+"; setBounds(10, 10, 100, 30) })
+                }
+                val formPane = JScrollPane(form)
+                window.contentPane = formPane; window.validate()
+                val formProblems = GoAcceptanceGeometry.inspect(formPane).violations
+                check(formProblems.any { "form width" in it } && formProblems.any { "action slots" in it })
+                window.contentPane = pane; pane.horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED; window.validate()
+                val reachable = content.components.filterIsInstance<JButton>().single()
+                GoAcceptanceGeometry.reveal(reachable)
+                check(GoAcceptanceGeometry.hitTarget(pane, reachable)) { "Actual scroll reachability was not demonstrated" }
                 val empty = JPanel(null).apply { add(JButton("Empty").apply { setBounds(0, 0, 0, 20) }) }
                 window.contentPane = empty; window.validate()
                 check(GoAcceptanceGeometry.inspect(empty).violations.any { "Empty" in it && "no usable area" in it })

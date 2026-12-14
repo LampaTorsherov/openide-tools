@@ -10,7 +10,57 @@ import xml.etree.ElementTree as ET
 HERE = Path(__file__).resolve().parent
 NATIVE_CASES = ['testDocumentLexicalInvalidation', 'testAdaptiveNativeFieldLayout',
                 'testLiveDefaultRunTemplateApplyAndDetachedRoundTrip',
-                'testBeforeLaunchStateRoundTrip', 'testGlobalSettingsDraftDoesNotPublish']
+                'testBeforeLaunchStateRoundTrip', 'testGlobalSettingsDraftDoesNotPublish',
+                'testEnvironmentDraftOperationPreservesValue']
+
+
+# Feature coverage is intentionally narrower than product capability or the 92-case R28 plan.
+# A feature outside this registry has no PASS inferred from a related scenario.
+FEATURE_CASES = {
+    'workspace-resolution-and-native-projection': ['I03-workspace'],
+    'gopls-initialize': ['I04-gopls'],
+    'native-build-run-test-tool-before-launch': ['I05-build', 'I06-run', 'I07-test', 'I08-tool', 'I09-before-launch'],
+    'editor-definition-navigation': ['I10-editor-navigation'],
+    'project-modal-observations': ['U02-project-structure'],
+    'global-settings-search': ['U03-global-settings'],
+    'native-run-manager-default-expanded': ['U04-run-build', 'U05-run-test', 'U06-run-tool'],
+    'run-package-picker-refresh': ['U04-run-build'],
+    'settings-apply-cancel': ['U07-settings-apply-cancel'],
+    'populated-sdk-workspace-vendor': ['U08-populated-project'],
+    'workspace-use-cancel-conflict-remove': ['U08-populated-project'],
+    'wizard-modes-advanced-cancel': ['U09-new-project-wizard'],
+}
+UNCOVERED_FEATURES = [
+    'all-92-R28-cases', 'editor-completion', 'editor-code-vision-and-gutters',
+    'editor-format-organize-imports-undo', 'editor-semantic-colors-and-hover',
+    'workspace-native-undo-and-replace', 'wizard-successful-create-and-negative-plan',
+    'two-distinct-SDKs-and-reference-protected-removal', 'native-modify-options-toggle-matrix',
+    'windows-macos-graphical-acceptance', 'all-theme-scale-combinations-same-revision',
+]
+MINIMUM_GEOMETRY = {'U02-project-structure': 28, 'U03-global-settings': 4,
+                    'U04-run-build': 4, 'U05-run-test': 4, 'U06-run-tool': 4,
+                    'U07-settings-apply-cancel': 1, 'U08-populated-project': 4,
+                    'U09-new-project-wizard': 1}
+REQUIRED_EVIDENCE = {
+    'I10-editor-navigation': ['execution-traces/I10-editor-navigation-navigation.json',
+                              'screenshots/I10-editor-navigation-declaration.png'],
+    'U08-populated-project': ['execution-traces/U08-populated-project-fixture.json',
+                               'screenshots/U08-populated-project-preview-cancel.png'],
+    'U09-new-project-wizard': ['screenshots/U09-new-project-wizard-module.png',
+                                'screenshots/U09-new-project-wizard-workspace.png'],
+}
+
+
+def feature_coverage(records, evidence_errors=()):
+    statuses = {r['id']: r['status'] for r in records}
+    coverage = {}
+    for feature, ids in FEATURE_CASES.items():
+        relevant = [statuses.get(id, 'NOT_RUN') for id in ids]
+        state = ('FAIL' if 'FAIL' in relevant else 'NOT_RUN' if any(s != 'PASS' for s in relevant)
+                 else 'PASS' if not evidence_errors else 'NOT_RUN')
+        coverage[feature] = {'status': state, 'cases': ids}
+    coverage.update({feature: {'status': 'NOT_COVERED', 'cases': []} for feature in UNCOVERED_FEATURES})
+    return coverage
 
 
 def expected_cases(suite):
@@ -91,22 +141,71 @@ def read_ide(report, suite):
             metadata = json_file(report / 'ide-environment.json')
             if metadata.get('build') != '263.7307.200.5' or metadata.get('runId') != run_id:
                 errors.append('IDE build or run ID mismatch in metadata')
+            runner = json_file(report / 'runner.json')
+            requested = runner.get('theme')
+            if requested not in ('dark', 'light') or metadata.get('themeRequested') != requested or metadata.get('themeDark') is not (requested == 'dark') or not metadata.get('themeId'):
+                errors.append('Requested native IDE theme was not verified')
+            scale = runner.get('scale')
+            actual = metadata.get('actualUiScale')
+            if scale not in ('1.0', '1.5', '2.0') or metadata.get('uiScaleRequested') != scale or not isinstance(actual, (int, float)) or isinstance(actual, bool) or not math.isfinite(actual) or actual <= 0 or abs(actual - float(scale)) > 0.02:
+                errors.append('Requested/actual IDE scale metadata missing or invalid')
+            if metadata.get('fixture') != 'single-module-then-populated-v1':
+                errors.append('Wrong or missing acceptance fixture identity')
         except (OSError, ValueError) as error:
             errors.append(f'IDE environment: {error}')
     else:
         errors.append('IDE environment verification missing')
     # The geometry cases must have evidence for every primary size/page. The
     # return to the original width is a distinct step, not an overwritten PNG.
-    minimum_geometry = {'U02-project-structure': 28, 'U03-global-settings': 4,
-                        'U04-run-build': 4, 'U05-run-test': 4, 'U06-run-tool': 4,
-                        'U07-settings-apply-cancel': 1}
-    for id, minimum in minimum_geometry.items():
+    for id, minimum in MINIMUM_GEOMETRY.items():
         if records.get(id, {}).get('status') != 'PASS':
             continue
         geometry = [p for p in (report / 'geometry').glob(id + '-*.json') if p.stat().st_size]
         screenshots = [p for p in (report / 'screenshots').glob(id + '-*.png') if p.stat().st_size]
         if len(geometry) < minimum or len(screenshots) < minimum:
             errors.append(f'{id}: incomplete geometry/screenshots ({len(geometry)}/{len(screenshots)}, minimum {minimum})')
+    for id, paths in REQUIRED_EVIDENCE.items():
+        if records.get(id, {}).get('status') != 'PASS':
+            continue
+        for path in paths:
+            evidence = report / path
+            if not evidence.is_file() or not evidence.stat().st_size:
+                errors.append(f'{id}: missing required evidence {path}')
+                continue
+            if evidence.suffix != '.json':
+                continue
+            try:
+                data = json_file(evidence)
+                valid = data.get('runId') == run_id
+                if id == 'I10-editor-navigation':
+                    offset, actual = data.get('declarationOffset'), data.get('actualOffset')
+                    valid = valid and type(offset) is int and offset >= 0 and type(actual) is int and offset <= actual < offset + 5
+                elif id == 'U08-populated-project':
+                    valid = valid and data.get('modules') == ['example.invalid/acceptance', 'example.invalid/member'] and bool(data.get('registeredSdk')) and all(data.get(key) is True for key in ('vendorTransition', 'cancel', 'conflict', 'addAndRemoveUse'))
+                if not valid:
+                    errors.append(f'{id}: invalid scenario evidence {path}')
+            except (OSError, ValueError, TypeError) as error:
+                errors.append(f'{id}: {path}: {error}')
+    # Reachability traces are emitted for each capture group (top/bottom + anchors).
+    # A reported PASS cannot omit a reachability trace or hide a missing target.
+    for id in ('U02-project-structure', 'U03-global-settings', 'U04-run-build', 'U05-run-test', 'U06-run-tool', 'U08-populated-project', 'U09-new-project-wizard'):
+        if records.get(id, {}).get('status') != 'PASS':
+            continue
+        paths = list((report / 'execution-traces').glob(id + '-*-reachability.json'))
+        if not paths:
+            errors.append(f'{id}: missing reachability evidence')
+        total_targets = 0
+        for path in paths:
+            try:
+                data = json_file(path)
+                if data.get('runId') != run_id or type(data.get('targets')) is not int or data['targets'] < 0 or type(data.get('reached')) is not int or data['reached'] != data['targets']:
+                    errors.append(f'{id}: incomplete reachability evidence {path.name}')
+                else:
+                    total_targets += data['targets']
+            except (OSError, ValueError, TypeError) as error:
+                errors.append(f'{path.name}: {error}')
+        if paths and total_targets == 0:
+            errors.append(f'{id}: no active product controls measured')
     return [records.get(id, result(id, 'NOT_RUN', error='No completed case record')) for id in expected], errors
 
 
@@ -147,6 +246,12 @@ def write_report(report, suite, records, errors, revision=None):
                'infrastructureErrors': errors, 'cases': records}
     success = not errors and bool(records) and all(r['status'] == 'PASS' for r in records)
     summary['success'] = success
+    if suite != 'native':
+        summary['coverage'] = feature_coverage(records, errors)
+        try:
+            summary['environment'] = json_file(report / 'ide-environment.json')
+        except (OSError, ValueError):
+            summary['environment'] = None
     (report / 'summary.json').write_text(json.dumps(summary, indent=2, ensure_ascii=False))
     # Missing/skipped cases are failures for the CI gate, while the actual
     # NOT_RUN status remains visible in JSON/HTML. No vacuous green suite.
@@ -161,6 +266,10 @@ def write_report(report, suite, records, errors, revision=None):
     ET.ElementTree(xml).write(report / 'junit.xml', encoding='utf-8', xml_declaration=True)
     rows = ''.join(f'<tr><td>{html.escape(r["id"])}</td><td class="{r["status"]}">{r["status"]}</td>'
                    f'<td>{r["seconds"]:.2f}</td><td><pre>{html.escape(str(r["error"] or ""))}</pre></td></tr>' for r in records)
+    coverage_rows = ''.join(f'<tr><td>{html.escape(name)}</td><td class="{item["status"]}">{item["status"]}</td><td>{html.escape(", ".join(item["cases"]))}</td></tr>'
+                            for name, item in summary.get('coverage', {}).items())
+    coverage_html = ('<h2>Feature coverage (this run only)</h2><table><thead><tr><th>Feature</th><th>Status</th><th>Cases</th></tr></thead><tbody>'
+                     + coverage_rows + '</tbody></table>') if coverage_rows else ''
     files = ''.join(f'<li><a href="{html.escape(f.relative_to(report).as_posix(), quote=True)}">{html.escape(f.relative_to(report).as_posix())}</a></li>'
                     for f in sorted(report.rglob('*')) if f.is_file() and f.name not in ('report.html',) and not f.is_symlink())
     (report / 'report.html').write_text('''<!doctype html><meta charset="utf-8"><title>Go Tools acceptance</title>
@@ -171,7 +280,7 @@ th,td{border-bottom:1px solid #ccc;padding:8px;text-align:left;vertical-align:to
         + f'<h2>{"PASS" if success else "FAILED / INCOMPLETE"}</h2><p>{summary["pass"]} passed · {summary["fail"]} failed · {summary["notRun"]} not run</p>'
         + '<h3>Infrastructure</h3><pre>' + html.escape('\n'.join(errors) or 'No reported infrastructure error') + '</pre>'
         + '<table><thead><tr><th>Case</th><th>Status</th><th>Seconds</th><th>Diagnostics</th></tr></thead><tbody>' + rows
-        + '</tbody></table><h2>Evidence files</h2><ul>' + files + '</ul>', encoding='utf-8')
+        + '</tbody></table>' + coverage_html + '<h2>Evidence files</h2><ul>' + files + '</ul>', encoding='utf-8')
     return summary
 
 

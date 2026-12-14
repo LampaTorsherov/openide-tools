@@ -54,8 +54,17 @@ object GoChoiceFieldChecks {
             check(value.isEnabled && env.read() == mapOf("GOWORK" to ""))
             envMode.selectedIndex = 2
             check(!value.isEnabled && env.read() == mapOf("GOWORK" to null))
+            envMode.selectedIndex = 1
+            check(value.isVisible && value.isEnabled && value.text.isEmpty())
+            value.text = "draft retained"
             envMode.selectedIndex = 0
-            check(env.read().isEmpty())
+            check(env.read().isEmpty() && !value.isVisible && !value.isEnabled)
+            envMode.selectedIndex = 1
+            check(env.read() == mapOf("GOWORK" to "draft retained"))
+            envMode.selectedIndex = 2
+            check(!value.isVisible)
+            envMode.selectedIndex = 1
+            check(value.text == "draft retained")
             layout()
             val target = GoTypedEnvironmentField("GOARCH", listOf("amd64", "arm64"), true)
             panel.add(target)
@@ -73,6 +82,16 @@ object GoChoiceFieldChecks {
             pair.setSize(narrow); pair.doLayout()
             check(second.y + second.height <= narrow.height)
             check(pair.preferredAtWidth(600) == wide)
+            val action = javax.swing.JButton("Choose…")
+            val editor = JTextField("fixture", 24)
+            val compact = GoValueAction(editor, action)
+            for (width in listOf(540, 150, 540)) {
+                compact.size = compact.preferredAtWidth(width); compact.doLayout()
+                check(action.width == action.preferredSize.width)
+                check(action.x + action.width <= width)
+                check(action.y + action.height <= compact.height)
+                check(if (width == 150) action.y >= editor.y + editor.height else action.x >= editor.x + editor.width)
+            }
             // Measure actual composed fields at narrow and wide sizes, including
             // a LAF/font update. No assertion on platform-specific pixel widths.
             policy.text = "go1.27.5+path"

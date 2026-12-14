@@ -30,19 +30,32 @@ class ReportTests(unittest.TestCase):
     def fill_ide(self, suite='integration'):
         for id in report.expected_cases(suite):
             self.write(f'cases/{id}.json', {'runId': 'fixture-run', 'id': id, 'status': 'PASS', 'seconds': 1})
-        self.write('runner.json', {'runId': 'fixture-run', 'suite': suite, 'startupSeen': True, 'error': None})
+        self.write('runner.json', {'runId': 'fixture-run', 'suite': suite, 'startupSeen': True, 'error': None, 'theme': 'dark', 'scale': '1.0'})
         self.write('started.json', {'runId': 'fixture-run', 'suite': suite, 'phase': 'project-activity'})
         self.write('finished.json', {'runId': 'fixture-run', 'suite': suite, 'failed': []})
-        self.write('ide-environment.json', {'runId': 'fixture-run', 'build': run_ide.BUILD})
+        self.write('ide-environment.json', {'runId': 'fixture-run', 'build': run_ide.BUILD, 'themeId': 'fixture-dark',
+            'themeRequested': 'dark', 'themeDark': True, 'uiScaleRequested': '1.0', 'actualUiScale': 1.0, 'fixture': 'single-module-then-populated-v1'})
         if suite in ('ui', 'all'):
             (self.root / 'geometry').mkdir(exist_ok=True)
             (self.root / 'screenshots').mkdir(exist_ok=True)
-            for id, count in {'U02-project-structure': 28, 'U03-global-settings': 4,
-                              'U04-run-build': 4, 'U05-run-test': 4, 'U06-run-tool': 4,
-                              'U07-settings-apply-cancel': 1}.items():
+            for id, count in report.MINIMUM_GEOMETRY.items():
                 for i in range(count):
                     self.write(f'geometry/{id}-{i}.json', {'fixture': True})
                     (self.root / f'screenshots/{id}-{i}.png').write_bytes(b'test-only')
+        (self.root / 'execution-traces').mkdir(exist_ok=True)
+        (self.root / 'screenshots').mkdir(exist_ok=True)
+        for id, paths in report.REQUIRED_EVIDENCE.items():
+            if id in report.expected_cases(suite):
+                for path in paths:
+                    if path.endswith('navigation.json'):
+                        self.write(path, {'runId': 'fixture-run', 'declarationOffset': 10, 'actualOffset': 12})
+                    elif path.endswith('fixture.json'):
+                        self.write(path, {'runId': 'fixture-run', 'modules': ['example.invalid/acceptance', 'example.invalid/member'], 'registeredSdk': 'fixture', 'vendorTransition': True, 'cancel': True, 'conflict': True, 'addAndRemoveUse': True})
+                    else:
+                        (self.root / path).write_bytes(b'test-only')
+        for id in report.MINIMUM_GEOMETRY:
+            if id in report.expected_cases(suite):
+                self.write(f'execution-traces/{id}-fixture-reachability.json', {'runId': 'fixture-run', 'targets': 1, 'reached': 1})
 
     def evaluate(self, suite):
         records, errors = report.read_native(self.root) if suite == 'native' else report.read_ide(self.root, suite)
@@ -96,7 +109,7 @@ class ReportTests(unittest.TestCase):
         self.write(f'cases/{failed}.json', {'runId': 'fixture-run', 'id': failed, 'status': 'FAIL', 'seconds': 1, 'error': 'assertion'})
         self.write('finished.json', {'runId': 'fixture-run', 'suite': 'integration', 'failed': [failed]})
         runner = {'runId': 'fixture-run', 'suite': 'integration', 'startupSeen': True,
-                  'error': None, 'scenarioFailures': [failed]}
+                  'error': None, 'scenarioFailures': [failed], 'theme': 'dark', 'scale': '1.0'}
         self.write('runner.json', runner)
         result = self.evaluate('integration')
         self.assertFalse(result['success'])
@@ -124,6 +137,38 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(outcome['success'])
         self.assertEqual(1, outcome['notRun'])
         self.assertTrue(any('incomplete geometry' in error for error in outcome['infrastructureErrors']))
+
+    def test_new_feature_and_theme_gates(self):
+        self.fill_ide('all')
+        result = self.evaluate('all')
+        self.assertTrue(result['success'])
+        self.assertEqual('PASS', result['coverage']['editor-definition-navigation']['status'])
+        self.assertEqual('NOT_COVERED', result['coverage']['editor-completion']['status'])
+        data = json.loads((self.root / 'ide-environment.json').read_text())
+        self.write('ide-environment.json', dict(data, themeDark=False))
+        result = self.evaluate('all')
+        self.assertFalse(result['success'])
+        self.assertEqual('NOT_RUN', result['coverage']['editor-definition-navigation']['status'])
+        self.write('ide-environment.json', data)
+        (self.root / 'screenshots/U09-new-project-wizard-workspace.png').unlink()
+        self.assertFalse(self.evaluate('all')['success'])
+
+    def test_unreachable_control_fails_report(self):
+        self.fill_ide('all')
+        self.write('execution-traces/U02-project-structure-fixture-reachability.json', {'runId': 'fixture-run', 'targets': 3, 'reached': 2})
+        outcome = self.evaluate('all')
+        self.assertFalse(outcome['success'])
+        self.assertTrue(any('incomplete reachability evidence' in error for error in outcome['infrastructureErrors']))
+
+    def test_wrong_scenario_proof_and_actual_scale_fail(self):
+        self.fill_ide('all')
+        self.write('execution-traces/I10-editor-navigation-navigation.json', {'runId': 'fixture-run', 'declarationOffset': 10, 'actualOffset': 20})
+        data = json.loads((self.root / 'ide-environment.json').read_text())
+        self.write('ide-environment.json', dict(data, actualUiScale=1.5))
+        outcome = self.evaluate('all')
+        self.assertFalse(outcome['success'])
+        self.assertTrue(any('invalid scenario evidence' in error for error in outcome['infrastructureErrors']))
+        self.assertTrue(any('scale metadata' in error for error in outcome['infrastructureErrors']))
 
     def test_native_complete_and_skipped(self):
         directory = self.root / 'native-xml'
@@ -221,6 +266,7 @@ class LauncherTests(unittest.TestCase):
         self.assertNotIn('jb.privacy.policy.text=', (profile / 'idea.properties').read_text())
         self.assertEqual('-Xmx2048m\n-Djb.consents.confirmation.enabled=true\n', vendor_vm.read_text())
         self.assertEqual(str(profile / 'xdg-runtime'), env['XDG_RUNTIME_DIR'])
+        self.assertEqual(str(profile / 'go-env'), env['GOENV'])
         self.assertEqual(0o700, stat.S_IMODE((profile / 'xdg-runtime').stat().st_mode))
         self.assertNotIn('GITHUB_TOKEN', env)
         self.assertNotIn('idea.trust.all.projects', env['JAVA_TOOL_OPTIONS'])

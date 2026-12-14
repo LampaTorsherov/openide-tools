@@ -100,6 +100,10 @@ object GoExecutionChecks {
             check(mergeGoRunEnvironment(mapOf("x" to "x"), mapOf("X" to ""), GoHost.UNIX) == mapOf("x" to "x", "X" to ""))
             check(goToolMayMutate(listOf("mod", "tidy")) && goToolMayMutate(listOf("env", "-w", "X=y")))
             check(!goToolMayMutate(listOf("version")) && !goToolMayMutate(listOf("mod", "graph")))
+            check(goToolMayMutate(listOf("env", "-u", "GOPRIVATE")))
+            check(!goToolMayMutate(listOf("env", "GOPRIVATE")))
+            check(!goToolMayMutate(listOf("list", "./...")))
+            check(goToolMayMutate(listOf("list", "-mod=mod", "./...")))
             val gate = GoExecutionGate()
             check(!gate.reserve { false }); check(gate.reserve()); gate.stop(); check(!gate.reserve() && gate.isStopped())
             var invoked = false
@@ -148,6 +152,25 @@ object GoExecutionChecks {
             GoBuildArtifact.create(root, outputDir.toString(), "", GoOutputKind.DIRECTORY).use { owned ->
                 check(owned.publishAll().isEmpty()) // library-only native build into directory
             }
+            // FA-D04: cancellation inside the second staged file's digest,
+            // after the first atomic move. Keep the approved old second file.
+            val canceledDir = Files.createDirectory(root.resolve("canceled-output"))
+            val firstOutput = Files.writeString(canceledDir.resolve("a"), "old-a")
+            val secondOutput = Files.writeString(canceledDir.resolve("b"), "old-b")
+            val canceledApproval = requireNotNull(goReplacementConsent(canceledDir.toString(), GoOutputKind.DIRECTORY))
+            GoBuildArtifact.create(root, canceledDir.toString(), "", GoOutputKind.DIRECTORY, true, canceledApproval).use { owned ->
+                Files.writeString(owned.file.resolve("a"), "new-a")
+                Files.write(owned.file.resolve("b"), ByteArray(1024 * 1024) { 42 })
+                var afterFirst = 0
+                val error = runCatching { owned.publishAll {
+                    if (!Files.exists(owned.file.resolve("a")) && ++afterFirst == 8)
+                        throw java.util.concurrent.CancellationException("fixture stop")
+                } }.exceptionOrNull()
+                check(error is IllegalArgumentException && error.cause is java.util.concurrent.CancellationException)
+                check(Files.readString(firstOutput) == "new-a" && Files.readString(secondOutput) == "old-b")
+                check(Files.size(owned.file.resolve("b")) == 1024L * 1024 && owned.renewedConsent == null)
+            }
+            println("FA-D04 cancellation during partial output publication PASS")
             // RA-D01: a machine-local approval is tied to the physical directory,
             // not an alias spelling. Check both before and during compilation.
             val firstParent = Files.createDirectory(root.resolve("approval-a"))

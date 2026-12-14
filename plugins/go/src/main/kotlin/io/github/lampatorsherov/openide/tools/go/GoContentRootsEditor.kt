@@ -13,6 +13,7 @@ import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.ui.ToolbarDecorator
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.JBUI
@@ -45,18 +46,37 @@ internal class GoContentRootsEditor(private val project: Project) : JPanel(Borde
             override fun customizeCellRenderer(list: JList<out Row>, value: Row?, index: Int, selected: Boolean, hasFocus: Boolean) {
                 if (value == null) return
                 icon = if (value.exclude == null) GoIcons.MODULE else null
-                append(value.toString(), if (value.exclude == null) com.intellij.ui.SimpleTextAttributes.REGULAR_ATTRIBUTES else com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                val url = value.exclude ?: value.root.url
+                val name = if (value.exclude == null) VfsUtilCore.urlToPath(url).trimEnd('/').substringAfterLast('/') else url.removePrefix(value.root.url.trimEnd('/') + "/")
+                append((if (value.exclude == null) "" else "    Excluded: ") + goDisplayText(name.ifBlank { VfsUtilCore.urlToPath(url) }), com.intellij.ui.SimpleTextAttributes.REGULAR_ATTRIBUTES)
+                append(" — ${value}", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
             }
         }
     }
     init {
-        add(JBScrollPane(list).apply { preferredSize = JBUI.size(480, 92); minimumSize = java.awt.Dimension(JBUI.scale(120), maxOf(JBUI.scale(92), list.getFontMetrics(list.font).height * 3 + JBUI.scale(12))) }, BorderLayout.CENTER)
-        add(GoActionPanel().apply {
-            add(JButton("Add root…").apply { isEnabled = isDedicatedGoProject(project); if (!isEnabled) toolTipText = "Content roots are managed by the host in mixed projects"; addActionListener { addRoot(false) } })
-            add(JButton("Exclude directory…").apply { isEnabled = isDedicatedGoProject(project); if (!isEnabled) toolTipText = "Content roots are managed by the host in mixed projects"; addActionListener { exclude() } })
-            add(JButton("Remove").apply { isEnabled = isDedicatedGoProject(project); if (!isEnabled) toolTipText = "Content roots are managed by the host in mixed projects"; addActionListener { remove() } })
-        }, BorderLayout.SOUTH)
+        list.accessibleContext.accessibleName = "Go content roots and exclusions"
+        add(ToolbarDecorator.createDecorator(list)
+            .setAddActionName("Add content root")
+            .setRemoveActionName("Remove selected content root or exclusion")
+            .setAddAction { if (isDedicatedGoProject(project)) addRoot(false) }
+            .setAddActionUpdater { isDedicatedGoProject(project) }
+            .setRemoveAction { if (canRemove()) remove() }
+            .setRemoveActionUpdater { canRemove() }
+            .disableUpDownActions()
+            .setPreferredSize(JBUI.size(480, 92))
+            .setMinimumSize(java.awt.Dimension(JBUI.scale(120), maxOf(JBUI.scale(92), list.getFontMetrics(list.font).height * 3 + JBUI.scale(12))))
+            .createPanel(), BorderLayout.CENTER)
+        val exclude = JButton("Exclude directory…").apply { addActionListener { if (canExclude()) exclude() } }
+        fun updateActions() {
+            exclude.isEnabled = canExclude()
+            exclude.toolTipText = if (exclude.isEnabled) "Exclude a directory below this root" else "Select a content root in a dedicated Go project"
+        }
+        list.addListSelectionListener { updateActions() }
+        updateActions()
+        add(GoActionPanel().apply { add(exclude) }, BorderLayout.SOUTH)
     }
+    private fun canExclude() = isDedicatedGoProject(project) && list.selectedValue?.let { it.exclude == null } == true
+    private fun canRemove() = isDedicatedGoProject(project) && list.selectedValue?.let { it.exclude != null || draft.size > 1 || baseline.isEmpty() } == true
     fun reset() { attached.clear(); baselineOwners = owners().toSet(); baseline = current(); draft.clear(); draft.addAll(baseline); render() }
     /** Advance the baseline without replaying a change over concurrent/native edits.
      * Retain the requested roots only when each owner is exactly old or exactly requested. */
@@ -77,10 +97,14 @@ internal class GoContentRootsEditor(private val project: Project) : JPanel(Borde
         return "Uncommitted root changes remain in the draft. Review them before retrying or reset the draft."
     }
     fun isModified() = draft != baseline
-    private fun render() {
+    private fun render(select: Pair<Root, String?>? = list.selectedValue?.let { it.root to it.exclude }) {
         rows.clear()
         for (root in draft.sortedWith(compareBy({ it.owner.name }, { it.url }))) {
             rows.addElement(Row(root)); root.excludes.sorted().forEach { rows.addElement(Row(root, it)) }
+        }
+        if (select != null) {
+            val index = (0 until rows.size()).firstOrNull { i -> rows.getElementAt(i).let { it.root.owner == select.first.owner && it.root.url == select.first.url && it.exclude == select.second } }
+            if (index != null) { list.selectedIndex = index; list.ensureIndexIsVisible(index) }
         }
     }
     private fun chooseDirectory(title: String, initial: VirtualFile? = project.basePath?.let {
@@ -109,9 +133,10 @@ internal class GoContentRootsEditor(private val project: Project) : JPanel(Borde
         val file = VirtualFileManager.getInstance().findFileByUrl(root.url) ?: run { report("The content root is unavailable."); return }
         val child = chooseDirectory("Choose directory to exclude", file) ?: return
         if (!VfsUtilCore.isAncestor(file, child, true)) { report("Choose a directory below the selected content root."); return }
-        draft.remove(root); draft.add(root.copy(excludes = root.excludes + child.url)); render()
+        draft.remove(root); draft.add(root.copy(excludes = root.excludes + child.url)); render(root to null)
     }
     private fun remove() {
+        if (!canRemove()) return
         val row = list.selectedValue ?: return
         if (row.exclude == null && Messages.showYesNoDialog(project, "Remove this content root and its root metadata from the project? No files will be deleted.",
                 "Remove Go Content Root", Messages.getQuestionIcon()) != Messages.YES) return

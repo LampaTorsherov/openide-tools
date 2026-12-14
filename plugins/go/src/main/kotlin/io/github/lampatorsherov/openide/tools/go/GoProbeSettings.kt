@@ -297,15 +297,31 @@ internal object ProbeSettings {
     }
 }
 
-class GoProbeConfigurable : Configurable {
+class GoProbeConfigurable : com.intellij.openapi.options.SearchableConfigurable {
+    override fun getId() = "openide.tools.go"
+    private var sections: JTabbedPane? = null
+    private fun focusError(error: GoDraftValidation) {
+        sections?.let { tabs -> (0 until tabs.tabCount).firstOrNull { SwingUtilities.isDescendingFrom(error.field, tabs.getComponentAt(it)) }?.let { tabs.selectedIndex = it } }
+        if (error.field === advanced) advanced.reveal()
+        goFocusDraftField(error)
+    }
+    override fun enableSearch(option: String?): Runnable? {
+        val section = goSettingsSection(option.orEmpty()) ?: return null
+        return Runnable {
+            sections?.let { tabs -> (0 until tabs.tabCount).firstOrNull { tabs.getTitleAt(it) == section }?.let { tabs.selectedIndex = it } }
+            if (section == "Advanced") advanced.reveal()
+        }
+    }
     private val defaults = GoProjectDraftFields(null)
     private val recovery = GoSettingsRecovery()
     private var settingsRoot: JPanel? = null
     private var defaultBaseline = GoConfigurationLayer()
     private var globalBaseline = emptyMap<String, String>()
     private val go = JBTextField(40)
+    private val sdkPreview = GoSdkPreview(null) { goSdkPreviewInput(null, go.text.trim(), runCatching { defaults.toolchain.text }.getOrNull()) }
     private val gopls = JBTextField(40)
     private val delve = GoDelveEditor(null) { "" }
+    private val debuggerSection = JBCheckBox("Show Delve settings").apply { addActionListener { delve.isVisible = isSelected } }
     private val local = JBTextField(40)
     private val strict = JBCheckBox("Use stricter gofumpt formatting")
     private val tokens = JBCheckBox("Semantic highlighting")
@@ -323,35 +339,48 @@ class GoProbeConfigurable : Configurable {
         "rangeVariableTypes" to ("Range variable types" to "Show inferred types of range variables.")
     )
     private val hints = ProbeSettings.hintKeys.associateWith { key -> JBCheckBox(hintDescriptions.getValue(key).first).apply { toolTipText = hintDescriptions.getValue(key).second } }
-    private val advanced = JBTextArea(8, 40)
+    private val advanced = GoAdvancedJson()
     private val status = JLabel(" ")
     private var generation = 0
     init {
         val listener = object : javax.swing.event.DocumentListener {
-            private fun changed() { generation++; status.text = "Use Detect to validate installed tools." }
+            private fun changed() { generation++; status.text = "Use Detect to validate installed tools."; sdkPreview.refresh() }
             override fun insertUpdate(e: javax.swing.event.DocumentEvent) = changed()
             override fun removeUpdate(e: javax.swing.event.DocumentEvent) = changed()
             override fun changedUpdate(e: javax.swing.event.DocumentEvent) = changed()
         }
         listOf(go, gopls).forEach { it.document.addDocumentListener(listener) }
+        defaults.toolchain.onChanged { sdkPreview.refresh() }
     }
     override fun getDisplayName() = "Go"
     override fun createComponent(): JComponent {
-        val root = JPanel(java.awt.BorderLayout()).also { settingsRoot = it }
+        val root = GoSettingsHost { com.intellij.util.ui.JBUI.size(760, 560) }.also { settingsRoot = it }
         reset()
         if (recovery.active) return root
-        root.add(JBScrollPane(GoForm().apply {
+        val tabs = JTabbedPane().also { sections = it }
+        fun page(name: String, content: GoForm.() -> Unit) {
+            tabs.addTab(name, goFormScroll(GoForm().apply { content(); finish() }))
+        }
+        page("Tools") {
         heading("Local tools")
         field("Go executable", executablePicker(go))
+        full(sdkPreview.component)
         field("gopls executable", executablePicker(gopls))
-        full(GoComment("Delve executable (optional). Debug integration is planned, not implemented in this release.")); full(delve)
         full(GoActionPanel().apply {
             add(JButton("Detect Go and gopls").apply { addActionListener { detect(true) } })
             add(JButton("Installation help").apply { addActionListener { installationHelp(this) } })
         })
         full(status)
-        heading("Application defaults (project overrides take precedence)")
-        full(defaults.applicationPage())
+        full(debuggerSection); full(delve)
+        heading("Application defaults")
+        field("Default toolchain policy", defaults.toolchain)
+        field("Default dependency mode", defaults.dependencyMode)
+        full(defaults.workspacePage())
+        full(GoComment("Project overrides take precedence."))
+        }
+        page("Build") { full(defaults.buildPage()) }
+        page("Environment") { full(defaults.environmentPage()) }
+        page("Editor") {
         heading("Editor and formatting")
         full(withGoHelp(strict, "Use gopls's gofumpt formatter instead of standard gofmt."))
         full(withGoHelp(tokens, "Use semantic token classifications returned by gopls."))
@@ -364,12 +393,12 @@ class GoProbeConfigurable : Configurable {
         full(withGoHelp(markers, "Show Go interface and method relationships, independently of usage counts and inlay hints."))
         heading("Code Vision")
         full(GoComment("Configure Go usages and implementations in Editor > Inlay Hints > Code Vision."))
-        heading("Inlay hints")
+        }
+        page("Inlay hints") {
         hints.forEach { (key, box) -> full(withGoHelp(box, hintDescriptions.getValue(key).second)) }
-        heading("Advanced gopls settings (JSON)")
-        full(goRowsScroll(advanced)); full(GoComment("Additional semantic options only; settings owned by visible controls are rejected."))
-        finish()
-        }).apply { border = com.intellij.util.ui.JBUI.Borders.empty(); horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER }, java.awt.BorderLayout.CENTER)
+        }
+        page("Advanced") { full(advanced.disclosure()) }
+        root.add(tabs, java.awt.BorderLayout.CENTER)
         return root
     }
     private fun detect(explicit: Boolean) {
@@ -382,8 +411,8 @@ class GoProbeConfigurable : Configurable {
             val found = names.mapIndexed { i, name ->
                 GoToolchain.resolve(name, initial[i])
             }
-            ApplicationManager.getApplication().invokeLater {
-                if (ticket == generation && fields.map { it.text.trim() } == initial) {
+            SwingUtilities.invokeLater {
+                if (settingsRoot != null && ticket == generation && fields.map { it.text.trim() } == initial) {
                     fields.forEachIndexed { i, field -> if (explicit && field.text.trim() == initial[i] && initial[i].isBlank()) found[i]?.let { field.text = it } }
                     status.text = if (found.all { it != null }) "Go and gopls detected" else "Missing or invalid: " + names.filterIndexed { i, _ -> found[i] == null }.joinToString(", ")
                 }
@@ -399,7 +428,7 @@ class GoProbeConfigurable : Configurable {
     ) + hints.keys.associate { "hint.$it" to ProbeSettings.hintEnabled(it).toString() }
     private fun editedFields(): Map<String, String> = linkedMapOf(
         "go" to go.text.trim(), "gopls" to gopls.text.trim(), "dlv" to delve.selection,
-        "local" to local.text.trim(), "advanced" to advanced.text.trim(),
+        "local" to local.text.trim(), "advanced" to advanced.text,
         "gofumpt" to strict.isSelected.toString(), "semanticTokens" to tokens.isSelected.toString(),
         "markers" to markers.isSelected.toString(), "moduleActions" to moduleActions.isSelected.toString(),
         "autoUnusedImports" to autoUnusedImports.isSelected.toString()
@@ -416,12 +445,13 @@ class GoProbeConfigurable : Configurable {
         globalBaseline = storedFields()
         defaults.reset(GoProjectCoreDraft("", true, defaultBaseline, GoConfigurationLayer(), ""))
         go.text = ProbeSettings.get("go"); gopls.text = configuredGopls().orEmpty(); delve.selection = ProbeSettings.get("dlv")
+        debuggerSection.isSelected = delve.selection.isNotBlank(); delve.isVisible = debuggerSection.isSelected
         local.text = ProbeSettings.get("local"); strict.isSelected = ProbeSettings.enabled("gofumpt")
         tokens.isSelected = ProbeSettings.enabled("semanticTokens"); markers.isSelected = ProbeSettings.enabled("markers")
         moduleActions.isSelected = ProbeSettings.enabled("moduleActions")
         autoUnusedImports.isSelected = ProbeSettings.autoUnusedImports()
         hints.forEach { (key, box) -> box.isSelected = ProbeSettings.hintEnabled(key) }
-        advanced.text = ProbeSettings.get("advanced"); status.text = "Use Detect to validate installed tools."
+        advanced.resetRaw(ProbeSettings.get("advanced")); status.text = "Use Detect to validate installed tools."
     }
     override fun apply() {
         if (recovery.active) { recovery.apply(); return }
@@ -433,7 +463,7 @@ class GoProbeConfigurable : Configurable {
         val desired = current + delta
         val currentDefaults = ProbeSettings.applicationCoreLayer()
         val editedDefaults = try { defaults.readLocal() } catch (e: GoDraftValidation) {
-            goFocusDraftField(e); throw ConfigurationException("${e.page}: ${e.message}")
+            focusError(e); throw ConfigurationException("${e.page}: ${e.message}")
         } catch (e: IllegalArgumentException) {
             throw ConfigurationException(e.message ?: "Invalid application Go defaults.")
         }
@@ -449,9 +479,9 @@ class GoProbeConfigurable : Configurable {
                 throw GoDraftValidation("Local tools", field, IllegalArgumentException("Tool paths must be absolute local paths"))
             resolveGoConfiguration(selectedGo, nextDefaults, GoConfigurationLayer(), GoConfigurationLayer())
         } catch (e: GoConfigurationValidation) {
-            val error = defaults.validation(e); goFocusDraftField(error); throw ConfigurationException("${error.page}: ${error.message}")
+            val error = defaults.validation(e); focusError(error); throw ConfigurationException("${error.page}: ${error.message}")
         } catch (e: GoDraftValidation) {
-            goFocusDraftField(e); throw ConfigurationException("${e.page}: ${e.message}")
+            focusError(e); throw ConfigurationException("${e.page}: ${e.message}")
         } catch (e: IllegalArgumentException) { throw ConfigurationException(e.message ?: "Invalid application Go defaults.") }
         val checkGo = selectedGo.isNotBlank() || nextDefaults.environment.any { (key, value) -> GoHost.current().key(key) == "GOROOT" && value != null }
         if (checkGo || selectedGopls.isNotBlank()) {
@@ -482,7 +512,7 @@ class GoProbeConfigurable : Configurable {
                 resolveGoConfiguration(draft.selection.ifBlank { selectedGo }, nextDefaults, draft.shared, draft.local)
             } catch (e: GoConfigurationValidation) {
                 val error = defaults.validation(e)
-                if (e.origin == GoEnvironmentOrigin.APPLICATION) goFocusDraftField(error)
+                if (e.origin == GoEnvironmentOrigin.APPLICATION) focusError(error)
                 throw ConfigurationException("Application defaults conflict with project ${goDisplayText(project.name)} — ${error.page}: ${error.message}")
             } catch (_: IllegalArgumentException) {
                 throw ConfigurationException("Application defaults conflict with project ${goDisplayText(project.name)}. Check its Go settings first.")
@@ -538,5 +568,5 @@ class GoProbeConfigurable : Configurable {
             throw ConfigurationException(writesStatus + projectStatus + "The settings draft was reloaded from stored values.")
         }
     }
-    override fun disposeUIResources() { generation++; defaults.dispose(); settingsRoot = null; recovery.clear() }
+    override fun disposeUIResources() { generation++; defaults.dispose(); advanced.dispose(); sections = null; settingsRoot = null; recovery.clear() }
 }

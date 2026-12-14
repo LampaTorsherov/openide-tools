@@ -4,8 +4,14 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 
-internal enum class GoTargetKind { PACKAGE, DIRECTORY, FILES }
-internal enum class GoTestMode { TEST, BENCHMARK, FUZZ }
+internal enum class GoTargetKind(val title: String) {
+    PACKAGE("Package"), DIRECTORY("Directory"), FILES("Files");
+    override fun toString() = title
+}
+internal enum class GoTestMode(val title: String) {
+    TEST("Test"), BENCHMARK("Benchmark"), FUZZ("Fuzz");
+    override fun toString() = title
+}
 internal enum class GoExecutionKind { BUILD, TEST, TOOL }
 internal data class GoRunTarget(val cwd: Path, val arguments: List<String>)
 
@@ -190,7 +196,10 @@ internal fun goTestOptions(mode: GoTestMode, pattern: String, includeTests: Bool
 
 /** Artifact intent is explicit: native build-only output, a fresh file, or
  * Go-named outputs in an existing directory. Staging is always IDE-owned. */
-internal enum class GoOutputKind { FILE, DIRECTORY }
+internal enum class GoOutputKind(val title: String) {
+    FILE("File"), DIRECTORY("Directory");
+    override fun toString() = title
+}
 internal data class GoCompilePlatform(val os: String, val arch: String, val hostOs: String, val hostArch: String) {
     init { require(listOf(os, arch, hostOs, hostArch).all { it.matches(Regex("[a-z0-9_]+")) }) { "Go returned an invalid target platform" } }
     // Conservative native-launch policy: match the platform of the running Go toolchain.
@@ -220,17 +229,17 @@ internal fun goOutputApproval(path: String, kind: GoOutputKind, checkCanceled: (
     val entries = goOutputEntries(destination, kind, checkCanceled)
     require(goOutputDestination(absolute, kind) == destination &&
         goOutputDirectoryIdentity(if (kind == GoOutputKind.DIRECTORY) destination else destination.parent) == parent)
-    goOutputApproval(destination, kind, parent, entries)
-}.getOrNull()
+    goOutputApproval(destination, kind, parent, entries, checkCanceled)
+}.onFailure { if (it is java.util.concurrent.CancellationException) throw it }.getOrNull()
 private fun goOutputEntries(destination: Path, kind: GoOutputKind, checkCanceled: () -> Unit = {}): Map<Path, GoOutputStamp> =
     if (kind == GoOutputKind.FILE) goOutputStamp(destination, checkCanceled)?.let { mapOf(destination to it) }.orEmpty()
     else Files.list(destination).use { paths ->
-        val entries = paths.limit(16385).toList()
+        val entries = paths.peek { checkCanceled() }.limit(16385).toList()
         require(entries.size <= 16384) { "Select a smaller dedicated output directory" }
         entries.mapNotNull { path -> checkCanceled(); goOutputStamp(path, checkCanceled)?.let { path to it } }.toMap()
     }
 private fun goOutputApproval(destination: Path, kind: GoOutputKind, parent: GoOutputDirectoryIdentity,
-                             entries: Map<Path, GoOutputStamp>): GoOutputApproval {
+                             entries: Map<Path, GoOutputStamp>, checkCanceled: () -> Unit = {}): GoOutputApproval {
     val digest = java.security.MessageDigest.getInstance("SHA-256")
     fun field(value: String) {
         val bytes = value.toByteArray(Charsets.UTF_8)
@@ -238,9 +247,11 @@ private fun goOutputApproval(destination: Path, kind: GoOutputKind, parent: GoOu
     }
     field(kind.name); field(destination.toString()); field(parent.key.orEmpty()); field(parent.created.toString())
     for ((path, stamp) in entries.entries.filter { kind == GoOutputKind.FILE || it.value.regular }.sortedBy { it.key.fileName.toString() }) {
+        checkCanceled()
         field(path.fileName.toString()); field(stamp.regular.toString()); field(stamp.key.orEmpty())
         field(stamp.size.toString()); field(stamp.modified.toString()); field(stamp.created.toString()); field(stamp.digest.orEmpty())
     }
+    checkCanceled()
     return GoOutputApproval(destination, "v3:" + java.util.HexFormat.of().formatHex(digest.digest()))
 }
 internal fun goReplacementConsent(path: String, kind: GoOutputKind): String? = goOutputApproval(path, kind)?.consent
@@ -288,14 +299,16 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
             "Go output destination changed during compilation; confirm the destination again"
         }
     }
-    private fun freshFiles(): List<Path> {
+    private fun freshFiles(checkCanceled: () -> Unit = {}): List<Path> {
+        checkCanceled()
         checkStaging()
         return if (kind == GoOutputKind.FILE) {
             require(Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) { "Go did not produce a fresh single-file artifact" }
             listOf(file)
         } else Files.list(file).use { stream ->
-            stream.sorted().toList().also { files ->
-                require(files.all { Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }) { "Go output directory contains unexpected entries" }
+            stream.peek { checkCanceled() }.limit(16385).sorted().toList().also { files ->
+                require(files.size <= 16384) { "Select a smaller dedicated output directory" }
+                require(files.all { checkCanceled(); Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }) { "Go output directory contains unexpected entries" }
             }
         }
     }
@@ -306,13 +319,16 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
         fresh()
         return publishAll().single()
     }
-    fun publishAll(): List<Path> {
-        val files = freshFiles()
+    fun publishAll(checkCanceled: () -> Unit = {}): List<Path> {
+        checkCanceled()
+        renewedConsent = null
+        val files = freshFiles(checkCanceled)
         val destination = output ?: return files
         checkDestination()
         val pairs = files.map { it to if (kind == GoOutputKind.DIRECTORY) destination.resolve(it.fileName) else destination }
         fun checkTarget(target: Path): GoOutputStamp? {
-            val actual = if (replace) goOutputStamp(target) else {
+            checkCanceled()
+            val actual = if (replace) goOutputStamp(target, checkCanceled) else {
                 require(!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) { "Go output already exists" }; null
             }
             val expected = original[target]
@@ -328,7 +344,7 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
         for ((source, target) in pairs) {
             try {
                 checkStaging()
-                val sourceStamp = if (replace) goOutputStamp(source) else null
+                val sourceStamp = if (replace) goOutputStamp(source, checkCanceled) else null
                 checkDestination()
                 val existing = checkTarget(target)
                 // No delete-then-move and no non-atomic fallback for replacing a
@@ -336,12 +352,15 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
                 checkStaging()
                 require(Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS) && (!replace || sourceStamp?.regular == true)) { "Go staging artifact changed" }
                 checkStaging()
+                checkCanceled()
                 published.add(if (existing == null) Files.move(source, target) else
                     Files.move(source, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING))
                 if (sourceStamp != null) {
                     // Some filesystems change metadata during a move. Renew only
                     // when the result can still be attributed to our source.
-                    val actual = runCatching { goOutputStamp(target) }.getOrNull()
+                    val actual = try { goOutputStamp(target, checkCanceled) }
+                    catch (e: java.util.concurrent.CancellationException) { throw e }
+                    catch (_: Exception) { null }
                     if (actual != null && actual.regular && actual.digest == sourceStamp.digest && actual.size == sourceStamp.size &&
                         (if (sourceStamp.key != null) actual.key == sourceStamp.key else actual.key == null && actual.created == sourceStamp.created)) {
                         expectedAfter[target] = actual
@@ -356,7 +375,13 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
         }
         // Only the exact previously approved entries and artifacts we just moved
         // participate in renewal. Never resample unrelated files into a grant.
-        if (replace && canRenew) renewedConsent = goOutputApproval(destination, kind, requireNotNull(parentIdentity), expectedAfter).consent
+        if (replace && canRenew) {
+            try {
+                renewedConsent = goOutputApproval(destination, kind, requireNotNull(parentIdentity), expectedAfter, checkCanceled).consent
+            } catch (e: java.util.concurrent.CancellationException) {
+                throw IllegalArgumentException("Go output publication stopped (${published.size} files retained); no executable was launched", e)
+            }
+        }
         return published
     }
     /** A native child of uncertain lifetime may still write staging, but cannot publish. */
@@ -392,7 +417,7 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
                         "Output already exists; choose a fresh file or explicitly allow replacement of a regular file"
                     }
                 }
-                if (replace) require(goOutputApproval(requireNotNull(output), effectiveKind, requireNotNull(parentIdentity), original).consent == consent) {
+                if (replace) require(goOutputApproval(requireNotNull(output), effectiveKind, requireNotNull(parentIdentity), original, checkCanceled).consent == consent) {
                     "Go output destination or existing files changed; confirm replacement again"
                 }
                 checkCanceled()
@@ -455,7 +480,13 @@ internal fun goToolMayMutate(arguments: List<String>): Boolean = when (arguments
         else -> true
     }
     "env" -> arguments.drop(1).any { it in setOf("-w", "-u") || it.startsWith("-w=") || it.startsWith("-u=") }
-    "get", "generate", "clean", "install", "build", "run", "test", "fix", "fmt", "list", "tool", "vet" -> true
+    // Ordinary package inspection is not an explicit graph edit. Manifest
+    // changes discovered by VFS still invalidate; an explicit -mod=mod can write.
+    "list" -> arguments.drop(1).let { rest ->
+        rest.any { it == "-mod=mod" || it == "--mod=mod" } ||
+            rest.zipWithNext().any { (flag, value) -> flag in setOf("-mod", "--mod") && value == "mod" }
+    }
+    "get", "generate", "clean", "install", "build", "run", "test", "fix", "fmt", "tool", "vet" -> true
     else -> false
 }
 
