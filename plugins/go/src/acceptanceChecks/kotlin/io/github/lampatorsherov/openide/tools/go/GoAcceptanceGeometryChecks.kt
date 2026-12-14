@@ -45,8 +45,13 @@ object GoAcceptanceGeometryChecks {
                 check(GoAcceptanceGeometry.hitTarget(window, hidden)) { "Normal window hit was rejected" }
                 val glass = JPanel().apply { isOpaque = false }
                 window.glassPane = glass; glass.isVisible = true
+                // setGlassPane invalidates the root layout; visibility alone does not give it bounds.
+                window.validate()
+                val coveredPoint = SwingUtilities.convertPoint(hidden, hidden.width / 2, hidden.height / 2, glass)
+                check(glass.isShowing && glass.contains(coveredPoint)) { "Foreign glass pane fixture does not cover the target" }
                 check(!GoAcceptanceGeometry.hitTarget(window, hidden)) { "Visible foreign glass pane was ignored" }
                 glass.isVisible = false
+                window.validate()
                 check(GoAcceptanceGeometry.hitTarget(window, hidden)) { "Hidden glass pane blocked hit" }
                 val form = GoForm().apply {
                     preferredSize = Dimension(600, 400); minimumSize = Dimension(100, 100)

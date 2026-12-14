@@ -1,3 +1,7 @@
+## Go Tools — FA checkpoint 5 CI correction 6 (unaccepted)
+
+- Lay out the newly installed glass pane before testing obstruction and verify that the fixture actually covers the button. Preserve both the obstruction and unobstructed-hit assertions; no changes to the hit-testing engine or product code.
+
 ## Go Tools — FA checkpoint 5 CI correction 5 (unaccepted)
 
 - Preserve the edited Run configuration's local identity and one opaque revision per current draft across native comparison snapshots and real Apply. Keep local secrets outside XML, detached validation non-publishing, and explicit missing-binding recovery.
