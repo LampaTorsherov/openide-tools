@@ -170,14 +170,28 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
         val documents = FileDocumentManager.getInstance()
         fun unsaved() = documents.getCachedDocument(file)?.let { documents.isDocumentUnsaved(it) } == true
         if (!file.isValid || !file.isWritable || unsaved()) { report("Save the workspace document and make it writable before editing."); return }
-        val stamp = file.modificationStamp
+        // An external edit/reload may have changed disk bytes without the cached VFS
+        // stamp being up to date yet. Establish the baseline after refreshing, not
+        // before, or the later safety refresh rejects an otherwise unchanged file.
         var confirmedBytes: ByteArray? = null
+        var confirmedStamp: Long? = null
         val readCompleted = com.intellij.openapi.progress.ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
-            confirmedBytes = runCatching { bounded(path) }.getOrNull()
+            com.intellij.openapi.progress.ProgressManager.checkCanceled()
+            checkGoProjectToolTrust(project)
+            file.refresh(false, false)
+            if (file.isValid) {
+                val beforeRead = file.modificationStamp
+                val bytes = runCatching { bounded(path) }.getOrNull()
+                if (bytes != null && file.isValid && file.modificationStamp == beforeRead) {
+                    confirmedBytes = bytes
+                    confirmedStamp = beforeRead
+                }
+            }
         }, "Read saved Go workspace", true, project)
         val originalBytes = confirmedBytes
+        val stamp = confirmedStamp
         if (!readCompleted || project.isDisposed) return
-        if (originalBytes == null || !file.isValid || unsaved() || file.modificationStamp != stamp) {
+        if (originalBytes == null || stamp == null || !file.isValid || unsaved() || file.modificationStamp != stamp) {
             report("Cannot read the unchanged workspace. Refresh before retrying."); return
         }
         val operation = selected ?: operationForm(kind, path) ?: return
@@ -193,13 +207,17 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
             private var preview: String = ""
             private var identity: WorkspaceIdentity? = null
             private var reservation: Path? = null
+            // Fixed stage descriptions only: never copy tool stderr or private environment values.
+            private var failure = "Go workspace operation could not start."
             override fun run(indicator: ProgressIndicator) {
                 if (project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return
+                failure = "The configured Go toolchain could not be resolved."
                 val invocation = GoToolchain.invocation(config, checkCanceled = { indicator.checkCanceled(); checkGoProjectToolTrust(project) }) ?: return
+                failure = "The saved workspace is unavailable or changed. Refresh before retrying."
                 if (!TrustedProjects.isProjectTrusted(project) || !Files.isRegularFile(path)) return
                 val captured = workspaceIdentity(path)
                 synchronized(editingWorkspaces) {
-                    if (!editingWorkspaces.add(captured.real)) return
+                    if (!editingWorkspaces.add(captured.real)) { failure = "Another workspace edit is already in progress."; return }
                     reservation = captured.real
                 }
                 val before = bounded(path) ?: return
@@ -238,6 +256,7 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
                             add("replace " + versioned(field(old, "Path"), field(old, "Version")) + " => " + versioned(field(new, "Path"), field(new, "Version")))
                         }
                     }
+                    failure = "Go could not read the staged workspace manifest."
                     val observation = observeStaged() ?: return
                     if (kind == GoWorkspaceEditKind.DROP_USE || kind == GoWorkspaceEditKind.DROP_REPLACE || kind == GoWorkspaceEditKind.REPLACE) {
                         val valid = if (kind == GoWorkspaceEditKind.DROP_USE) {
@@ -252,9 +271,11 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
                                 field(new, "Path") == expectedReplacement.newPath && field(new, "Version") == expectedReplacement.newVersion
                             }
                         }
-                        if (!valid) return
+                        if (!valid) { failure = "The selected workspace entry has changed. Refresh before retrying."; return }
                     }
+                    failure = "Go rejected the staged workspace edit or exceeded its execution limit."
                     if (!execute(operation.arguments(staged), ProcessBuilder.Redirect.DISCARD)) return
+                    failure = "Go could not read the edited workspace manifest."
                     val after = bounded(staged) ?: return
                     val afterObservation = observeStaged() ?: return
                     val beforeEntries = entries(observation); val afterEntries = entries(afterObservation)
@@ -264,15 +285,16 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
                     indicator.checkCanceled()
                     // Refresh outside EDT/write lock, then compare actual bytes. Publication
                     // checks the original VFS stamp and dirty state again under write access.
+                    failure = "The workspace changed while preparing the preview. Refresh before retrying."
                     file.refresh(false, false)
-                    if (file.modificationStamp != stamp || workspaceIdentity(path) != captured || bounded(path)?.contentEquals(before) != true) return
+                    if (!file.isValid || file.modificationStamp != stamp || workspaceIdentity(path) != captured || bounded(path)?.contentEquals(before) != true) return
                     changed = after
                 } finally { tmp.toFile().deleteRecursively() }
             }
             override fun onSuccess() {
                 if (project.isDisposed) return
                 val before = original; val after = changed
-                if (before == null || after == null) { report("Go rejected the operation or could not complete it. The original manifest was not changed."); return }
+                if (before == null || after == null) { report("$failure The original manifest was not changed."); return }
                 if (before.contentEquals(after)) return
                 if (!confirmPreview(path, preview, before, after)) return
                 if (project.isDisposed) return

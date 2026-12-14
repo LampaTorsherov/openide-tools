@@ -19,9 +19,11 @@ import com.intellij.openapi.actionSystem.ActionPlaces
 import com.intellij.openapi.actionSystem.ActionUiKind
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
-import com.intellij.openapi.actionSystem.DataContext
+import com.intellij.ide.DataManager
+import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.application.ApplicationInfo
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
@@ -245,13 +247,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
         await("source editor focus", 10) { edt { editor.contentComponent.isFocusOwner } }
         val action = edt { requireNotNull(ActionManager.getInstance().getAction("GotoDeclaration")) }
-        val context = DataContext { id -> when (id) {
-            CommonDataKeys.PROJECT.name -> project
-            CommonDataKeys.EDITOR.name -> editor
-            CommonDataKeys.VIRTUAL_FILE.name -> file
-            else -> null
-        } }
-        edt { action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null)) }
+        edt {
+            // The platform declaration implementation requires a supported, cacheable DataContext.
+            // Obtain the real context of the focused editor, not a handmade DataContext lambda.
+            val context = DataManager.getInstance().getDataContext(editor.contentComponent)
+            check(context.getData(CommonDataKeys.PROJECT) === project)
+            check(context.getData(CommonDataKeys.EDITOR) === editor)
+            check(context.getData(CommonDataKeys.VIRTUAL_FILE) == file)
+            action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+        }
         await("gopls declaration navigation to value", 30) { edt {
             val selected = FileEditorManager.getInstance(project).selectedTextEditor
             selected != null && FileEditorManager.getInstance(project).selectedFiles.contains(file) &&
@@ -432,7 +436,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val synchronizer = project.getService(GoLibrarySynchronizer::class.java)
             if (synchronizer.snapshot.status != GoResolutionStatus.RESOLVED || !synchronizer.packagesCurrent() ||
                 synchronizer.snapshot.nativeProjection != GoNativeProjectionStatus.CURRENT ||
-                components.filterIsInstance<JLabel>().any { it.isVisible && (it.text == "Updating observations…" || it.text.startsWith("Observation update failed")) }) return@edt false
+                components.filterIsInstance<JLabel>().any { it.isVisible && it.text.orEmpty().let { text ->
+                    text == "Updating observations…" || text.startsWith("Observation update failed")
+                } }) return@edt false
             fun table(vararg columns: String) = tables.singleOrNull { t ->
                 (0 until t.columnCount).map(t::getColumnName) == columns.toList()
             }
@@ -563,8 +569,19 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     c.dependencies.any { it.module.path == "example.invalid/dependency" && it.source == if (vendor) GoSourceKind.VENDOR else GoSourceKind.LOCAL } }
         }
         fun refresh() {
-            LocalFileSystem.getInstance().refreshAndFindFileByNioFile(manifest)
-            edt { sync.request(explicit = true) }
+            val fs = LocalFileSystem.getInstance()
+            val file = requireNotNull(fs.refreshAndFindFileByNioFile(manifest))
+            val parent = requireNotNull(file.parent)
+            val expectedBytes = Files.readAllBytes(manifest)
+            // refreshAndFindFileByNioFile can return an already cached VirtualFile. A real
+            // refresh is required after the fixture's external writes and vendor moves.
+            edt {
+                parent.refresh(false, false)
+                file.refresh(false, false)
+                check(file.contentsToByteArray().contentEquals(expectedBytes)) { "Fixture VFS manifest is stale" }
+                sync.settingsChanged(scheduleRefresh = false)
+                sync.request(explicit = true)
+            }
         }
         try {
             // CLI fixture creation only; production discovery and projection remain the subject of assertions.
@@ -634,7 +651,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     edt { find<JTextField>(form) { it.isEditable }.single().text = extra.toString() }
                     click(dialogButton(form, "OK"))
                     await("workspace add form closed", 15) { edt { !form.isShowing } }
-                    return awaitDialog("Edit Go Workspace", existing, 90) { d -> find<AbstractButton>(d) { it.text?.trim() == "OK" }.isNotEmpty() }
+                    return awaitWorkspacePreview(existing)
                 }
                 // Vendor must be absent while adding/removing workspace members or Go will reject stale vendor metadata.
                 Files.move(vendorDir, heldVendor)
@@ -650,8 +667,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 Files.write(manifest, external)
                 click(dialogButton(preview, "OK"))
                 val conflict = awaitDialog("Go Workspace", setOf(dialog), 45)
+                check(edt { dialogMessages(conflict).contains("Workspace changed after preview") }) { "Expected optimistic publication conflict, not another workspace error" }
                 click(dialogButton(conflict, "OK"))
-                await("workspace conflict dismissed", 15) { edt { !conflict.isShowing } }
+                await("workspace conflict dismissed and operation finished", 15) { edt {
+                    !conflict.isShowing && find<JTextArea>(dialog) { it.text == "Editing saved workspace…" }.isEmpty()
+                } }
                 check(Files.readAllBytes(manifest).contentEquals(external)) { "Concurrent edit was overwritten" }
                 Files.write(manifest, original)
                 refresh()
@@ -667,7 +687,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 } }
                 val existing = edt { Window.getWindows().toSet() }
                 click(remove)
-                val drop = awaitDialog("Edit Go Workspace", existing, 90) { d -> find<AbstractButton>(d) { it.text?.trim() == "OK" }.isNotEmpty() }
+                val drop = awaitWorkspacePreview(existing)
                 click(dialogButton(drop, "OK"))
                 await("selected workspace use removed", 180) { current(false) && sync.snapshot.currentContexts.none { c -> c.mainModules.any { it.path == "example.invalid/extra" } } }
                 check(!Files.readString(manifest).contains("extra-module"))
@@ -682,6 +702,24 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 com.intellij.openapi.application.WriteAction.run<RuntimeException> { sdkTable.removeJdk(sdk) }
             }
         }
+    }
+
+    private fun dialogMessages(dialog: Dialog): String = GoAcceptanceGeometry.descendants(dialog).filter { it.isShowing }.mapNotNull { c ->
+        when (c) { is JLabel -> c.text; is JTextArea -> c.text; is javax.swing.JEditorPane -> c.text; else -> null }
+    }.filter { it.isNotBlank() }.joinToString(" | ")
+
+    private fun awaitWorkspacePreview(existing: Set<Window>): Dialog {
+        var result: Dialog? = null
+        await("workspace edit preview or rejection", 90) { edt {
+            val dialogs = Window.getWindows().filterIsInstance<Dialog>().filter { it !in existing && it.isShowing && it.isModal }
+            val rejection = dialogs.singleOrNull { it.title == "Go Workspace" }
+            if (rejection != null) {
+                error("Workspace edit rejected before preview: ${dialogMessages(rejection)}")
+            }
+            result = dialogs.singleOrNull { it.title == "Edit Go Workspace" && dialogButtonOnEdt(it, "OK") != null }
+            result != null
+        } }
+        return requireNotNull(result)
     }
 
     private fun dialogButtonOnEdt(dialog: Dialog, text: String): AbstractButton? =
@@ -706,10 +744,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val action = edt { requireNotNull(ActionManager.getInstance().getAction("NewProject")) }
         val before = Files.list(root.resolve("project")).use { stream -> stream.map(Path::toString).sorted().toList() }
         val task = FutureTask(Callable {
-            val context = DataContext { id -> if (id == CommonDataKeys.PROJECT.name) project else null }
+            val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
             action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
         })
-        SwingUtilities.invokeLater(task)
+        ApplicationManager.getApplication().invokeLater(task, ModalityState.nonModal())
         var wizard: Dialog? = null
         try {
             await("native New Project wizard with Go language", 45) {
@@ -890,7 +928,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             edt { search.text = "CGO_ENABLED" }
             // Unique Go setting, not a generic editor option shared with other plugins.
             await("registered Go search result", 15) { edt { tab.isShowing && tab.selectedIndex == sections.indexOf("Build") } }
-            edt { search.text = ""; tab.selectedIndex = 0 }
+            edt { search.text = "" }
+            await("registered Settings restored after clearing search", 15) { edt {
+                val current = tabs(dialog) ?: return@edt false
+                if (settingsLoading(dialog)) return@edt false
+                if (current.selectedIndex != 0) { current.selectedIndex = 0; return@edt false }
+                GoAcceptanceGeometry.semanticTargets(dialog).any { GoAcceptanceGeometry.hitTarget(dialog, it) }
+            } }
             val problems = captureTabs("$activeCase-registered", dialog)
             check(problems.isEmpty()) { problems.joinToString("\n") }
         }
@@ -992,12 +1036,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val existing = edt { Window.getWindows().toSet() }
         val action = edt { checkNotNull(ActionManager.getInstance().getAction("editRunConfigurations")) }
         val task = FutureTask(Callable {
-            val context = DataContext { id -> if (id == CommonDataKeys.PROJECT.name) project else null }
+            val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
             action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
         })
         var shell: Dialog? = null
         try {
-            SwingUtilities.invokeLater(task)
+            ApplicationManager.getApplication().invokeLater(task, ModalityState.nonModal())
             await("native RunManager $kind $profile", 45) {
                 shell = edt { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { window ->
                     window !in existing && window.isShowing && window.isModal && find<JTextField>(window) {
@@ -1056,17 +1100,26 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 check(edt { savedTarget() == old }) { "Run draft published before native Apply" }
                 click(dialogButton(dialog, "Apply"))
                 await("native RunManager Apply saved target", 20) { edt { savedTarget() == next } }
+                await("native RunManager clean after Apply", 15) { edt { dialogButtonOnEdt(dialog, "Apply")?.isEnabled == false } }
                 val updated = edt { find<JTextField>(dialog) { it.accessibleContext.accessibleName in setOf("Go target input", "Go target directory", "Go command input") }.single() }
                 edt { updated.text = old }
                 await("native RunManager changed draft", 15) { edt { dialogButtonOnEdt(dialog, "Apply")?.isEnabled == true } }
-                click(dialogButton(dialog, "Cancel"))
+                check(edt { savedTarget() == next && updated.text == old }) { "Second draft published before native close" }
+                // SingleConfigurableEditor renames its native Cancel action to Close after Apply.
+                // Either spelling must discard the second, unapplied draft; never simulate an OK.
+                val discard = edt { dialogButtonOnEdt(dialog, "Close") ?: dialogButtonOnEdt(dialog, "Cancel") }
+                click(requireNotNull(discard) { "Missing native Close/Cancel after Apply" })
                 task.get(30, TimeUnit.SECONDS)
-                check(edt { savedTarget() == next }) { "Native Cancel overwrote applied target" }
+                check(edt { !dialog.isShowing && savedTarget() == next }) { "Native Close/Cancel overwrote applied target" }
                 return
             }
             val cancel = edt { find<AbstractButton>(dialog) { it.text?.replace("&", "")?.trim() == "Cancel" }.single() }
             click(cancel)
             task.get(30, TimeUnit.SECONDS)
+        } catch (e: Throwable) {
+            runCatching { shell?.let { capture("$activeCase-native-$profile-failure", it, false) } }
+            runCatching { screenshot("$activeCase-native-$profile-desktop-failure", null) }
+            throw e
         } finally {
             edt {
                 shell?.takeIf { it.isShowing }?.dispose()
@@ -1117,7 +1170,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun withRegisteredSettings(name: String, match: (Dialog) -> Boolean, test: (Dialog) -> Unit) {
         val existing = edt { Window.getWindows().toSet() }
         val result = FutureTask(Callable { ShowSettingsUtil.getInstance().showSettingsDialog(project, name) })
-        SwingUtilities.invokeLater(result)
+        ApplicationManager.getApplication().invokeLater(result, ModalityState.nonModal())
         var dialog: Dialog? = null
         await("registered Settings $name", 45) {
             dialog = edt { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { it !in existing && it.isShowing && match(it) } }
@@ -1125,16 +1178,22 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
         val owned = requireNotNull(dialog)
         activeDialog = owned
-        test(owned)
-        click(edt { find<AbstractButton>(owned) { it.text?.replace("&", "")?.trim() == "Cancel" }.single() })
-        result.get(30, TimeUnit.SECONDS)
-        activeDialog = null
+        try {
+            test(owned)
+            click(edt { find<AbstractButton>(owned) { it.text?.replace("&", "")?.trim() == "Cancel" }.single() })
+            result.get(30, TimeUnit.SECONDS)
+        } catch (e: Throwable) {
+            runCatching { screenshot("$activeCase-registered-settings-desktop-failure", null) }
+            runCatching { capture("$activeCase-registered-settings-failure", owned, false) }
+            runCatching { edt { if (owned.isShowing) owned.dispose() }; result.get(30, TimeUnit.SECONDS) }
+            throw e
+        } finally { activeDialog = null }
     }
 
     private fun withSettings(config: com.intellij.openapi.options.Configurable, key: String, match: (Dialog) -> Boolean, test: (Dialog) -> Unit) {
         val existing = edt { Window.getWindows().toSet() }
         val result = FutureTask(Callable { ShowSettingsUtil.getInstance().editConfigurable(project, key, config, true) })
-        SwingUtilities.invokeLater(result)
+        ApplicationManager.getApplication().invokeLater(result, ModalityState.nonModal())
         var dialog: Dialog? = null
         await("native settings dialog $key", 45) {
             dialog = edt { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { it !in existing && it.isShowing && match(it) } }
@@ -1142,11 +1201,23 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
         val owned = requireNotNull(dialog)
         activeDialog = owned
-        test(owned)
-        val cancel = edt { find<AbstractButton>(owned) { it.text?.replace("&", "")?.trim() == "Cancel" }.singleOrNull() }
-        click(checkNotNull(cancel) { "Native Cancel button not found" })
-        check(!result.get(30, TimeUnit.SECONDS)) { "Cancel unexpectedly applied the dialog" }
-        activeDialog = null
+        try {
+            test(owned)
+            val cancel = edt { find<AbstractButton>(owned) { it.text?.replace("&", "")?.trim() == "Cancel" }.singleOrNull() }
+            click(checkNotNull(cancel) { "Native Cancel button not found" })
+            check(!result.get(30, TimeUnit.SECONDS)) { "Cancel unexpectedly applied the dialog" }
+        } catch (e: Throwable) {
+            runCatching { screenshot("$activeCase-settings-desktop-failure", null) }
+            runCatching { capture("$activeCase-settings-failure", owned, false) }
+            // On failure only: unwind newly opened nested dialogs before the fixture
+            // finally block changes SDKs or other model data. A disposed dialog is not a PASS.
+            runCatching {
+                edt { Window.getWindows().filterIsInstance<Dialog>().filter { it !in existing && it !== owned && it.isShowing }.reversed().forEach { it.dispose() } }
+                edt { if (owned.isShowing) owned.dispose() }
+                result.get(30, TimeUnit.SECONDS)
+            }
+            throw e
+        } finally { activeDialog = null }
     }
 
     private fun navigation(root: Component, pages: List<String>): JList<*>? = find<JList<*>>(root) { list ->
@@ -1190,12 +1261,19 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         edt { dialog.validate() }
     }
 
+    /** The native Settings editor temporarily installs a covering LoadingLayer on search/reset.
+     * This is a target-specific test observation, not a production dependency on an internal API. */
+    private fun settingsLoading(dialog: Dialog): Boolean = GoAcceptanceGeometry.descendants(dialog).any {
+        it.isShowing && it.javaClass.name == "com.intellij.openapi.ui.LoadingDecorator\$LoadingLayer"
+    }
+
     private fun captureTabs(label: String, dialog: Dialog): List<String> {
         val problems = mutableListOf<String>()
         val content = (dialog as? JDialog)?.contentPane ?: dialog
         // Capture the top deliberately, not whichever viewport a previous tab
         // happened to leave selected. Also capture the bottom for scrollable forms.
         fun captureView(name: String) {
+            await("native loading layer dismissed for $name", 15) { edt { !settingsLoading(dialog) } }
             val targets = edt { GoAcceptanceGeometry.semanticTargets(content) }
             val reached = mutableSetOf<JComponent>()
             fun markReached() { reached.addAll(edt { targets.filter { GoAcceptanceGeometry.hitTarget(content, it) } }) }
@@ -1269,7 +1347,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun <T> edt(action: () -> T): T {
         check(!SwingUtilities.isEventDispatchThread())
         val task = FutureTask(Callable(action))
-        SwingUtilities.invokeLater(task)
+        // Observe the active modal state without touching PSI/VFS; then run the test
+        // operation through the application dispatcher with that concrete state.
+        // The native dialogs above are entered from a write-safe non-modal context.
+        SwingUtilities.invokeLater {
+            ApplicationManager.getApplication().invokeLater(task, ModalityState.current())
+        }
         return task.get(30, TimeUnit.SECONDS)
     }
     private fun await(label: String, seconds: Long, condition: () -> Boolean) {

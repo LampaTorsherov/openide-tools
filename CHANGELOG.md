@@ -1,3 +1,8 @@
+## Go Tools — FA checkpoint 5 CI correction 4 (unaccepted)
+
+- Correct native acceptance action contexts, modal dispatch, nullable label inspection, loading-overlay readiness and RunManager Close after Apply; retain draft and hit-target assertions.
+- Refresh the saved workspace baseline before optimistic staging, distinguish safe rejection stages, and require fresh fixture VFS/observations after conflict; preserve original publication checks and capture unexpected dialogs.
+
 ## Go Tools — FA checkpoint 5 CI correction 3 (unaccepted)
 
 - Specify the clipboard read type in the observation copy acceptance assertion so the acceptance companion compiles; retain the exact raw-path assertion.

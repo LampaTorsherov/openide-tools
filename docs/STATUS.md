@@ -1,5 +1,9 @@
 # Status
 
+## FA checkpoint 5 CI correction 4 — first complete IDE run
+
+Report `d2c51c254d40d0f1f91b1b2c69178dab12d7d7e9`, OpenIDE 263.7307.200.5, Islands Dark 1.0: 12 PASS, 7 FAIL, no infrastructure errors. I10 unsupported handmade DataContext; U02 nullable JLabel text; U03 native loading overlay; U04–U06 native Cancel renamed Close after Apply; U08 repeat edit rejected before preview after external conflict. Write-unsafe context errors also observed. Use real editor DataContext and supported context builder, modality-aware dispatch, wait for the actual loading layer, retain exact Apply/discard and conflict assertions. Explicitly refresh fixture VFS and invalidate old observations before resolving; refresh product VFS before capturing the optimistic baseline, retain publication guards and report fixed stage-specific failure reasons. U08 precise original rejection stage is unknown; modal projection/write safety and complete post-fix acceptance remain unverified. No scenario or geometry gate disabled. Target compilation, Native and IDE execution delegated to CI; previous PASS results do not transfer.
+
 ## FA checkpoint 5 CI correction 3 — acceptance compilation rerun pending
 
 Acceptance workflow log on `9057b1709bac0789aab1bccd45ca638db509e1e2`: production distribution built, but `compileAcceptanceChecksKotlin` failed at `GoAcceptanceStartup.kt:802` because the clipboard read generic type was not inferred. All 19 IDE cases were NOT_RUN; five report infrastructure errors followed the incomplete startup. Specify `getContents<String>` and preserve the original exact-value assertion. Owner reports Build and all six Native methods passed after correction 2; no IDE acceptance result yet. Target compilation and execution remain delegated to CI.
