@@ -1,3 +1,7 @@
+## Go Tools — R28-G stabilization 6 (CI_PENDING)
+
+- At 7090667, Build and Native 7/7 passed, UI 25/25, Integration 25/27. U19 passes with distinct editor and stored sharing proof. I12 native async formatting is undo-transparent; a single Undo after real typing reverses both operations, and grouped Redo remains unverified. Extend failure diagnostics without weakening the fresh Redo requirement. I25 screenshots show native Run selector resizing/repositioning and an open selector instead of build; wait for its rendered selection and stable hammer coordinates, recheck after pointer move, require exactly one real press on the hammer. No product changes.
+
 ## Go Tools — R28-G stabilization 5 (CI_PENDING)
 
 - At ae5a49a, all build jobs and Native 7/7 passed; IDE 50/52. U15 passed. Wait for the actual copied editor to replace the source editor before toggling sharing; validate native Apply and independent proof. Preserve I12's mandatory fresh-history Redo assertion and add writer/command diagnostics and failure-only real-keyboard history controls. No production changes or assertion relaxation; exact target confirmation pending.

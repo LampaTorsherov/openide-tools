@@ -1,3 +1,7 @@
+## R28-G sixth correction (CI_PENDING)
+
+Dark/100% first. I12 fresh history Redo remains mandatory; inspect failure-only diagnostic for `controlGroupedUndo` and `controlGroupedRedo` (or typing-only Redo plus repeat format), and ordinary typing Undo/Redo. I25 wait for native selection rendering and stable pointer target, require a single physical press on the actual hammer and existing successful detached build evidence; retain `click-diagnostic.json` for press/started/exits. No retry of a dispatched click. U19 must continue passing. No broader profile or original-plan approval inferred.
+
 ## R28-G fifth correction (CI_PENDING)
 
 Run all 52 IDE scenarios and seven Native cases in Linux Dark/100% first. U19 must wait for actual replacement of the original editor, toggle the copied editor's sharing checkbox, capture `sharing-draft`, then prove one stored copy with sharing/binding and unchanged original before closing. Existing detached round-trip, stale revision, deletion and privacy assertions remain mandatory. I12 must still restore exact formatted bytes with the first real Redo; on failure retain `fresh-redo-failure` screenshot and inspect `editor-formatting-undo-diagnostic.json` for writer/command state and failure-only real typing/format controls. Diagnostic controls do not rescue a failed fresh-history case. Only after a green lane, run the remaining same-revision profiles; no automatic original-plan or visual approval.

@@ -826,11 +826,30 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     await("diagnostic format after real edit", 30) { edt { editor.document.text == controlFormatted } }
                     changes.add(edt { observe("controlFormat") })
                     editorAction(IdeActions.ACTION_UNDO, file, editor)
-                    await("diagnostic Undo format after real edit", 15) { edt { editor.document.text == controlInput } }
-                    changes.add(edt { observe("controlFormatUndo") })
-                    editorAction(IdeActions.ACTION_REDO, file, editor, requireHistoryAvailable = false)
-                    await("diagnostic Redo format after real edit", 15) { edt { editor.document.text == controlFormatted } }
-                    changes.add(edt { observe("controlFormatRedo") })
+                    // 7090667 observed a transparent formatting action undoing both
+                    // the formatter and the preceding real typing command. Observe
+                    // either boundary, then exercise the actual remaining Redo.
+                    // This is still diagnostic only: fresh-history Redo stays FAIL.
+                    await("diagnostic Undo format after real edit", 15) { edt {
+                        editor.document.text == controlInput || editor.document.text == input
+                    } }
+                    val grouped = edt { editor.document.text == input }
+                    changes.add(edt { observe(if (grouped) "controlGroupedUndo" else "controlFormatUndo") })
+                    editorAction(IdeActions.ACTION_REDO, file, editor)
+                    await("diagnostic Redo after format and real edit", 15) { edt {
+                        editor.document.text == controlFormatted || (grouped && editor.document.text == controlInput)
+                    } }
+                    val restoredFormat = edt { editor.document.text == controlFormatted }
+                    changes.add(edt { observe(when {
+                        !grouped -> "controlFormatRedo"
+                        restoredFormat -> "controlGroupedRedo"
+                        else -> "controlGroupedRedoTypingOnly"
+                    }) })
+                    if (!restoredFormat) {
+                        editorAction("ReformatCode", file, editor)
+                        await("diagnostic reformat after typing Redo", 30) { edt { editor.document.text == controlFormatted } }
+                        changes.add(edt { observe("controlReformatAfterRedo") })
+                    }
                 } catch (diagnostic: Exception) {
                     changes.add(mapOf("phase" to "controlFailure", "error" to diagnostic.toString()))
                     failure.addSuppressed(diagnostic)
@@ -1471,11 +1490,36 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             fun buildButtons() = find<com.intellij.openapi.actionSystem.impl.ActionButton>(mainWindow()) { button ->
                 button.isShowing && actionManager.getId(button.action) in setOf("OpenIDETools.GoBuild", "CompileDirty", "CompileProject", "Compile")
             }
+            // RunManager selection precedes its native toolbar presentation. The
+            // wider selected-config selector can move the adjacent hammer while
+            // the Robot is preparing to click (7090667 screenshot evidence).
+            fun selectionRendered(): Boolean {
+                val selectors = find<JComponent>(mainWindow()) {
+                    it.javaClass.name == "com.intellij.execution.ui.RedesignedRunConfigurationSelectorButton"
+                }
+                return if (selectors.isNotEmpty()) {
+                    selectors.singleOrNull()?.accessibleContext?.accessibleName?.startsWith("${selected.name},") == true
+                } else {
+                    find<com.intellij.openapi.actionSystem.impl.ActionButton>(mainWindow()) {
+                        it.accessibleContext?.accessibleName == "Run '${selected.name}'"
+                    }.size == 1
+                }
+            }
+            fun hammerPoint(button: com.intellij.openapi.actionSystem.impl.ActionButton): java.awt.Point? {
+                if (!selectionRendered() || buildButtons().singleOrNull() !== button || button.action !== action ||
+                    !GoAcceptanceGeometry.hitTarget(mainWindow(), button)) return null
+                val rect = button.visibleRect
+                val p = button.locationOnScreen
+                return java.awt.Point(p.x + rect.x + rect.width / 2, p.y + rect.y + rect.height / 2)
+            }
             try {
                 edt { if (!toolbarWasVisible) { settings.showMainToolbar = true; settings.fireUISettingsChanged() } }
-                await("single visible enabled native Go hammer", 30) { ui {
-                    val buttons = buildButtons()
-                    buttons.size == 1 && buttons.single().action === action && buttons.single().isEnabled
+                var previous: java.awt.Point? = null
+                await("single visible enabled native Go hammer with rendered selection", 30) { ui {
+                    val current = buildButtons().singleOrNull()?.let { hammerPoint(it) }
+                    val stable = current != null && current == previous
+                    previous = current
+                    stable
                 } }
             } catch (failure: Throwable) {
                 val state = ui { mapOf("dedicated" to isDedicatedGoProject(project), "toolbarWasVisible" to toolbarWasVisible,
@@ -1491,8 +1535,34 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
             val ids = ui { buildButtons().map { actionManager.getId(it.action) } }
             screenshot("$activeCase-toolbar", null)
-            clickComponent(ui { buildButtons().single() })
-            await("transient hammer build terminated", 180) { exits.isNotEmpty() }
+            val button = ui { buildButtons().single() }
+            awaitUnobstructed(button, "native Go hammer")
+            val presses = java.util.concurrent.atomic.AtomicInteger()
+            val listener = object : java.awt.event.MouseAdapter() {
+                override fun mousePressed(e: java.awt.event.MouseEvent) {
+                    if (e.button == java.awt.event.MouseEvent.BUTTON1) presses.incrementAndGet()
+                }
+            }
+            ui { button.addMouseListener(listener) }
+            try {
+                // Recheck geometry after moving the pointer. Never retry a click:
+                // the one physical press must actually reach the native hammer.
+                await("pointer on current rendered Go hammer", 10) {
+                    val point = ui { hammerPoint(button) } ?: return@await false
+                    robot.mouseMove(point.x, point.y)
+                    robot.waitForIdle()
+                    ui { hammerPoint(button) == point && java.awt.MouseInfo.getPointerInfo()?.location == point }
+                }
+                robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+                robot.waitForIdle()
+                check(presses.get() == 1) { "Physical press did not reach the native Go hammer" }
+                await("transient hammer build terminated", 180) { exits.isNotEmpty() }
+            } finally {
+                ui { button.removeMouseListener(listener) }
+                writeJson(traces.resolve("$activeCase-click-diagnostic.json"), mapOf("runId" to runId,
+                    "pressesOnHammer" to presses.get(), "renderedSelection" to ui { selectionRendered() },
+                    "started" to executed.size, "exitCodes" to exits.toList()))
+            }
             val profile = requireNotNull(executed.singleOrNull()) { "Hammer started multiple or no builds" }
             check(exits.toList() == listOf(0) && handlers.size == 1)
             check(profile !== original && profile.buildOnly && profile.arguments.isEmpty() && profile.runtimeDirectory.isEmpty())
