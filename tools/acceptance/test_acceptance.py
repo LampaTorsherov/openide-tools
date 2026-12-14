@@ -975,12 +975,108 @@ class LauncherTests(unittest.TestCase):
         evidence.assert_called_once()
         terminate.assert_called_once_with(process)
 
+    def test_progress_monitor_checks_real_checkpoint_and_idle_limits(self):
+        report_dir = self.root / 'report'
+        report_dir.mkdir()
+        marker = report_dir / 'progress.json'
+        case = 'I12-editor-formatting'
+        data = dict(runId=self.root.name, suite='integration', id=case,
+                    sequence=1, phase='wait', label='native formatting')
+        marker.write_text(json.dumps(data))
+        monitor = run_ide.ProgressMonitor(self.root, 'integration', 0)
+        self.assertIsNone(monitor.poll(0))
+        self.assertIsNone(monitor.poll(89))
+        self.assertEqual('diagnostic', monitor.poll(90))
+        self.assertIsNone(monitor.poll(91))
+        self.assertEqual('timeout', monitor.poll(240))
+        self.assertIn(case, monitor.description())
+        marker.write_text(json.dumps(dict(data, sequence=2, phase='ready')))
+        self.assertIsNone(monitor.poll(241))
+        self.assertIsNone(monitor.poll(330))
+        self.assertEqual('diagnostic', monitor.poll(331))
+        marker.write_text(json.dumps(data))
+        with self.assertRaises(ValueError):
+            monitor.poll(332)
+
+    def test_progress_monitor_rejects_foreign_run_and_case(self):
+        report_dir = self.root / 'report'
+        report_dir.mkdir()
+        marker = report_dir / 'progress.json'
+        data = dict(runId=self.root.name, suite='integration', id='I12-editor-formatting',
+                    sequence=1, phase='wait', label='formatting')
+        for invalid in (dict(data, runId='previous-run'), dict(data, suite='ui'),
+                        dict(data, id='U22-run-keyboard'), dict(data, sequence=True), dict(data, phase='heartbeat')):
+            marker.write_text(json.dumps(invalid))
+            monitor = run_ide.ProgressMonitor(self.root, 'integration', 0)
+            with self.assertRaises(ValueError):
+                monitor.poll(0)
+
+    def test_progress_timeout_preserves_actual_failures_and_early_dump(self):
+        destination = self.root / 'results'
+        args = Namespace(report=destination, sdk=self.root, plugin=self.root, companion=self.root,
+                         suite='integration', scale='1.0', timeout=1500)
+        def prepare(root, *unused):
+            report_dir = root / 'report'
+            (report_dir / 'cases').mkdir(parents=True)
+            (report_dir / 'started.json').write_text(json.dumps(dict(runId=root.name, suite='integration', phase='project-activity')))
+            (report_dir / 'progress.json').write_text(json.dumps(dict(runId=root.name, suite='integration',
+                id='I13-editor-imports', sequence=3, phase='wait', label='reconciled gopls')))
+            (report_dir / 'cases/I12-editor-formatting.json').write_text(json.dumps(dict(runId=root.name,
+                id='I12-editor-formatting', status='FAIL', seconds=1, error='fixture failure')))
+            return root / 'launcher', {}, root / 'project'
+        clock = [0]
+        process = Mock(pid=1234)
+        process.poll.return_value = None
+        def sleep(seconds):
+            clock[0] += 30
+        with patch.dict(os.environ, {'RUNNER_TEMP': str(self.root)}), \
+                patch.object(run_ide, 'prepare', side_effect=prepare), \
+                patch.object(run_ide.subprocess, 'Popen', return_value=process), \
+                patch.object(run_ide, 'failure_evidence') as evidence, \
+                patch.object(run_ide, 'terminate_group') as terminate, \
+                patch.object(run_ide.time, 'monotonic', side_effect=lambda: clock[0]), \
+                patch.object(run_ide.time, 'sleep', side_effect=sleep):
+            self.assertEqual(1, run_ide.run(args))
+        data = json.loads((destination / 'runner.json').read_text())
+        self.assertIn('IDE progress timeout', data['error'])
+        self.assertIn('I13-editor-imports', data['error'])
+        self.assertEqual(['I12-editor-formatting'], data['scenarioFailures'])
+        self.assertEqual(240, data['seconds'])
+        self.assertEqual(2, evidence.call_count)
+        self.assertTrue(evidence.call_args_list[0].kwargs['tag'].startswith('idle-'))
+        self.assertNotIn('tag', evidence.call_args_list[1].kwargs)
+        terminate.assert_called_once_with(process)
+
+    def test_harness_error_is_not_a_phantom_case_failure(self):
+        destination = self.root / 'results'
+        args = Namespace(report=destination, sdk=self.root, plugin=self.root, companion=self.root,
+                         suite='integration', scale='1.0', timeout=1500)
+        def prepare(root, *unused):
+            report_dir = root / 'report'
+            report_dir.mkdir()
+            (report_dir / 'started.json').write_text(json.dumps(dict(runId=root.name, suite='integration', phase='project-activity')))
+            (report_dir / 'finished.json').write_text(json.dumps(dict(runId=root.name, suite='integration', failed=['I12-editor-formatting'])))
+            (report_dir / 'harness-error.json').write_text(json.dumps(dict(message='shared editor session unavailable')))
+            return root / 'launcher', {}, root / 'project'
+        process = Mock(pid=1234)
+        with patch.dict(os.environ, {'RUNNER_TEMP': str(self.root)}), \
+                patch.object(run_ide, 'prepare', side_effect=prepare), \
+                patch.object(run_ide.subprocess, 'Popen', return_value=process), \
+                patch.object(run_ide, 'failure_evidence'), \
+                patch.object(run_ide, 'terminate_group'):
+            self.assertEqual(1, run_ide.run(args))
+        data = json.loads((destination / 'runner.json').read_text())
+        self.assertIn('IDE harness exception', data['error'])
+        self.assertEqual(['I12-editor-formatting'], data['scenarioFailures'])
+
     def test_fixture_is_fresh_and_has_no_go_dependencies(self):
         project = run_ide.make_fixture(self.root)
         self.assertFalse((project / '.idea').exists())
         self.assertIn('module example.invalid/acceptance', (project / 'go.mod').read_text())
         self.assertNotIn('require', (project / 'go.mod').read_text())
         self.assertTrue((self.root / 'fixture.marker').exists())
+        self.assertEqual(ef.FORMAT_BEFORE, (project / 'r28_format.go').read_text())
+        self.assertNotEqual(ef.FORMAT_BEFORE, ef.FORMAT_AFTER)
 
 
 if __name__ == '__main__':

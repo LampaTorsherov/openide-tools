@@ -28,6 +28,10 @@ PLUGIN = 'io.github.lampatorsherov.go.tools'
 COMPANION = PLUGIN + '.acceptance'
 # Startup is distinct from the full integration suite's execution budget.
 STARTUP_TIMEOUT = 180
+# Longest individual companion await is 180s. Allow dispatcher/cleanup overhead,
+# but do not spend the entire global budget on one blocked operation.
+PROGRESS_DIAGNOSTIC_AFTER = 90
+PROGRESS_TIMEOUT = 240
 
 
 def install_plugin(archive, destination, expected_id):
@@ -280,12 +284,12 @@ def terminate_group(process):
         pass
 
 
-def failure_evidence(root, process, job=None):
+def failure_evidence(root, process, job=None, tag=None):
     report = root / 'report'
     (report / 'screenshots').mkdir(exist_ok=True)
     # This capture still works if no Swing event can be processed.
     try:
-        path = report / 'screenshots/runner-failure.png'
+        path = report / 'screenshots' / (f'runner-{tag}.png' if tag else 'runner-failure.png')
         subprocess.run(capture_command(platform.system(), path), env={**os.environ, 'GO_ACCEPTANCE_CAPTURE': str(path)},
                        timeout=10, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
@@ -303,7 +307,7 @@ def failure_evidence(root, process, job=None):
                     if pgid == str(process.pid) and Path(comm).name.lower() in ('java', 'idea', 'openide'):
                         pids.append(pid)
             for pid in pids:
-                with (report / f'threads-{pid}.txt').open('w') as stream:
+                with (report / (f'threads-{pid}-{tag}.txt' if tag else f'threads-{pid}.txt')).open('w') as stream:
                     subprocess.run(['jcmd', str(pid), 'Thread.print'], stdout=stream, stderr=subprocess.STDOUT, timeout=15, check=False)
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
@@ -319,6 +323,85 @@ def startup_received(root, suite):
     return True
 
 
+class ProgressMonitor:
+    """Only a new validated companion checkpoint resets the idle budget.
+
+    No heartbeat from the polling loop: an EDT or condition wait which is stuck
+    must remain visible. Intermediate evidence is retained separately from the
+    final failure dump. Existing per-wait and suite deadlines are unchanged.
+    """
+    def __init__(self, root, suite, now):
+        self.root = root
+        self.suite = suite
+        registry = json.loads((Path(__file__).with_name('cases.json')).read_text())
+        self.expected = set(registry['integration'] + registry['ui'] if suite == 'all' else registry[suite])
+        self.sequence = 0
+        self.last = now
+        self.active = None
+        self.label = 'awaiting first case'
+        self.phase = None
+        self.dumped = False
+        self.completed = set()
+
+    def poll(self, now):
+        marker = self.root / 'report/progress.json'
+        if marker.is_file():
+            value = json.loads(marker.read_text(encoding='utf-8'))
+            seq = value.get('sequence')
+            case = value.get('id')
+            phase = value.get('phase')
+            label = value.get('label')
+            if (value.get('runId') != self.root.name or value.get('suite') != self.suite
+                    or type(seq) is not int or seq <= 0 or seq < self.sequence or case not in self.expected
+                    or phase not in ('start', 'wait', 'ready', 'complete') or not isinstance(label, str)):
+                raise ValueError('Malformed or stale IDE progress marker')
+            if seq > self.sequence:
+                if case != self.active:
+                    print(f'GO ACCEPTANCE ACTIVE {case}', flush=True)
+                self.sequence, self.active, self.phase, self.label = seq, case, phase, label
+                self.last, self.dumped = now, False
+        # A marker may advance before the next one-second poll. Read all completed
+        # records as well, so even sub-second cases appear in the live CI log.
+        for path in sorted((self.root / 'report/cases').glob('*.json')):
+            if path.stem in self.completed:
+                continue
+            value = json.loads(path.read_text(encoding='utf-8'))
+            if (value.get('runId') != self.root.name or value.get('id') != path.stem
+                    or path.stem not in self.expected or value.get('status') not in ('PASS', 'FAIL')):
+                raise ValueError('Malformed or stale IDE case record during progress monitoring')
+            self.completed.add(path.stem)
+            print(f"GO ACCEPTANCE {value['status']} {path.stem} ({value.get('seconds')}s)", flush=True)
+            self.last, self.dumped = now, False
+        elapsed = now - self.last
+        if elapsed >= PROGRESS_TIMEOUT:
+            return 'timeout'
+        if elapsed >= PROGRESS_DIAGNOSTIC_AFTER and not self.dumped:
+            self.dumped = True
+            return 'diagnostic'
+        return None
+
+    def description(self):
+        return f'{self.active or "startup"}: {self.phase or ""} {self.label}'
+
+
+def recorded_failures(root, suite):
+    """An interrupted suite has no finished marker; retain actual FAIL records.
+    Report validation still rejects absent, foreign or malformed case records.
+    """
+    registry = json.loads(Path(__file__).with_name('cases.json').read_text())
+    expected = set(registry['integration'] + registry['ui'] if suite == 'all' else registry[suite])
+    failed = []
+    for path in sorted((root / 'report/cases').glob('*.json')):
+        try:
+            value = json.loads(path.read_text(encoding='utf-8'))
+            if (value.get('runId') == root.name and value.get('id') == path.stem
+                    and path.stem in expected and value.get('status') == 'FAIL'):
+                failed.append(path.stem)
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass  # Independent report validation handles malformed records.
+    return failed
+
+
 def run(args):
     destination = args.report.resolve()
     destination.mkdir(parents=True, exist_ok=True)
@@ -330,6 +413,8 @@ def run(args):
     scenario_failures = []
     started = time.monotonic()
     startup_seen = False
+    monitor = None
+    completed = False
     try:
         launcher, env, project = prepare(root, args.sdk.resolve(), args.plugin.resolve(), args.companion.resolve(), args.suite, args.scale, getattr(args, 'theme', 'dark'))
         if getattr(args, 'agreement_agent', None) is not None:
@@ -359,9 +444,28 @@ def run(args):
                             or not isinstance(result.get('failed'), list)
                             or not all(isinstance(item, str) for item in result['failed'])):
                         message = 'Malformed completion record'
-                    elif result['failed']:
+                    else:
                         scenario_failures = result['failed']
+                        completed = True
+                        if (root / 'report/harness-error.json').is_file():
+                            message = 'IDE harness exception; see harness-error.json'
+                    if startup_seen:
+                        if monitor is None:
+                            monitor = ProgressMonitor(root, args.suite, time.monotonic())
+                        monitor.poll(time.monotonic())
                     break
+                if startup_seen:
+                    now = time.monotonic()
+                    if monitor is None:
+                        monitor = ProgressMonitor(root, args.suite, now)
+                    progress = monitor.poll(now)
+                    if progress == 'timeout':
+                        message = f'IDE progress timeout ({PROGRESS_TIMEOUT}s without a checkpoint): {monitor.description()}'
+                        print(message, flush=True)
+                        break
+                    if progress == 'diagnostic':
+                        print(f'GO ACCEPTANCE NO PROGRESS ({PROGRESS_DIAGNOSTIC_AFTER}s): {monitor.description()}', flush=True)
+                        failure_evidence(root, process, job, tag=f'idle-{monitor.sequence}-{len(monitor.completed)}')
                 if process.poll() is not None and not (job.pids() if job is not None else group_alive(process.pid)):
                     message = f'IDE exited before test completion (launcher exit {process.returncode})'
                     break
@@ -386,6 +490,8 @@ def run(args):
             except (OSError, RuntimeError, subprocess.SubprocessError) as error:
                 cleanup_failed = True
                 message = f'{message + "; " if message else ""}IDE process cleanup: {error}'
+        if not completed:
+            scenario_failures = recorded_failures(root, args.suite)
         if (root / 'report').is_dir():
             shutil.copytree(root / 'report', destination, dirs_exist_ok=True)
         if (root / 'logs').is_dir():

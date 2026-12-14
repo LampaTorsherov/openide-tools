@@ -1,8 +1,8 @@
 """Fixed offline editor fixture and expected outcomes for R28 evidence."""
-FIXTURE_ID = 'single-module-editor-project-sdk-run-focus-v8'
+FIXTURE_ID = 'single-module-editor-project-sdk-run-focus-v9'
 EDITOR_FIXTURES = {
     'r28_completion.go': 'package main\n\nfunc r28CompletionProbe() int { return 0 }\n',
-    'r28_format.go': 'package main\n\nfunc r28Format() int {\n\treturn 42\n}\n',
+    'r28_format.go': 'package main\n\nfunc r28Format( )int{\n  return   42\n}\n',
     'r28_imports.go': 'package main\n\nimport (\n\t"fmt"\n\t"os"\n)\n\nfunc r28Imports() string {\n\treturn fmt.Sprint(os.Args)\n}\n',
     'r28_auto_imports.go': 'package main\n\nimport (\n\t"fmt"\n\t"os"\n)\n\nfunc r28AutoImports() string {\n\treturn fmt.Sprint(os.Args)\n}\n',
     'r28_colors.go': """package main
@@ -47,8 +47,8 @@ func r28UseTwice() int { return r28Used() + r28Used() }
 
 COMPLETION_BEFORE = EDITOR_FIXTURES['r28_completion.go'].replace('return 0', 'return r28CompletionValue().R28Al')
 COMPLETION_AFTER = COMPLETION_BEFORE.replace('R28Al', 'R28Alpha')
-FORMAT_BEFORE = 'package main\n\nfunc r28Format( )int{\n  return   42\n}\n'
-FORMAT_AFTER = EDITOR_FIXTURES['r28_format.go']
+FORMAT_BEFORE = EDITOR_FIXTURES['r28_format.go']
+FORMAT_AFTER = 'package main\n\nfunc r28Format() int {\n\treturn 42\n}\n'
 RELATIONS = (
     ('func r28Used', 'openide.go.usages', '2 usages', ''),
     ('type R28Contract', 'openide.go.implementations', '1 implementation', 'Go implementations (1)'),

@@ -87,6 +87,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private val failures = mutableListOf<String>()
     private var activeCase = "startup"
     private var editorFixtureRestorationFailed = false
+    private var editorSessionUnavailable = false
+    private var progressSequence = 0L
     private var activeDialog: Dialog? = null
     private val modalLaunches = mutableListOf<GoAcceptanceModalLaunch<*>>()
 
@@ -188,7 +190,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
         } catch (e: Throwable) {
             writeJson(output.resolve("harness-error.json"), mapOf("message" to e.stackTraceToString()))
-            failures.add("harness")
+            // A harness error is not an executed case. The runner/report treat it separately.
         } finally {
             writeJson(output.resolve("finished.json"), mapOf("runId" to runId, "suite" to suite, "failed" to failures))
         }
@@ -198,6 +200,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         activeCase = id
         val start = System.nanoTime()
         println("GO ACCEPTANCE START $id")
+        progress("start", id)
         var failure: Throwable? = null
         var recoveryFailure: Throwable? = null
         var existing: Set<Window>? = null
@@ -231,11 +234,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             writeJson(cases.resolve("$id.json"), mapOf("runId" to runId, "id" to id, "status" to if (failure == null) "PASS" else "FAIL",
                 "seconds" to (System.nanoTime() - start) / 1e9, "error" to failure?.stackTraceToString()))
             println("GO ACCEPTANCE ${if (failure == null) "PASS" else "FAIL"} $id")
+            progress("complete", id)
         }
         // If isolation cannot be restored, stop the suite with a recorded case failure
         // and a harness error instead of entering a synchronous VFS wait behind a modal.
         recoveryFailure?.let { throw IllegalStateException("Cannot safely continue after $id", it) }
         check(!editorFixtureRestorationFailed) { "Cannot safely continue after $id: fixture restoration failed" }
+        check(!editorSessionUnavailable) { "Cannot safely continue after $id: shared editor session unavailable" }
         return failure == null
     }
 
@@ -276,7 +281,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             mapOf("runId" to runId, "build" to ApplicationInfo.getInstance().build.asStringWithoutProductCode(),
                 "java" to System.getProperty("java.version"), "go" to go, "gopls" to gopls,
                 "laf" to UIManager.getLookAndFeel().name, "themeName" to theme.name, "themeId" to theme.id,
-                "themeDark" to theme.isDark, "themeRequested" to requestedTheme, "fixture" to "single-module-editor-project-sdk-run-focus-v8",
+                "themeDark" to theme.isDark, "themeRequested" to requestedTheme, "fixture" to "single-module-editor-project-sdk-run-focus-v9",
                 "os" to System.getProperty("os.name"), "arch" to System.getProperty("os.arch"),
                 "actualUiScale" to com.intellij.util.ui.JBUI.scale(100) / 100.0,
                 "screen" to GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.bounds.toString(),
@@ -462,7 +467,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 editor.contentComponent.requestFocusInWindow()
             }
             await("editor focus for $name", 10) { edt { editor.contentComponent.isFocusOwner } }
-            awaitEditorSession()
+            prepareEditorFixtureSession("before")
             action(file, editor, original)
         } finally {
             // Escape the lookup through its native owner, before moving focus.
@@ -483,20 +488,78 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
             awaitNonModal()
             check(Files.readString(path) == original) { "Fixture restoration failed: $name" }
+            // Saving a source file invalidates package observations by design,
+            // without scheduling a dependency refresh for arbitrary body edits.
+            // Normalize only at the fixture boundary, never inside a product assertion.
+            if (!editorSessionUnavailable) prepareEditorFixtureSession("after")
             editorFixtureRestorationFailed = false
+        }
+    }
+
+    /** Fixture setup/teardown only. An explicit refresh is allowed for our own
+     * saved source edits, not to rescue an assertion about automatic refresh. */
+    private fun prepareEditorFixtureSession(phase: String) {
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        var requested = false
+        try {
+            await("$phase fixture package observations", 150) { edt {
+                if (sync.packageRefreshPending()) false else {
+                    val snapshot = sync.snapshot
+                    if (!sync.packagesCurrent() && !requested && snapshot.status == GoResolutionStatus.RESOLVED &&
+                        snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT) {
+                        requested = true
+                        sync.request(explicit = true)
+                        false
+                    } else sync.packagesCurrent() && snapshot.status == GoResolutionStatus.RESOLVED &&
+                        snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT
+                }
+            } }
+            writeJson(traces.resolve("$activeCase-fixture-session-$phase.json"), mapOf("runId" to runId,
+                "explicitFixtureRefresh" to requested, "packagesCurrent" to sync.packagesCurrent()))
+            // At teardown the just-closed file may be the last demand; I10's
+            // project editor normally remains open, but do not require a new
+            // client solely for teardown if there are no Go editors left.
+            if (phase == "before" || edt { FileEditorManager.getInstance(project).openFiles.any { isGoFile(it) } })
+                awaitEditorSession()
+        } catch (e: Throwable) {
+            editorSessionUnavailable = true
+            recordEditorSessionFailure(sync, phase)
+            throw e
+        }
+    }
+
+    private fun recordEditorSessionFailure(sync: GoLibrarySynchronizer, phase: String) {
+        runCatching {
+            val observed = edt {
+                val clients = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
+                val client = clients.singleOrNull()
+                mapOf("runId" to runId, "phase" to phase, "status" to sync.snapshot.status.name,
+                    "projection" to sync.snapshot.nativeProjection.name, "packagesCurrent" to sync.packagesCurrent(),
+                    "refreshPending" to sync.packageRefreshPending(), "clientCount" to clients.size,
+                    "clientState" to client?.state?.toString(), "initialized" to (client?.initializeResult != null),
+                    "reconciled" to (client != null && project.getService(GoLifecycleCoordinator::class.java).isReconciled(client)))
+            }
+            writeJson(traces.resolve("$activeCase-session-failure-$phase.json"), observed)
+            println("GO ACCEPTANCE SESSION FAILURE $activeCase $observed")
         }
     }
 
     private fun awaitEditorSession() {
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
-        await("reconciled gopls for editor operation", 150) { edt {
-            val snapshot = sync.snapshot
-            val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).singleOrNull()
-            !sync.packageRefreshPending() && sync.packagesCurrent() &&
-                snapshot.status == GoResolutionStatus.RESOLVED && snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT &&
-                client?.initializeResult != null && lifecycle.isReconciled(client)
-        } }
+        try {
+            await("reconciled gopls for editor operation", 150) { edt {
+                val snapshot = sync.snapshot
+                val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).singleOrNull()
+                !sync.packageRefreshPending() && sync.packagesCurrent() &&
+                    snapshot.status == GoResolutionStatus.RESOLVED && snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT &&
+                    client?.initializeResult != null && lifecycle.isReconciled(client)
+            } }
+        } catch (e: Throwable) {
+            editorSessionUnavailable = true
+            recordEditorSessionFailure(sync, "reconciled")
+            throw e
+        }
     }
 
     /** L19-04: require both actual refreshes to resolve, without replacing the
@@ -649,6 +712,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     private fun editorFormatting() = withEditorFixture("r28_format.go") { file, editor, original ->
         val input = "package main\n\nfunc r28Format( )int{\n  return   42\n}\n"
+        val expected = "package main\n\nfunc r28Format() int {\n\treturn 42\n}\n"
+        check(original == input) { "Formatting fixture must begin unformatted on disk" }
         val changes = java.util.concurrent.ConcurrentLinkedQueue<Map<String, Any?>>()
         val scope = Disposer.newDisposable("R28 formatting observation")
         fun observe(phase: String): Map<String, Any?> {
@@ -669,15 +734,23 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     }
                 }, scope)
             }
-            editFixture(editor, original, input, "42")
-            // Make the actual file unformatted too. An output equal to the old
-            // on-disk bytes must not be the only case exercised by Undo/Redo.
-            edt { FileDocumentManager.getInstance().saveDocument(editor.document); check(editor.document.text == input) }
+            // The input is created before IDE startup. Do not introduce a
+            // preceding WriteCommandAction which the native asynchronous formatter
+            // can merge into its undo group. Verify a fresh history explicitly.
+            edt {
+                check(editor.document.text == input)
+                val selected = FileEditorManager.getInstance(project).selectedEditor as? com.intellij.openapi.fileEditor.TextEditor
+                val undo = com.intellij.openapi.command.undo.UndoManager.getInstance(project)
+                check(selected?.editor === editor && !undo.isUndoAvailable(selected) && !undo.isRedoAvailable(selected)) {
+                    "Formatting fixture has pre-existing editor undo history"
+                }
+                editor.caretModel.moveToOffset(input.indexOf("42") + 2)
+            }
             check(Files.readString(root.resolve("project/r28_format.go")) == input)
             changes.add(edt { observe("beforeFormat") })
             screenshot("$activeCase-before", null)
             editorAction("ReformatCode", file, editor)
-            await("native whole-file Go formatting", 30) { edt { editor.document.text == original } }
+            await("native whole-file Go formatting", 30) { edt { editor.document.text == expected } }
             val formatted = edt { editor.document.text }
             changes.add(edt { observe("afterFormat") })
             screenshot("$activeCase-after", null)
@@ -3893,11 +3966,17 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
         try { return task.get(30, TimeUnit.SECONDS) } finally { if (!task.isDone) task.cancel(false) }
     }
+    private fun progress(phase: String, label: String) {
+        writeJson(output.resolve("progress.json"), mapOf("runId" to runId, "suite" to suite, "id" to activeCase,
+            "sequence" to ++progressSequence, "phase" to phase, "label" to label))
+    }
+
     private fun await(label: String, seconds: Long, condition: () -> Boolean) {
+        progress("wait", label)
         val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)
         while (System.nanoTime() < until) {
             check(!project.isDisposed) { "Fixture project closed while waiting for $label" }
-            if (condition()) return
+            if (condition()) { progress("ready", label); return }
             Thread.sleep(150) // Test-only bounded observation, not product polling.
         }
         error("Timed out waiting for $label after ${seconds}s")

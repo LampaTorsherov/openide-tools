@@ -1,3 +1,7 @@
+## R28-G third correction (CI_PENDING)
+
+Run Dark/100% with 52 IDE scenarios and seven Native cases. I12 uses initially unformatted saved fixture source with no existing Undo/Redo history; verify exact format, Undo and Redo via active keymap. Editor fixture boundaries log explicit stale-package refresh (if needed); failed shared readiness aborts rather than cascading. I21/I23/I24 retain their operation-specific readiness/automatic resolution assertions. CI stdout prints current case/completed records; idle checkpoints trigger diagnostics at 90s and lane stop at 240s. Keep both interim and final dumps, runner log and case JSON on failure. Do not equate NOT_RUN with a failed feature. APT setup uses only standard signed Ubuntu sources. All actual target checks for this correction remain pending.
+
 ## R28-F2 — targeted missing scenarios (CI_PENDING)
 
 52 IDE scenarios per profile, 312 in the six-profile Linux matrix; seven Native methods. Require I25 actual hammer action with detached build-only profile, I26 real compiler failure and unchanged old artifact, I27 external editor demand and workspace membership/session transition, U23 native notification navigation and expiration/recovery, U24 actual icon resources and file selection, U25 native Test capability boundary. Native mixed-project check preserves existing module model/SDK. No automatic visual approval. All 92 original IDs now link to checks, but this is not complete R28 coverage.
