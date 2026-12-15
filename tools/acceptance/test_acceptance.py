@@ -373,6 +373,32 @@ class ReportTests(unittest.TestCase):
         (self.root / f'execution-traces/{case}-workspace-observed.json').unlink()
         self.assertFalse(self.evaluate('integration')['success'])
 
+    def test_r28_h_workspace_vendor_requires_separate_physical_sources_and_retained_members(self):
+        self.fill_ide('integration')
+        self.assertTrue(self.evaluate('integration')['success'])
+        case = hf.MVS
+        path = f'execution-traces/{case}-r28-h.json'
+        for mutate in (
+                lambda d: d['phases'][5]['bindings'][1].update(source='CACHE'),
+                lambda d: d['phases'][6].update(memberVendorsPreserved=False),
+                lambda d: d['phases'][7].update(completeBuildList=True),
+                lambda d: d['phases'][7].update(contexts=3),
+                lambda d: d['phases'][8].update(workspaceVendorPresent=True),
+                lambda d: d['phases'][9]['bindings'][0].update(rootMatches=False),
+                lambda d: d['phases'][10].update(vendorScope='WORKSPACE'),
+                lambda d: d['executions'][14].update(marker='R28_MEMBER_A')):
+            proof = dict(hf.mvs_fixture(), runId='fixture-run')
+            mutate(proof); self.write(path, proof)
+            self.assertFalse(self.evaluate('integration')['success'])
+        self.write(path, dict(hf.mvs_fixture(), runId='fixture-run'))
+        path = f'execution-traces/{case}-workspace-vendor-a.json'
+        trace = json.loads((self.root / path).read_text(encoding='utf-8'))
+        self.write(path, dict(trace, consolePrefix='R28_WORK_VENDOR R28_MEMBER_A'))
+        self.assertFalse(self.evaluate('integration')['success'])
+        self.write(path, trace)
+        (self.root / f'execution-traces/{case}-workspace-vendor-restored-observed.json').unlink()
+        self.assertFalse(self.evaluate('integration')['success'])
+
     def test_r28_h_integration_contract_rejects_missing_or_wrong_phase(self):
         self.fill_ide('integration')
         self.assertTrue(self.evaluate('integration')['success'])

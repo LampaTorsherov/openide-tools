@@ -92,7 +92,7 @@
         "GoFoundationChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "CLI MVS and native local replace; physical dedup pure. H.8 adds native independent version selection, workspace MVS, version-specific same-path replacement and restoration with ten actual native runs (CI_PENDING). Missing cache aliases, other replacement variants and native binding details."
+      "assessment": "CLI MVS and native local replace; physical dedup pure. H.8 adds native independent version selection, workspace MVS, version-specific same-path replacement and restoration with ten actual native runs (observed PASS on 7267ba0). Missing cache aliases, other replacement variants and native binding details."
     },
     {
       "id": "G06",
@@ -117,13 +117,14 @@
       "scenario": "workspace vendor creation/activation/deactivation, independent vendor still on disk",
       "expected": "correct active source, no conflation, automatic VFS, one workspace list",
       "ideCases": [
-        "U08-populated-project"
+        "U08-populated-project",
+        "I39-workspace-mvs-replacement"
       ],
       "otherChecks": [
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual workspace vendor/local transition and independent CLI vendor lists. Missing native independently retained module vendor in same fixture and full auto VFS transitions."
+      "assessment": "H.9 extends I39 with independently retained module vendor trees, workspace cache/vendor selection, automatic VFS activation/removal/restoration and return to independent vendor, exact physical source and metadata and twelve additional native runs (CI_PENDING). Retain partial assessment until target evidence and remaining original criteria are audited."
     },
     {
       "id": "G08",
@@ -760,14 +761,15 @@
       "scenario": "independent vendor duplicate labels vs workspace vendor",
       "expected": "separate physical copies, compact qualifiers, correct Ctrl+B/Reader Mode",
       "ideCases": [
-        "U08-populated-project"
+        "U08-populated-project",
+        "I39-workspace-mvs-replacement"
       ],
       "otherChecks": [
         "GoVisualChecks",
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure separate vendor copies/labels and native vendor transition. Missing actual duplicate labels and Ctrl+B/Reader Mode."
+      "assessment": "Pure separate vendor copies/labels and native vendor transition. H.9 adds distinct actual physical copies and one workspace vendor source (CI_PENDING). Missing actual duplicate labels and Ctrl+B/Reader Mode."
     },
     {
       "id": "D25-06",

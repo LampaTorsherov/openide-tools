@@ -16,7 +16,10 @@ BEFORE_FAILURE = 'I36-before-launch-failure-gates-parent'
 LIFECYCLE = 'I37-native-lifecycle-restart'
 PROXY = 'I38-local-proxy-vendor-modes'
 MVS = 'I39-workspace-mvs-replacement'
-MVS_PHASES = ('independent', 'workspace', 'replacement', 'drop-replacement', 'independent-restored')
+MVS_PHASES = ('independent', 'workspace', 'replacement', 'drop-replacement', 'independent-restored',
+              'independent-vendor', 'workspace-ignores-member-vendors', 'workspace-vendor',
+              'workspace-vendor-removed', 'workspace-vendor-restored', 'independent-vendors-restored')
+MVS_MARKERS = ('R28_MVS_0', 'R28_MVS_1', 'R28_MVS_2', 'R28_MEMBER_A', 'R28_MEMBER_B', 'R28_WORK_VENDOR')
 PROXY_RUNS = ('proxy-mod', 'offline-readonly', 'vendor-empty-cache', 'auto-recovered', 'mod-bypass', 'auto-renamed', 'auto-restored')
 MAIN_DECLARATION = len('package main\n\nimport (\n    "encoding/json"\n    "fmt"\n    "os"\n)\n\nfunc ')
 RECURSIVE_PHASES = ('root-package', 'child-package', 'recursive-directory', 'child-directory')
@@ -108,16 +111,23 @@ def proxy_fixture():
 def mvs_fixture():
     versions = ('v1.0.0', 'v1.1.0', 'v1.2.0')
     phases, executions = [], []
-    for phase, active, indexes in zip(MVS_PHASES, (False, True, True, True, False),
-                                     ((0, 1), (1, 1), (2, 2), (1, 1), (0, 1))):
+    for phase, active, indexes, scope, retained in zip(
+            MVS_PHASES, (False, True, True, True, False, False, True, True, True, True, False),
+            ((0, 1), (1, 1), (2, 2), (1, 1), (0, 1), (0, 1), (1, 1), (1, 1), (1, 1), (1, 1), (0, 1)),
+            ('NONE', 'NONE', 'NONE', 'NONE', 'NONE', 'MEMBER', 'NONE', 'WORKSPACE', 'NONE', 'WORKSPACE', 'MEMBER'),
+            (False,) * 5 + (True,) * 6):
         bindings = []
         for consumer, index in zip(('a', 'b'), indexes):
             bindings.append(dict(consumer='r28-mvs-' + consumer, selected=versions[1 if phase == 'replacement' else index],
                                  replacement=versions[2] if phase == 'replacement' else '', physicalVersion=versions[index],
-                                 source='CACHE', rootMatches=True))
-            executions.append(dict(phase=f'{phase}-{consumer}', exit=0, marker=f'R28_MVS_{index}'))
+                                 source='CACHE' if scope == 'NONE' else 'VENDOR', rootMatches=True))
+            marker = (f'R28_MEMBER_{consumer.upper()}' if scope == 'MEMBER' else 'R28_WORK_VENDOR'
+                      if scope == 'WORKSPACE' else f'R28_MVS_{index}')
+            executions.append(dict(phase=f'{phase}-{consumer}', exit=0, marker=marker))
         phases.append(dict(phase=phase, workspace=active, contexts=1 if active else 3,
-                           status='RESOLVED', projection='CURRENT', bindings=bindings))
+                           status='RESOLVED', projection='CURRENT', bindings=bindings, vendorScope=scope,
+                           completeBuildList=scope == 'NONE', memberVendorsPreserved=retained,
+                           workspaceVendorPresent=scope == 'WORKSPACE'))
     return dict(phases=phases, executions=executions, projectRestored=True, fixturesRemoved=True)
 
 
@@ -285,7 +295,7 @@ def valid_execution_traces(case, proof, directory, run_id):
                         or trace.get('handler') != 'io.github.lampatorsherov.openide.tools.go.GoNativeExecution'
                         or not isinstance(trace.get('consolePrefix'), str) or row['marker'] not in trace['consolePrefix']):
                     return False
-                if case == MVS and any(m in trace['consolePrefix'] for m in ('R28_MVS_0', 'R28_MVS_1', 'R28_MVS_2') if m != row['marker']):
+                if case == MVS and any(m in trace['consolePrefix'] for m in MVS_MARKERS if m != row['marker']):
                     return False
         except (OSError, ValueError, TypeError, KeyError):
             return False

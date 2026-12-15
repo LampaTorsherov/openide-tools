@@ -1986,6 +1986,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val b = base.resolve("r28-mvs-b")
         val work = base.resolve("go.work")
         val workSum = base.resolve("go.work.sum")
+        val workspaceVendor = base.resolve("vendor")
+        val heldWorkspaceVendor = scratch.resolve("held-workspace-vendor")
+        val memberVendorFiles = linkedMapOf<Path, ByteArray>()
+        val allMarkers = listOf("R28_MVS_0", "R28_MVS_1", "R28_MVS_2", "R28_MEMBER_A", "R28_MEMBER_B", "R28_WORK_VENDOR")
         val module = "example.invalid/r28-mvs-dep"
         val versions = listOf("v1.0.0", "v1.1.0", "v1.2.0")
         val proxy = scratch.resolve("proxy")
@@ -2000,7 +2004,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val sum = versions.zip(sums).joinToString("") { (v, h) ->
             "$module $v h1:$h\n$module $v/go.mod h1:AW/qN4/08BacL7byqq5N78c/OPJE67s0KBnPkFlPkfg=\n"
         }
-        check(listOf(scratch, a, b, work, workSum).none { Files.exists(it) })
+        check(listOf(scratch, a, b, work, workSum, workspaceVendor).none { Files.exists(it) })
         openGoSource(); awaitEditorSession()
         check(ProbeSettings.autoLibraries(project))
         fun refresh() = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
@@ -2010,50 +2014,92 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 "GOPROXY" to proxy.toUri().toString(), "GOMODCACHE" to cache.toString(), "GOSUMDB" to "off", "GONOPROXY" to "none", "GOWORK" to policy)))
             if (next != old) ProbeSettings.applyProjectCore(project, next, old)
         }
-        fun observation(graph: GoProjectSnapshot, phase: String, active: Boolean, ia: Int, ib: Int, replacement: Boolean): Map<String, Any>? {
+        fun memberVendorsPreserved() = memberVendorFiles.size == 4 && memberVendorFiles.all { (file, bytes) ->
+            Files.isRegularFile(file) && Files.readAllBytes(file).contentEquals(bytes)
+        }
+        fun vendorMarker(dir: Path, index: Int, vendorScope: String) = when (vendorScope) {
+            "MEMBER" -> if (dir == a) "R28_MEMBER_A" else "R28_MEMBER_B"
+            "WORKSPACE" -> "R28_WORK_VENDOR"
+            else -> "R28_MVS_$index"
+        }
+        fun observation(graph: GoProjectSnapshot, phase: String, active: Boolean, ia: Int, ib: Int, replacement: Boolean,
+                        vendorScope: String, retainMemberVendors: Boolean): Map<String, Any>? {
             if (graph.status != GoResolutionStatus.RESOLVED || graph.nativeProjection != GoNativeProjectionStatus.CURRENT) return null
             if (graph.contexts.keys != (if (active) setOf(work) else setOf(base, a, b))) return null
+            val vendor = vendorScope != "NONE"
+            if (Files.isDirectory(workspaceVendor) != (vendorScope == "WORKSPACE")) return null
+            if (retainMemberVendors) {
+                if (!memberVendorsPreserved()) return null
+            } else if (listOf(a, b).any { Files.exists(it.resolve("vendor")) }) return null
             val bindings = mutableListOf<Map<String, Any>>()
             for ((dir, index) in listOf(a to ia, b to ib)) {
                 val context = graph.contexts[if (active) work else dir] ?: return null
-                if (context.status != GoResolutionStatus.RESOLVED || !context.completeBuildList || context.vendorActive ||
+                if (context.status != GoResolutionStatus.RESOLVED || context.completeBuildList == vendor || context.vendorActive != vendor ||
                     context.members != (if (active) setOf(base, a, b) else setOf(dir)) ||
                     context.workspace != (if (active) work else null) || context.effectiveEnvironment["GOMODCACHE"] != cache.toString()) return null
                 val dep = context.dependencies.singleOrNull { it.module.path == module } ?: return null
                 val selected = if (replacement) versions[1] else versions[index]
-                val physical = cache.resolve("$module@${versions[index]}")
+                val physical = when (vendorScope) {
+                    "MEMBER" -> dir.resolve("vendor/$module")
+                    "WORKSPACE" -> workspaceVendor.resolve(module)
+                    else -> cache.resolve("$module@${versions[index]}")
+                }
+                val source = if (vendor) GoSourceKind.VENDOR else GoSourceKind.CACHE
+                if (vendor && context.vendorMetadata.count { it.module.path == module && it.module.version == selected && module in it.packages } != 1) return null
                 val repl = dep.module.replacement
-                if (dep.module.version != selected || dep.source != GoSourceKind.CACHE || dep.root != physical ||
+                if (dep.module.version != selected || dep.source != source || dep.root != physical ||
                     dep.packageDirectories[module] != physical || (if (replacement) repl == null || repl.path != module || repl.version != versions[2] else repl != null)) return null
                 val replacements = context.workspaceReplacements.filter { it.oldPath == module }
                 if (replacement) {
                     if (replacements.size != 1 || replacements.single() != GoWorkspaceReplacement(module, versions[1], module, versions[2])) return null
                 } else if (replacements.isNotEmpty()) return null
                 bindings.add(mapOf("consumer" to dir.fileName.toString(), "selected" to dep.module.version,
-                    "replacement" to repl?.version.orEmpty(), "physicalVersion" to physical.fileName.toString().substringAfterLast('@'),
+                    "replacement" to repl?.version.orEmpty(), "physicalVersion" to versions[index],
                     "source" to requireNotNull(dep.source).name, "rootMatches" to (dep.root == physical && dep.packageDirectories[module] == physical)))
             }
             return mapOf("phase" to phase, "workspace" to active, "contexts" to graph.contexts.size,
-                "status" to graph.status.name, "projection" to graph.nativeProjection.name, "bindings" to bindings)
+                "status" to graph.status.name, "projection" to graph.nativeProjection.name, "bindings" to bindings,
+                "vendorScope" to vendorScope, "completeBuildList" to !vendor, "memberVendorsPreserved" to retainMemberVendors,
+                "workspaceVendorPresent" to Files.isDirectory(workspaceVendor))
         }
-        fun observe(phase: String, active: Boolean, ia: Int, ib: Int, replacement: Boolean, prior: GoProjectSnapshot) {
+        fun observe(phase: String, active: Boolean, ia: Int, ib: Int, replacement: Boolean, prior: GoProjectSnapshot,
+                    vendorScope: String = "NONE", retainMemberVendors: Boolean = false) {
             await("MVS $phase", 180) { edt {
                 val graph = sync.snapshot
-                graph !== prior && !sync.packageRefreshPending() && sync.packagesCurrent() && observation(graph, phase, active, ia, ib, replacement) != null
+                graph !== prior && !sync.packageRefreshPending() && sync.packagesCurrent() && observation(graph, phase, active, ia, ib, replacement, vendorScope, retainMemberVendors) != null
             } }
-            val row = edt { requireNotNull(observation(sync.snapshot, phase, active, ia, ib, replacement)) }
+            val row = edt { requireNotNull(observation(sync.snapshot, phase, active, ia, ib, replacement, vendorScope, retainMemberVendors)) }
             phases.add(row)
             writeJson(traces.resolve("$activeCase-$phase-observed.json"), mapOf("runId" to runId, "observation" to row))
             for ((dir, index) in listOf(a to ia, b to ib)) {
-                val expected = "R28_MVS_$index"
+                val expected = vendorMarker(dir, index, vendorScope)
                 val label = "$phase-${dir.fileName.toString().substringAfterLast('-')}"
                 execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-$label", customize = { cfg ->
                     cfg.directory = dir.toString(); cfg.captureIntent(cfg.local, resetMissingBinding = true)
                 }, verify = { exit, console ->
-                    check(exit == 0 && expected in console && versions.indices.filter { it != index }.none { "R28_MVS_$it" in console })
+                    check(exit == 0 && expected in console && allMarkers.filter { it != expected }.none { it in console })
                     executions.add(mapOf("phase" to label, "exit" to exit, "marker" to expected))
                 })
             }
+        }
+        // The CLI prepares a disposable vendor tree outside the observed project.
+        // A single real directory move publishes it; only the IDE's own VFS listener
+        // may trigger graph reconciliation after publication.
+        fun prepareVendor(dir: Path, workspace: Boolean, staging: Path, marker: String, original: String) {
+            val invocation = requireNotNull(GoToolchain.invocation(ProbeSettings.projectConfiguration(project)))
+            val log = traces.resolve("$activeCase-${staging.fileName}-fixture.log")
+            val process = ProcessBuilder(invocation.executable, if (workspace) "work" else "mod", "vendor", "-o", staging.toString())
+                .directory(dir.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).apply {
+                    environment().clear(); environment().putAll(invocation.environment)
+                    environment()["GOWORK"] = if (workspace) work.toString() else "off"
+                    environment()["GOPROXY"] = "off"
+                }.start()
+            if (!process.waitFor(90, TimeUnit.SECONDS)) { process.destroyForcibly(); error("Vendor fixture command timed out") }
+            check(process.exitValue() == 0 && Files.isRegularFile(staging.resolve("modules.txt"))) { "Failed to create vendor fixture: $log" }
+            val source = staging.resolve("$module/dep.go")
+            val text = Files.readString(source)
+            check(original in text)
+            Files.writeString(source, text.replace(original, marker))
         }
         editorFixtureRestorationFailed = true
         try {
@@ -2092,6 +2138,38 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val restored = sync.snapshot
             Files.delete(work); Files.deleteIfExists(workSum); refresh()
             observe("independent-restored", false, 0, 1, false, restored)
+            // Independently generated module vendors survive all workspace phases.
+            // Go must ignore them when a workspace is active, even without a workspace vendor.
+            val pendingA = scratch.resolve("pending-member-a-vendor")
+            val pendingB = scratch.resolve("pending-member-b-vendor")
+            prepareVendor(a, false, pendingA, "R28_MEMBER_A", "R28_MVS_0")
+            prepareVendor(b, false, pendingB, "R28_MEMBER_B", "R28_MVS_1")
+            val independentCache = sync.snapshot
+            for ((pending, dir) in listOf(pendingA to a, pendingB to b)) {
+                val target = dir.resolve("vendor")
+                Files.move(pending, target)
+                for (file in listOf(target.resolve("modules.txt"), target.resolve("$module/dep.go")))
+                    memberVendorFiles[file] = Files.readAllBytes(file)
+            }
+            refresh(); observe("independent-vendor", false, 0, 1, false, independentCache, "MEMBER", true)
+            val separateVendors = sync.snapshot
+            Files.writeString(work, manifest); refresh()
+            observe("workspace-ignores-member-vendors", true, 1, 1, false, separateVendors, "NONE", true)
+            val workspaceCache = sync.snapshot
+            prepareVendor(base, true, heldWorkspaceVendor, "R28_WORK_VENDOR", "R28_MVS_1")
+            Files.move(heldWorkspaceVendor, workspaceVendor); refresh()
+            observe("workspace-vendor", true, 1, 1, false, workspaceCache, "WORKSPACE", true)
+            val vendoredWorkspace = sync.snapshot
+            Files.move(workspaceVendor, heldWorkspaceVendor); refresh()
+            observe("workspace-vendor-removed", true, 1, 1, false, vendoredWorkspace, "NONE", true)
+            val unvendoredWorkspace = sync.snapshot
+            Files.move(heldWorkspaceVendor, workspaceVendor); refresh()
+            observe("workspace-vendor-restored", true, 1, 1, false, unvendoredWorkspace, "WORKSPACE", true)
+            val restoredWorkspace = sync.snapshot
+            Files.move(workspaceVendor, heldWorkspaceVendor)
+            Files.delete(work); Files.deleteIfExists(workSum); refresh()
+            observe("independent-vendors-restored", false, 0, 1, false, restoredWorkspace, "MEMBER", true)
+            check(memberVendorsPreserved())
             check(Files.readString(a.resolve("go.mod")).contains("require $module v1.0.0") && Files.readString(b.resolve("go.mod")).contains("require $module v1.1.0"))
         } catch (failure: Throwable) {
             runCatching { screenshot("$activeCase-before-cleanup-failure", null) }
@@ -2101,6 +2179,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             throw failure
         } finally {
             Files.deleteIfExists(work); Files.deleteIfExists(workSum)
+            check(workspaceVendor.toFile().deleteRecursively())
             check(a.toFile().deleteRecursively() && b.toFile().deleteRecursively())
             refresh()
             edt { val saved = ProbeSettings.coreDraft(project); if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved) }
@@ -2112,7 +2191,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             openGoSource(); awaitEditorSession(); editorFixtureRestorationFailed = false
         }
         writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "phases" to phases, "executions" to executions,
-            "projectRestored" to (ProbeSettings.coreDraft(project) == baseline), "fixturesRemoved" to listOf(a,b,work,workSum).none { Files.exists(it) }))
+            "projectRestored" to (ProbeSettings.coreDraft(project) == baseline), "fixturesRemoved" to listOf(a,b,work,workSum,workspaceVendor).none { Files.exists(it) }))
         screenshot("$activeCase-completed", null)
     }
 

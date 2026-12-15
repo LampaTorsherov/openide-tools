@@ -1,4 +1,8 @@
-## Go Tools — R28-H.8 (CI_PENDING)
+## Go Tools — R28-H.9 (CI_PENDING)
+
+- H.8 accepted: 75/75 on 7267ba0. Extend I39 with separate member vendor trees and workspace vendor activation/removal/restoration, automatic graph transitions, retained metadata/source bytes and twelve additional native executions. No production changes.
+
+## Go Tools — R28-H.8 (ACCEPTED at 7267ba0)
 
 - H.7 accepted: 74/74 on f224c76. Add I39 independent versions, workspace MVS and versioned replacement/removal with ten native executions and strict version/source evidence. No production changes.
 

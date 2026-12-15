@@ -1,4 +1,10 @@
-## R28-H.8 — workspace MVS and versioned replacement (CI_PENDING)
+## R28-H.9 — independent vendor vs workspace vendor (CI_PENDING)
+
+Accepted H.8 at `7267ba0f4709aaa0ed392e4d2a640fe6d040731b`: Build 49638926021 (both hosts), Native 49638925983 (7/7), Integration/UI 49638925939 (39/39 + 29/29). I39 12.264s, all five graph observations and ten native executions match selected and replacement versions; restored project, zero failures or infrastructure errors.
+
+Extend I39 with six additional graph phases and twelve native runs. Prepare two real independent module vendor trees and one real workspace vendor tree with the Go CLI and offline cache, outside the project; publish and move them through real filesystem changes and the existing VFS refresh (no explicit resolver request). Each source copy has a distinct executable canary. Require exact selected version, physical dependency/package directory and vendor metadata entry, one active workspace context versus three independent contexts, vendor-incomplete versus complete module build list, and unchanged bytes of both member vendor manifests and source files throughout workspace activation, removal/restoration, and return to independent modules. All eleven phase observations and twenty-two native run traces are mandatory and run-bound. Cleanup restores project state. The original five phases remain mandatory. No production changes. Local Go 1.23.2 verified all six additional phases and twelve actual runs; 84 Python acceptance/desktop tests passed. Exact SDK compilation and automatic IDE reconciliation CI_PENDING. Scope does not close independent vendor labels/Reader Mode/Ctrl+B, inconsistent metadata or full original R28 acceptance. Unique case count remains 75, full Linux matrix 415.
+
+## R28-H.8 — workspace MVS and versioned replacement (ACCEPTED at 7267ba0)
 
 Accepted H.7 at `f224c76ff86800b72e3234233adf20cf3c9dc700`: Build 49634489161, Native 49634488670 (7/7), Integration/UI 49634489120 (38/38 + 29/29). I38 16.733s, nine graph phases, seven native executions with matching source canaries, typed PROXY_OFF/nonzero exit with retained primary context, restoration and no infrastructure errors.
 
