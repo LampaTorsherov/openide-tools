@@ -873,9 +873,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     }
 
     private fun editorCompletion() = withEditorFixture("r28_completion.go") { file, editor, original ->
-        val prefix = "r28CompletionValue().R28Al"
+        val proof = observeFieldCompletion(file, editor, original, "r28CompletionValue().R28Al", activeCase)
+        writeJson(traces.resolve("$activeCase-editor.json"), proof + ("runId" to runId))
+    }
+
+    /** The same native completion/keyboard insertion path works for a content or external editor. */
+    private fun observeFieldCompletion(file: VirtualFile, editor: Editor, original: String, prefix: String,
+                                       traceStem: String): Map<String, Any> {
         val input = original.replace("return 0", "return $prefix")
-        val expected = input.replace(prefix, "r28CompletionValue().R28Alpha")
+        val expected = input.replace(prefix, prefix + "pha")
         editFixture(editor, original, input, prefix)
         editorAction("CodeCompletion", file, editor)
         var items = emptyList<String>()
@@ -890,7 +896,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             lookup.setCurrentItem(item)
             check(lookup.currentItem === item)
         }
-        screenshot("$activeCase-lookup", null)
+        screenshot("$traceStem-lookup", null)
         // Accept through the real keyboard path, including the native insertion handler.
         try { robot.keyPress(java.awt.event.KeyEvent.VK_ENTER) }
         finally { robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER) }
@@ -898,9 +904,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             LookupManager.getActiveLookup(editor) == null && editor.document.text == expected
         } }
         val actual = edt { editor.document.text }
-        writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId,
-            "action" to "CodeCompletion", "items" to items, "before" to input, "after" to actual))
-        screenshot("$activeCase-inserted", null)
+        screenshot("$traceStem-inserted", null)
+        return mapOf("action" to "CodeCompletion", "items" to items, "before" to input, "after" to actual)
     }
 
     private fun editorFormatting() = withEditorFixture("r28_format.go") { file, editor, original ->
@@ -1210,7 +1215,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     /** Test the real modifier/mouse path and actual compact definition popup,
      * then observe dismissal and removal of the installed hyperlink. */
     private fun editorHover() = withEditorFixture("r28_hover.go") { _, editor, text ->
-        val symbol = "r28HoverTarget"
+        observeModifierHover(editor, text, "r28HoverTarget", "r28HoverProbe", activeCase)
+    }
+
+    private fun observeModifierHover(editor: Editor, text: String, symbol: String, probeAnchor: String,
+                                     traceStem: String): Map<String, Any?> {
         val start = text.lastIndexOf(symbol)
         val end = start + symbol.length
         check(start > text.indexOf(symbol))
@@ -1237,7 +1246,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         // mouse event dispatched before their publication can be invalidated
         // when the declaration and call move under the stationary pointer.
         val usageAnchors = listOf(text.indexOf(symbol) to "1 usage",
-            text.indexOf("r28HoverProbe") to "0 usages")
+            text.indexOf(probeAnchor) to "0 usages")
         val expectedLenses = usageAnchors.map { it.second }
         fun installedUsageLenses(): List<String> {
             val inlays = editor.inlayModel.getBlockElementsInRange(0, editor.document.textLength) +
@@ -1372,23 +1381,25 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     shown = mapOf("start" to highlighter.startOffset, "end" to highlighter.endOffset, "signature" to popup.text)
                     true
                 } }
-                screenshot("$activeCase-hover", null)
+                screenshot("$traceStem-hover", null)
             } catch (failure: Throwable) {
                 // Capture BEFORE modifier release and fixture cleanup: the
                 // generic case-level screenshot sees the reopened main.go.
                 runCatching { edt { last = observe() } }.onFailure { failure.addSuppressed(it) }
-                runCatching { screenshot("$activeCase-while-active-failure", null) }.onFailure { failure.addSuppressed(it) }
+                runCatching { screenshot("$traceStem-while-active-failure", null) }.onFailure { failure.addSuppressed(it) }
                 throw failure
             } finally {
                 keys.asReversed().forEach { robot.keyRelease(it) }
             }
             await("modifier release clears definition and hyperlink", 15) { edt { underlines().isEmpty() && definitions().isEmpty() } }
             val remaining = edt { mapOf("remainingHyperlinks" to underlines().size, "remainingDefinitions" to definitions().size) }
-            screenshot("$activeCase-dismissed", null)
-            writeJson(traces.resolve("$activeCase-editor.json"), requireNotNull(shown) + remaining + mapOf("runId" to runId, "keys" to keys, "usageLensesBeforeHover" to lensesBeforeHover))
+            screenshot("$traceStem-dismissed", null)
+            val proof = requireNotNull(shown) + remaining + mapOf("keys" to keys, "usageLensesBeforeHover" to lensesBeforeHover)
+            writeJson(traces.resolve("$traceStem-editor.json"), proof + ("runId" to runId))
+            return proof
         } finally {
             try {
-                writeJson(traces.resolve("$activeCase-input-diagnostic.json"), diagnostic())
+                writeJson(traces.resolve("$traceStem-input-diagnostic.json"), diagnostic())
             } finally {
                 edt {
                     editor.removeEditorMouseMotionListener(motion)
@@ -2527,7 +2538,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val member = root.toRealPath().resolve("r28-external-demand")
         val extra = root.toRealPath().resolve("r28-external-extra")
         val source = member.resolve("source.go")
-        val text = "package demand\n\nfunc r28ExternalTarget() int { return 7 }\nfunc use() int { return r28ExternalTarget() }\n"
+        val text = "package demand\n\nfunc r28ExternalTarget() int { return 7 }\nfunc use() int { return r28ExternalTarget() }\n" +
+            "func r28ExternalCompletionProbe() int { return 0 }\n"
         val target = text.indexOf("r28ExternalTarget")
         val call = text.lastIndexOf("r28ExternalTarget")
         check(!Files.exists(work) && !Files.exists(member) && !Files.exists(extra))
@@ -2555,6 +2567,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             Files.createDirectory(member); Files.createDirectory(extra)
             Files.writeString(member.resolve("go.mod"), "module example.invalid/r28-demand\n\ngo 1.23.0\n")
             Files.writeString(source, text)
+            Files.writeString(member.resolve("fields.go"), "package demand\n\ntype externalRecord struct { R28Alpha, R28Alpine int }\n" +
+                "func externalValue() externalRecord { return externalRecord{42, 43} }\n")
             Files.writeString(extra.resolve("go.mod"), "module example.invalid/r28-extra\n\ngo 1.23.0\n")
             Files.writeString(extra.resolve("extra.go"), "package extra\nfunc Value() int { return 3 }\n")
             Files.writeString(work, "go 1.23.0\nuse (\n .\n ../r28-external-demand\n)\n")
@@ -2594,10 +2608,99 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             writeJson(traces.resolve("$activeCase-automatic.json"), proof)
             screenshot("$activeCase-automatic", null)
             val restart = restartObserved(file, call, target, "r28ExternalTarget".length, widgetRestart = true)
-            writeJson(traces.resolve("$activeCase-r28-f2.json"), proof + ("restart" to restart))
+            writeJson(traces.resolve("$activeCase-native-restart.json"), restart + ("runId" to runId))
+            val primary = edt { requireNotNull(requireNotNull(sync.snapshot.currentContexts.single { it.workspace == work }.toolchain).root) }
+            val secondary = Path.of(requireNotNull(System.getenv("GO_ACCEPTANCE_SECONDARY_HOME"))).toRealPath()
+            check(primary != secondary && Files.readAllLines(primary.resolve("VERSION")).first() == "go1.27.5" &&
+                Files.readAllLines(secondary.resolve("VERSION")).first() == "go1.26.0")
+            val secondaryDraft = draft.copy(selection = secondary.resolve("bin/go${GoHost.current().executableSuffix}").toString())
+            val provider = GoLspIntegrationProvider::class.java
+            val sdkPhases = mutableListOf<Map<String, Any>>()
+            fun switchSdk(phase: String, next: GoProjectCoreDraft, expectedHome: Path, version: String) {
+                val previous = edt { clients.getClients(provider).single() }
+                val events = edt { NativeClientEvents(clients) }
+                try {
+                    // Publish the real project configuration once. No editor-open,
+                    // explicit refresh or restart request compensates for SDK changes.
+                    edt { ProbeSettings.applyProjectCore(project, next, ProbeSettings.coreDraft(project)) }
+                    await("external-only SDK switch $phase", 180) { edt {
+                        val context = sync.snapshot.currentContexts.singleOrNull { it.workspace == work } ?: return@edt false
+                        val toolchain = context.toolchain ?: return@edt false
+                        val now = clients.getClients(provider).singleOrNull()
+                        !sync.packageRefreshPending() && sync.packagesCurrent() && sync.snapshot.status == GoResolutionStatus.RESOLVED &&
+                            sync.snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT && toolchain.root == expectedHome &&
+                            toolchain.version == version && context.members == setOf(base, member, extra) &&
+                            now != null && now !== previous && now.initializeResult != null && lifecycle.isReconciled(now) &&
+                            editorManager.openFiles.toList() == listOf(file) && editorManager.selectedFiles.contains(file) &&
+                            events.snapshot().any { it.first == "removed" && it.second === previous } &&
+                            events.snapshot().any { it.first == "added" && it.second === now }
+                    } }
+                    val ed = edt { requireNotNull(editorManager.selectedTextEditor).also {
+                        check(FileDocumentManager.getInstance().getFile(it.document) == file)
+                        it.caretModel.moveToOffset(call + 1); it.contentComponent.requestFocusInWindow()
+                    } }
+                    editorAction("GotoDeclaration", file, ed)
+                    await("external declaration after SDK switch $phase", 30) { edt {
+                        editorManager.selectedTextEditor === ed && ed.caretModel.offset in target until target + "r28ExternalTarget".length
+                    } }
+                    sdkPhases.add(edt {
+                        val now = clients.getClients(provider).single()
+                        val observed = events.snapshot()
+                        val added = observed.filter { it.first == "added" }; val removed = observed.filter { it.first == "removed" }
+                        val effective = requireNotNull(sync.snapshot.currentContexts.single { it.workspace == work }.toolchain)
+                        check(added.size == 1 && added.single().second === now && removed.size == 1 && removed.single().second === previous)
+                        check(now !== previous && now.initializeResult != null && lifecycle.isReconciled(now) && sync.packagesCurrent())
+                        check(editorManager.openFiles.toList() == listOf(file) && !ProjectFileIndex.getInstance(project).isInContent(file))
+                        mapOf("phase" to phase, "root" to effective.root.toString(), "version" to effective.version,
+                            "events" to observed.map { it.first }, "openFiles" to editorManager.openFiles.map { it.name },
+                            "outsideContent" to !ProjectFileIndex.getInstance(project).isInContent(file), "caret" to ed.caretModel.offset,
+                            "initialized" to (now.initializeResult != null), "reconciled" to lifecycle.isReconciled(now),
+                            "current" to sync.packagesCurrent(), "differentClient" to (now !== previous))
+                    })
+                    screenshot("$activeCase-sdk-$phase", null)
+                    writeJson(traces.resolve("$activeCase-sdk-phases.json"), mapOf("runId" to runId, "phases" to sdkPhases.toList()))
+                } finally {
+                    try { writeJson(traces.resolve("$activeCase-sdk-$phase-diagnostic.json"), edt {
+                        mapOf("runId" to runId, "events" to events.snapshot().map { it.first }, "clients" to clients.getClients(provider).size,
+                            "graph" to sync.snapshot.status.name, "effective" to sync.snapshot.currentContexts.map { it.toolchain?.version },
+                            "openFiles" to editorManager.openFiles.map { it.path })
+                    }) } finally { edt { events.close() } }
+                }
+            }
+            switchSdk("secondary", secondaryDraft, secondary, "go1.26.0")
+            switchSdk("restored", draft, primary, "go1.27.5")
+            val currentEditor = edt { requireNotNull(editorManager.selectedTextEditor).also {
+                check(FileDocumentManager.getInstance().getFile(it.document) == file && it.document.text == text &&
+                    !it.isViewer && it.document.isWritable)
+            } }
+            val hover = observeModifierHover(currentEditor, text, "r28ExternalTarget", "func use", "$activeCase-external")
+            val completion = observeFieldCompletion(file, currentEditor, text, "externalValue().R28Al", "$activeCase-external")
+            val finalState = edt {
+                val client = clients.getClients(provider).single()
+                check(editorManager.openFiles.toList() == listOf(file) && editorManager.selectedTextEditor === currentEditor && lifecycle.isReconciled(client))
+                mapOf("openFiles" to editorManager.openFiles.map { it.name }, "outsideContent" to !ProjectFileIndex.getInstance(project).isInContent(file),
+                    "reconciled" to lifecycle.isReconciled(client))
+            }
+            writeJson(traces.resolve("$activeCase-r28-f2.json"), proof + mapOf("restart" to restart,
+                "sdkChanges" to sdkPhases, "primaryRoot" to primary.toString(), "hover" to hover, "completion" to completion, "finalState" to finalState))
             screenshot("$activeCase-completed", null)
+        } catch (failure: Throwable) {
+            runCatching { screenshot("$activeCase-before-cleanup-failure", null) }.onFailure { failure.addSuppressed(it) }
+            throw failure
         } finally {
-            edt { external?.let { editorManager.closeFile(it) } }
+            edt {
+                external?.let { file ->
+                    editorManager.selectedTextEditor?.takeIf { FileDocumentManager.getInstance().getFile(it.document) == file }?.let { editor ->
+                        LookupManager.getActiveLookup(editor)?.hideLookup(true)
+                        editorPopups(editor).forEach { it.cancel() }
+                        if (!editor.isDisposed && editor.document.text != text) {
+                            WriteCommandAction.runWriteCommandAction(project, Runnable { editor.document.setText(text) })
+                            FileDocumentManager.getInstance().saveDocument(editor.document)
+                        }
+                    }
+                    editorManager.closeFile(file)
+                }
+            }
             Files.deleteIfExists(work)
             member.toFile().deleteRecursively(); extra.toFile().deleteRecursively()
             refresh()

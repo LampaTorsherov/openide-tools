@@ -38,6 +38,7 @@ FEATURE_CASES = {
     'visible-single-hammer-transient-selected-build': ['I25-toolbar-build'],
     'failed-native-compile-preserves-real-old-artifact': ['I26-failed-build-old-artifact'],
     'external-only-editor-automatic-workspace-session-reconciliation': ['I27-external-editor-workspace-change'],
+    'external-only-editor-sdk-switch-and-restoration-native-navigation-hover-completion': ['I27-external-editor-workspace-change'],
     'native-resolution-notification-action-routing-dismissal-and-recovery': ['U23-resolution-notifications'],
     'actual-icon-loader-rendering-and-file-provider-mapping': ['U24-native-icon-sheet'],
     'native-test-editor-capability-boundary-no-debug-runner': ['U25-run-capability-boundary'],

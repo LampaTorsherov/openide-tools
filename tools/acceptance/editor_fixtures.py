@@ -144,13 +144,34 @@ def valid_navigation_evidence(data):
             return False
     return True
 
+def valid_field_completion(data, before, after):
+    if not isinstance(data, dict):
+        return False
+    items = data.get('items')
+    return (data.get('action') == 'CodeCompletion' and isinstance(items, list)
+            and all(isinstance(item, str) for item in items)
+            and {'R28Alpha', 'R28Alpine'}.issubset(items)
+            and data.get('before') == before and data.get('after') == after)
+
+
+def valid_modifier_hover(data, text, symbol):
+    if not isinstance(data, dict):
+        return False
+    start = text.rindex(symbol)
+    keys = data.get('keys')
+    signature = data.get('signature')
+    return (data.get('start') == start and data.get('end') == start + len(symbol)
+            and isinstance(keys, list) and bool(keys) and all(type(k) is int and k in (16, 17, 18, 157, 65406) for k in keys)
+            and len(set(keys)) == len(keys)
+            and data.get('usageLensesBeforeHover') == ['1 usage', '0 usages']
+            and isinstance(signature, str) and f'func {symbol}() int' in signature
+            and type(data.get('remainingHyperlinks')) is int and data['remainingHyperlinks'] == 0
+            and type(data.get('remainingDefinitions')) is int and data['remainingDefinitions'] == 0)
+
+
 def valid_editor_evidence(case, data):
     if case == 'I11-editor-completion':
-        items = data.get('items')
-        return (data.get('action') == 'CodeCompletion' and isinstance(items, list)
-                and all(isinstance(item, str) for item in items)
-                and {'R28Alpha', 'R28Alpine'}.issubset(items)
-                and data.get('before') == COMPLETION_BEFORE and data.get('after') == COMPLETION_AFTER)
+        return valid_field_completion(data, COMPLETION_BEFORE, COMPLETION_AFTER)
     if case == 'I12-editor-formatting':
         if not (data.get('action') == 'ReformatCode' and data.get('before') == FORMAT_BEFORE
                 and data.get('after') == FORMAT_AFTER and data.get('undo') == FORMAT_BEFORE):
@@ -189,17 +210,7 @@ def valid_editor_evidence(case, data):
     if case == 'I16-editor-semantic-colors':
         return valid_color_evidence(data)
     if case == 'I17-editor-hover':
-        text = EDITOR_FIXTURES['r28_hover.go']
-        start = text.rindex('r28HoverTarget')
-        keys = data.get('keys')
-        signature = data.get('signature')
-        return (data.get('start') == start and data.get('end') == start + len('r28HoverTarget')
-                and isinstance(keys, list) and bool(keys) and all(type(k) is int and k in (16, 17, 18, 157, 65406) for k in keys)
-                and len(set(keys)) == len(keys)
-                and data.get('usageLensesBeforeHover') == ['1 usage', '0 usages']
-                and isinstance(signature, str) and 'func r28HoverTarget() int' in signature
-                and type(data.get('remainingHyperlinks')) is int and data['remainingHyperlinks'] == 0
-                and type(data.get('remainingDefinitions')) is int and data['remainingDefinitions'] == 0)
+        return valid_modifier_hover(data, EDITOR_FIXTURES['r28_hover.go'], 'r28HoverTarget')
     if case == 'I18-editor-import-completion':
         items = data.get('items')
         return (data.get('action') == 'CodeCompletion' and isinstance(items, list)

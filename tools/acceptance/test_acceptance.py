@@ -450,6 +450,35 @@ class ReportTests(unittest.TestCase):
             self.write(path, dict(f2.fixture(case), runId='fixture-run'))
         self.assertTrue(self.evaluate('all')['success'])
 
+    def test_r28_external_sdk_and_editor_contract(self):
+        self.fill_ide('all')
+        case = 'I27-external-editor-workspace-change'
+        path = f'execution-traces/{case}-r28-f2.json'
+        for mutate in (
+                lambda d: d.pop('sdkChanges'),
+                lambda d: d['sdkChanges'].reverse(),
+                lambda d: d['sdkChanges'][0].update(version='go1.27.5'),
+                lambda d: d['sdkChanges'][0].update(root=d['primaryRoot']),
+                lambda d: d['sdkChanges'][1].update(root='/opt/not-primary'),
+                lambda d: d['sdkChanges'][0].update(events=['removed', 'added', 'removed', 'added']),
+                lambda d: d['sdkChanges'][1].update(openFiles=['source.go', 'main.go']),
+                lambda d: d['sdkChanges'][0].update(differentClient=False),
+                lambda d: d['sdkChanges'][0].update(caret=0),
+                lambda d: d['sdkChanges'][0].update(current=False),
+                lambda d: d['sdkChanges'][1].update(reconciled=False),
+                lambda d: d['hover'].update(usageLensesBeforeHover=['0 usages', '0 usages']),
+                lambda d: d['hover'].update(signature='func other() int'),
+                lambda d: d['hover'].update(remainingDefinitions=1),
+                lambda d: d['completion'].update(items=['R28Alpha']),
+                lambda d: d['completion'].update(after=f2.EXTERNAL_COMPLETION_BEFORE),
+                lambda d: d['finalState'].update(outsideContent=False)):
+            data = f2.fixture(case)
+            mutate(data)
+            self.write(path, dict(data, runId='fixture-run'))
+            self.assertFalse(self.evaluate('all')['success'])
+        self.write(path, dict(f2.fixture(case), runId='fixture-run'))
+        self.assertTrue(self.evaluate('all')['success'])
+
     def test_r28_f2_icons_and_unsupported_capabilities(self):
         self.fill_ide('ui')
         case = 'U24-native-icon-sheet'; path = f'execution-traces/{case}-r28-f2.json'

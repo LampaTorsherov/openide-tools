@@ -73,7 +73,7 @@
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "External workspace member and replacement data; actual external-only editor navigation after workspace membership change. Missing external hover/completion/references matrix, watcher release and absolute/relative edit/remove/readd variants."
+      "assessment": "External-only workspace reconciliation, native widget Restart and navigation passed on e80b71a. H.6 adds automatic SDK switch/restore, real editor hover with installed usage lenses, and native cross-file completion (CI_PENDING). Remaining: usage navigation, watcher release and absolute/relative edit/remove/readd variants."
     },
     {
       "id": "G05",
@@ -1250,7 +1250,7 @@
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Two completed actual resolver cycles with same reconciled client and zero root events. Missing direct process-start and index event evidence separate from client/root identity. H.5 strengthens I21 with actual native client-added/removed events; zero required, CI_PENDING. Process PID/index events remain unmeasured."
+      "assessment": "Two actual completed resolver cycles with same reconciled client, zero native registrations/removals and root events passed on e80b71a (I21). Process PID/index events remain unmeasured."
     },
     {
       "id": "L19-05",
@@ -1277,14 +1277,15 @@
       "expected": "one coordinated SDK transition when semantic state equivalent; necessary real graph change may restart with evidence; diagnostics/recovery",
       "ideCases": [
         "U15-sdk-registry-switch",
-        "I24-incompatible-manifest-recovery"
+        "I24-incompatible-manifest-recovery",
+        "I27-external-editor-workspace-change"
       ],
       "otherChecks": [
         "GoLifecycleChecks",
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual two SDK switch (1.26.0 instead of requested 1.26.12) and local mismatch/recovery. Missing exact requested 1.26.12 and process transition counts."
+      "assessment": "Actual two SDK switch (1.26.0 instead of requested 1.26.12) and local mismatch/recovery. H.6 adds external-only automatic SDK switch/restore with actual client event counts and navigation (CI_PENDING); exact 1.26.12 and OS process counts remain open."
     },
     {
       "id": "L19-07",
@@ -1316,7 +1317,7 @@
       ],
       "otherChecks": [],
       "coverage": "PARTIAL",
-      "assessment": "External workspace member is sole open editor; automatic workspace change replaces/reconciles session and native declaration navigation succeeds. Missing explicit native restart, automatic SDK change and hover/completion/usages/Code Vision matrix. H.5 provider-wide restart failed at c158108 (removed, zero clients): the upstream open-file scan excludes non-content editors. H.5.1 invokes the actual native current-file widget Restart action once and requires exact registration/navigation evidence, CI_PENDING. H.5.1 compilation failed on protected createWidgetInlineActions (cf7d1dd); H.5.2 uses the public createWidgetAction factory and extracts the native actions from presentation or group. Exact target compilation/runtime pending. Physical popup traversal/click is not claimed."
+      "assessment": "External workspace member sole editor; automatic workspace change and native widget Restart each replace/reconcile session and native declaration navigation succeeds (I27 PASS on e80b71a). H.6 adds automatic SDK switch/restore without reopening or explicit restart, real modifier hover/usage lenses, cross-file completion (CI_PENDING). Remaining: actual usages chooser navigation, additional external variants and physical popup traversal."
     },
     {
       "id": "L19-09",
@@ -1352,7 +1353,7 @@
         "GoLibrarySyncChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure pending/superseded/cancel state and actual external-only replacement after workspace change. Missing native rapid requests, trust/close, explicit restart/orphan checks. H.5 adds an actual eight-request resolver/lifecycle burst and explicit native restart with registration/removal counts and subsequent navigation (CI_PENDING). Trust/close and pending-start disposal remain open."
+      "assessment": "Pure pending/superseded/cancel state; actual eight-request resolver/lifecycle burst and explicit native provider restart with registration/removal counts and subsequent navigation passed on e80b71a (I37); native external widget Restart also passed (I27). Trust/close and pending-start disposal remain open."
     },
     {
       "id": "CP01-T",
