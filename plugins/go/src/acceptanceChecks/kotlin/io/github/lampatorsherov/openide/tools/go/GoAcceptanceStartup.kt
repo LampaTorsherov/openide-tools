@@ -163,6 +163,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("I30-build-targets", ::buildTargets)
                     case("I31-test-modes", ::testModes)
                     case("I32-above-root-workspace", ::aboveRootWorkspace)
+                    case("I33-recursive-test-targets", ::recursiveTestTargets)
+                    case("I34-run-overrides-and-conflicts", ::runOverridesAndConflicts)
+                    case("I35-native-runtime-stop", ::nativeRuntimeStop)
+                    case("I36-before-launch-failure-gates-parent", ::beforeLaunchFailureGatesParent)
                 }
             }
             if (suite == "all" || suite == "ui") {
@@ -1365,7 +1369,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     /** Real RunManager + ProgramRunner, not direct CLI or GoNativeExecution substitution. */
     private fun execute(kind: GoExecutionKind, buildOnly: Boolean = false, before: GoBeforeRunTask? = null,
                         toolCommand: String = "version", traceLabel: String = activeCase,
-                        expectedExit: Int = 0, customize: ((GoExecutionConfiguration) -> Unit)? = null,
+                        expectedExit: Int? = 0, onStarted: ((ProcessHandler) -> Unit)? = null, customize: ((GoExecutionConfiguration) -> Unit)? = null,
                         verify: ((Int, String) -> Unit)? = null) {
         val directory = root.resolve("project")
         val executable = root.resolve("build-output")
@@ -1413,8 +1417,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 }
             })
             edt { ProgramRunnerUtil.executeConfiguration(settings, DefaultRunExecutor.getRunExecutorInstance()) }
+            if (onStarted != null) {
+                await("$kind started", 30) { handler.get() != null }
+                onStarted(requireNotNull(handler.get()))
+            }
             await("$kind terminated", 180) { exit.get() != null }
-            check(handler.get() != null && exit.get() == expectedExit) { "$kind failed: exit=${exit.get()}, expected=$expectedExit" }
+            val observedExit = requireNotNull(exit.get())
+            check(handler.get() != null && (if (expectedExit == null) observedExit != 0 else observedExit == expectedExit)) {
+                "$kind failed: exit=$observedExit, expected=${expectedExit ?: "nonzero"}"
+            }
             if (verify != null) verify(requireNotNull(exit.get()), synchronized(console) { console.toString() })
             else if (buildOnly) {
                 check(Files.isRegularFile(executable) && Files.size(executable) > 0) { "Build output missing" }
@@ -1424,14 +1435,21 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 check(Files.readString(marker) == expected) { "Native $kind did not produce expected fixture output" }
             }
             screenshot("$traceLabel-completed", null)
+        } catch (e: Throwable) {
+            runCatching { screenshot("$traceLabel-execution-failure", null) }
+            throw e
         } finally {
             writeJson(traces.resolve("$traceLabel.json"), mapOf("runId" to runId, "kind" to kind.name, "exitCode" to exit.get(),
                 "buildOnly" to buildOnly, "handler" to handler.get()?.javaClass?.name,
                 "beforeLaunchRequested" to (before != null), "preparationMarkerPresent" to Files.isRegularFile(directory.resolve("prepare-marker.txt")),
                 "executionMarkerPresent" to Files.isRegularFile(marker),
                 "consolePrefix" to synchronized(console) { console.toString() }))
-            handler.get()?.takeUnless { it.isProcessTerminated }?.let { edt { it.destroyProcess() } }
-            connection.disconnect()
+            try {
+                handler.get()?.takeUnless { it.isProcessTerminated }?.let { running ->
+                    edt { running.destroyProcess() }
+                    check(running.waitFor(15000)) { "Native execution did not terminate during fixture cleanup" }
+                }
+            } finally { connection.disconnect() }
             edt { RunManager.getInstance(project).removeConfiguration(settings) }
         }
     }
@@ -1875,6 +1893,216 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             editorFixtureRestorationFailed = false
         }
         writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "phases" to phases))
+        screenshot("$activeCase-completed", null)
+    }
+
+    /** C18-09: the native directory target runs ./...; a package target
+     * runs only the selected package. The test must compile adjacent source. */
+    private fun recursiveTestTargets() {
+        val base = root.resolve("project").toRealPath()
+        val child = base.resolve("r28-recursive")
+        val source = child.resolve("value.go")
+        val test = child.resolve("value_test.go")
+        val marker = child.resolve("child-marker.txt")
+        val rootMarker = base.resolve("test-marker.txt")
+        check(!Files.exists(child))
+        val phases = mutableListOf<Map<String, Any>>()
+        editorFixtureRestorationFailed = true
+        try {
+            Files.createDirectory(child)
+            Files.writeString(source, "package recursive\nfunc Value() int { return 73 }\n")
+            Files.writeString(test, "package recursive\nimport (\n \"os\"\n \"testing\"\n)\nfunc TestR28Adjacent(t *testing.T) { if Value() != 73 { t.Fatal(\"adjacent source missing\") }; if err := os.WriteFile(\"child-marker.txt\", []byte(\"R28_ADJACENT_73\"), 0600); err != nil { t.Fatal(err) } }\n")
+            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+            prepareEditorFixtureSession("recursive-test-setup"); openGoSource(); awaitEditorSession()
+            fun runTarget(label: String, kind: GoTargetKind, target: String, expectRoot: Boolean, expectChild: Boolean) {
+                Files.deleteIfExists(marker); Files.deleteIfExists(rootMarker)
+                execute(GoExecutionKind.TEST, traceLabel = "$activeCase-$label", customize = { cfg ->
+                    cfg.targetKind = kind; cfg.target = target; cfg.flags = "-count=1"
+                    cfg.captureIntent(cfg.local, resetMissingBinding = true)
+                }, verify = { exit, console ->
+                    val rootText = if (Files.exists(rootMarker)) Files.readString(rootMarker) else ""
+                    val childText = if (Files.exists(marker)) Files.readString(marker) else ""
+                    val rootEvent = "testFinished name='TestAcceptance'" in console
+                    val childEvent = "testFinished name='TestR28Adjacent'" in console
+                    check(rootText == (if (expectRoot) "GO_ACCEPTANCE_TEST" else "") &&
+                        childText == (if (expectChild) "R28_ADJACENT_73" else "") && rootEvent == expectRoot && childEvent == expectChild &&
+                        "##teamcity[testFailed" !in console) { "Unexpected test scope: $label" }
+                    phases.add(mapOf("phase" to label, "exit" to exit, "rootMarker" to rootText, "childMarker" to childText,
+                        "rootFinished" to rootEvent, "childFinished" to childEvent, "failureEvent" to console.contains("##teamcity[testFailed")))
+                })
+            }
+            runTarget("root-package", GoTargetKind.PACKAGE, ".", true, false)
+            runTarget("child-package", GoTargetKind.PACKAGE, "./r28-recursive", false, true)
+            runTarget("recursive-directory", GoTargetKind.DIRECTORY, ".", true, true)
+            runTarget("child-directory", GoTargetKind.DIRECTORY, "r28-recursive", false, true)
+        } catch (e: Throwable) {
+            runCatching { screenshot("$activeCase-active-failure", null) }; throw e
+        } finally {
+            Files.deleteIfExists(marker); Files.deleteIfExists(rootMarker); Files.deleteIfExists(test); Files.deleteIfExists(source); Files.deleteIfExists(child)
+            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+            prepareEditorFixtureSession("recursive-test-cleanup"); openGoSource(); awaitEditorSession()
+            editorFixtureRestorationFailed = false
+        }
+        writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "phases" to phases))
+        screenshot("$activeCase-completed", null)
+    }
+
+    /** C18-07/08: actual child built by the secondary Go SDK with a run-local
+     * linker flag, native macro and parent environment reference. Reject owned
+     * flags before execution and again in real GOFLAGS preflight. */
+    private fun runOverridesAndConflicts() {
+        val base = root.resolve("project").toRealPath()
+        val fixture = base.resolve("r28-run-overrides")
+        val source = fixture.resolve("main.go")
+        val proof = fixture.resolve("override-proof.json")
+        val forbidden = fixture.resolve("forbidden-output")
+        val secondary = Path.of(requireNotNull(System.getenv("GO_ACCEPTANCE_SECONDARY_HOME"))).toRealPath()
+        val launcher = secondary.resolve("bin/go${GoHost.current().executableSuffix}")
+        check(Files.isExecutable(launcher) && Files.readAllLines(secondary.resolve("VERSION")).first() == "go1.26.0")
+        check(System.getenv("GO_R28_RUNTIME") == "parent-runtime" && !Files.exists(fixture))
+        val phases = mutableListOf<Map<String, Any>>()
+        val rejected = linkedMapOf<String, String>()
+        editorFixtureRestorationFailed = true
+        try {
+            Files.createDirectory(fixture)
+            Files.writeString(source, """
+                package main
+                import ("encoding/json"; "os"; "runtime"; "fmt")
+                var r28Value = "default"
+                func main() {
+                    cwd, err := os.Getwd(); if err != nil { panic(err) }
+                    data, err := json.Marshal(map[string]any{"version":runtime.Version(), "value":r28Value, "cwd":cwd, "args":os.Args[1:], "parent":os.Getenv("GO_R28_RUNTIME"), "policy":os.Getenv("GOTOOLCHAIN")}); if err != nil { panic(err) }
+                    if err := os.WriteFile("override-proof.json", data, 0600); err != nil { panic(err) }; fmt.Println("R28_OVERRIDE_CHILD")
+                }
+            """.trimIndent() + "\n")
+            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+            prepareEditorFixtureSession("run-overrides-setup"); openGoSource(); awaitEditorSession()
+            val baseline = edt { ProbeSettings.coreDraft(project) }
+            val sync = project.getService(GoLibrarySynchronizer::class.java)
+            val graph = sync.snapshot
+            val client = edt { LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).single() }
+            fun unchanged() = edt { ProbeSettings.coreDraft(project) == baseline && sync.snapshot === graph &&
+                LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).singleOrNull() === client }
+            execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-secondary", customize = { cfg ->
+                cfg.target = "./r28-run-overrides"; cfg.flags = "-ldflags=-X=main.r28Value=run-override"
+                cfg.runtimeDirectory = fixture.toString()
+                cfg.arguments = "\"\$PROJECT_DIR\$\" \"say \\\"hi\\\"\" literal\\backslash"
+                cfg.captureIntent(cfg.local.copy(selection = launcher.toString(), policy = "go1.26.0",
+                    runtimeEnvironment = mapOf("GO_R28_RUNTIME" to "prefix-\$GO_R28_RUNTIME\$")), resetMissingBinding = true)
+            }, verify = { exit, console ->
+                val observed = com.google.gson.JsonParser.parseString(Files.readString(proof)).asJsonObject
+                val argv = observed.getAsJsonArray("args").map { it.asString }
+                val version = observed.get("version").asString
+                val value = observed.get("value").asString
+                val parent = observed.get("parent").asString
+                val policy = observed.get("policy").asString
+                val cwd = Path.of(observed.get("cwd").asString).toRealPath()
+                check(version == "go1.26.0" && value == "run-override" && parent == "prefix-parent-runtime" && policy == "go1.26.0" && cwd == fixture.toRealPath())
+                check(argv.size == 3 && Path.of(argv[0]).toRealPath() == base && argv.drop(1) == listOf("say \"hi\"", "literal\\backslash")) { "Unexpected actual argv: $argv" }
+                check("R28_OVERRIDE_CHILD" in console && unchanged())
+                phases.add(mapOf("phase" to "secondary", "exit" to exit, "version" to version, "value" to value, "parent" to parent,
+                    "policy" to policy, "cwd" to cwd.toString(), "project" to base.toString(), "args" to argv, "stdout" to console.contains("R28_OVERRIDE_CHILD"), "unchanged" to unchanged()))
+            })
+            Files.delete(proof)
+            execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-goflags-conflict", expectedExit = 1, customize = { cfg ->
+                cfg.target = "./r28-run-overrides"; cfg.runtimeDirectory = fixture.toString()
+                cfg.captureIntent(cfg.local.copy(environment = mapOf("GOFLAGS" to "-o=$forbidden")), resetMissingBinding = true)
+            }, verify = { exit, console ->
+                check("conflicts with an execution-owned option" in console && !Files.exists(proof) && !Files.exists(forbidden) && unchanged()) { "GOFLAGS conflict did not gate the native build" }
+                phases.add(mapOf("phase" to "goflags-conflict", "exit" to exit, "diagnostic" to console.contains("conflicts with an execution-owned option"),
+                    "childMarker" to Files.exists(proof), "forbiddenOutput" to Files.exists(forbidden), "unchanged" to unchanged()))
+            })
+            fun reject(label: String, kind: GoExecutionKind, fragment: String, edit: (GoExecutionConfiguration) -> Unit) {
+                val message = edt {
+                    val cfg = RunManager.getInstance(project).createConfiguration("R28 invalid $label", factory(kind)).configuration as GoExecutionConfiguration
+                    cfg.target = "."; cfg.directory = base.toString(); edit(cfg)
+                    cfg.captureIntent(cfg.local, resetMissingBinding = true)
+                    try { cfg.checkConfiguration(); error("Invalid native configuration accepted: $label") }
+                    catch (e: com.intellij.execution.configurations.RuntimeConfigurationError) { requireNotNull(e.message) }
+                }
+                check(fragment in message) { "Unexpected diagnostic for $label: $message" }
+                rejected[label] = message
+            }
+            reject("empty-target", GoExecutionKind.BUILD, "Enter a Go target") { it.target = "" }
+            reject("owned-output", GoExecutionKind.BUILD, "conflicts with an execution-owned option") { it.flags = "-o=forbidden" }
+            reject("resolution-flags", GoExecutionKind.BUILD, "Set resolution flags") { it.flags = "-tags=forbidden" }
+            reject("test-files", GoExecutionKind.TEST, "automatic file filtering is unavailable") { it.targetKind = GoTargetKind.FILES; it.target = "main_test.go" }
+            reject("owned-test-mode", GoExecutionKind.TEST, "conflicts with an execution-owned option") { it.flags = "-run=TestAcceptance" }
+            check(unchanged())
+        } catch (e: Throwable) {
+            runCatching { screenshot("$activeCase-active-failure", null) }; throw e
+        } finally {
+            Files.deleteIfExists(proof); Files.deleteIfExists(forbidden); Files.deleteIfExists(source); Files.deleteIfExists(fixture)
+            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+            prepareEditorFixtureSession("run-overrides-cleanup"); openGoSource(); awaitEditorSession()
+            editorFixtureRestorationFailed = false
+        }
+        writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "phases" to phases, "rejected" to rejected))
+        screenshot("$activeCase-completed", null)
+    }
+
+    /** C18-05/06: stop the actual native RunManager process while its
+     * compiled child is alive. Require exit, child death and temp cleanup. */
+    private fun nativeRuntimeStop() {
+        val base = root.resolve("project").toRealPath()
+        val fixture = base.resolve("r28-runtime-stop")
+        val source = fixture.resolve("main.go")
+        val proof = fixture.resolve("started.json")
+        val temporary = fixture.resolve("started.tmp")
+        check(!Files.exists(fixture))
+        var child: ProcessHandle? = null
+        var binary: Path? = null
+        var result: Map<String, Any>? = null
+        editorFixtureRestorationFailed = true
+        try {
+            Files.createDirectory(fixture)
+            Files.writeString(source, """
+                package main
+                import ("encoding/json"; "os"; "time"; "fmt")
+                func main() {
+                    exe, err := os.Executable(); if err != nil { panic(err) }
+                    data, err := json.Marshal(map[string]any{"pid":os.Getpid(), "exe":exe}); if err != nil { panic(err) }
+                    fmt.Println("R28_STOP_CHILD_STARTED")
+                    if err := os.WriteFile("started.tmp", data, 0600); err != nil { panic(err) }; if err := os.Rename("started.tmp", "started.json"); err != nil { panic(err) }
+                    for { time.Sleep(time.Second) }
+                }
+            """.trimIndent() + "\n")
+            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+            prepareEditorFixtureSession("runtime-stop-setup"); openGoSource(); awaitEditorSession()
+            execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-stop", expectedExit = null, onStarted = { handler ->
+                await("real compiled child ready for Stop", 120) { Files.isRegularFile(proof) || handler.isProcessTerminated }
+                check(!handler.isProcessTerminated && Files.isRegularFile(proof)) { "Child never reached runtime" }
+                val observed = com.google.gson.JsonParser.parseString(Files.readString(proof)).asJsonObject
+                val pid = observed.get("pid").asLong
+                val executable = Path.of(observed.get("exe").asString).toRealPath()
+                val process = ProcessHandle.of(pid).orElseThrow()
+                check(process.isAlive && Files.isRegularFile(executable) && executable.parent.fileName.toString().startsWith("openide-go-"))
+                check(process.info().command().map { Path.of(it).toRealPath() == executable }.orElse(false)) { "PID is not the compiled fixture child" }
+                child = process; binary = executable
+                screenshot("$activeCase-running", null)
+                edt { handler.destroyProcess() }
+            }, customize = { cfg ->
+                cfg.target = "./r28-runtime-stop"; cfg.runtimeDirectory = fixture.toString()
+                cfg.captureIntent(cfg.local, resetMissingBinding = true)
+            }, verify = { exit, _ ->
+                val process = requireNotNull(child); val executable = requireNotNull(binary)
+                await("stopped child no longer alive", 15) { !process.isAlive }
+                check(!Files.exists(executable) && !Files.exists(executable.parent)) { "IDE-owned runtime staging was not removed" }
+                result = mapOf("exit" to exit, "pid" to process.pid(), "aliveBeforeStop" to true, "aliveAfterStop" to process.isAlive,
+                    "executable" to executable.toString(), "executableAfterStop" to Files.exists(executable), "stagingAfterStop" to Files.exists(executable.parent))
+            })
+        } catch (e: Throwable) {
+            runCatching { screenshot("$activeCase-active-failure", null) }; throw e
+        } finally {
+            // Fail the case if the native Stop leaked a child, but do not leak the
+            // test-owned process into subsequent cases or delete arbitrary paths.
+            child?.takeIf { it.isAlive }?.let { leaked -> leaked.destroyForcibly(); leaked.onExit().get(15, TimeUnit.SECONDS) }
+            Files.deleteIfExists(proof); Files.deleteIfExists(temporary); Files.deleteIfExists(source); Files.deleteIfExists(fixture)
+            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+            prepareEditorFixtureSession("runtime-stop-cleanup"); openGoSource(); awaitEditorSession()
+            editorFixtureRestorationFailed = false
+        }
+        writeJson(traces.resolve("$activeCase-r28-h.json"), requireNotNull(result) + ("runId" to runId))
         screenshot("$activeCase-completed", null)
     }
 
@@ -2485,6 +2713,116 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             execute(GoExecutionKind.BUILD, before = task)
             check(Files.readString(marker) == "GO_ACCEPTANCE_PREPARED") { "Preparation marker missing" }
         } finally { edt { RunManager.getInstance(project).removeConfiguration(tool) } }
+    }
+
+    /** C18-11: the actual native before-launch provider executes a failing Go
+     * command. The platform must report processNotStarted for the parent;
+     * neither a successful tool exit nor a parent start is accepted. */
+    private fun beforeLaunchFailureGatesParent() {
+        val base = root.resolve("project").toRealPath()
+        val fixture = base.resolve("r28-before-failure")
+        val source = fixture.resolve("main.go")
+        val marker = fixture.resolve("tool-marker.txt")
+        val parentMarker = base.resolve("run-marker.txt")
+        val name = "Acceptance $activeCase"
+        val toolName = "$name tool"
+        val manager = RunManager.getInstance(project)
+        val content = com.intellij.execution.ui.RunContentManager.getInstance(project)
+        val executor = DefaultRunExecutor.getRunExecutorInstance()
+        val oldContents = edt { content.allDescriptors.toSet() }
+        val scheduled = java.util.concurrent.atomic.AtomicInteger()
+        val blocked = java.util.concurrent.atomic.AtomicInteger()
+        val started = java.util.concurrent.atomic.AtomicInteger()
+        val parentHandler = AtomicReference<ProcessHandler?>()
+        check(!Files.exists(fixture))
+        val connection = project.messageBus.connect()
+        val notices = java.util.concurrent.ConcurrentLinkedQueue<com.intellij.notification.Notification>()
+        connection.subscribe(com.intellij.notification.Notifications.TOPIC, object : com.intellij.notification.Notifications {
+            override fun notify(notification: com.intellij.notification.Notification) {
+                if (notification.groupId == "Go Tools" && notification.content == "Go Command before launch failed. See its Run console for output.") notices.add(notification)
+            }
+        })
+        editorFixtureRestorationFailed = true
+        try {
+            Files.createDirectory(fixture)
+            Files.writeString(source, """
+                package main
+                import "os"
+                func main() {
+                    if err := os.WriteFile("r28-before-failure/tool-marker.txt", []byte("R28_BEFORE_FAILED_23"), 0600); err != nil { panic(err) }
+                    os.Exit(23)
+                }
+            """.trimIndent() + "\n")
+            Files.deleteIfExists(parentMarker)
+            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+            prepareEditorFixtureSession("before-failure-setup"); openGoSource(); awaitEditorSession()
+            val settings = edt {
+                val tool = manager.createConfiguration(toolName, factory(GoExecutionKind.TOOL)).also { setting ->
+                    val cfg = setting.configuration as GoExecutionConfiguration
+                    cfg.target = "run ./r28-before-failure"; cfg.directory = ""; cfg.beforeRunTasks = emptyList()
+                    cfg.captureIntent(cfg.local, resetMissingBinding = true); cfg.checkConfiguration()
+                    manager.addConfiguration(setting)
+                }
+                manager.createConfiguration(name, factory(GoExecutionKind.BUILD)).also { setting ->
+                    val cfg = setting.configuration as GoExecutionConfiguration
+                    cfg.target = "."; cfg.targetKind = GoTargetKind.PACKAGE; cfg.directory = base.toString()
+                    cfg.beforeRunTasks = listOf(GoBeforeRunTask().apply {
+                        toolId = (tool.configuration as GoExecutionConfiguration).localId; inheritParent = true; isEnabled = true
+                    })
+                    cfg.captureIntent(cfg.local, resetMissingBinding = true); cfg.checkConfiguration()
+                    manager.addConfiguration(setting)
+                    check(cfg.beforeRunTasks.singleOrNull()?.let { it is GoBeforeRunTask && it.isEnabled && it.inheritParent && it.toolId == (tool.configuration as GoExecutionConfiguration).localId } == true)
+                    manager.selectedConfiguration = setting
+                }
+            }
+            connection.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
+                override fun processStartScheduled(executorId: String, env: ExecutionEnvironment) {
+                    if (env.runProfile.name == name) scheduled.incrementAndGet()
+                }
+                override fun processNotStarted(executorId: String, env: ExecutionEnvironment) {
+                    if (env.runProfile.name == name) blocked.incrementAndGet()
+                }
+                override fun processStarted(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
+                    if (env.runProfile.name == name) { started.incrementAndGet(); parentHandler.set(processHandler) }
+                }
+            })
+            check(!Files.exists(marker) && !Files.exists(parentMarker)) { "Preparation ran while editing configuration" }
+            edt { ProgramRunnerUtil.executeConfiguration(settings, executor) }
+            await("native parent start decision after failing tool", 180) { blocked.get() > 0 || started.get() > 0 }
+            awaitNonModal()
+            val toolContents = edt { content.allDescriptors.filter { it !in oldContents && it.displayName == "Go Command Before Launch" } }
+            val handler = requireNotNull(toolContents.single().processHandler)
+            val observedExit = requireNotNull(handler.exitCode)
+            val observedMarker = Files.readString(marker)
+            val parentRan = Files.exists(parentMarker)
+            val evidence = mapOf("runId" to runId, "scheduled" to scheduled.get(), "blocked" to blocked.get(),
+                "started" to started.get(), "toolDescriptors" to toolContents.size, "toolExit" to observedExit,
+                "toolHandler" to handler.javaClass.name, "toolTerminated" to handler.isProcessTerminated,
+                "toolMarker" to observedMarker, "parentMarker" to parentRan)
+            writeJson(traces.resolve("$activeCase-r28-h.json"), evidence)
+            check(scheduled.get() == 1 && blocked.get() == 1 && started.get() == 0 && handler.isProcessTerminated &&
+                observedExit == 1 && observedMarker == "R28_BEFORE_FAILED_23" && !parentRan) { "Before Launch failed to gate its parent: $evidence" }
+            screenshot("$activeCase-completed", null)
+        } catch (e: Throwable) {
+            runCatching { screenshot("$activeCase-active-failure", null) }; throw e
+        } finally {
+            connection.disconnect()
+            parentHandler.get()?.takeUnless { it.isProcessTerminated }?.let { handler ->
+                edt { handler.destroyProcess() }; check(handler.waitFor(15000)) { "Unexpected parent did not terminate" }
+            }
+            edt {
+                notices.forEach { it.expire() }
+                manager.allSettings.filter { it.name == name || it.name == toolName }.forEach { manager.removeConfiguration(it) }
+                content.allDescriptors.filter { it !in oldContents && it.displayName == "Go Command Before Launch" }.forEach {
+                    check(it.processHandler?.isProcessTerminated == true) { "Preparation process still active" }
+                    content.removeRunContent(executor, it)
+                }
+            }
+            Files.deleteIfExists(marker); Files.deleteIfExists(parentMarker); Files.deleteIfExists(source); Files.deleteIfExists(fixture)
+            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+            prepareEditorFixtureSession("before-failure-cleanup"); openGoSource(); awaitEditorSession()
+            editorFixtureRestorationFailed = false
+        }
     }
 
     private fun awaitProjectObservations(dialog: Dialog, expected: GoProjectSnapshot) {

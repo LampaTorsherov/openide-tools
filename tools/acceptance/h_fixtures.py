@@ -1,17 +1,36 @@
-"""Independent evidence contracts for R28-H.2, not original-case acceptance."""
+"""Independent evidence contracts for R28-H, not original-case acceptance."""
 import re
+import json
+from pathlib import PurePosixPath, PureWindowsPath
 
 ROOT = 'I28-root-manifest-recovery'
 MODULES = 'I29-independent-module-isolation'
 BUILD = 'I30-build-targets'
 TEST = 'I31-test-modes'
 WORK = 'I32-above-root-workspace'
+RECURSIVE = 'I33-recursive-test-targets'
+OVERRIDES = 'I34-run-overrides-and-conflicts'
+STOP = 'I35-native-runtime-stop'
+BEFORE_FAILURE = 'I36-before-launch-failure-gates-parent'
+RECURSIVE_PHASES = ('root-package', 'child-package', 'recursive-directory', 'child-directory')
+RUN_PHASES = {RECURSIVE: RECURSIVE_PHASES, OVERRIDES: ('secondary', 'goflags-conflict'), STOP: ('stop',)}
+REJECTIONS = {
+    'empty-target': 'Enter a Go target',
+    'owned-output': 'conflicts with an execution-owned option',
+    'resolution-flags': 'Set resolution flags',
+    'test-files': 'automatic file filtering is unavailable',
+    'owned-test-mode': 'conflicts with an execution-owned option',
+}
 SCREENSHOTS = {
     ROOT: ('root-completed', 'subdir-completed', 'completed'),
     MODULES: ('primary-completed', 'completed'),
     BUILD: ('file-completed', 'library-completed', 'multiple-completed', 'cross-completed', 'cross-rejected-completed', 'completed'),
     TEST: ('pattern-completed', 'benchmark-completed', 'fuzz-completed', 'completed'),
     WORK: ('completed',),
+    RECURSIVE: tuple(p + '-completed' for p in RECURSIVE_PHASES) + ('completed',),
+    OVERRIDES: ('secondary-completed', 'goflags-conflict-completed', 'completed'),
+    STOP: ('running', 'stop-completed', 'completed'),
+    BEFORE_FAILURE: ('completed',),
 }
 
 
@@ -61,6 +80,24 @@ def fixture(case, host='Linux'):
         return dict(phases=module_phases(), primaryBuild=dict(exit=0, size=12345, runtimeMarker=False, graph='PARTIAL'))
     if case == WORK:
         return dict(phases=work_phases(), projectRestored=True)
+    if case == RECURSIVE:
+        return dict(phases=[dict(phase=phase, exit=0, rootMarker='GO_ACCEPTANCE_TEST' if root else '',
+            childMarker='R28_ADJACENT_73' if child else '', rootFinished=root, childFinished=child, failureEvent=False)
+            for phase, root, child in zip(RECURSIVE_PHASES, (True, False, True, False), (False, True, True, True))])
+    if case == OVERRIDES:
+        project = 'C:/fixture/project' if host == 'Windows' else '/tmp/fixture/project'
+        return dict(phases=[dict(phase='secondary', exit=0, version='go1.26.0', value='run-override', parent='prefix-parent-runtime',
+            policy='go1.26.0', cwd=project + '/r28-run-overrides', project=project,
+            args=[project, 'say "hi"', r'literal\backslash'], stdout=True, unchanged=True),
+            dict(phase='goflags-conflict', exit=1, diagnostic=True, childMarker=False, forbiddenOutput=False, unchanged=True)],
+            rejected=dict(REJECTIONS))
+    if case == STOP:
+        program = 'C:/tmp/openide-go-123/program.exe' if host == 'Windows' else '/tmp/openide-go-123/program'
+        return dict(exit=143, pid=12345, aliveBeforeStop=True, aliveAfterStop=False, executable=program, executableAfterStop=False, stagingAfterStop=False)
+    if case == BEFORE_FAILURE:
+        return dict(scheduled=1, blocked=1, started=0, toolDescriptors=1, toolExit=1,
+            toolHandler='io.github.lampatorsherov.openide.tools.go.GoNativeExecution', toolTerminated=True,
+            toolMarker='R28_BEFORE_FAILED_23', parentMarker=False)
     native_magic = {'Linux': '7f454c46', 'Windows': '4d5a9000', 'Darwin': 'cffaedfe'}[host]
     if case == BUILD:
         target = 'windows' if host == 'Linux' else 'linux'
@@ -83,6 +120,33 @@ def valid_evidence(case, data, host):
         return False
     expected = fixture(case, host)
     actual = {k: v for k, v in data.items() if k != 'runId'}
+    if case == OVERRIDES:
+        phases = actual.get('phases')
+        if not isinstance(phases, list) or len(phases) != 2 or not isinstance(phases[0], dict):
+            return False
+        first = phases[0]
+        project, cwd, args = first.get('project'), first.get('cwd'), first.get('args')
+        path = PureWindowsPath if host == 'Windows' else PurePosixPath
+        if (not isinstance(project, str) or not path(project).is_absolute() or path(project).name != 'project'
+                or not isinstance(cwd, str) or path(cwd) != path(project) / 'r28-run-overrides'
+                or not isinstance(args, list) or len(args) != 3 or not isinstance(args[0], str) or path(args[0]) != path(project)):
+            return False
+        first = dict(first, project=expected['phases'][0]['project'], cwd=expected['phases'][0]['cwd'],
+                     args=[expected['phases'][0]['project'], *args[1:]])
+        actual['phases'] = [first, phases[1]]
+        rejected = actual.get('rejected')
+        if (not isinstance(rejected, dict) or set(rejected) != set(REJECTIONS) or any(
+                not isinstance(rejected[k], str) or expected_fragment not in rejected[k] for k, expected_fragment in REJECTIONS.items())):
+            return False
+        actual['rejected'] = dict(REJECTIONS)
+    if case == STOP:
+        path = PureWindowsPath if host == 'Windows' else PurePosixPath
+        exit, pid, executable = actual.get('exit'), actual.get('pid'), actual.get('executable')
+        if (type(exit) is not int or exit == 0 or type(pid) is not int or pid <= 0 or not isinstance(executable, str)
+                or not path(executable).is_absolute() or not path(executable).parent.name.startswith('openide-go-')
+                or path(executable).name != ('program.exe' if host == 'Windows' else 'program')):
+            return False
+        actual.update(exit=expected['exit'], pid=expected['pid'], executable=expected['executable'])
     # These are genuine observed lengths, not pinned binary sizes. Preserve
     # strict numeric typing and the independently expected native file format.
     def normalize(row, reference):
@@ -124,3 +188,56 @@ def valid_evidence(case, data, host):
             return False
         actual['phases'] = [normalize(a, b) for a, b in zip(phases, expected['phases'])]
     return same(actual, expected)
+
+
+def valid_execution_traces(case, proof, directory, run_id):
+    """Cross-check aggregate assertions with the actual per-execution console/exit traces."""
+    if case not in RUN_PHASES:
+        return True
+    for i, phase in enumerate(RUN_PHASES[case]):
+        observed = proof if case == STOP else proof['phases'][i]
+        try:
+            trace = json.loads((directory / f'{case}-{phase}.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return False
+        if (not isinstance(trace, dict) or trace.get('runId') != run_id or type(trace.get('exitCode')) is not int
+                or trace['exitCode'] != observed['exit'] or trace.get('kind') != ('TEST' if case == RECURSIVE else 'BUILD')
+                or trace.get('buildOnly') is not False or trace.get('beforeLaunchRequested') is not False
+                or trace.get('handler') != 'io.github.lampatorsherov.openide.tools.go.GoNativeExecution'
+                or not isinstance(trace.get('consolePrefix'), str)):
+            return False
+        console = trace['consolePrefix']
+        if case == RECURSIVE:
+            if (trace.get('executionMarkerPresent') is not observed['rootFinished']
+                    or ("testFinished name='TestAcceptance'" in console) != observed['rootFinished']
+                    or ("testFinished name='TestR28Adjacent'" in console) != observed['childFinished']
+                    or '##teamcity[testFailed' in console):
+                return False
+        elif case == OVERRIDES:
+            if (trace.get('executionMarkerPresent') is not False
+                    or ('R28_OVERRIDE_CHILD' in console) != (phase == 'secondary')
+                    or ('conflicts with an execution-owned option' in console) != (phase == 'goflags-conflict')):
+                return False
+        elif (trace.get('executionMarkerPresent') is not False or 'R28_STOP_CHILD_STARTED' not in console
+                or 'Could not completely remove the IDE-owned Go temporary artifact.' in console):
+            return False
+    return True
+
+
+def execution_fixture(case, phase, proof, run_id='fixture-run'):
+    """Synthetic inputs for validator tests only; never used to publish real reports."""
+    row = proof if case == STOP else proof['phases'][RUN_PHASES[case].index(phase)]
+    console, marker = '', False
+    if case == RECURSIVE:
+        marker = row['rootFinished']
+        if marker:
+            console += "##teamcity[testFinished name='TestAcceptance']\n"
+        if row['childFinished']:
+            console += "##teamcity[testFinished name='TestR28Adjacent']\n"
+    elif case == OVERRIDES:
+        console = 'R28_OVERRIDE_CHILD' if phase == 'secondary' else 'A Go flag conflicts with an execution-owned option'
+    else:
+        console = 'R28_STOP_CHILD_STARTED'
+    return dict(runId=run_id, exitCode=row['exit'], kind='TEST' if case == RECURSIVE else 'BUILD', buildOnly=False,
+                beforeLaunchRequested=False, handler='io.github.lampatorsherov.openide.tools.go.GoNativeExecution',
+                executionMarkerPresent=marker, consolePrefix=console)

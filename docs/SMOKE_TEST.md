@@ -598,3 +598,7 @@ Run exact SDK CI and independent host checks first. These cases supplement, not 
 ## TA follow-up (combined native smoke, after CI)
 
 Use one integrated Go project/session rather than requiring a manual test per card: build and repeat a confirmed output, inspect a versioned-to-wildcard workspace preview and cancel it, Apply valid settings, edit a package header and check freshness, Refresh, resize Project Structure/Run and switch tabs. Prefer automated regression checks for file identity, process ownership, Unicode, and width measurement. The unresolved template lifecycle and modal focus/ownership are native-specific; run the existing opt-in native suite first and only request a targeted acceptance case if automation cannot settle them. Never report these as passed before execution.
+
+### R28-H.4 execution evidence (CI_PENDING)
+
+Run the default Linux integration/UI CI plus Native and Build/host lanes. Require I33–I36 PASS with the run-bound execution evidence; do not infer compile-phase cancellation, output collision, SM tree or all original Run requirements from these cases. No additional graphical OS matrix. Full six-profile Linux UI matrix follows completion of the original requirements.

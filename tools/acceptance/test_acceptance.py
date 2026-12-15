@@ -162,7 +162,10 @@ class ReportTests(unittest.TestCase):
                     elif path.endswith('-r28-f2.json'):
                         self.write(path, dict(f2.fixture(id), runId='fixture-run'))
                     elif path.endswith('-r28-h.json'):
-                        self.write(path, dict(hf.fixture(id), runId='fixture-run'))
+                        proof = hf.fixture(id)
+                        self.write(path, dict(proof, runId='fixture-run'))
+                        for phase in hf.RUN_PHASES.get(id, ()):
+                            self.write(f'execution-traces/{id}-{phase}.json', hf.execution_fixture(id, phase, proof))
                     elif path.endswith('fixture.json'):
                         self.write(path, {'runId': 'fixture-run', 'modules': ['example.invalid/acceptance', 'example.invalid/member'], 'registeredSdk': 'fixture', 'vendorTransition': True, 'cancel': True, 'conflict': True, 'addAndRemoveUse': True})
                     else:
@@ -331,6 +334,44 @@ class ReportTests(unittest.TestCase):
         proof = dict(hf.fixture(hf.MODULES), runId='fixture-run')
         proof['phases'][1]['contexts']['r28-independent-b'] = 'FAILED'
         self.write(f'execution-traces/{hf.MODULES}-r28-h.json', proof)
+        self.assertTrue(self.evaluate('integration')['success'])
+
+    def test_h4_native_execution_contracts_reject_wrong_scope_override_stop_and_trace(self):
+        self.fill_ide('integration')
+        self.assertTrue(self.evaluate('integration')['success'])
+        for case, mutate in (
+                (hf.RECURSIVE, lambda d: d['phases'][0].update(childMarker='R28_ADJACENT_73')),
+                (hf.RECURSIVE, lambda d: d['phases'][2].update(childFinished=False)),
+                (hf.OVERRIDES, lambda d: d['phases'][0].update(version='go1.27.5')),
+                (hf.OVERRIDES, lambda d: d['phases'][0].update(policy='local')),
+                (hf.OVERRIDES, lambda d: d['phases'][0]['args'].__setitem__(1, 'say hi')),
+                (hf.OVERRIDES, lambda d: d['phases'][0].update(parent='parent-runtime')),
+                (hf.OVERRIDES, lambda d: d['phases'][1].update(childMarker=True)),
+                (hf.OVERRIDES, lambda d: d['rejected'].pop('test-files')),
+                (hf.STOP, lambda d: d.update(pid=True)),
+                (hf.STOP, lambda d: d.update(exit=0)),
+                (hf.STOP, lambda d: d.update(aliveAfterStop=True)),
+                (hf.STOP, lambda d: d.update(stagingAfterStop=True)),
+                (hf.BEFORE_FAILURE, lambda d: d.update(blocked=0)),
+                (hf.BEFORE_FAILURE, lambda d: d.update(started=1)),
+                (hf.BEFORE_FAILURE, lambda d: d.update(toolExit=0)),
+                (hf.BEFORE_FAILURE, lambda d: d.update(toolMarker='')),
+                (hf.BEFORE_FAILURE, lambda d: d.update(parentMarker=True))):
+            with self.subTest(case=case, mutate=mutate):
+                path = f'execution-traces/{case}-r28-h.json'
+                proof = dict(hf.fixture(case), runId='fixture-run')
+                mutate(proof); self.write(path, proof)
+                self.assertFalse(self.evaluate('integration')['success'])
+                self.write(path, dict(hf.fixture(case), runId='fixture-run'))
+        for case, phase in ((hf.RECURSIVE, 'child-package'), (hf.OVERRIDES, 'secondary'), (hf.STOP, 'stop')):
+            path = f'execution-traces/{case}-{phase}.json'
+            trace = hf.execution_fixture(case, phase, hf.fixture(case))
+            for mutation in (dict(runId='foreign-run'), dict(consolePrefix=''), dict(exitCode=True), dict(handler='fake')):
+                self.write(path, dict(trace, **mutation))
+                self.assertFalse(self.evaluate('integration')['success'])
+            (self.root / path).unlink()
+            self.assertFalse(self.evaluate('integration')['success'])
+            self.write(path, trace)
         self.assertTrue(self.evaluate('integration')['success'])
 
     def test_r28_h_empty_creation_contract(self):

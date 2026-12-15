@@ -1,4 +1,8 @@
-## Go Tools — R28-H.3.1 wizard location and Settings input (CI_PENDING)
+## Go Tools — R28-H.4 execution acceptance (CI_PENDING)
+
+- H.3.1 observed 68/68 at 9b07b7c. Extend native execution acceptance with package/directory Test scope, secondary SDK/policy/flags/arguments, invalid and GOFLAGS conflict rejection, runtime Stop/cleanup, and Before Launch failure gating. Independently validate run-bound evidence; production unchanged. Original 92-case acceptance remains open.
+
+## Go Tools — R28-H.3.1 wizard location and Settings input (ACCEPTED at 9b07b7c)
 
 Observed `6d9627affa4122b7684df663d6a5794de4345c13`: Build 49489694614 and Native 49489694627 (7/7) passed; Integration/UI 49489694527 had 32/32 + 27/29, U28 and U29 failed, no infrastructure errors. U28's native validation tooltip rejects spaces/Unicode in Name. Keep an ASCII Name and move the Unicode/space fixture to Location; independently validate the full destination and encoded file proxy. U29's first Apply preserved graph/client and zero root events; second draft was modified but native Apply remained disabled. Replace programmatic Build text mutations with actual focused keyboard input and verify exact draft. Record before/after button and draft state, including on failure. Native activity hypothesis remains unproven until CI. No production changes, no weakened persistence/graph assertions, no retries or timeout increases.
 

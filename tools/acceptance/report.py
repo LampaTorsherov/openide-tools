@@ -16,7 +16,7 @@ from focus_fixtures import SCREENSHOTS as FOCUS_SCREENSHOTS, valid_focus_evidenc
 from r28_fixtures import SCREENSHOTS as F_SCREENSHOTS, valid_evidence as valid_f_evidence
 from f2_fixtures import SCREENSHOTS as F2_SCREENSHOTS, valid_evidence as valid_f2_evidence
 import r28_coverage
-from h_fixtures import SCREENSHOTS as H_SCREENSHOTS, valid_evidence as valid_h_evidence
+from h_fixtures import SCREENSHOTS as H_SCREENSHOTS, valid_evidence as valid_h_evidence, valid_execution_traces as valid_h_execution_traces
 
 HERE = Path(__file__).resolve().parent
 NATIVE_CASES = ['testDocumentLexicalInvalidation', 'testAdaptiveNativeFieldLayout',
@@ -46,6 +46,10 @@ FEATURE_CASES = {
     'native-file-library-multiple-and-foreign-build': ['I30-build-targets'],
     'native-test-pattern-benchmark-fuzz-retained-output': ['I31-test-modes'],
     'above-root-workspace-off-auto-explicit-recovery': ['I32-above-root-workspace'],
+    'native-package-and-recursive-directory-test-scope-adjacent-source': ['I33-recursive-test-targets'],
+    'native-secondary-sdk-policy-linker-arguments-parent-env-and-conflict-rejection': ['I34-run-overrides-and-conflicts'],
+    'native-run-stop-child-exit-and-owned-staging-cleanup': ['I35-native-runtime-stop'],
+    'native-failed-before-launch-tool-prevents-parent-start': ['I36-before-launch-failure-gates-parent'],
     'native-multi-page-apply-cancel-restore-build-only-session-preservation': ['U29-project-multi-page-apply'],
     'wizard-configured-git-module-unicode-path-resolved-client': ['U28-wizard-configured-git-module'],
     'wizard-no-sample-and-empty-workspace': ['U26-wizard-module-no-sample', 'U27-wizard-empty-workspace'],
@@ -316,7 +320,7 @@ def read_ide(report, suite):
                 elif id in F2_SCREENSHOTS:
                     valid = valid and valid_f2_evidence(id, data)
                 elif id in H_SCREENSHOTS:
-                    valid = valid and valid_h_evidence(id, data, system)
+                    valid = valid and valid_h_evidence(id, data, system) and valid_h_execution_traces(id, data, evidence.parent, run_id)
                 elif id == 'U08-populated-project':
                     valid = valid and data.get('modules') == ['example.invalid/acceptance', 'example.invalid/member'] and bool(data.get('registeredSdk')) and all(data.get(key) is True for key in ('vendorTransition', 'cancel', 'conflict', 'addAndRemoveUse'))
                 if not valid:
