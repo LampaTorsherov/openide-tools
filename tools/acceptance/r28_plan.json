@@ -16,13 +16,14 @@
         "I07-test",
         "I10-editor-navigation",
         "I23-empty-module-transition",
-        "I28-root-manifest-recovery"
+        "I28-root-manifest-recovery",
+        "I48-effective-stdlib-navigation"
       ],
       "otherChecks": [
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Root manifest removal/restoration, exact root and subdirectory native build added (H.2, observed PASS on 5a589c1). Remaining: all root/subdir editor/test and stdlib/local dependency variants."
+      "assessment": "Root manifest removal/restoration, exact root and subdirectory native build added (H.2, observed PASS on 5a589c1). Remaining: all root/subdir editor/test and stdlib/local dependency variants. H.13 adds actual GotoDeclaration into the observed effective SDK source root; configured/effective mismatch, subdir editor variants not established. H.13 runtime CI_PENDING."
     },
     {
       "id": "G02",
@@ -227,14 +228,15 @@
       "ideCases": [
         "I24-incompatible-manifest-recovery",
         "I38-local-proxy-vendor-modes",
-        "I43-local-http-diagnostics"
+        "I43-local-http-diagnostics",
+        "I49-transport-checksum-diagnostics"
       ],
       "otherChecks": [
         "GoWorkspaceChecks",
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Offline incompatible toolchain and CLI vendor cases; pure proxy/transport diagnostics. H.7 adds actual local file proxy with cold cache, GOPROXY=off with populated cache versus vendor in an empty cache, typed readonly offline failure and recovery, real execution and settings restoration (observed PASS on f224c76). Remaining: native auth/TLS/DNS/checksum/timeouts and other configuration variants. H.12 candidate (CI_PENDING): real loopback HTTP 401/503, per-context groups and recovery; TLS/DNS/checksum/timeout remain."
+      "assessment": "Offline incompatible toolchain and CLI vendor cases; pure proxy/transport diagnostics. H.7 adds actual local file proxy with cold cache, GOPROXY=off with populated cache versus vendor in an empty cache, typed readonly offline failure and recovery, real execution and settings restoration (observed PASS on f224c76). Remaining: native auth/TLS/DNS/checksum/timeouts and other configuration variants. H.12 candidate (CI_PENDING): real loopback HTTP 401/503, per-context groups and recovery; TLS/DNS/checksum/timeout remain. H.13 adds real checksum mismatch, unknown-CA TLS and connection refused, with local-only fixtures and successful recovery. DNS/timeouts and other variants remain. H.13 runtime CI_PENDING."
     },
     {
       "id": "G14",
@@ -293,13 +295,14 @@
       "ideCases": [
         "U12-wizard-create-module",
         "U26-wizard-module-no-sample",
-        "U28-wizard-configured-git-module"
+        "U28-wizard-configured-git-module",
+        "U31-wizard-git-no-sample"
       ],
       "otherChecks": [
         "GoNewProjectChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "No-sample module passed on 5a589c1. Native Git variant added (H.3.1 observed PASS on 9b07b7c); remaining Git/no-sample combination if required by exact plan. Linked H.3.1 case(s) observed PASS on 9b07b7c."
+      "assessment": "No-sample module passed on 5a589c1. Native Git variant added (H.3.1 observed PASS on 9b07b7c); remaining Git/no-sample combination if required by exact plan. Linked H.3.1 case(s) observed PASS on 9b07b7c. H.13 adds the Git/no-sample combination with native project and no Go source demand. H.13 runtime CI_PENDING."
     },
     {
       "id": "P15-03",
@@ -370,13 +373,15 @@
       "mode": "A+I",
       "scenario": "New Go Module / Go Workspace File selected dir, explicit add use, conflict/cancel",
       "expected": "no Java module/reinit/overwrite; only explicit membership, update native model",
-      "ideCases": [],
+      "ideCases": [
+        "U33-native-manifest-actions"
+      ],
       "otherChecks": [
         "GoNewProjectChecks",
         "GoTargetAndFileChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure manifest/file policy and staged workspace Go edit. Missing actual New Go Module/Workspace File actions with explicit use and conflict/cancel."
+      "assessment": "Pure manifest/file policy and staged workspace Go edit. Missing actual New Go Module/Workspace File actions with explicit use and conflict/cancel. H.13 invokes registered actions on real PSI directories with harness-supplied IdeView, native dialogs, cancel, creation and duplicate disabled checks. Physical Project View selection and explicit add-use integration still separate. H.13 runtime CI_PENDING."
     },
     {
       "id": "P15-08",
@@ -580,14 +585,16 @@
       "expected": "single owner, conflict diagnostics/effective UI; no duplicate project core settings, no auto install",
       "ideCases": [
         "U03-global-settings",
-        "U09-new-project-wizard"
+        "U09-new-project-wizard",
+        "U32-configure-gopls-action",
+        "U34-advanced-owned-settings"
       ],
       "otherChecks": [
         "testGlobalSettingsDraftDoesNotPublish",
         "GoAuditRegressionChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Global search/advanced JSON/Cancel. Missing complete duplicate owned-key matrix and Configure gopls action."
+      "assessment": "Global search/advanced JSON/Cancel. Missing complete duplicate owned-key matrix and Configure gopls action. H.13 adds actual Configure gopls action and all twelve owned-key rejects through the real configurable, plus Cancel. Valid advanced JSON persistence remains separate. H.13 runtime CI_PENDING."
     },
     {
       "id": "P16-12",
@@ -754,14 +761,15 @@
       "expected": "proper source anchor/full details, no false owner",
       "ideCases": [
         "U08-populated-project",
-        "U10-workspace-replace-undo"
+        "U10-workspace-replace-undo",
+        "I48-effective-stdlib-navigation"
       ],
       "otherChecks": [
         "GoVisualChecks",
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual outside/local dependency observations and pure external labels/effective SDK. Missing actual cache/GOROOT chooser anchor/full detail cases."
+      "assessment": "Actual outside/local dependency observations and pure external labels/effective SDK. Missing actual cache/GOROOT chooser anchor/full detail cases. H.13 adds an exact physical stdlib declaration and native library-source observation. H.13 runtime CI_PENDING."
     },
     {
       "id": "D25-05",
@@ -838,14 +846,15 @@
       "expected": "safe concrete cause/action, D02 intact, actual failed commands",
       "ideCases": [
         "I24-incompatible-manifest-recovery",
-        "I43-local-http-diagnostics"
+        "I43-local-http-diagnostics",
+        "I49-transport-checksum-diagnostics"
       ],
       "otherChecks": [
         "GoVisualChecks",
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual local Go version failure and recovery, pure redacted transport/vendor causes. Missing real proxy/TLS/auth/checksum/vendor failure UI. H.12 candidate (CI_PENDING): HTTP 401/503 actual Go queries."
+      "assessment": "Actual local Go version failure and recovery, pure redacted transport/vendor causes. Missing real proxy/TLS/auth/checksum/vendor failure UI. H.12 candidate (CI_PENDING): HTTP 401/503 actual Go queries. H.13 adds scoped real transport/checksum failure and recovery observations; native run and manifest preservation controls. H.13 runtime CI_PENDING."
     },
     {
       "id": "D26-02",
@@ -993,14 +1002,15 @@
       "scenario": "independent, workspace, outside, ambiguous context",
       "expected": "correct context/cwd, no arbitrary first or synthetic workspace",
       "ideCases": [
-        "U04-run-build"
+        "U04-run-build",
+        "I50-native-run-context-selection"
       ],
       "otherChecks": [
         "GoExecutionChecks",
         "GoRunUiChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native package picker and cwd preview, pure resolution. Missing independent/workspace/outside/ambiguous native execution."
+      "assessment": "Native package picker and cwd preview, pure resolution. Missing independent/workspace/outside/ambiguous native execution. H.13 adds actual native executions for unique, independent, workspace, outside, relative directory, and ambiguous module context rejection; CI pending. H.13 runtime CI_PENDING."
     },
     {
       "id": "C18-03",

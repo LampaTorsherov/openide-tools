@@ -182,6 +182,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("I45-native-lsp-process-identity", ::nativeLspProcessIdentity)
                     case("I46-local-replacement-aliases", ::localReplacementAliases)
                     case("I47-before-launch-order", ::beforeLaunchOrder)
+                    case("I48-effective-stdlib-navigation", ::effectiveStdlibNavigation)
+                    case("I49-transport-checksum-diagnostics", ::transportAndChecksumDiagnostics)
+                    case("I50-native-run-context-selection", ::nativeRunContextSelection)
                 }
             }
             if (suite == "all" || suite == "ui") {
@@ -215,6 +218,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("U28-wizard-configured-git-module") { wizardCreate(GoProjectKind.MODULE, configuredGit = true) }
                     case("U29-project-multi-page-apply", ::projectMultiPageApply)
                     case("U30-settings-concurrent-draft", ::settingsConflictAndDisposal)
+                    case("U31-wizard-git-no-sample") { wizardCreate(GoProjectKind.MODULE, sample = false, git = true) }
+                    case("U32-configure-gopls-action", ::configureGoplsAction)
+                    case("U33-native-manifest-actions", ::nativeManifestActions)
+                    case("U34-advanced-owned-settings", ::advancedOwnedSettingsRejection)
                 }
             }
         } catch (e: Throwable) {
@@ -5200,7 +5207,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         } }
     }
 
-    private fun wizardCreate(kind: GoProjectKind, sample: Boolean = true, populated: Boolean = true, configuredGit: Boolean = false) {
+    private fun wizardCreate(kind: GoProjectKind, sample: Boolean = true, populated: Boolean = true,
+                             configuredGit: Boolean = false, git: Boolean = configuredGit) {
         // The native New Project shell restricts Name to Latin characters,
         // digits, underscores, hyphens and dots. Exercise the Unicode/space
         // destination through Location instead of an invalid project name.
@@ -5208,6 +5216,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         Files.createDirectories(parent)
         val name = "create-${kind.name.lowercase(java.util.Locale.ROOT)}" + when {
             configuredGit -> "-configured"
+            git && !sample -> "-git-no-sample"
             kind == GoProjectKind.MODULE && !sample -> "-no-sample"
             kind == GoProjectKind.WORKSPACE && !populated -> "-empty"
             else -> ""
@@ -5253,12 +5262,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             edt { settings.confirmOpenNewProject = com.intellij.ide.GeneralSettings.OPEN_PROJECT_NEW_WINDOW }
             withNativeWizard { dialog, combo ->
                 wizardInputs(dialog, combo, kind, parent, name, members = members, sample = sample)
-                if (configuredGit) {
-                    configureWizard(dialog, launcher, proxy)
-                    val git = ui { find<JCheckBox>(dialog) { it.text == "Create Git repository" }.single() }
-                    check(!ui { git.isSelected })
-                    click(git)
-                    await("wizard Git requested", 10) { ui { git.isSelected } }
+                if (configuredGit) configureWizard(dialog, launcher, proxy)
+                if (git) {
+                    val gitBox = ui { find<JCheckBox>(dialog) { it.text == "Create Git repository" }.single() }
+                    check(!ui { gitBox.isSelected })
+                    click(gitBox)
+                    await("wizard Git requested", 10) { ui { gitBox.isSelected } }
                 }
                 screenshot("$activeCase-plan", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
                 click(dialogButton(dialog, "Create"))
@@ -5304,13 +5313,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         "members" to graph.workspaceRoots.size, "activeWorkspace" to graph.contexts.values.any { it.workspace == target.resolve("go.work") })
                 }
             } else null
-            val configured = if (configuredGit) {
+            val gitHead = if (git) {
                 await("native Git repository initialized", 45) {
                     Files.isRegularFile(target.resolve(".git/HEAD")) && Files.isRegularFile(target.resolve(".git/config")) &&
                         Files.isDirectory(target.resolve(".git/objects"))
                 }
-                val gitHead = Files.readString(target.resolve(".git/HEAD")).trim()
-                check(gitHead.startsWith("ref: refs/heads/") && gitHead.length > "ref: refs/heads/".length)
+                Files.readString(target.resolve(".git/HEAD")).trim().also {
+                    check(it.startsWith("ref: refs/heads/") && it.length > "ref: refs/heads/".length)
+                }
+            } else null
+            val configured = if (configuredGit) {
                 val sync = opened.getService(GoLibrarySynchronizer::class.java)
                 // SDK validation may run Go; never invoke it from the EDT.
                 val invocation = requireNotNull(GoToolchain.invocation(edt { ProbeSettings.projectConfiguration(opened) }))
@@ -5358,6 +5370,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     "sdkHome" to sdk.homePath, "expectedSdkHome" to expectedSdk.toString(), "sdkVersion" to sdk.versionString,
                     "autoSync" to draft.autoSync, "selection" to draft.selection, "membersBefore" to memberBefore.mapKeys { it.key.fileName.toString() },
                     "membersAfter" to members.associate { it.fileName.toString() to Files.readString(it.resolve("go.mod")) }, "resolution" to resolution, "configured" to configured)
+            }
+            if (git && !configuredGit) {
+                val (tabs, clients) = edt { FileEditorManager.getInstance(opened).openFiles.map { it.name } to
+                    LspClientManager.getInstance(opened).getClients(GoLspIntegrationProvider::class.java).size }
+                check(tabs.none { it.endsWith(".go") } && clients == 0)
+                proof = requireNotNull(proof) + mapOf("git" to mapOf(
+                    "head" to requireNotNull(gitHead), "objects" to Files.isDirectory(target.resolve(".git/objects")),
+                    "config" to Files.isRegularFile(target.resolve(".git/config")), "openTabs" to tabs, "clients" to clients))
             }
             screenshot("$activeCase-created", null)
             if (configuredGit) {
@@ -6611,6 +6631,424 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
     }
 
+    /** Native declaration routing into the observed effective SDK, not a path
+     * inferred from the configured executable or a manually opened destination. */
+    private fun effectiveStdlibNavigation() {
+        val file = openGoSource(); awaitEditorSession()
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val manager = FileEditorManager.getInstance(project)
+        val opened = edt { manager.openFiles.toSet() }
+        val sdk = edt { requireNotNull(sync.snapshot.contexts.getValue(root.resolve("project").toRealPath()).toolchain) }
+        val sdkRoot = requireNotNull(sdk.root).toRealPath()
+        val targetPath = sdkRoot.resolve("src/fmt/print.go").toRealPath()
+        val targetText = Files.readString(targetPath)
+        val declaration = targetText.indexOf("func Println(") + "func ".length
+        check(declaration >= "func ".length)
+        val target = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(targetPath)) }
+        try {
+            val editor = edt {
+                requireNotNull(manager.selectedTextEditor).also {
+                    val call = it.document.text.lastIndexOf("fmt.Println(value())")
+                    check(call >= 0 && FileDocumentManager.getInstance().getFile(it.document) == file)
+                    it.caretModel.moveToOffset(call + "fmt.".length + 1)
+                    it.contentComponent.requestFocusInWindow()
+                }
+            }
+            check(edt { ActionManager.getInstance().getAction("GotoDeclaration") is GoDeclarationOrUsages })
+            editorAction("GotoDeclaration", file, editor)
+            await("declaration in effective GOROOT", 30) { edt {
+                val selected = manager.selectedTextEditor
+                selected != null && FileDocumentManager.getInstance().getFile(selected.document) == target &&
+                    selected.caretModel.offset in declaration until declaration + "Println".length
+            } }
+            val row = edt {
+                val selected = requireNotNull(manager.selectedTextEditor)
+                val actual = requireNotNull(FileDocumentManager.getInstance().getFile(selected.document))
+                val actualPath = Path.of(actual.path).toRealPath()
+                check(actualPath == targetPath && selected.document.text == targetText && actual in manager.openFiles)
+                val index = ProjectFileIndex.getInstance(project)
+                check(index.isInLibrarySource(actual) && !index.isInContent(actual))
+                mapOf("action" to "GotoDeclaration", "target" to sdkRoot.relativize(actualPath).toString().replace('\\', '/'),
+                    "version" to sdk.version, "caret" to selected.caretModel.offset, "declaration" to declaration,
+                    "librarySource" to index.isInLibrarySource(actual), "projectContent" to index.isInContent(actual))
+            }
+            writeJson(traces.resolve("$activeCase-h13.json"), row + mapOf("runId" to runId))
+            screenshot("$activeCase-completed", null)
+        } finally {
+            edt { manager.openFiles.filter { it !in opened }.forEach { manager.closeFile(it) } }
+            openGoSource(); awaitEditorSession()
+        }
+    }
+
+    /** Local module transport failures. No public host, disabled certificate
+     * verification, synthetic Go diagnostic or modification of the host trust store. */
+    private fun transportAndChecksumDiagnostics() {
+        val base = root.resolve("project").toRealPath()
+        val area = root.resolve("r28-transport-fixture")
+        val consumer = base.resolve("r28-transport-consumer")
+        val module = "example.invalid/r28-proxy-dep"; val version = "v1.0.0"
+        val goodSum = "$module $version h1:1Mi1udKOaYIgYIplRIob2/6PfnJoxNbiNqv4PzFgack=\n" +
+            "$module $version/go.mod h1:IwZk7QtEg2gcKptW9aOsdTvOTn6bANxoqhNYeJXU+FQ=\n"
+        val badSum = goodSum.replace("1Mi1udKOaYIgYIplRIob2/6PfnJoxNbiNqv4PzFgack=", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+        val manifest = "module example.invalid/r28-transport-consumer\n\ngo 1.23.0\n\nrequire $module $version\n"
+        val proxy = area.resolve("proxy")
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val phases = mutableListOf<Map<String, Any?>>()
+        val tlsConnections = java.util.concurrent.atomic.AtomicInteger()
+        val stopping = AtomicBoolean(false)
+        var tlsServer: javax.net.ssl.SSLServerSocket? = null
+        var serverThread: Thread? = null
+        fun refresh() = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+        fun configure(address: String, phase: String) = edt {
+            val old = ProbeSettings.coreDraft(project)
+            val next = old.copy(local = old.local.copy(dependencyMode = GoDependencyMode.READONLY,
+                environment = old.local.environment + mapOf("GOPROXY" to address, "GOMODCACHE" to area.resolve("cache-$phase").toString(),
+                    "GOSUMDB" to "off", "GONOPROXY" to "none", "GOPRIVATE" to "", "GOINSECURE" to "", "GOWORK" to "off")))
+            if (next != old) ProbeSettings.applyProjectCore(project, next, old)
+        }
+        fun failure(phase: String, cause: GoQueryCause, subtype: GoCauseSubtype?, prior: GoProjectSnapshot, sum: String) {
+            await("actual local transport failure $phase", 180) { edt {
+                val graph = sync.snapshot
+                graph !== prior && !sync.packageRefreshPending() && sync.packagesCurrent() && graph.status == GoResolutionStatus.PARTIAL &&
+                    graph.contexts[base]?.status == GoResolutionStatus.RESOLVED && graph.contexts[consumer]?.status in setOf(GoResolutionStatus.FAILED, GoResolutionStatus.PARTIAL, GoResolutionStatus.STALE) &&
+                    graph.diagnosticReport.groups.any { it.key.context == consumer && it.key.cause == cause && it.key.parameters.subtype == subtype }
+            } }
+            val row = edt {
+                val graph = sync.snapshot
+                val groups = graph.diagnosticReport.groups.filter { it.key.context == consumer && it.key.cause == cause && it.key.parameters.subtype == subtype }
+                val exits = groups.flatMap { it.occurrences }.map { requireNotNull(it.exitCode) }
+                check(exits.isNotEmpty() && exits.all { it != 0 })
+                check(Files.readString(consumer.resolve("go.mod")) == manifest && Files.readString(consumer.resolve("go.sum")) == sum)
+                check(graph.contexts.getValue(consumer).dependencies.none { it.module.path == module && it.root != null })
+                mapOf("phase" to phase, "cause" to cause.name, "subtype" to subtype?.name.orEmpty(), "exits" to exits,
+                    "consumer" to graph.contexts.getValue(consumer).status.name, "primary" to graph.contexts.getValue(base).status.name,
+                    "status" to graph.status.name, "tlsConnections" to tlsConnections.get(), "manifestsPreserved" to true)
+            }
+            phases.add(row)
+            writeJson(traces.resolve("$activeCase-$phase-observed.json"), mapOf("runId" to runId, "observation" to row))
+            screenshot("$activeCase-$phase", null)
+        }
+        openGoSource(); awaitEditorSession()
+        check(!Files.exists(area) && !Files.exists(consumer))
+        editorFixtureRestorationFailed = true
+        try {
+            val v = Files.createDirectories(proxy.resolve("$module/@v"))
+            val depManifest = "module $module\n\ngo 1.23.0\n"
+            val depSource = "package dep\nfunc Value() string { return \"R28_PROXY_CACHE\" }\n"
+            Files.writeString(v.resolve("list"), "$version\n")
+            Files.writeString(v.resolve("$version.mod"), depManifest)
+            Files.writeString(v.resolve("$version.info"), "{\"Version\":\"$version\",\"Time\":\"2024-01-01T00:00:00Z\"}")
+            java.util.zip.ZipOutputStream(Files.newOutputStream(v.resolve("$version.zip"))).use { zip ->
+                for ((name, text) in listOf("go.mod" to depManifest, "dep.go" to depSource)) {
+                    zip.putNextEntry(java.util.zip.ZipEntry("$module@$version/$name")); zip.write(text.toByteArray(Charsets.UTF_8)); zip.closeEntry()
+                }
+            }
+            val pending = Files.createDirectory(area.resolve("pending"))
+            Files.writeString(pending.resolve("go.mod"), manifest)
+            Files.writeString(pending.resolve("go.sum"), badSum)
+            Files.writeString(pending.resolve("main.go"), "package main\nimport (\"fmt\"; dep \"$module\")\nfunc main(){fmt.Println(dep.Value())}\n")
+            configure(proxy.toUri().toString(), "checksum")
+            val before = sync.snapshot
+            Files.move(pending, consumer); refresh()
+            failure("checksum", GoQueryCause.CHECKSUM, null, before, badSum)
+            execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-checksum-run", expectedExit = null,
+                expectedConsoleMarker = "checksum mismatch", customize = { cfg ->
+                    cfg.directory = consumer.toString(); cfg.captureIntent(cfg.local, resetMissingBinding = true)
+                }, verify = { exit, console -> check(exit != 0 && "R28_PROXY_CACHE" !in console && Files.readString(consumer.resolve("go.sum")) == badSum) })
+            // Generate an isolated self-signed leaf with the correct IP SAN;
+            // the failure must be unknown CA, not hostname mismatch.
+            val keystore = area.resolve("fixture.p12")
+            val password = "r28-fixture-only"
+            val keytoolName = "keytool${GoHost.current().executableSuffix}"
+            val keytool = listOfNotNull(System.getProperty("java.home"), System.getenv("JAVA_HOME"))
+                .map { Path.of(it, "bin", keytoolName) }.first { Files.isExecutable(it) }
+            val generate = ProcessBuilder(keytool.toString(), "-genkeypair", "-alias", "fixture", "-keyalg", "RSA", "-keysize", "2048",
+                "-validity", "2", "-dname", "CN=R28 isolated fixture", "-ext", "SAN=ip:127.0.0.1", "-storetype", "PKCS12",
+                "-keystore", keystore.toString(), "-storepass", password, "-keypass", password, "-noprompt")
+                .redirectErrorStream(true).redirectOutput(area.resolve("keytool.log").toFile()).start()
+            if (!generate.waitFor(30, TimeUnit.SECONDS)) { generate.destroyForcibly(); error("Fixture certificate creation timed out") }
+            check(generate.exitValue() == 0)
+            val keys = java.security.KeyStore.getInstance("PKCS12")
+            Files.newInputStream(keystore).use { keys.load(it, password.toCharArray()) }
+            val km = javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm())
+            km.init(keys, password.toCharArray())
+            val tls = javax.net.ssl.SSLContext.getInstance("TLS"); tls.init(km.keyManagers, null, null)
+            val server = tls.serverSocketFactory.createServerSocket(0, 16, java.net.InetAddress.getByName("127.0.0.1")) as javax.net.ssl.SSLServerSocket
+            tlsServer = server
+            val port = server.localPort
+            serverThread = Thread.ofVirtual().start {
+                while (!stopping.get()) {
+                    try {
+                        (server.accept() as javax.net.ssl.SSLSocket).use { client ->
+                            tlsConnections.incrementAndGet(); client.soTimeout = 5000
+                            try { client.startHandshake() } catch (_: java.io.IOException) { /* Go must reject this untrusted certificate. */ }
+                        }
+                    } catch (e: java.io.IOException) { if (!stopping.get()) throw e }
+                }
+            }
+            val checksum = sync.snapshot
+            Files.writeString(consumer.resolve("go.sum"), goodSum)
+            configure("https://127.0.0.1:$port", "tls"); refresh()
+            failure("tls", GoQueryCause.TLS, GoCauseSubtype.UNKNOWN_CA, checksum, goodSum)
+            check(tlsConnections.get() > 0)
+            stopping.set(true); server.close(); requireNotNull(serverThread).join(5000); check(!requireNotNull(serverThread).isAlive)
+            val untrusted = sync.snapshot
+            configure("http://127.0.0.1:$port", "refused")
+            failure("refused", GoQueryCause.CONNECTIVITY, GoCauseSubtype.REFUSED, untrusted, goodSum)
+            val refused = sync.snapshot
+            configure(proxy.toUri().toString(), "recovered")
+            await("actual transport recovery", 180) { edt {
+                val graph = sync.snapshot
+                graph !== refused && !sync.packageRefreshPending() && sync.packagesCurrent() && graph.status == GoResolutionStatus.RESOLVED &&
+                    graph.nativeProjection == GoNativeProjectionStatus.CURRENT && graph.diagnosticReport.groups.isEmpty() &&
+                    graph.contexts[consumer]?.dependencies?.singleOrNull { it.module.path == module }?.source == GoSourceKind.CACHE
+            } }
+            execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-recovered-run", expectedConsoleMarker = "R28_PROXY_CACHE", customize = { cfg ->
+                cfg.directory = consumer.toString(); cfg.captureIntent(cfg.local, resetMissingBinding = true)
+            }, verify = { exit, console -> check(exit == 0 && "R28_PROXY_CACHE" in console && Files.readString(consumer.resolve("go.sum")) == goodSum) })
+            writeJson(traces.resolve("$activeCase-h13.json"), mapOf("runId" to runId, "phases" to phases,
+                "recovered" to sync.snapshot.status.name, "remainingDiagnostics" to sync.snapshot.diagnosticReport.groups.size))
+            screenshot("$activeCase-completed", null)
+        } finally {
+            stopping.set(true); tlsServer?.close(); serverThread?.join(5000); check(serverThread?.isAlive != true)
+            check(consumer.toFile().deleteRecursively()); refresh()
+            edt { val old = ProbeSettings.coreDraft(project); if (old != baseline) ProbeSettings.applyProjectCore(project, baseline, old) }
+            openGoSource(); awaitEditorSession(); editorFixtureRestorationFailed = false
+        }
+    }
+
+    /** Real native Run against independent, outside and workspace contexts, and
+     * a deliberate ambiguity which must not choose an arbitrary first member. */
+    private fun nativeRunContextSelection() {
+        val base = root.resolve("project").toRealPath()
+        val nested = base.resolve("r28-run-context")
+        val outside = root.resolve("r28-run-context-outside")
+        val work = base.resolve("go.work"); val workSum = base.resolve("go.work.sum")
+        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val rows = mutableListOf<Map<String, Any>>()
+        fun refresh() = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+        fun configure(policy: String) = edt {
+            val old = ProbeSettings.coreDraft(project)
+            val next = old.copy(local = old.local.copy(environment = old.local.environment + mapOf("GOWORK" to policy)))
+            if (next != old) ProbeSettings.applyProjectCore(project, next, old)
+        }
+        fun settled(members: Set<Path>, workspace: Boolean) {
+            await("native context selection fixture settled", 180) { edt {
+                val graph = sync.snapshot
+                !sync.packageRefreshPending() && sync.packagesCurrent() && graph.status == GoResolutionStatus.RESOLVED &&
+                    graph.nativeProjection == GoNativeProjectionStatus.CURRENT && graph.workspaceRoots == members &&
+                    graph.contexts.values.any { it.workspace != null } == workspace
+            } }
+        }
+        fun create(dir: Path, label: String) {
+            Files.createDirectory(dir)
+            Files.writeString(dir.resolve("go.mod"), "module example.invalid/$label\n\ngo 1.23.0\n")
+            Files.writeString(dir.resolve("main.go"), "package main\nimport (\"os\";\"fmt\")\nfunc main(){p,e:=os.Getwd();if e!=nil{panic(e)};if e=os.WriteFile(\"cwd.txt\",[]byte(p),0600);e!=nil{panic(e)};fmt.Println(\"R28_CONTEXT_$label\")}\n")
+        }
+        fun runTarget(phase: String, dir: Path, kind: GoTargetKind, target: String, cwd: String, expected: String) {
+            val marker = dir.resolve("cwd.txt"); Files.deleteIfExists(marker)
+            execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-$phase", expectedConsoleMarker = expected, customize = { cfg ->
+                cfg.targetKind = kind; cfg.target = target; cfg.directory = cwd; cfg.captureIntent(cfg.local, resetMissingBinding = true)
+            }, verify = { exit, console ->
+                val actual = Path.of(Files.readString(marker)).toRealPath()
+                check(exit == 0 && expected in console && actual == dir.toRealPath())
+                rows.add(mapOf("phase" to phase, "kind" to kind.name, "exit" to exit, "marker" to expected, "cwd" to root.relativize(actual).toString().replace('\\', '/')))
+            })
+        }
+        openGoSource(); awaitEditorSession()
+        check(listOf(nested, outside, work, workSum).none { Files.exists(it) })
+        editorFixtureRestorationFailed = true
+        try {
+            configure("off"); settled(setOf(base), false)
+            execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-unique-root", customize = { cfg ->
+                cfg.directory = ""; cfg.captureIntent(cfg.local, resetMissingBinding = true)
+            }, verify = { exit, _ ->
+                check(exit == 0 && Files.readString(base.resolve("run-marker.txt")) == "GO_ACCEPTANCE_RUN")
+                rows.add(mapOf("phase" to "unique-root", "kind" to "PACKAGE", "exit" to exit, "marker" to "GO_ACCEPTANCE_RUN", "cwd" to "project"))
+            })
+            create(nested, "nested"); create(outside, "outside"); refresh(); settled(setOf(base, nested), false)
+            runTarget("independent-explicit", nested, GoTargetKind.PACKAGE, ".", nested.toString(), "R28_CONTEXT_nested")
+            runTarget("outside-absolute", outside, GoTargetKind.DIRECTORY, outside.toString(), "", "R28_CONTEXT_outside")
+            Files.deleteIfExists(nested.resolve("cwd.txt")); Files.deleteIfExists(outside.resolve("cwd.txt"))
+            execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-ambiguous", expectedExit = null,
+                expectedConsoleMarker = "no unique Go module context", customize = { cfg -> cfg.directory = ""; cfg.captureIntent(cfg.local, resetMissingBinding = true) },
+                verify = { exit, console ->
+                    check(exit != 0 && "R28_CONTEXT_" !in console && !Files.exists(base.resolve("run-marker.txt")) && !Files.exists(nested.resolve("cwd.txt")) && !Files.exists(outside.resolve("cwd.txt")))
+                    rows.add(mapOf("phase" to "ambiguous", "kind" to "PACKAGE", "exit" to exit, "marker" to "", "cwd" to ""))
+                })
+            Files.writeString(work, "go 1.23.0\nuse (\n .\n ./r28-run-context\n ../r28-run-context-outside\n)\n")
+            configure("auto"); refresh(); settled(setOf(base, nested, outside), true)
+            runTarget("workspace-outside", outside, GoTargetKind.PACKAGE, ".", outside.toString(), "R28_CONTEXT_outside")
+            runTarget("workspace-relative", nested, GoTargetKind.DIRECTORY, "r28-run-context", "", "R28_CONTEXT_nested")
+            writeJson(traces.resolve("$activeCase-h13.json"), mapOf("runId" to runId, "phases" to rows))
+            screenshot("$activeCase-completed", null)
+        } finally {
+            Files.deleteIfExists(work); Files.deleteIfExists(workSum); check(nested.toFile().deleteRecursively() && outside.toFile().deleteRecursively()); refresh()
+            edt { val old = ProbeSettings.coreDraft(project); if (old != baseline) ProbeSettings.applyProjectCore(project, baseline, old) }
+            openGoSource(); awaitEditorSession(); editorFixtureRestorationFailed = false
+        }
+    }
+
+    /** Registered native manifest actions with a real PSI directory. Only the
+     * selection provider is supplied by the harness; dialogs and writes are real. */
+    private fun nativeManifestActions() {
+        val base = root.resolve("project").toRealPath()
+        val moduleDir = base.resolve("r28-new-manifest-module")
+        val workDir = base.resolve("r28-new-manifest-work")
+        val rootManifest = Files.readAllBytes(base.resolve("go.mod"))
+        val nativeModules = edt { com.intellij.openapi.module.ModuleManager.getInstance(project).modules.toSet() }
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val selected = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val phases = mutableListOf<Map<String, Any>>()
+        val moduleId = "OpenIDETools.GoNewModuleManifest"
+        val workId = "OpenIDETools.GoNewWorkspaceManifest"
+        fun refresh() = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+        fun event(id: String, dir: Path): Pair<com.intellij.openapi.actionSystem.AnAction, AnActionEvent> = edt {
+            val vf = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(dir))
+            val psi = requireNotNull(com.intellij.psi.PsiManager.getInstance(project).findDirectory(vf))
+            val view = object : com.intellij.ide.IdeView {
+                override fun getDirectories(): Array<com.intellij.psi.PsiDirectory> = arrayOf(psi)
+                override fun getOrChooseDirectory(): com.intellij.psi.PsiDirectory = psi
+                override fun selectElement(element: com.intellij.psi.PsiElement) { selected.add(requireNotNull((element as? com.intellij.psi.PsiFile ?: element.containingFile)?.virtualFile).name) }
+            }
+            val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project)
+                .add(com.intellij.openapi.actionSystem.LangDataKeys.IDE_VIEW, view).build()
+            val action = requireNotNull(ActionManager.getInstance().getAction(id))
+            action to AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null)
+        }
+        fun available(id: String, dir: Path): Boolean {
+            val (action, e) = event(id, dir)
+            return edt { action.update(e); e.presentation.isEnabled && e.presentation.isVisible }
+        }
+        fun prompt(dialog: Dialog, text: String?, phase: String) {
+            if (text != null) ui { find<JTextField>(dialog) { it.isShowing && it.isEditable }.single().text = text }
+            clickWorkspacePreview(dialog, if (text == null) "Cancel" else "OK", phase)
+            await("manifest prompt completed $phase", 15) { ui { !dialog.isShowing } }
+        }
+        fun invoke(id: String, dir: Path, values: List<String?>, phase: String) {
+            check(available(id, dir))
+            val (action, e) = event(id, dir)
+            val existing = visibleWindows()
+            val task = postModal { action.actionPerformed(e) }
+            try {
+                for ((i, value) in values.withIndex()) {
+                    val title = if (id == moduleId) "New Go Module" else "New Go Workspace File"
+                    val dialog = awaitDialog(title, existing, ready = { window -> find<JTextField>(window) { it.isShowing && it.isEditable }.size == 1 })
+                    activeDialog = dialog
+                    if (i == values.lastIndex) screenshot("$activeCase-$phase", null)
+                    prompt(dialog, value, "$phase-$i")
+                }
+                task.get(30, TimeUnit.SECONDS)
+                awaitNonModal()
+            } catch (failure: Throwable) {
+                runCatching { screenshot("$activeCase-$phase-failure", null) }
+                runCatching { recoverWindows(existing) }.exceptionOrNull()?.let(failure::addSuppressed)
+                throw failure
+            } finally { activeDialog = null }
+        }
+        openGoSource(); awaitEditorSession()
+        check(!Files.exists(moduleDir) && !Files.exists(workDir) && !Files.exists(base.resolve("go.work")))
+        editorFixtureRestorationFailed = true
+        try {
+            Files.createDirectory(moduleDir); Files.createDirectory(workDir); refresh()
+            val module = moduleDir.resolve("go.mod"); val work = workDir.resolve("go.work")
+            invoke(moduleId, moduleDir, listOf("example.invalid/r28-created-action", null), "cancel-module")
+            check(!Files.exists(module) && selected.isEmpty()); phases.add(mapOf("phase" to "cancel-module", "exists" to false, "selected" to ""))
+            invoke(moduleId, moduleDir, listOf("example.invalid/r28-created-action", "1.23.0"), "create-module")
+            await("native module creation and selection", 45) { Files.isRegularFile(module) && selected.toList() == listOf("go.mod") }
+            val moduleText = Files.readString(module); check(moduleText == "module example.invalid/r28-created-action\n\ngo 1.23.0\n")
+            await("created manifest resolved", 180) { edt { !sync.packageRefreshPending() && sync.packagesCurrent() && sync.snapshot.contexts[moduleDir]?.status == GoResolutionStatus.RESOLVED } }
+            check(!available(moduleId, moduleDir) && Files.readString(module) == moduleText && !Files.exists(base.resolve("go.work")))
+            phases.add(mapOf("phase" to "create-module", "text" to moduleText, "selected" to selected.last(), "duplicateEnabled" to false,
+                "resolved" to sync.snapshot.contexts.getValue(moduleDir).status.name))
+            invoke(workId, workDir, listOf(null), "cancel-workspace")
+            check(!Files.exists(work) && selected.toList() == listOf("go.mod")); phases.add(mapOf("phase" to "cancel-workspace", "exists" to false, "selected" to ""))
+            invoke(workId, workDir, listOf("1.23.0"), "create-workspace")
+            await("native workspace creation and selection", 45) { Files.isRegularFile(work) && selected.toList() == listOf("go.mod", "go.work") }
+            val workText = Files.readString(work)
+            check(workText == "go 1.23.0\n" && !available(workId, workDir) && !Files.exists(workDir.resolve("go.mod")))
+            phases.add(mapOf("phase" to "create-workspace", "text" to workText, "selected" to selected.last(), "duplicateEnabled" to false))
+            check(Files.readAllBytes(base.resolve("go.mod")).contentEquals(rootManifest) && !Files.exists(base.resolve("go.work")))
+            check(edt { com.intellij.openapi.module.ModuleManager.getInstance(project).modules.toSet() == nativeModules })
+            writeJson(traces.resolve("$activeCase-h13.json"), mapOf("runId" to runId, "phases" to phases, "rootPreserved" to true, "nativeModulesPreserved" to true))
+            screenshot("$activeCase-completed", null)
+        } finally {
+            check(moduleDir.toFile().deleteRecursively() && workDir.toFile().deleteRecursively()); refresh()
+            openGoSource(); awaitEditorSession(); editorFixtureRestorationFailed = false
+        }
+    }
+
+    /** Exercise the production configurable's validation boundary from its real
+     * Settings UI for every owned top-level gopls key, not just a parser test. */
+    private fun advancedOwnedSettingsRejection() {
+        val config = edt { GoProbeConfigurable() }
+        val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Advanced")
+        val baseline = edt { ProbeSettings.get("advanced") }
+        val defaults = edt { ProbeSettings.configuration(project) }
+        val keys = listOf("env", "buildFlags", "PATH", "path", "hints", "semanticTokens", "gofumpt", "local", "codelenses", "vulncheck", "linksInHover", "importShortcut")
+        val rejected = mutableListOf<Map<String, Any>>()
+        withSettings(config, "GoTools.Acceptance.AdvancedOwnership", { dialog ->
+            find<JTabbedPane>(dialog) { tab -> (0 until tab.tabCount).map(tab::getTitleAt) == sections }.size == 1
+        }) { dialog ->
+            edt { requireNotNull(config.enableSearch("Advanced gopls JSON")).run() }
+            val field = edt { find<GoAdvancedJson>(dialog) { true }.single() }
+            await("advanced JSON editor visible", 15) { ui { field.isShowing && field.isEnabled } }
+            for (key in keys) {
+                val error = edt {
+                    field.text = "{\"$key\":true}"
+                    check(config.isModified())
+                    try { config.apply(); error("Owned gopls option was accepted: $key") }
+                    catch (e: com.intellij.openapi.options.ConfigurationException) { e.message.orEmpty() }
+                }
+                check("owned gopls settings" in error)
+                check(edt { ProbeSettings.get("advanced") == baseline && ProbeSettings.configuration(project) == defaults })
+                rejected.add(mapOf("key" to key, "message" to error, "persistedUnchanged" to true))
+            }
+            screenshot("$activeCase-rejected", null)
+            edt { field.text = "{\"analyses\":{\"unusedparams\":true}}"; check(config.isModified()) }
+            screenshot("$activeCase-valid-draft", null)
+        }
+        check(edt { ProbeSettings.get("advanced") == baseline && ProbeSettings.configuration(project) == defaults })
+        writeJson(traces.resolve("$activeCase-h13.json"), mapOf("runId" to runId, "rejected" to rejected, "cancelPreserved" to true))
+        screenshot("$activeCase-completed", null)
+    }
+
+
+    /** P16-11: exercise the real Configure gopls action, not a directly constructed configurable. */
+    private fun configureGoplsAction() {
+        openGoSource(); awaitEditorSession()
+        val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Advanced")
+        val launcher = GoToolchain.gopls()
+        val core = edt { ProbeSettings.coreDraft(project) }
+        val manager = LspClientManager.getInstance(project)
+        val provider = GoLspIntegrationProvider::class.java
+        val client = edt { manager.getClients(provider).single() }
+        val events = edt { NativeClientEvents(manager) }
+        val action = requireNotNull(ActionManager.getInstance().getAction("OpenIDETools.ConfigureGopls"))
+        check(action is ConfigureGoplsAction)
+        fun tabs(dialog: Dialog) = find<JTabbedPane>(dialog) { tab -> (0 until tab.tabCount).map(tab::getTitleAt) == sections }.singleOrNull()
+        var observed: List<String> = emptyList()
+        try {
+            withRegisteredSettings("Configure gopls", { tabs(it) != null }, open = {
+                val editor = requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor)
+                val context = DataManager.getInstance().getDataContext(editor.contentComponent)
+                check(context.getData(CommonDataKeys.PROJECT) === project)
+                action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+            }) { dialog ->
+                observed = ui { requireNotNull(tabs(dialog)).let { tab -> (0 until tab.tabCount).map(tab::getTitleAt) } }
+                screenshot("$activeCase-settings", null)
+            }
+            awaitNonModal()
+            check(GoToolchain.gopls() == launcher && edt { ProbeSettings.coreDraft(project) == core && manager.getClients(provider).singleOrNull() === client && events.snapshot().isEmpty() })
+            writeJson(traces.resolve("$activeCase-h13.json"), mapOf("runId" to runId,
+                "action" to "OpenIDETools.ConfigureGopls", "sections" to observed, "toolUnchanged" to (GoToolchain.gopls() == launcher),
+                "projectUnchanged" to edt { ProbeSettings.coreDraft(project) == core }, "clientUnchanged" to edt { manager.getClients(provider).singleOrNull() === client },
+                "events" to events.snapshot().map { it.first }))
+        } finally { edt { events.close() } }
+    }
+
     /** Native RunManager shell and independent narrow-width editor stress fixture. */
     private fun runEditor(kind: GoExecutionKind) {
         val go = requireNotNull(GoToolchain.resolve("go", ""))
@@ -6869,9 +7307,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
     }
 
-    private fun withRegisteredSettings(name: String, match: (Dialog) -> Boolean, test: (Dialog) -> Unit) {
+    private fun withRegisteredSettings(name: String, match: (Dialog) -> Boolean,
+                                       open: () -> Unit = { ShowSettingsUtil.getInstance().showSettingsDialog(project, name) },
+                                       test: (Dialog) -> Unit) {
         val existing = ui { Window.getWindows().filter { it.isShowing }.toSet() }
-        val result = postModal { ShowSettingsUtil.getInstance().showSettingsDialog(project, name) }
+        val result = postModal(open)
         var dialog: Dialog? = null
         try {
             await("registered Settings $name", 45) {

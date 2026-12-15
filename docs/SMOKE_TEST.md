@@ -1,3 +1,17 @@
+## R28-H.13 — consolidated cross-domain acceptance (CI_PENDING)
+
+Accepted H.12.3 at `0920bf8a74ae9e9a25e09d77378d26f3cde3a4cf`: Build 49673966537 (Windows/Linux), Native 49673966261 (7/7), Integration/UI 49673966388 (47/47 + 30/30); 84/84, no infrastructure errors. All H.12.1 product fixes and physical modal event observations pass on this profile.
+
+- I48: actual registered declaration navigation from the root module into `fmt.Println` in the observed effective SDK source root, exact opened file/offset and native library-source membership. Not a configured-vs-effective SDK mismatch test.
+- I49: independent local module proxy fixtures with intentionally wrong go.sum, untrusted self-signed TLS (correct IP SAN) and a closed loopback port. Require scoped real Go query causes/exits, unaffected primary context, preserved manifests, no loaded dependency root on failure, actual failed native Run for checksum, and successful cache recovery/native Run. Separate same-run observations. No public network, host trust-store modification, or disabled certificate validation. Scratch caches are isolated by the runner. Local Go 1.23.2 CLI confirmed all five query/run outcomes; OpenIDE runtime pending.
+- I50: native Run for unique default module, independent explicit module, absolute outside directory, rejection of ambiguous package base, explicit workspace external member and relative directory. Require actual working directory marker, console, real handler/exit, negative absence of runtime markers and cleanup.
+- U31: create Git module without sample through native Wizard; exact manifests, repository HEAD/config/objects, resolved empty model and no source tabs/client demand.
+- U32: registered Configure gopls action opens native global Go Settings with expected sections; Cancel preserves settings and client identity/event history.
+- U33: registered module/workspace manifest actions with actual PSI directories and harness-supplied IdeView (not physical Project View selection). Real prompts, six pre-dispatch press/release/action traces, Cancel, exact published manifests, duplicate action disabled, selection callback and original native module model unchanged.
+- U34: real configurable rejects all twelve owned top-level gopls JSON keys without persisted mutation; valid draft cancelled, not applied. Programmatic draft input and apply boundary, not a physical keyboard sequence.
+
+91 unique cases (7 Native + 50 Integration + 34 UI); final Linux theme/DPI matrix 511 executions including Native. Full matrix deferred. No production edits or relaxation of prior scenarios. Original 92-case plan and source hash unchanged; 89 PARTIAL, 3 COMPLETE_DESIGN, no original release PASS inferred. Cold start in a separate JVM, remaining chooser/visual variants, configured vs effective SDK and other open requirements remain. Exact target SDK compilation and native runtime CI_PENDING.
+
 ## R28-H.12.3 — observe physical modal button events before delegate dispatch (CI_PENDING)
 
 Observed `29b527f5bb04b9ca3e97200a91addeedab143320`: Build 49664663000 (both hosts), Native 49664663415 (7/7), Integration/UI 49664663288 (47/47 + 29/30). 83/84; all cases ran, no infrastructure errors. I47 passed both real A/B and B/A order traces with the disabled task omitted and the parent exit 0. All H.12.1 product fixes remain accepted on the base profile.

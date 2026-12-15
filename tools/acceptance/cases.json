@@ -46,7 +46,10 @@
     "I44-native-test-result-tree",
     "I45-native-lsp-process-identity",
     "I46-local-replacement-aliases",
-    "I47-before-launch-order"
+    "I47-before-launch-order",
+    "I48-effective-stdlib-navigation",
+    "I49-transport-checksum-diagnostics",
+    "I50-native-run-context-selection"
   ],
   "ui": [
     "U01-environment",
@@ -78,6 +81,10 @@
     "U27-wizard-empty-workspace",
     "U28-wizard-configured-git-module",
     "U29-project-multi-page-apply",
-    "U30-settings-concurrent-draft"
+    "U30-settings-concurrent-draft",
+    "U31-wizard-git-no-sample",
+    "U32-configure-gopls-action",
+    "U33-native-manifest-actions",
+    "U34-advanced-owned-settings"
   ]
 }

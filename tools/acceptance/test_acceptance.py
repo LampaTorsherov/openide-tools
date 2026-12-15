@@ -24,6 +24,7 @@ import r28_fixtures as rff
 import f2_fixtures as f2
 import h_fixtures as hf
 import batch_fixtures as batch
+import h13_fixtures as h13
 
 
 class ReportTests(unittest.TestCase):
@@ -135,6 +136,8 @@ class ReportTests(unittest.TestCase):
                                          autoSync=True, selection='', membersBefore=members, membersAfter=members,
                                          baselineOpenProjects=1, openProjectsAfterClose=1,
                                          baselineRegisteredSdks=0, registeredSdksAfterClose=0)
+                            if id == pf.GIT_EMPTY:
+                                proof['git'] = dict(head='ref: refs/heads/main', objects=True, config=True, openTabs=[], clients=0)
                             if id == pf.CONFIGURED:
                                 proof['selection'] = '/usr/local/go/bin/go'
                                 proof['configured'] = pf.configured_fixture(directory, '/usr/local/go')
@@ -188,6 +191,11 @@ class ReportTests(unittest.TestCase):
                             for phase in ('secondary', 'goflags-conflict', 'rejections'):
                                 self.write(f'execution-traces/{id}-{phase}-isolation.json', dict(runId='fixture-run', configurationSame=True,
                                     graphSame=True, snapshotIdentitySame=False, clientSame=True, events=[]))
+                    elif path.endswith('-h13.json'):
+                        proof = dict(h13.fixture(id), runId='fixture-run')
+                        self.write(path, proof)
+                        for suffix, trace in h13.trace_fixtures(id, proof, 'fixture-run').items():
+                            self.write(f'execution-traces/{id}-{suffix}', trace)
                     elif path.endswith('-batch.json'):
                         proof = dict(batch.fixture(id), runId='fixture-run')
                         self.write(path, proof)
@@ -228,6 +236,46 @@ class ReportTests(unittest.TestCase):
         for id in report.MINIMUM_GEOMETRY:
             if id in report.expected_cases(suite):
                 self.write(f'execution-traces/{id}-fixture-reachability.json', {'runId': 'fixture-run', 'targets': 1, 'reached': 1})
+
+    def test_h13_evidence_fail_closed(self):
+        for case in h13.SCREENSHOTS:
+            self.assertTrue(h13.valid_evidence(case, h13.fixture(case)), case)
+        for case, mutate in (
+                (h13.STD, lambda p: p.update(target='src/fmt/not-actual.go')),
+                (h13.STD, lambda p: p.update(caret=p['declaration']+7)),
+                (h13.TRANSPORT, lambda p: p['phases'][1].update(tlsConnections=0)),
+                (h13.TRANSPORT, lambda p: p['phases'][2].update(exits=[0])),
+                (h13.CONTEXT, lambda p: p['phases'][3].update(exit=0)),
+                (h13.CONTEXT, lambda p: p['phases'][4].update(cwd='project')),
+                (h13.CONFIGURE, lambda p: p.update(events=['removed','added'])),
+                (h13.MANIFEST, lambda p: p['phases'][0].update(exists=True)),
+                (h13.ADVANCED, lambda p: p['rejected'].pop())):
+            proof=h13.fixture(case); mutate(proof)
+            self.assertFalse(h13.valid_evidence(case,proof),case)
+
+    def test_h13_trace_binding_and_missing_events(self):
+        self.fill_ide('all')
+        directory=self.root/'execution-traces'
+        for case in (h13.TRANSPORT,h13.CONTEXT,h13.MANIFEST):
+            proof=h13.fixture(case)
+            self.assertTrue(h13.valid_traces(case,proof,directory,'fixture-run'),case)
+            suffix=next(iter(h13.trace_fixtures(case,proof,'fixture-run')))
+            path=directory/f'{case}-{suffix}'
+            original=path.read_text(); row=json.loads(original)
+            row['runId']='different-run'; path.write_text(json.dumps(row))
+            self.assertFalse(h13.valid_traces(case,proof,directory,'fixture-run'),case)
+            path.unlink()
+            self.assertFalse(h13.valid_traces(case,proof,directory,'fixture-run'),case)
+            path.write_text(original)
+
+    def test_h13_git_without_sample_requires_no_source_demand(self):
+        self.fill_ide('ui')
+        path=self.root/'execution-traces'/f'{pf.GIT_EMPTY}-project.json'
+        data=json.loads(path.read_text())
+        self.assertTrue(pf.valid_project_evidence(pf.GIT_EMPTY,data))
+        for key,bad in (('clients',1),('openTabs',['main.go']),('objects',False),('head','detached')):
+            broken=dict(data,git=dict(data['git'],**{key:bad}))
+            self.assertFalse(pf.valid_project_evidence(pf.GIT_EMPTY,broken),key)
 
     def test_batch_pid_census_rejects_missing_or_wrong_process(self):
         self.fill_ide('integration')

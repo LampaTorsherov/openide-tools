@@ -11,6 +11,7 @@ WORKSPACE_CLICKS = {
 }
 INVALID = 'U11-wizard-invalid-plans'
 CONFIGURED = 'U28-wizard-configured-git-module'
+GIT_EMPTY = 'U31-wizard-git-no-sample'
 MULTI_APPLY = 'U29-project-multi-page-apply'
 CREATION_CASES = {
     'U12-wizard-create-module': 'MODULE',
@@ -19,6 +20,7 @@ CREATION_CASES = {
     'U26-wizard-module-no-sample': 'MODULE',
     'U27-wizard-empty-workspace': 'WORKSPACE',
     CONFIGURED: 'MODULE',
+    GIT_EMPTY: 'MODULE',
 }
 REJECTIONS = {
     'invalid-module': 'Invalid Go module path.',
@@ -59,14 +61,14 @@ def creation_expected(case):
     resolution = None
     if case == CONFIGURED:
         name += '-configured'
-    elif case == 'U26-wizard-module-no-sample':
-        name += '-no-sample'
+    elif case in ('U26-wizard-module-no-sample', GIT_EMPTY):
+        name += '-git-no-sample' if case == GIT_EMPTY else '-no-sample'
         files.pop('main.go')
     elif case == 'U27-wizard-empty-workspace':
         name += '-empty'
         files = {'go.work': 'go 1.23.0\n'}
         members = {}
-    if case in ('U14-wizard-create-empty', 'U26-wizard-module-no-sample', 'U27-wizard-empty-workspace'):
+    if case in ('U14-wizard-create-empty', 'U26-wizard-module-no-sample', 'U27-wizard-empty-workspace', GIT_EMPTY):
         resolution = dict(status='RESOLVED', projection='CURRENT', packages=[], diagnostics=0,
                           members=int(kind == 'MODULE'), activeWorkspace=kind == 'WORKSPACE')
     return name, files, members, resolution
@@ -212,6 +214,12 @@ def valid_project_evidence(case, data):
                 return False
         return True
     if case in CREATION_CASES:
+        if case == GIT_EMPTY:
+            git = data.get('git')
+            if (not isinstance(git,dict) or not isinstance(git.get('head'),str) or not re.fullmatch(r'ref: refs/heads/[^\s]+',git['head'])
+                    or git.get('objects') is not True or git.get('config') is not True or type(git.get('clients')) is not int or git['clients'] != 0
+                    or not isinstance(git.get('openTabs'),list) or not all(isinstance(t,str) and not t.endswith('.go') for t in git['openTabs'])):
+                return False
         kind = CREATION_CASES[case]
         name, files, members, resolution = creation_expected(case)
         directory = _path(data.get('directory'))

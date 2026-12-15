@@ -1,3 +1,7 @@
+## Go Tools — R28-H.13 (CI_PENDING)
+
+- H.12.3 accepted 84/84. Add seven acceptance scenarios covering native stdlib navigation, real local transport/checksum failures, native Run context selection, Git/no-sample wizard, Configure gopls, manifest creation/cancellation and owned advanced settings. 91 executable cases; original release acceptance remains open. No production changes.
+
 ## Go Tools — R28-H.12.3 (CI_PENDING)
 
 - H.12.2: 83/84; both Before Launch orders pass. Reproduce late component release delivery under a synchronous modal button action, observe the real event before delegate dispatch, and verify exact press/release/action sequence for U08/U10. Add real Swing regression. No production changes.
