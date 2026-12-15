@@ -15,6 +15,8 @@ STOP = 'I35-native-runtime-stop'
 BEFORE_FAILURE = 'I36-before-launch-failure-gates-parent'
 LIFECYCLE = 'I37-native-lifecycle-restart'
 PROXY = 'I38-local-proxy-vendor-modes'
+MVS = 'I39-workspace-mvs-replacement'
+MVS_PHASES = ('independent', 'workspace', 'replacement', 'drop-replacement', 'independent-restored')
 PROXY_RUNS = ('proxy-mod', 'offline-readonly', 'vendor-empty-cache', 'auto-recovered', 'mod-bypass', 'auto-renamed', 'auto-restored')
 MAIN_DECLARATION = len('package main\n\nimport (\n    "encoding/json"\n    "fmt"\n    "os"\n)\n\nfunc ')
 RECURSIVE_PHASES = ('root-package', 'child-package', 'recursive-directory', 'child-directory')
@@ -38,6 +40,7 @@ SCREENSHOTS = {
     BEFORE_FAILURE: ('completed',),
     LIFECYCLE: ('completed',),
     PROXY: tuple(p + '-completed' for p in PROXY_RUNS) + ('completed',),
+    MVS: tuple(f'{p}-{c}-completed' for p in MVS_PHASES for c in ('a', 'b')) + ('completed',),
 }
 
 
@@ -102,7 +105,25 @@ def proxy_fixture():
                 coldCache=dict(archivePresent=False, modulePresent=False), projectRestored=True, consumerRemoved=True)
 
 
+def mvs_fixture():
+    versions = ('v1.0.0', 'v1.1.0', 'v1.2.0')
+    phases, executions = [], []
+    for phase, active, indexes in zip(MVS_PHASES, (False, True, True, True, False),
+                                     ((0, 1), (1, 1), (2, 2), (1, 1), (0, 1))):
+        bindings = []
+        for consumer, index in zip(('a', 'b'), indexes):
+            bindings.append(dict(consumer='r28-mvs-' + consumer, selected=versions[1 if phase == 'replacement' else index],
+                                 replacement=versions[2] if phase == 'replacement' else '', physicalVersion=versions[index],
+                                 source='CACHE', rootMatches=True))
+            executions.append(dict(phase=f'{phase}-{consumer}', exit=0, marker=f'R28_MVS_{index}'))
+        phases.append(dict(phase=phase, workspace=active, contexts=1 if active else 3,
+                           status='RESOLVED', projection='CURRENT', bindings=bindings))
+    return dict(phases=phases, executions=executions, projectRestored=True, fixturesRemoved=True)
+
+
 def fixture(case, host='Linux'):
+    if case == MVS:
+        return mvs_fixture()
     if case == PROXY:
         return proxy_fixture()
     if case == LIFECYCLE:
@@ -245,16 +266,17 @@ def valid_evidence(case, data, host):
 
 def valid_execution_traces(case, proof, directory, run_id):
     """Cross-check aggregate assertions with the actual per-execution console/exit traces."""
-    if case == PROXY:
+    if case in (PROXY, MVS):
         # Check the independent observation files and actual native handler/console.
         try:
             for row in proof['phases']:
                 trace = json.loads((directory / f"{case}-{row['phase']}-observed.json").read_text(encoding='utf-8'))
                 if not same(trace, dict(runId=run_id, observation=row)):
                     return False
-            trace = json.loads((directory / f'{case}-readonly-miss.json').read_text(encoding='utf-8'))
-            if not same(trace, dict(runId=run_id, observation=proof['offlineMiss'])):
-                return False
+            if case == PROXY:
+                trace = json.loads((directory / f'{case}-readonly-miss.json').read_text(encoding='utf-8'))
+                if not same(trace, dict(runId=run_id, observation=proof['offlineMiss'])):
+                    return False
             for row in proof['executions']:
                 trace = json.loads((directory / f"{case}-{row['phase']}.json").read_text(encoding='utf-8'))
                 if (not isinstance(trace, dict) or trace.get('runId') != run_id or type(trace.get('exitCode')) is not int
@@ -262,6 +284,8 @@ def valid_execution_traces(case, proof, directory, run_id):
                         or trace.get('beforeLaunchRequested') is not False or trace.get('executionMarkerPresent') is not False
                         or trace.get('handler') != 'io.github.lampatorsherov.openide.tools.go.GoNativeExecution'
                         or not isinstance(trace.get('consolePrefix'), str) or row['marker'] not in trace['consolePrefix']):
+                    return False
+                if case == MVS and any(m in trace['consolePrefix'] for m in ('R28_MVS_0', 'R28_MVS_1', 'R28_MVS_2') if m != row['marker']):
                     return False
         except (OSError, ValueError, TypeError, KeyError):
             return False

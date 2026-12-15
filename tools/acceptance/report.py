@@ -52,6 +52,7 @@ FEATURE_CASES = {
     'native-run-stop-child-exit-and-owned-staging-cleanup': ['I35-native-runtime-stop'],
     'native-failed-before-launch-tool-prevents-parent-start': ['I36-before-launch-failure-gates-parent'],
     'local-file-proxy-cold-cache-offline-vendor-and-mode-transitions': ['I38-local-proxy-vendor-modes'],
+    'independent-versions-workspace-mvs-and-versioned-replacement': ['I39-workspace-mvs-replacement'],
     'native-client-registration-burst-and-explicit-restart': ['I37-native-lifecycle-restart'],
     'native-multi-page-apply-cancel-restore-build-only-session-preservation': ['U29-project-multi-page-apply'],
     'wizard-configured-git-module-unicode-path-resolved-client': ['U28-wizard-configured-git-module'],

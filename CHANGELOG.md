@@ -1,4 +1,8 @@
-## Go Tools — R28-H.7 (CI_PENDING)
+## Go Tools — R28-H.8 (CI_PENDING)
+
+- H.7 accepted: 74/74 on f224c76. Add I39 independent versions, workspace MVS and versioned replacement/removal with ten native executions and strict version/source evidence. No production changes.
+
+## Go Tools — R28-H.7 (ACCEPTED at f224c76)
 
 - H.6.1 accepted: 73/73 on 017e8e6. Add I38 file-proxy cold-cache, offline readonly, vendor and mode switching, VFS vendor rename/restore, typed offline failure and recovery, seven native executions with distinct source canaries. No production changes. Original plan remains open.
 

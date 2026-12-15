@@ -37,7 +37,8 @@
     "I35-native-runtime-stop",
     "I36-before-launch-failure-gates-parent",
     "I37-native-lifecycle-restart",
-    "I38-local-proxy-vendor-modes"
+    "I38-local-proxy-vendor-modes",
+    "I39-workspace-mvs-replacement"
   ],
   "ui": [
     "U01-environment",

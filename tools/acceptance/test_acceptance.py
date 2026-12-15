@@ -164,10 +164,11 @@ class ReportTests(unittest.TestCase):
                     elif path.endswith('-r28-h.json'):
                         proof = hf.fixture(id)
                         self.write(path, dict(proof, runId='fixture-run'))
-                        if id == hf.PROXY:
+                        if id in (hf.PROXY, hf.MVS):
                             for row in proof['phases']:
                                 self.write(f"execution-traces/{id}-{row['phase']}-observed.json", dict(runId='fixture-run', observation=row))
-                            self.write(f'execution-traces/{id}-readonly-miss.json', dict(runId='fixture-run', observation=proof['offlineMiss']))
+                            if id == hf.PROXY:
+                                self.write(f'execution-traces/{id}-readonly-miss.json', dict(runId='fixture-run', observation=proof['offlineMiss']))
                             for row in proof['executions']:
                                 self.write(f"execution-traces/{id}-{row['phase']}.json", dict(runId='fixture-run', exitCode=0, kind='BUILD', buildOnly=False,
                                     beforeLaunchRequested=False, executionMarkerPresent=False,
@@ -345,6 +346,31 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(self.evaluate('integration')['success'])
         self.write(path, trace)
         (self.root / f'execution-traces/{case}-readonly-miss.json').unlink()
+        self.assertFalse(self.evaluate('integration')['success'])
+
+    def test_r28_h_mvs_requires_selected_and_replacement_versions_and_real_runs(self):
+        self.fill_ide('integration')
+        self.assertTrue(self.evaluate('integration')['success'])
+        case = hf.MVS
+        path = f'execution-traces/{case}-r28-h.json'
+        for mutate in (
+                lambda d: d['phases'][0]['bindings'][0].update(selected='v1.1.0'),
+                lambda d: d['phases'][2]['bindings'][1].update(selected='v1.2.0'),
+                lambda d: d['phases'][2]['bindings'][0].update(replacement=''),
+                lambda d: d['phases'][2]['bindings'][0].update(physicalVersion='v1.1.0'),
+                lambda d: d['phases'][1].update(contexts=3),
+                lambda d: d['executions'][4].update(marker='R28_MVS_1'),
+                lambda d: d.update(projectRestored=False)):
+            proof = dict(hf.mvs_fixture(), runId='fixture-run')
+            mutate(proof); self.write(path, proof)
+            self.assertFalse(self.evaluate('integration')['success'])
+        self.write(path, dict(hf.mvs_fixture(), runId='fixture-run'))
+        path = f'execution-traces/{case}-replacement-a.json'
+        trace = json.loads((self.root / path).read_text(encoding='utf-8'))
+        self.write(path, dict(trace, consolePrefix='R28_MVS_2 R28_MVS_1'))
+        self.assertFalse(self.evaluate('integration')['success'])
+        self.write(path, trace)
+        (self.root / f'execution-traces/{case}-workspace-observed.json').unlink()
         self.assertFalse(self.evaluate('integration')['success'])
 
     def test_r28_h_integration_contract_rejects_missing_or_wrong_phase(self):

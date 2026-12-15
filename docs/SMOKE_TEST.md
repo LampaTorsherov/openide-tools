@@ -1,4 +1,10 @@
-## R28-H.7 local proxy / vendor mode acceptance (CI_PENDING)
+## R28-H.8 — workspace MVS and versioned replacement (CI_PENDING)
+
+Accepted H.7 at `f224c76ff86800b72e3234233adf20cf3c9dc700`: Build 49634489161, Native 49634488670 (7/7), Integration/UI 49634489120 (38/38 + 29/29). I38 16.733s, nine graph phases, seven native executions with matching source canaries, typed PROXY_OFF/nonzero exit with retained primary context, restoration and no infrastructure errors.
+
+I39 adds a three-version checksummed local proxy and two independent modules with differing requirements. Observe independent versions, workspace MVS, a version-specific same-path replacement (retain original v1.1.0 identity, physical v1.2.0), replacement removal and workspace removal. Verify actual context keys/members, complete build list, selected version, replacement metadata, physical package and dependency roots, current native projection, ten native Run results with distinct version canaries, and restored settings/fixture removal. Independent validator requires five same-run graph observations and ten native execution traces; no explicit refresh request or retries. Local Go 1.23.2 fixture and 83 Python contract/desktop tests passed. Exact OpenIDE/Go target compilation and runtime are CI_PENDING. Scope does not close cache alias deduplication, UI binding details or the entire G05 requirement. 39 Integration + 29 UI + 7 Native = 75; full matrix 415. Original plan remains open.
+
+## R28-H.7 local proxy / vendor mode acceptance (ACCEPTED at f224c76)
 
 Run the default CI first: 74 outcomes. I38 must prove cold module archive absence and actual file-proxy acquisition, offline readonly reuse, vendor without cached modules, automatic vendor selection, readonly offline miss with typed PROXY_OFF/nonzero exit while primary context survives, recovery, explicit mod bypass, and automatic source changes after moving/restoring vendor. Compare each actual package directory, graph source and runtime canary. Require the nine same-run phase observations, offline miss, seven native process traces and cleanup evidence. On failure inspect the active phase and before-cleanup trace/screenshot. No retries or forced graph refresh. H.6.1 accepted on 017e8e6; Deluxe deferred.
 

@@ -83,7 +83,8 @@
       "expected": "chosen source and context, physical dedup only, original/replacement/coverage accurate",
       "ideCases": [
         "U08-populated-project",
-        "U10-workspace-replace-undo"
+        "U10-workspace-replace-undo",
+        "I39-workspace-mvs-replacement"
       ],
       "otherChecks": [
         "GoWorkspaceChecks",
@@ -91,7 +92,7 @@
         "GoFoundationChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "CLI MVS and native local replace; physical dedup pure. Missing native versioned replacement, cache alias and MVS observations."
+      "assessment": "CLI MVS and native local replace; physical dedup pure. H.8 adds native independent version selection, workspace MVS, version-specific same-path replacement and restoration with ten actual native runs (CI_PENDING). Missing cache aliases, other replacement variants and native binding details."
     },
     {
       "id": "G06",
@@ -107,7 +108,7 @@
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "CLI module vendor toggles and native vendor/local transition. H.7 adds actual native auto/vendor/readonly/mod source transitions, vendor rename/restore, offline miss/recovery, separate cache and vendor execution canaries (CI_PENDING). Remaining: inconsistent metadata, add/delete variants, source navigation."
+      "assessment": "CLI module vendor toggles and native vendor/local transition. H.7 adds actual native auto/vendor/readonly/mod source transitions, vendor rename/restore, offline miss/recovery, separate cache and vendor execution canaries (observed PASS on f224c76). Remaining: inconsistent metadata, add/delete variants, source navigation."
     },
     {
       "id": "G07",
@@ -226,7 +227,7 @@
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Offline incompatible toolchain and CLI vendor cases; pure proxy/transport diagnostics. H.7 adds actual local file proxy with cold cache, GOPROXY=off with populated cache versus vendor in an empty cache, typed readonly offline failure and recovery, real execution and settings restoration (CI_PENDING). Remaining: native auth/TLS/DNS/checksum/timeouts and other configuration variants."
+      "assessment": "Offline incompatible toolchain and CLI vendor cases; pure proxy/transport diagnostics. H.7 adds actual local file proxy with cold cache, GOPROXY=off with populated cache versus vendor in an empty cache, typed readonly offline failure and recovery, real execution and settings restoration (observed PASS on f224c76). Remaining: native auth/TLS/DNS/checksum/timeouts and other configuration variants."
     },
     {
       "id": "G14",
@@ -499,7 +500,7 @@
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Current/stale/failed/recovery observations and explicit/automatic refresh. Missing complete native partial graph and mode/diagnostic matrix. H.7 adds actual module mode and offline failure/recovery observations (CI_PENDING)."
+      "assessment": "Current/stale/failed/recovery observations and explicit/automatic refresh. Missing complete native partial graph and mode/diagnostic matrix. H.7 adds actual module mode and offline failure/recovery observations (observed PASS on f224c76)."
     },
     {
       "id": "P16-08",

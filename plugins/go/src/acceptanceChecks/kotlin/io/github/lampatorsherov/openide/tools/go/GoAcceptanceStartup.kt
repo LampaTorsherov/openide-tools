@@ -173,6 +173,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("I36-before-launch-failure-gates-parent", ::beforeLaunchFailureGatesParent)
                     case("I37-native-lifecycle-restart", ::nativeLifecycleRestart)
                     case("I38-local-proxy-vendor-modes", ::localProxyAndVendorModes)
+                    case("I39-workspace-mvs-replacement", ::workspaceMvsAndVersionedReplacement)
                 }
             }
             if (suite == "all" || suite == "ui") {
@@ -1978,6 +1979,143 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     }
 
     /** G06/G13: real file proxy, independent empty module cache and native mode transitions. */
+    private fun workspaceMvsAndVersionedReplacement() {
+        val base = root.resolve("project").toRealPath()
+        val scratch = root.resolve("r28-mvs-fixture")
+        val a = base.resolve("r28-mvs-a")
+        val b = base.resolve("r28-mvs-b")
+        val work = base.resolve("go.work")
+        val workSum = base.resolve("go.work.sum")
+        val module = "example.invalid/r28-mvs-dep"
+        val versions = listOf("v1.0.0", "v1.1.0", "v1.2.0")
+        val proxy = scratch.resolve("proxy")
+        val cache = scratch.resolve("cache")
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val baseline = ProbeSettings.coreDraft(project)
+        val phases = mutableListOf<Map<String, Any>>()
+        val executions = mutableListOf<Map<String, Any>>()
+        val manifest = "go 1.23.0\nuse (\n .\n ./r28-mvs-a\n ./r28-mvs-b\n)\n"
+        val replace = "replace $module v1.1.0 => $module v1.2.0\n"
+        val sums = listOf("v+YtrP1KKMO9A9NLcT8atW5fsZE8JJHqy2L7NJQ62NU=", "dB14t/kHpoSuXSbHOPRJVie57uJABIxFBb39rfL5pg4=", "1Ab61kRIPUotuTRO5JlDMHZLbSZXwTbReZXryf2skb4=")
+        val sum = versions.zip(sums).joinToString("") { (v, h) ->
+            "$module $v h1:$h\n$module $v/go.mod h1:AW/qN4/08BacL7byqq5N78c/OPJE67s0KBnPkFlPkfg=\n"
+        }
+        check(listOf(scratch, a, b, work, workSum).none { Files.exists(it) })
+        openGoSource(); awaitEditorSession()
+        check(ProbeSettings.autoLibraries(project))
+        fun refresh() = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+        fun configure(policy: String) = edt {
+            val old = ProbeSettings.coreDraft(project)
+            val next = old.copy(local = old.local.copy(dependencyMode = GoDependencyMode.AUTO, environment = old.local.environment + mapOf(
+                "GOPROXY" to proxy.toUri().toString(), "GOMODCACHE" to cache.toString(), "GOSUMDB" to "off", "GONOPROXY" to "none", "GOWORK" to policy)))
+            if (next != old) ProbeSettings.applyProjectCore(project, next, old)
+        }
+        fun observation(graph: GoProjectSnapshot, phase: String, active: Boolean, ia: Int, ib: Int, replacement: Boolean): Map<String, Any>? {
+            if (graph.status != GoResolutionStatus.RESOLVED || graph.nativeProjection != GoNativeProjectionStatus.CURRENT) return null
+            if (graph.contexts.keys != (if (active) setOf(work) else setOf(base, a, b))) return null
+            val bindings = mutableListOf<Map<String, Any>>()
+            for ((dir, index) in listOf(a to ia, b to ib)) {
+                val context = graph.contexts[if (active) work else dir] ?: return null
+                if (context.status != GoResolutionStatus.RESOLVED || !context.completeBuildList || context.vendorActive ||
+                    context.members != (if (active) setOf(base, a, b) else setOf(dir)) ||
+                    context.workspace != (if (active) work else null) || context.effectiveEnvironment["GOMODCACHE"] != cache.toString()) return null
+                val dep = context.dependencies.singleOrNull { it.module.path == module } ?: return null
+                val selected = if (replacement) versions[1] else versions[index]
+                val physical = cache.resolve("$module@${versions[index]}")
+                val repl = dep.module.replacement
+                if (dep.module.version != selected || dep.source != GoSourceKind.CACHE || dep.root != physical ||
+                    dep.packageDirectories[module] != physical || (if (replacement) repl == null || repl.path != module || repl.version != versions[2] else repl != null)) return null
+                val replacements = context.workspaceReplacements.filter { it.oldPath == module }
+                if (replacement) {
+                    if (replacements.size != 1 || replacements.single() != GoWorkspaceReplacement(module, versions[1], module, versions[2])) return null
+                } else if (replacements.isNotEmpty()) return null
+                bindings.add(mapOf("consumer" to dir.fileName.toString(), "selected" to dep.module.version,
+                    "replacement" to repl?.version.orEmpty(), "physicalVersion" to physical.fileName.toString().substringAfterLast('@'),
+                    "source" to requireNotNull(dep.source).name, "rootMatches" to (dep.root == physical && dep.packageDirectories[module] == physical)))
+            }
+            return mapOf("phase" to phase, "workspace" to active, "contexts" to graph.contexts.size,
+                "status" to graph.status.name, "projection" to graph.nativeProjection.name, "bindings" to bindings)
+        }
+        fun observe(phase: String, active: Boolean, ia: Int, ib: Int, replacement: Boolean, prior: GoProjectSnapshot) {
+            await("MVS $phase", 180) { edt {
+                val graph = sync.snapshot
+                graph !== prior && !sync.packageRefreshPending() && sync.packagesCurrent() && observation(graph, phase, active, ia, ib, replacement) != null
+            } }
+            val row = edt { requireNotNull(observation(sync.snapshot, phase, active, ia, ib, replacement)) }
+            phases.add(row)
+            writeJson(traces.resolve("$activeCase-$phase-observed.json"), mapOf("runId" to runId, "observation" to row))
+            for ((dir, index) in listOf(a to ia, b to ib)) {
+                val expected = "R28_MVS_$index"
+                val label = "$phase-${dir.fileName.toString().substringAfterLast('-')}"
+                execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-$label", customize = { cfg ->
+                    cfg.directory = dir.toString(); cfg.captureIntent(cfg.local, resetMissingBinding = true)
+                }, verify = { exit, console ->
+                    check(exit == 0 && expected in console && versions.indices.filter { it != index }.none { "R28_MVS_$it" in console })
+                    executions.add(mapOf("phase" to label, "exit" to exit, "marker" to expected))
+                })
+            }
+        }
+        editorFixtureRestorationFailed = true
+        try {
+            val versionDir = Files.createDirectories(proxy.resolve("$module/@v"))
+            Files.createDirectories(cache)
+            val dependencyManifest = "module $module\n\ngo 1.23.0\n"
+            Files.writeString(versionDir.resolve("list"), versions.joinToString("\n", postfix = "\n"))
+            for ((i, v) in versions.withIndex()) {
+                Files.writeString(versionDir.resolve("$v.mod"), dependencyManifest)
+                Files.writeString(versionDir.resolve("$v.info"), "{\"Version\":\"$v\",\"Time\":\"2024-01-01T00:00:00Z\"}")
+                java.util.zip.ZipOutputStream(Files.newOutputStream(versionDir.resolve("$v.zip"))).use { zip ->
+                    for ((name, text) in listOf("go.mod" to dependencyManifest, "dep.go" to "package dep\nfunc Value() string { return \"R28_MVS_$i\" }\n")) {
+                        zip.putNextEntry(java.util.zip.ZipEntry("$module@$v/$name")); zip.write(text.toByteArray(Charsets.UTF_8)); zip.closeEntry()
+                    }
+                }
+            }
+            configure("off")
+            val before = sync.snapshot
+            for ((dir, i) in listOf(a to 0, b to 1)) {
+                val pending = Files.createDirectory(scratch.resolve(dir.fileName))
+                Files.writeString(pending.resolve("go.mod"), "module example.invalid/${dir.fileName}\n\ngo 1.23.0\n\nrequire $module ${versions[i]}\n")
+                Files.writeString(pending.resolve("go.sum"), sum)
+                Files.writeString(pending.resolve("main.go"), "package main\nimport (\"fmt\"; dep \"$module\")\nfunc main(){fmt.Println(dep.Value())}\n")
+                Files.move(pending, dir)
+            }
+            refresh(); observe("independent", false, 0, 1, false, before)
+            val independent = sync.snapshot
+            Files.writeString(work, manifest); refresh(); configure("auto")
+            observe("workspace", true, 1, 1, false, independent)
+            val selected = sync.snapshot
+            Files.writeString(work, manifest + replace); refresh()
+            observe("replacement", true, 2, 2, true, selected)
+            val replaced = sync.snapshot
+            Files.writeString(work, manifest); refresh()
+            observe("drop-replacement", true, 1, 1, false, replaced)
+            val restored = sync.snapshot
+            Files.delete(work); Files.deleteIfExists(workSum); refresh()
+            observe("independent-restored", false, 0, 1, false, restored)
+            check(Files.readString(a.resolve("go.mod")).contains("require $module v1.0.0") && Files.readString(b.resolve("go.mod")).contains("require $module v1.1.0"))
+        } catch (failure: Throwable) {
+            runCatching { screenshot("$activeCase-before-cleanup-failure", null) }
+            runCatching { writeJson(traces.resolve("$activeCase-before-cleanup-failure.json"), mapOf("runId" to runId,
+                "completedPhases" to phases, "executions" to executions, "status" to sync.snapshot.status.name,
+                "contexts" to sync.snapshot.contexts.mapKeys { it.key.fileName.toString() }.mapValues { it.value.status.name })) }
+            throw failure
+        } finally {
+            Files.deleteIfExists(work); Files.deleteIfExists(workSum)
+            check(a.toFile().deleteRecursively() && b.toFile().deleteRecursively())
+            refresh()
+            edt { val saved = ProbeSettings.coreDraft(project); if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved) }
+            await("MVS fixture cleanup", 180) { edt {
+                val graph = sync.snapshot
+                !sync.packageRefreshPending() && sync.packagesCurrent() && graph.status == GoResolutionStatus.RESOLVED &&
+                    graph.nativeProjection == GoNativeProjectionStatus.CURRENT && graph.contexts.keys == setOf(base) && ProbeSettings.coreDraft(project) == baseline
+            } }
+            openGoSource(); awaitEditorSession(); editorFixtureRestorationFailed = false
+        }
+        writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "phases" to phases, "executions" to executions,
+            "projectRestored" to (ProbeSettings.coreDraft(project) == baseline), "fixturesRemoved" to listOf(a,b,work,workSum).none { Files.exists(it) }))
+        screenshot("$activeCase-completed", null)
+    }
+
     private fun localProxyAndVendorModes() {
         val base = root.resolve("project").toRealPath()
         val scratch = root.resolve("r28-proxy-fixture")
