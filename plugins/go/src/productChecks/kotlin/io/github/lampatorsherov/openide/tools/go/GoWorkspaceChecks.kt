@@ -120,6 +120,35 @@ object GoWorkspaceChecks {
             return goPath(dir)
         }
         try {
+            // Model the I32 transition with the real Go CLI; the exact absent
+            // workspace identity must remain observable after deleting it.
+            val ancestor = Files.createDirectory(temp.resolve("ancestor-lookup"))
+            val child = create(ancestor.resolve("child"), "example.com/lookup", "package lookup\n")
+            val sibling = create(ancestor.resolve("sibling"), "example.com/sibling", "package sibling\n")
+            val work = ancestor.resolve("go.work")
+            val workText = "go 1.23.0\nuse (\n ./child\n ./sibling\n)\n"
+            fun lookup(mode: String) = GoWorkspaceResolver(GoQueryRunner { cwd, args ->
+                command(cwd, args, mapOf("GOWORK" to mode))
+            }, emptyList()) {}.resolve(setOf(child))
+            fun moduleOnly() {
+                val snapshot = lookup("")
+                check(snapshot.status == GoResolutionStatus.RESOLVED && snapshot.contexts.keys == setOf(child))
+                check(work in snapshot.manifests)
+                check(ancestor in goFlatManifestWatchRoots(snapshot.manifests, snapshot.watchedRoots))
+                check(ancestor !in snapshot.watchedRoots && sibling.resolve("go.work") !in snapshot.manifests)
+            }
+            moduleOnly()
+            Files.writeString(work, workText)
+            val auto = lookup("")
+            check(auto.contexts.getValue(work).members == setOf(child, sibling))
+            check(work in auto.manifests && ancestor !in goFlatManifestWatchRoots(auto.manifests, auto.watchedRoots))
+            check(work !in lookup("off").manifests)
+            Files.delete(work)
+            moduleOnly()
+            Files.writeString(work, workText)
+            check(lookup("").contexts.getValue(work).members == setOf(child, sibling))
+            Files.delete(work)
+            println("R28 I32 real Go ancestor workspace lookup identity PASS")
             val empty = goPath(Files.createDirectories(temp.resolve("empty")))
             Files.writeString(empty.resolve("go.mod"), "module example.com/empty\ngo 1.23.0\n")
             fun emptySnapshot() = GoWorkspaceResolver(GoQueryRunner { cwd, args -> command(cwd, args) }, emptyList()) {}.resolve(setOf(empty))

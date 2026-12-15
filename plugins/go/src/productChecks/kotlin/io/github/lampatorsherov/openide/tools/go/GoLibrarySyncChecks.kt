@@ -93,6 +93,17 @@ object GoLibrarySyncChecks {
         val root = Path.of("project").toAbsolutePath().normalize()
         val local = root.resolveSibling("local")
         val roots = listOf(root, local)
+        val ancestor = checkNotNull(root.parent)
+        val ancestorWork = ancestor.resolve("go.work")
+        val candidates = goWorkspaceLookupManifests(root)
+        check(candidates == generateSequence(root) { it.parent }.map { it.resolve("go.work") }.toSet())
+        check(ancestorWork in candidates)
+        check(ancestor.resolve("unrelated/go.work") !in candidates)
+        check(!isGoLibrarySyncPath(ancestor.resolve("unrelated/go.mod"), listOf(root)))
+        val afterDeletion = goFlatManifestWatchRoots(candidates, listOf(root))
+        check(ancestor in afterDeletion && root !in afterDeletion)
+        check(goFlatManifestWatchRoots(candidates, listOf(root, ancestor)) == afterDeletion - setOf(ancestor))
+        check(goFlatManifestWatchRoots(emptySet(), listOf(root)).isEmpty())
         for (name in listOf("go.mod", "go.sum", "go.work", "go.work.sum", "nested/go.mod", "vendor/modules.txt")) {
             check(isGoLibrarySyncPath(root.resolve(name), roots)) { name }
         }

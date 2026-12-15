@@ -118,6 +118,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     fun observedPresentations(observation: GoProjectSnapshot) = goLibraryPresentations(goProjectionBindings(observation, configuredHome))
     private var requests = emptySet<LocalFileSystem.WatchRequest>()
     private var watchedExternal = emptySet<String>()
+    private var watchedFlat = emptySet<String>()
     private var contentSignature = contentRoots()
     // Last resolver's configured/cache exclusions. Native excludes are read separately.
     @Volatile private var observationExcludes = emptySet<Path>()
@@ -410,7 +411,9 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                     resolutionMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - stage)
                     stage = System.nanoTime()
                     val merged = retainStaleGoContexts(result, previous)
-                    val paths = projectedRoots(merged, null).map { it.directory } + merged.workspaceRoots + merged.watchedRoots
+                    val recursiveWatch = content + merged.watchedRoots + setOf(dir)
+                    val flatWatch = goFlatManifestWatchRoots(merged.manifests, recursiveWatch)
+                    val paths = projectedRoots(merged, null).map { it.directory } + merged.workspaceRoots + merged.watchedRoots + flatWatch
                     // Resolve physical VFS roots off EDT and outside the write action.
                     for (path in paths.distinct()) {
                         progress.checkCanceled()
@@ -452,7 +455,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 val projection = try {
                     if (result != null) {
                         val nextWatch = content + result.watchedRoots + setOf(dir)
-                        updateWatchers(nextWatch)
+                        updateWatchers(nextWatch, result.manifests)
                         watch = nextWatch
                     }
                     WriteAction.compute<Boolean, RuntimeException> {
@@ -499,12 +502,16 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
             }
         }.queue()
     }
-    private fun updateWatchers(roots: Set<Path>) {
+    private fun updateWatchers(roots: Set<Path>, manifests: Set<Path>) {
         val fs = LocalFileSystem.getInstance()
         val external = roots.filter { path -> contentSignature.first.none { path.startsWith(it) } }.map { it.toString() }.toSet()
-        if (external == watchedExternal) return
-        requests = fs.replaceWatchedRoots(requests, external, emptyList())
+        // Negative ancestor candidates survive a workspace -> module transition.
+        // Do not add their parent directories to `watch` (the recursive event filter).
+        val flat = goFlatManifestWatchRoots(manifests, roots).map { it.toString() }.toSet()
+        if (external == watchedExternal && flat == watchedFlat) return
+        requests = fs.replaceWatchedRoots(requests, external, flat)
         watchedExternal = external
+        watchedFlat = flat
     }
     override fun dispose() {
         observers.clear()

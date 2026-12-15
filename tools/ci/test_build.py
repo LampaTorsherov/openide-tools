@@ -21,6 +21,7 @@ class BuildTests(unittest.TestCase):
         if kind == 'host':
             output += ''.join(f'R28 CP03-T {case} PASS\n' for case in
                               ('default', 'empty', 'config-override', 'explicit-absolute', 'explicit-relative', 'off', 'authoritative GOENV'))
+            output += 'R28 I32 real Go ancestor workspace lookup identity PASS\n'
         return output + 'BUILD SUCCESSFUL in 1s\n'
 
     prefix = 'w: file:///work/plugins/go/src/main/kotlin/io/github/lampatorsherov/openide/tools/go/'

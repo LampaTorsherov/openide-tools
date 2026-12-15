@@ -1,3 +1,7 @@
+## Go Tools — R28-H.2.1 ancestor workspace observation (CI_PENDING)
+
+- At 9f9e0c2 Build/hosts and Native passed, Integration 31/32 and UI 27/27. I32 alone failed on restoring a removed ancestor go.work. Preserve exact absent workspace lookup paths when Go reports workspace mode enabled, register only flat watches for manifest parents not already observed recursively, and retain the existing event-driven resolver. Add host regression and per-phase IDE evidence; no timeout increase or extra refresh request.
+
 ## Go Tools — R28-H.2 acceptance expansion (CI_PENDING)
 
 - Add actual IDE root/independent/ancestor workspace transitions, native build and test variants, wizard no-sample/empty workspace and settled empty project checks. Validate independent phase and process evidence. Preserve the approved plan, update residual mapping; no production changes.

@@ -313,6 +313,8 @@ class ReportTests(unittest.TestCase):
                 (hf.TEST, lambda d: d['phases'][0].update(size=True)),
                 (hf.TEST, lambda d: d['phases'].pop()),
                 (hf.WORK, lambda d: d['phases'][4].update(workspace=True)),
+                (hf.WORK, lambda d: d['phases'][4].update(lookupTracked=False)),
+                (hf.WORK, lambda d: d['phases'][0].update(lookupTracked=True)),
                 (hf.WORK, lambda d: d['phases'][1].update(members=['project'])),
                 (hf.WORK, lambda d: d.update(runId='other-run'))):
             with self.subTest(case=case):

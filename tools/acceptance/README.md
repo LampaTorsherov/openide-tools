@@ -1,3 +1,7 @@
+## R28-H.2.1: ancestor workspace observation (CI_PENDING)
+
+At 9f9e0c2 all cases except I32 passed. A module-only snapshot after deleting the ancestor workspace discarded the exact workspace path and its external watch; restoration did not trigger a resolver run. Preserve absent lookup candidates in workspace-enabled mode and use flat native watches for their external parents. Check `lookupTracked` on every I32 phase (true after deletion, false for off) and exact graph/package recovery, and retain per-phase disk/VFS and model diagnostics before cleanup. Host regression uses real Go CLI. No new case count, retries or timeout changes.
+
 ## R28-H.2 expansion (CI_PENDING)
 
 I28–I32 and U26–U27 add seven real companion cases, not synthetic PASS rows. I28–I32 emit run-bound ordered phase traces independently validated with execution traces where applicable; U26/U27 and U14 validate exact generated Go inputs and native project/graph observations. The new suite has 59 IDE cases (32 Integration, 27 UI); with 7 Native the default total is 66. The original 92 rows remain the requirements source; linked tests do not alone establish full coverage.

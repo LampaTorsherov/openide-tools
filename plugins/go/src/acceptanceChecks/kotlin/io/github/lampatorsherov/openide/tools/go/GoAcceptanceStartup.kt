@@ -1690,17 +1690,32 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             if (next != old) ProbeSettings.applyProjectCore(project, next, old)
         }
         fun observe(phase: String, active: Boolean, onDisk: Boolean, goWork: String, prior: GoProjectSnapshot? = null) {
-            await("ancestor workspace $phase", 180) { edt {
-                val graph = sync.snapshot
-                val expectedKey = if (active) work else base
-                val context = graph.contexts[expectedKey]
-                graph !== prior && !sync.packageRefreshPending() && sync.packagesCurrent() && graph.status == GoResolutionStatus.RESOLVED &&
-                    graph.nativeProjection == GoNativeProjectionStatus.CURRENT && graph.contexts.keys == setOf(expectedKey) && context != null &&
-                    context.workspace == (if (active) work else null) && context.members == (if (active) setOf(base, member) else setOf(base)) &&
-                    context.effectiveEnvironment["GOWORK"].orEmpty() == goWork &&
-                    context.mainPackages["example.invalid/acceptance"] == base &&
-                    (if (active) context.mainPackages["example.invalid/r28-ancestor-member"] == member else !context.mainPackages.containsKey("example.invalid/r28-ancestor-member"))
-            } }
+            try {
+                await("ancestor workspace $phase", 180) { edt {
+                    val graph = sync.snapshot
+                    val expectedKey = if (active) work else base
+                    val context = graph.contexts[expectedKey]
+                    graph !== prior && !sync.packageRefreshPending() && sync.packagesCurrent() && graph.status == GoResolutionStatus.RESOLVED &&
+                        graph.nativeProjection == GoNativeProjectionStatus.CURRENT && graph.contexts.keys == setOf(expectedKey) && context != null &&
+                        context.workspace == (if (active) work else null) && context.members == (if (active) setOf(base, member) else setOf(base)) &&
+                        context.effectiveEnvironment["GOWORK"].orEmpty() == goWork &&
+                        context.mainPackages["example.invalid/acceptance"] == base &&
+                        (if (active) context.mainPackages["example.invalid/r28-ancestor-member"] == member else !context.mainPackages.containsKey("example.invalid/r28-ancestor-member"))
+                } }
+            } catch (failure: Exception) {
+                val state = edt {
+                    val graph = sync.snapshot
+                    mapOf("runId" to runId, "phase" to phase, "status" to graph.status.name,
+                        "pending" to sync.packageRefreshPending(), "current" to sync.packagesCurrent(),
+                        "projection" to graph.nativeProjection.name, "lookupTracked" to (work in graph.manifests),
+                        "manifestPresent" to Files.isRegularFile(work),
+                        "vfsPresent" to (LocalFileSystem.getInstance().findFileByNioFile(work)?.isValid == true),
+                        "workspaceActive" to (work in graph.contexts),
+                        "externalPackage" to graph.contexts.values.any { "example.invalid/r28-ancestor-member" in it.mainPackages })
+                }
+                writeJson(traces.resolve("$activeCase-$phase-failure.json"), state)
+                throw failure
+            }
             phases.add(edt {
                 val graph = sync.snapshot
                 val context = graph.contexts.values.single()
@@ -1708,8 +1723,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 mapOf("phase" to phase, "workspace" to (context.workspace == work), "members" to context.members.map { it.fileName.toString() }.sorted(),
                     "effective" to context.effectiveEnvironment["GOWORK"].orEmpty().let { if (it == work.toString()) "ANCESTOR" else it },
                     "manifestPresent" to Files.isRegularFile(work), "projection" to graph.nativeProjection.name,
-                    "externalPackage" to context.mainPackages.containsKey("example.invalid/r28-ancestor-member"))
+                    "externalPackage" to context.mainPackages.containsKey("example.invalid/r28-ancestor-member"),
+                    "lookupTracked" to (work in graph.manifests))
             })
+            writeJson(traces.resolve("$activeCase-$phase-observed.json"), mapOf("runId" to runId, "observation" to phases.last()))
+            check(phases.last()["lookupTracked"] == (goWork != "off")) { "Unexpected ancestor lookup identity in $phase" }
         }
         editorFixtureRestorationFailed = true
         try {

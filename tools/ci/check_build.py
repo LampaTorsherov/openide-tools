@@ -63,6 +63,7 @@ def check_log(kind, content):
     if kind == 'host':
         required += [f'R28 CP03-T {case} PASS' for case in
                      ('default', 'empty', 'config-override', 'explicit-absolute', 'explicit-relative', 'off', 'authoritative GOENV')]
+        required.append('R28 I32 real Go ancestor workspace lookup identity PASS')
     for marker in required:
         if lines.count(marker) != 1:
             raise ValueError('Missing or duplicate R28 evidence: ' + marker)

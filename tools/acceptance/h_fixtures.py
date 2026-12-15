@@ -48,7 +48,7 @@ def module_phases():
 
 def work_phases():
     return [dict(phase=phase, workspace=active, members=['project', 'r28-external-demand'] if active else ['project'],
-                 effective=effective, manifestPresent=present, projection='CURRENT', externalPackage=active)
+                 effective=effective, manifestPresent=present, projection='CURRENT', externalPackage=active, lookupTracked=effective != 'off')
             for phase, active, present, effective in (('off', False, True, 'off'), ('auto', True, True, 'ANCESTOR'),
                 ('explicit', True, True, 'ANCESTOR'), ('auto-again', True, True, 'ANCESTOR'), ('deleted', False, False, ''),
                 ('restored', True, True, 'ANCESTOR'), ('off-again', False, True, 'off'), ('cleanup', False, False, 'off'))]

@@ -1,3 +1,7 @@
+## R28-H.2.1 ancestor workspace restoration (CI_PENDING)
+
+Default CI, 66 outcomes. Require I32 to transition off -> auto -> explicit -> auto -> deleted -> restored -> off -> cleanup by the existing disk/VFS fixture and settings actions. After delete the graph must be module-only while the exact absent ancestor go.work remains tracked; no manual resolver refresh, synthetic file event, retries or changed deadlines. Require the actual external package after restore, no active ancestor identity in off, all previous assertions and same-run phase proofs. Host CLI fixture must emit `R28 I32 real Go ancestor workspace lookup identity PASS`. If I32 fails inspect its per-phase observations and failure state before fixture cleanup (disk, VFS, graph, candidate, pending). Do not declare the original 92-case plan closed.
+
 ## R28-H.2 expansion (CI_PENDING)
 
 Run the ordinary push CI first: expect 7 Native, 32 Integration, 27 UI. Inspect the new I28–I32/U26–U27 phase traces and U14 empty graph assertions. Require actual target SDK/Go 1.27.5, exact manifest restoration, correct independent context status, native process exits/artifact headers, real pattern/benchmark/fuzz output, and exact wizard files. Do not retry failed gestures or skip failed case evidence. Final six-profile matrix is deferred until the remaining original requirements are implemented.

@@ -76,6 +76,18 @@ internal fun goIgnoredRelativeDirectory(path: Path, includeVendor: Boolean = tru
     }
 }
 
+/** Go's automatic workspace lookup can find a manifest in any parent of a
+ * query directory, including one that does not exist yet. Keep exact identities,
+ * never treat these parents as recursive module discovery roots. */
+internal fun goWorkspaceLookupManifests(directory: Path): Set<Path> =
+    generateSequence(directory.toAbsolutePath().normalize()) { it.parent }
+        .map { it.resolve("go.work") }.toSet()
+
+/** A manifest outside recursive project/resolution roots needs only a flat
+ * watch of its containing directory, not of unrelated sibling trees. */
+internal fun goFlatManifestWatchRoots(manifests: Collection<Path>, recursiveRoots: Collection<Path>): Set<Path> =
+    manifests.mapNotNull { it.parent }.filter { parent -> recursiveRoots.none { parent.startsWith(it) } }.toSet()
+
 /** Only manifest events in the project's known workspace/local module directories. */
 internal fun isGoLibrarySyncPath(path: Path, roots: Collection<Path>): Boolean {
     val name = path.fileName?.toString() ?: return false

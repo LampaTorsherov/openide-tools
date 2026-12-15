@@ -1,5 +1,9 @@
 # Architecture
 
+## R28-H.2.1 workspace observation boundary
+
+The Go resolver records exact possible go.work identities along its query directories' ancestor chains whenever effective workspace mode is not off. A missing file is still an observation input, never a resolved workspace. Active context and build list remain solely Go CLI results. The existing library synchronizer supplements its recursive roots with flat watches of candidate manifest parents not already covered, while matching exact manifest events through its existing VFS subscription and debounce. These new flat roots are not recursive discovery/event roots; no additional watcher service, polling or unconditional Go query is introduced. Actual platform behavior remains CI_PENDING.
+
 ## Acceptance isolation
 
 The opt-in acceptance compilation is a separate companion plugin with a declared dependency on Go Tools, compiled with friend paths to assert existing internal services. It is not shipped with Go Tools and adds no test hooks or network server to production. A host Python launcher owns disposable state, timeout/process cleanup and report validation; the companion owns real IDE actions, assertions and AWT/Swing evidence. Native platform fixtures remain independently optional. See `tools/acceptance/README.md`.

@@ -156,6 +156,9 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
             var members = setOf(dir)
             try {
                 eff = effective(dir)
+                // A missing ancestor go.work is still a relevant VFS identity.
+                // Effective Go metadata decides the graph, never this lexical set.
+                if (eff.environment["GOWORK"] != "off") manifests.addAll(goWorkspaceLookupManifests(dir))
                 val work = eff.work
                 val moduleRoot = eff.module
                 if (work != null) {
