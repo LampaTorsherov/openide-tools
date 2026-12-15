@@ -8,6 +8,8 @@ CREATION_CASES = {
     'U12-wizard-create-module': 'MODULE',
     'U13-wizard-create-workspace': 'WORKSPACE',
     'U14-wizard-create-empty': 'EMPTY',
+    'U26-wizard-module-no-sample': 'MODULE',
+    'U27-wizard-empty-workspace': 'WORKSPACE',
 }
 REJECTIONS = {
     'invalid-module': 'Invalid Go module path.',
@@ -36,6 +38,25 @@ SCREENSHOTS = {
     INVALID: tuple(REJECTIONS),
     **{case: ('plan', 'created') for case in CREATION_CASES},
 }
+
+
+def creation_expected(case):
+    kind = CREATION_CASES[case]
+    name = 'create-' + kind.lower()
+    files = dict(PROJECT_FILES[kind])
+    members = {'member': PROTECTED_FILES['member/go.mod']} if kind == 'WORKSPACE' else {}
+    resolution = None
+    if case == 'U26-wizard-module-no-sample':
+        name += '-no-sample'
+        files.pop('main.go')
+    elif case == 'U27-wizard-empty-workspace':
+        name += '-empty'
+        files = {'go.work': 'go 1.23.0\n'}
+        members = {}
+    if case in ('U14-wizard-create-empty', 'U26-wizard-module-no-sample', 'U27-wizard-empty-workspace'):
+        resolution = dict(status='RESOLVED', projection='CURRENT', packages=[], diagnostics=0,
+                          members=int(kind == 'MODULE'), activeWorkspace=kind == 'WORKSPACE')
+    return name, files, members, resolution
 
 
 def expected_tree():
@@ -97,14 +118,16 @@ def valid_project_evidence(case, data):
         return True
     if case in CREATION_CASES:
         kind = CREATION_CASES[case]
-        name = 'create-' + kind.lower()
+        name, files, members, resolution = creation_expected(case)
         directory = _path(data.get('directory'))
         sdk = _path(data.get('sdkHome'))
         roots = data.get('contentRoots')
-        members = {'member': PROTECTED_FILES['member/go.mod']} if kind == 'WORKSPACE' else {}
+        observed = data.get('resolution')
+        if resolution is not None and (not isinstance(observed, dict) or any(type(observed.get(k)) is not type(v) or observed[k] != v for k, v in resolution.items())):
+            return False
         return (data.get('kind') == kind and data.get('projectName') == name
                 and _absolute(directory) and directory.endswith('/r28-wizard/' + name)
-                and data.get('files') == data.get('filesAfterClose') == PROJECT_FILES[kind]
+                and data.get('files') == data.get('filesAfterClose') == files
                 and data.get('moduleType') == 'OPENIDE_GO_MODULE' and type(data.get('moduleCount')) is int and data['moduleCount'] == 1
                 and isinstance(roots, list) and all(isinstance(p, str) for p in roots) and directory in map(_path, roots)
                 and data.get('sdkInherited') is True and data.get('sdkType') == 'OpenIDE Go SDK'

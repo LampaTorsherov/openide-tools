@@ -16,6 +16,7 @@ from focus_fixtures import SCREENSHOTS as FOCUS_SCREENSHOTS, valid_focus_evidenc
 from r28_fixtures import SCREENSHOTS as F_SCREENSHOTS, valid_evidence as valid_f_evidence
 from f2_fixtures import SCREENSHOTS as F2_SCREENSHOTS, valid_evidence as valid_f2_evidence
 import r28_coverage
+from h_fixtures import SCREENSHOTS as H_SCREENSHOTS, valid_evidence as valid_h_evidence
 
 HERE = Path(__file__).resolve().parent
 NATIVE_CASES = ['testDocumentLexicalInvalidation', 'testAdaptiveNativeFieldLayout',
@@ -40,6 +41,12 @@ FEATURE_CASES = {
     'native-resolution-notification-action-routing-dismissal-and-recovery': ['U23-resolution-notifications'],
     'actual-icon-loader-rendering-and-file-provider-mapping': ['U24-native-icon-sheet'],
     'native-test-editor-capability-boundary-no-debug-runner': ['U25-run-capability-boundary'],
+    'root-manifest-deletion-recovery-and-root-subdir-build': ['I28-root-manifest-recovery'],
+    'independent-module-failure-move-and-primary-build': ['I29-independent-module-isolation'],
+    'native-file-library-multiple-and-foreign-build': ['I30-build-targets'],
+    'native-test-pattern-benchmark-fuzz-retained-output': ['I31-test-modes'],
+    'above-root-workspace-off-auto-explicit-recovery': ['I32-above-root-workspace'],
+    'wizard-no-sample-and-empty-workspace': ['U26-wizard-module-no-sample', 'U27-wizard-empty-workspace'],
     'editor-definition-navigation': ['I10-editor-navigation'],
     'editor-completion-cross-file-members': ['I11-editor-completion'],
     'editor-whole-file-format-undo-redo': ['I12-editor-formatting'],
@@ -81,7 +88,7 @@ UNCOVERED_FEATURES = [
     'native-platform-log-options-and-other-run-target-test-mode-variants',
     'exhaustive-keyboard-navigation-and-nonfocusable-control-access',
     'visual-density-other-layouts-custom-painted-contrast-and-pixel-review',
-    'windows-macos-graphical-acceptance', 'all-theme-scale-combinations-same-revision',
+    'all-theme-scale-combinations-same-revision',
 ]
 MINIMUM_GEOMETRY = {'U02-project-structure': 28, 'U03-global-settings': 4,
                     'U04-run-build': 4, 'U05-run-test': 4, 'U06-run-tool': 4,
@@ -135,6 +142,9 @@ REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-r28-f2.json',
     *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
     for case, screenshots in F2_SCREENSHOTS.items()})
 
+REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-r28-h.json',
+    *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
+    for case, screenshots in H_SCREENSHOTS.items()})
 
 def feature_coverage(records, evidence_errors=()):
     statuses = {r['id']: r['status'] for r in records}
@@ -172,6 +182,7 @@ def result(id, status, seconds=0, error=None):
 def read_ide(report, suite):
     expected = expected_cases(suite)
     records, errors = {}, []
+    system = None
     try:
         run_id = json_file(report / 'runner.json').get('runId')
         if not isinstance(run_id, str) or not run_id:
@@ -302,6 +313,8 @@ def read_ide(report, suite):
                     valid = valid and valid_f_evidence(id, data)
                 elif id in F2_SCREENSHOTS:
                     valid = valid and valid_f2_evidence(id, data)
+                elif id in H_SCREENSHOTS:
+                    valid = valid and valid_h_evidence(id, data, system)
                 elif id == 'U08-populated-project':
                     valid = valid and data.get('modules') == ['example.invalid/acceptance', 'example.invalid/member'] and bool(data.get('registeredSdk')) and all(data.get(key) is True for key in ('vendorTransition', 'cancel', 'conflict', 'addAndRemoveUse'))
                 if not valid:

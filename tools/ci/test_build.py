@@ -16,7 +16,12 @@ from check_build import ROOT, TASKS, check_log, check_plugin
 class BuildTests(unittest.TestCase):
     @staticmethod
     def output(kind='plugins'):
-        return ''.join(f'> Task :{task}\n' for task in TASKS[kind]) + 'BUILD SUCCESSFUL in 1s\n'
+        output = ''.join(f'> Task :{task}\n' for task in TASKS[kind])
+        output += 'R28 D26-03 diagnostic grouping and deterministic ordering PASS\n'
+        if kind == 'host':
+            output += ''.join(f'R28 CP03-T {case} PASS\n' for case in
+                              ('default', 'empty', 'config-override', 'explicit-absolute', 'explicit-relative', 'off', 'authoritative GOENV'))
+        return output + 'BUILD SUCCESSFUL in 1s\n'
 
     prefix = 'w: file:///work/plugins/go/src/main/kotlin/io/github/lampatorsherov/openide/tools/go/'
     visibility = prefix + "GoLifecycleCoordinator.kt:20:30 Suppression of error 'INVISIBLE_REFERENCE' is unsafe\n"
@@ -77,6 +82,16 @@ class BuildTests(unittest.TestCase):
         self.assertFalse(check_log('host', success))
         with self.assertRaises(ValueError):
             check_log('host', success + self.visibility)
+
+    def test_original_r28_evidence_cannot_be_missing_or_duplicated(self):
+        for kind in ('plugins', 'host'):
+            log = self.output(kind)
+            if kind == 'host':
+                log += 'Go Delve native executable fixtures PASS (not real dlv)\n'
+            for marker in (line for line in log.splitlines() if line.startswith('R28 ')):
+                for invalid in (log.replace(marker + '\n', ''), log + marker + '\n'):
+                    with self.subTest(kind=kind, marker=marker), self.assertRaises(ValueError):
+                        check_log(kind, invalid)
 
     def test_plugin_archive(self):
         with tempfile.TemporaryDirectory() as out:

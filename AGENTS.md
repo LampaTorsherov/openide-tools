@@ -1,6 +1,6 @@
 # Agent instructions — OpenIDE Tools
 
-Read `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/API_AUDIT.md`, `docs/STATUS.md` and `docs/SMOKE_TEST.md` before editing. `docs/STATUS.md` distinguishes observed results from plans. Requirements override historical design proposals. Keep documentation and CHANGELOG current with code; do not create redundant process documents.
+Read `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/API_AUDIT.md`, `docs/STATUS.md` and `docs/SMOKE_TEST.md` before editing. For acceptance/CI work, also read the R28-G lessons and current scope in `tools/acceptance/README.md`. `docs/STATUS.md` distinguishes observed results from plans. Requirements override historical design proposals. Keep documentation and CHANGELOG current with code; do not create redundant process documents.
 
 ## Constraints
 
@@ -13,6 +13,8 @@ Read `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/API_AU
 - Go-only project model; CGO/C/C++ at the Go toolchain boundary, no mixed Go/JVM model. Remote work deferred until Go feature release. Do not require more standalone user engineering probes; feature acceptance and CI remain mandatory.
 
 - No speculative timed retries, duplicate refresh timers, synthetic server file events or blanket invalidation to mask editor defects. Coalesce real events with one debounce; preserve cancellation, bounded RPC deadlines and finite work batches. Prefer a verified root-cause correction; document and independently remove temporary workarounds. An unaccepted narrow compatibility adapter must not be reported as a fixed upstream defect.
+
+- Full graphical acceptance: Linux Dark/Light × 100/150/200%; do not require duplicated OS UI matrices. Retain the independent Linux/Windows host lanes and distinguish actual platform evidence. The owner approved this scope after R28-G.14.
 
 ## Workflow
 

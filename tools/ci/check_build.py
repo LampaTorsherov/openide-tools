@@ -59,6 +59,13 @@ def check_log(kind, content):
             raise ValueError('Missing, failed or skipped Gradle task: ' + task)
     if kind == 'host' and 'Go Delve native executable fixtures PASS (not real dlv)' not in lines:
         raise ValueError('Native Delve fixture did not run')
+    required = ['R28 D26-03 diagnostic grouping and deterministic ordering PASS']
+    if kind == 'host':
+        required += [f'R28 CP03-T {case} PASS' for case in
+                     ('default', 'empty', 'config-override', 'explicit-absolute', 'explicit-relative', 'off', 'authoritative GOENV')]
+    for marker in required:
+        if lines.count(marker) != 1:
+            raise ValueError('Missing or duplicate R28 evidence: ' + marker)
     by_format = {'plain': Counter(), 'problem': Counter()}
     for style, number, location, message in compiler_warnings(lines):
         match = GO_SOURCE.search(location.replace(chr(92), '/'))

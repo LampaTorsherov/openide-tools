@@ -162,6 +162,7 @@ object GoFoundationChecks {
             check(validateLocalVersionCommand(executable, System.getenv()) { it.startsWith("go version go") } == null)
             check(validateLocalVersionCommand(executable, System.getenv()) { it.startsWith("golang.org/x/tools/gopls") } == GoSdkValidationFailure.INVALID_VERSION)
             println("Go Foundation real local SDK and explicit tool validation PASS")
+            GoEnvLocationChecks.verify(executable)
         }
     }
 }

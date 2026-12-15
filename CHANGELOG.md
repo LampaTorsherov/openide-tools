@@ -1,3 +1,11 @@
+## Go Tools — R28-H.2 acceptance expansion (CI_PENDING)
+
+- Add actual IDE root/independent/ancestor workspace transitions, native build and test variants, wizard no-sample/empty workspace and settled empty project checks. Validate independent phase and process evidence. Preserve the approved plan, update residual mapping; no production changes.
+
+## Go Tools — R28-G closed / original matrix follow-up (CI_PENDING)
+
+- Record accepted G.14 baseline 3a051d6: 319/319 executions, full Linux six-profile GUI matrix; retain Windows/Linux host checks but no redundant graphical OS matrices. Document diagnostic signatures and corrective patterns in acceptance README, linked from AGENTS. Confirm original D26-03 separately from Build logs. Add actual Go GOENV location and config-read checks for CP03-T on existing host lanes; require explicit CP03-T and D26-03 markers in CI. No production changes. Remaining original 92-case coverage is open.
+
 ## Go Tools — R28-G stabilization 14 (CI_PENDING)
 
 - At 8f2fe4c, all six profiles finished 311/312; U15 Light/200% failed on a redundant click of the selected secondary SDK after Use selected. Verify selection retention and removal protection directly; keep strict physical-input checks for real selection actions and record per-event geometry. Remove eleven compiler warnings in the acceptance companion and the same deprecated XML call in the native companion. No production changes.

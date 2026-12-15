@@ -22,6 +22,7 @@ import native_sdk
 import r28_coverage as rc
 import r28_fixtures as rff
 import f2_fixtures as f2
+import h_fixtures as hf
 
 
 class ReportTests(unittest.TestCase):
@@ -122,11 +123,10 @@ class ReportTests(unittest.TestCase):
                                                 for name, message in pf.REJECTIONS.items()})
                         else:
                             kind = pf.CREATION_CASES[id]
-                            name = 'create-' + kind.lower()
+                            name, files, members, resolution = pf.creation_expected(id)
                             directory = '/tmp/acceptance/r28-wizard/' + name
-                            members = {'member': pf.PROTECTED_FILES['member/go.mod']} if kind == 'WORKSPACE' else {}
-                            proof = dict(kind=kind, projectName=name, directory=directory, files=pf.PROJECT_FILES[kind],
-                                         filesAfterClose=pf.PROJECT_FILES[kind], moduleType='OPENIDE_GO_MODULE', moduleCount=1,
+                            proof = dict(kind=kind, projectName=name, directory=directory, files=files,
+                                         filesAfterClose=files, resolution=resolution, moduleType='OPENIDE_GO_MODULE', moduleCount=1,
                                          contentRoots=[directory], sdkInherited=True, sdkType='OpenIDE Go SDK',
                                          sdkHome='/usr/local/go', expectedSdkHome='/usr/local/go', sdkVersion='go1.27.5',
                                          autoSync=True, selection='', membersBefore=members, membersAfter=members,
@@ -156,6 +156,8 @@ class ReportTests(unittest.TestCase):
                         self.write(path, dict(proof, runId='fixture-run'))
                     elif path.endswith('-r28-f2.json'):
                         self.write(path, dict(f2.fixture(id), runId='fixture-run'))
+                    elif path.endswith('-r28-h.json'):
+                        self.write(path, dict(hf.fixture(id), runId='fixture-run'))
                     elif path.endswith('fixture.json'):
                         self.write(path, {'runId': 'fixture-run', 'modules': ['example.invalid/acceptance', 'example.invalid/member'], 'registeredSdk': 'fixture', 'vendorTransition': True, 'cancel': True, 'conflict': True, 'addAndRemoveUse': True})
                     else:
@@ -296,6 +298,46 @@ class ReportTests(unittest.TestCase):
         self.assertTrue((self.root / 'junit.xml').exists())
         self.assertTrue((self.root / 'report.html').exists())
         return summary
+
+    def test_r28_h_integration_contract_rejects_missing_or_wrong_phase(self):
+        self.fill_ide('integration')
+        self.assertTrue(self.evaluate('integration')['success'])
+        for case, mutation in (
+                (hf.ROOT, lambda d: d['phases'][1].update(rootOwned=True)),
+                (hf.ROOT, lambda d: d['builds'][1].update(exit=False)),
+                (hf.MODULES, lambda d: d['phases'][1]['contexts'].update({'r28-independent-b': 'RESOLVED'})),
+                (hf.MODULES, lambda d: d['phases'][1].update(toolchainFailure=False)),
+                (hf.BUILD, lambda d: d['phases'][3].update(magic='7f454c46')),
+                (hf.BUILD, lambda d: d['phases'][4].update(exit=0)),
+                (hf.TEST, lambda d: d['phases'][0].update(nestedFinished=False)),
+                (hf.TEST, lambda d: d['phases'][0].update(size=True)),
+                (hf.TEST, lambda d: d['phases'].pop()),
+                (hf.WORK, lambda d: d['phases'][4].update(workspace=True)),
+                (hf.WORK, lambda d: d['phases'][1].update(members=['project'])),
+                (hf.WORK, lambda d: d.update(runId='other-run'))):
+            with self.subTest(case=case):
+                path = f'execution-traces/{case}-r28-h.json'
+                data = dict(hf.fixture(case), runId='fixture-run')
+                mutation(data); self.write(path, data)
+                self.assertFalse(self.evaluate('integration')['success'])
+                self.write(path, dict(hf.fixture(case), runId='fixture-run'))
+        proof = dict(hf.fixture(hf.MODULES), runId='fixture-run')
+        proof['phases'][1]['contexts']['r28-independent-b'] = 'FAILED'
+        self.write(f'execution-traces/{hf.MODULES}-r28-h.json', proof)
+        self.assertTrue(self.evaluate('integration')['success'])
+
+    def test_r28_h_empty_creation_contract(self):
+        self.fill_ide('ui')
+        for case in ('U14-wizard-create-empty', 'U26-wizard-module-no-sample', 'U27-wizard-empty-workspace'):
+            path = f'execution-traces/{case}-project.json'
+            proof = json.loads((self.root / path).read_text())
+            for mutation in (lambda d: d['files'].update({'unexpected.go': 'package main'}),
+                             lambda d: d['resolution'].update(diagnostics=1),
+                             lambda d: d.pop('resolution')):
+                modified = json.loads(json.dumps(proof)); mutation(modified); self.write(path, modified)
+                self.assertFalse(self.evaluate('ui')['success'])
+            self.write(path, proof)
+        self.assertTrue(self.evaluate('ui')['success'])
 
     def test_r28_original_plan_is_exact_and_partial_pass_never_upgrades_original(self):
         self.fill_ide('all')

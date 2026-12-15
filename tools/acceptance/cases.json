@@ -26,7 +26,12 @@
     "I24-incompatible-manifest-recovery",
     "I25-toolbar-build",
     "I26-failed-build-old-artifact",
-    "I27-external-editor-workspace-change"
+    "I27-external-editor-workspace-change",
+    "I28-root-manifest-recovery",
+    "I29-independent-module-isolation",
+    "I30-build-targets",
+    "I31-test-modes",
+    "I32-above-root-workspace"
   ],
   "ui": [
     "U01-environment",
@@ -53,6 +58,8 @@
     "U22-run-keyboard",
     "U23-resolution-notifications",
     "U24-native-icon-sheet",
-    "U25-run-capability-boundary"
+    "U25-run-capability-boundary",
+    "U26-wizard-module-no-sample",
+    "U27-wizard-empty-workspace"
   ]
 }

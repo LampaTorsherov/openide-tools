@@ -1,3 +1,11 @@
+## R28-H.2 expansion (CI_PENDING)
+
+Run the ordinary push CI first: expect 7 Native, 32 Integration, 27 UI. Inspect the new I28–I32/U26–U27 phase traces and U14 empty graph assertions. Require actual target SDK/Go 1.27.5, exact manifest restoration, correct independent context status, native process exits/artifact headers, real pattern/benchmark/fuzz output, and exact wizard files. Do not retry failed gestures or skip failed case evidence. Final six-profile matrix is deferred until the remaining original requirements are implemented.
+
+## R28-G accepted baseline / CP03-T follow-up
+
+3a051d6: Build and Windows/Linux host checks, Native 7/7 and six Linux 52/52 IDE profiles passed on the same revision. No duplicate graphical OS matrix required by owner. For the next candidate, run ordinary push CI first: both host lanes must emit the D26-03 marker and all six CP03-T variant markers plus the final authoritative GOENV marker, using actual Go 1.27.5. Build must emit D26-03 and continue to validate product checks and both packages. Verify the default native and IDE lanes; expand the residual R28 scenarios before final same-revision six-profile acceptance. No claim of full 92-case coverage yet.
+
 ## R28-G fourteenth correction (CI_PENDING)
 
 U15: after physically selecting the secondary SDK and invoking Use selected, assert that the same SDK remains selected and Remove is disabled without another click. All nine other physical row selections must still prove the exact press and release row; the report must reject missing, extra and incorrect traces. Inspect per-event coordinates, list origin and viewport offsets on any discrepancy. Verify all existing switch, cancellation, reference protection, real SDK resolution and removal proofs. The six profiles of 8f2fe4c had one U15 failure on Light/200%; do not carry forward previous revision PASS as same-revision acceptance. Verify compiler output: only the four documented production warnings should remain, and the companion XML checks must continue to validate serialization and local-binding canaries.

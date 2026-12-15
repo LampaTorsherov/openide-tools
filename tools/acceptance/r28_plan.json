@@ -15,13 +15,14 @@
         "I06-run",
         "I07-test",
         "I10-editor-navigation",
-        "I23-empty-module-transition"
+        "I23-empty-module-transition",
+        "I28-root-manifest-recovery"
       ],
       "otherChecks": [
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Import/root, native execution/navigation and empty nested module create/delete/manifest restore. Missing original root manifest recovery, root/subdir full matrix, all source kinds together."
+      "assessment": "Root manifest removal/restoration, exact root and subdirectory native build added (H.2, CI_PENDING). Remaining: all root/subdir editor/test and stdlib/local dependency variants."
     },
     {
       "id": "G02",
@@ -30,13 +31,14 @@
       "scenario": "adjacent + nested independent modules, differing deps, add/move/remove, one fails",
       "expected": "independent contexts, closest owner, other unaffected, no fake workspace",
       "ideCases": [
-        "I23-empty-module-transition"
+        "I23-empty-module-transition",
+        "I29-independent-module-isolation"
       ],
       "otherChecks": [
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Nested empty module added/removed while primary context remains available; CLI adjacent independent versions and partial failure. Missing native adjacent/nested differing deps, moves and failed-context editor isolation."
+      "assessment": "Nested independent contexts added, broken sibling isolation, native primary build during partial resolution, recovery/move/remove (H.2, CI_PENDING). Remaining: differing dependency versions, adjacent external roots and failed-context editor isolation."
     },
     {
       "id": "G03",
@@ -46,14 +48,15 @@
       "expected": "actual Go build list, no forced shared context, automatic update",
       "ideCases": [
         "U08-populated-project",
-        "U10-workspace-replace-undo"
+        "U10-workspace-replace-undo",
+        "I32-above-root-workspace"
       ],
       "otherChecks": [
         "GoWorkspaceChecks",
         "GoNewProjectChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native use/drop, local replacement and resolver target; CLI GOWORK off/workspace. Missing above-root workfile, full off/auto/explicit switch and deletion/restoration."
+      "assessment": "Above-root workspace off/auto/explicit, delete/restore and external member graph added (H.2, CI_PENDING). Remaining: independent module outside use in active workspace and actual build list/replace variants."
     },
     {
       "id": "G04",
@@ -146,14 +149,17 @@
         "I08-tool",
         "I21-unchanged-refresh",
         "I23-empty-module-transition",
-        "U08-populated-project"
+        "U08-populated-project",
+        "I28-root-manifest-recovery",
+        "I29-independent-module-isolation",
+        "I32-above-root-workspace"
       ],
       "otherChecks": [
         "GoLibrarySyncChecks",
         "GoLifecycleChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Real auto-sync off/on, two unchanged refreshes, VFS structure transitions and conflict. Missing rapid edits/cancel/dispose/trust/listener lifecycle in IDE."
+      "assessment": "Root manifest, sibling add/move/remove and ancestor workspace VFS events added (H.2, CI_PENDING). Remaining: rapid edits/cancel/dispose/trust/listener lifecycle in IDE."
     },
     {
       "id": "G10",
@@ -274,13 +280,14 @@
       "scenario": "Module w/ and w/o sample/Git, explicit valid version/module path",
       "expected": "correct manifest, selected intent persisted, no hidden bootstrap",
       "ideCases": [
-        "U12-wizard-create-module"
+        "U12-wizard-create-module",
+        "U26-wizard-module-no-sample"
       ],
       "otherChecks": [
         "GoNewProjectChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Sample module with explicit valid path/directive, exact files. Missing native no-sample/Git variants."
+      "assessment": "Native module without sample added (H.2, CI_PENDING). Remaining: Git variant."
     },
     {
       "id": "P15-03",
@@ -289,13 +296,14 @@
       "scenario": "Workspace empty and with explicit existing members",
       "expected": "go.work only, no fictitious root module; empty is valid, correct use paths",
       "ideCases": [
-        "U13-wizard-create-workspace"
+        "U13-wizard-create-workspace",
+        "U27-wizard-empty-workspace"
       ],
       "otherChecks": [
         "GoNewProjectChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native workspace with existing member and no root module, pure empty plan. Missing native empty workspace creation."
+      "assessment": "Native empty workspace creation and settled graph added (H.2, CI_PENDING). Remaining: actual CI evidence."
     },
     {
       "id": "P15-04",
@@ -310,7 +318,7 @@
         "GoNewProjectChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual empty project with no manifests, native root/SDK. Missing IDE-level assertion on absence of false dependency failure after settled state."
+      "assessment": "Settled empty native project graph and absence of false dependency failure added (H.2, CI_PENDING). Remaining: actual CI evidence."
     },
     {
       "id": "P15-05",
@@ -891,14 +899,17 @@
       "expected": "no false error/success",
       "ideCases": [
         "I23-empty-module-transition",
-        "U08-populated-project"
+        "U08-populated-project",
+        "U27-wizard-empty-workspace",
+        "I29-independent-module-isolation",
+        "U14-wizard-create-empty"
       ],
       "otherChecks": [
         "GoWorkspaceChecks",
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native empty module and workspace vendor transition; pure partial/fallback. Missing actual empty workspace, partial failure and explicit success notification."
+      "assessment": "Empty workspace/project and independent partial-failure graph checks added (H.2, CI_PENDING). Remaining: actual notification assertions incl explicit success."
     },
     {
       "id": "D26-08",
@@ -929,7 +940,9 @@
         "U06-run-tool",
         "U16-run-build-options",
         "U17-run-test-options",
-        "U18-run-tool-options"
+        "U18-run-tool-options",
+        "I30-build-targets",
+        "I31-test-modes"
       ],
       "otherChecks": [
         "GoExecutionChecks",
@@ -937,7 +950,7 @@
         "testLiveDefaultRunTemplateApplyAndDetachedRoundTrip"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native three run types/fragments and template check. Missing actual all target/test modes and invalid target matrix."
+      "assessment": "Native file/package build and package test pattern/benchmark/fuzz added (H.2, CI_PENDING). Remaining: all templates, invalid target and file test modes."
     },
     {
       "id": "C18-02",
@@ -962,13 +975,14 @@
       "scenario": "library/non-main and multiple-package build-only, cross-build",
       "expected": "native compilation, no attempt to run non-executable, no architecture whitelist",
       "ideCases": [
-        "I05-build"
+        "I05-build",
+        "I30-build-targets"
       ],
       "otherChecks": [
         "GoExecutionChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual main build-only and CLI library/multi-output checks. Missing native cross-build and library/multi-package build-only."
+      "assessment": "Native library/multiple-package build-only and foreign binary header/rejection added (H.2, CI_PENDING). Remaining: target artifact variants and actual CI evidence."
     },
     {
       "id": "C18-04",
@@ -1060,14 +1074,15 @@
       "scenario": "package + recursive directory test, test file uses adjacent source, pattern/subtest, bench/fuzz",
       "expected": "native JSON/SM, real whole-package semantics, no false automatic file filtering, explicit fallback if unavailable",
       "ideCases": [
-        "I07-test"
+        "I07-test",
+        "I31-test-modes"
       ],
       "otherChecks": [
         "GoExecutionChecks",
         "GoProductChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native directory test and nested marker; pure SM event handling, CLI tests. Missing native package/file/pattern/bench/fuzz matrix and SM tree inspection."
+      "assessment": "Native package pattern/subtest, benchmark and bounded fuzz added (H.2, CI_PENDING). Remaining: test file target uses adjacent source, actual SM tree inspection."
     },
     {
       "id": "C18-10a",
@@ -1075,13 +1090,15 @@
       "mode": "A+I",
       "scenario": "retained single-package test artifact",
       "expected": "Go-supported output with actual tests, no lost JSON",
-      "ideCases": [],
+      "ideCases": [
+        "I31-test-modes"
+      ],
       "otherChecks": [
         "GoExecutionChecks",
         "GoProductChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure/CLI test binary and JSON stream checks. Missing actual retained test artifact plus native SM output."
+      "assessment": "Native retained single-package test artifact and subtest event evidence added (H.2, CI_PENDING). Remaining: actual SM tree and CI evidence."
     },
     {
       "id": "C18-10b",
@@ -1226,14 +1243,15 @@
       "scenario": "vendor off/on airgap independent A/B",
       "expected": "actual transitions auto detected; A failure then recovery, B stays usable, required reconciliation per actual state; no manual restart",
       "ideCases": [
-        "U08-populated-project"
+        "U08-populated-project",
+        "I29-independent-module-isolation"
       ],
       "otherChecks": [
         "GoWorkspaceChecks",
         "GoLifecycleChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual workspace vendor/local; CLI independent A/B vendor state. Missing native A fails/recovery and B editor usability, no manual restart."
+      "assessment": "Broken independent context with surviving primary native build added (H.2, CI_PENDING). Remaining: independent A/B vendor offline transition and B editor usability without restart."
     },
     {
       "id": "L19-06",
@@ -1261,14 +1279,15 @@
       "ideCases": [
         "I04-gopls",
         "U08-populated-project",
-        "U10-workspace-replace-undo"
+        "U10-workspace-replace-undo",
+        "I32-above-root-workspace"
       ],
       "otherChecks": [
         "GoLifecycleChecks",
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native initialized client and workspace operations; pure folder dedup. Missing actual initialize folder payload matrix including above-root and independent contexts."
+      "assessment": "Ancestor workspace resolution and external member added (H.2, CI_PENDING). Remaining: actual initialize folder payload matrix and independent contexts outside use."
     },
     {
       "id": "L19-08",
@@ -1353,10 +1372,11 @@
       "expected": "correct bounded pre-discovery, authoritative Go env after launcher, no custom precedence",
       "ideCases": [],
       "otherChecks": [
-        "GoFoundationChecks"
+        "GoFoundationChecks",
+        "GoEnvLocationChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Host-specific GOENV defaults, explicit/off and SDK candidate exclusion; missing authoritative real Go GOENV lookup for each variant."
+      "assessment": "Pure host-specific GOENV defaults, explicit/off and SDK candidate exclusion; GoEnvLocationChecks now checks six actual CLI location/config-read variants on scheduled hosts. Linux local Go 1.23.2 passed; exact CI Go 1.27.5 Linux/Windows pending; macOS root is a pure check, no macOS runner."
     },
     {
       "id": "CP04-T",
@@ -1383,13 +1403,14 @@
       "expected": "no arbitrary build restriction, run eligibility based on actual capability/clear failure",
       "ideCases": [
         "I05-build",
-        "I06-run"
+        "I06-run",
+        "I30-build-targets"
       ],
       "otherChecks": [
         "GoExecutionChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual native host build/run, pure capability checks. Missing actual cross-target build/non-native execution rejection."
+      "assessment": "Native foreign build with executable header and incompatible run rejection added (H.2, CI_PENDING). Remaining: actual CI evidence."
     },
     {
       "id": "CP06-T",
@@ -1418,7 +1439,7 @@
         "native-desktop-acceptance.yml"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Reduced host matrix Linux/Windows on Go 1.27.5 and optional Windows desktop workflow. macOS CI disabled by owner; legacy Go host lanes removed. Missing current same-SHA results, macOS, legacy Go and ARM runtime evidence; no all-host PASS."
+      "assessment": "Owner-approved Linux graphical matrix only. On 3a051d6 independent Linux/Windows Go 1.27.5 host lanes and full Linux amd64 UI matrix passed; macOS/ARM/legacy Go native evidence not claimed. Retain separate actual host/compile/CLI/runtime records and revalidate the release revision."
     },
     {
       "id": "I21-01",
@@ -1458,7 +1479,7 @@
         "native-desktop-acceptance.yml"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Windows desktop lane prepared only. Full required runtime on Windows not executed; exact SDK and desktop prerequisite open."
+      "assessment": "Owner-approved scope supersedes Windows graphical requirement: Linux six-profile target OpenIDE suite suffices. 3a051d6 passed all 52 implemented IDE cases in all six profiles; complete original mandatory UI/core coverage still open. Optional native desktop is only targeted investigation."
     },
     {
       "id": "I21-04",
