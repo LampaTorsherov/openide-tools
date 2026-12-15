@@ -1,4 +1,10 @@
-## R28-H.4 — Run/Test/Tool evidence (CI_PENDING)
+## R28-H.5 — native lifecycle evidence (CI_PENDING)
+
+Accepted H.4 baseline `efac5d3aa17d9af86b1a8aa54eda57c09e3e8e12`: Build 49499115707 (both hosts), Native 49499115495 (7/7), Integration/UI 49499115809 (36/36 + 29/29). I33–I36 all PASS. No regression in the prior 68 cases.
+
+I37 adds eight real resolver/lifecycle requests in one EDT burst, observed resolution settlement, zero native registrations/removals and root events, then a single explicit native manager restart with exactly one removal and one registration of the replacement client, preserved open files and native declaration navigation. I21 additionally requires zero actual registrations/removals across both unchanged refreshes. I27 retains automatic external-only workspace reconciliation and navigation, then checks the same explicit restart with the external file as sole open editor. Evidence is run-bound; listeners are disposed. Registration counts are not OS process counts; the manager call is not a physical status-widget click. Trust/close, pending start cancellation, cold start, initialization payload and other original gaps remain open. No production changes. 37 Integration + 29 UI + 7 Native = 73; full Linux matrix target 403. Target compilation and runtime CI_PENDING.
+
+## R28-H.4 — Run/Test/Tool evidence (ACCEPTED at efac5d3)
 
 Accepted H.3.1 baseline `9b07b7cd24240bc5bd56876d54f2709095fdda78`: Build 49495435106 (Linux/Windows hosts passed), Native 49495435164 (7/7), Integration/UI 49495435316 (32/32 + 29/29). U28 passed in 2.496s (Git, Unicode/space path, real SDK/proxy/graph/client), U29 in 6.148s (both Apply transactions, zero build-only graph/root events, same client, Cancel and restore). Total 68/68, no infrastructure errors. This is not closure of all original wizard/Settings variants.
 

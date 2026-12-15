@@ -10,7 +10,7 @@ SCREENSHOTS = {
 
 def refresh_fixture():
     return [dict(refresh=i, transitions=['RESOLVING', 'RESOLVED'], sameClient=True,
-                 rootEvents=0, current=True, projection='CURRENT') for i in (1, 2)]
+                 nativeEvents=[], rootEvents=0, current=True, projection='CURRENT') for i in (1, 2)]
 
 
 def runtime_fixture(cwd):
@@ -45,6 +45,7 @@ def valid_evidence(case, data):
             transitions = phase.get('transitions')
             if (type(phase.get('refresh')) is not int or phase['refresh'] != i
                     or type(phase.get('rootEvents')) is not int or phase['rootEvents'] != 0
+                    or phase.get('nativeEvents') != []
                     or phase.get('sameClient') is not True or phase.get('current') is not True
                     or phase.get('projection') != 'CURRENT' or not isinstance(transitions, list)
                     or 'RESOLVING' not in transitions or not transitions or transitions[-1] != 'RESOLVED'):

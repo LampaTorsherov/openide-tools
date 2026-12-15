@@ -1,6 +1,7 @@
 """Independent evidence contracts for R28-H, not original-case acceptance."""
 import re
 import json
+from f2_fixtures import restart_fixture, valid_restart
 from pathlib import PurePosixPath, PureWindowsPath
 
 ROOT = 'I28-root-manifest-recovery'
@@ -12,6 +13,8 @@ RECURSIVE = 'I33-recursive-test-targets'
 OVERRIDES = 'I34-run-overrides-and-conflicts'
 STOP = 'I35-native-runtime-stop'
 BEFORE_FAILURE = 'I36-before-launch-failure-gates-parent'
+LIFECYCLE = 'I37-native-lifecycle-restart'
+MAIN_DECLARATION = len('package main\n\nimport (\n    "encoding/json"\n    "fmt"\n    "os"\n)\n\nfunc ')
 RECURSIVE_PHASES = ('root-package', 'child-package', 'recursive-directory', 'child-directory')
 RUN_PHASES = {RECURSIVE: RECURSIVE_PHASES, OVERRIDES: ('secondary', 'goflags-conflict'), STOP: ('stop',)}
 REJECTIONS = {
@@ -31,6 +34,7 @@ SCREENSHOTS = {
     OVERRIDES: ('secondary-completed', 'goflags-conflict-completed', 'completed'),
     STOP: ('running', 'stop-completed', 'completed'),
     BEFORE_FAILURE: ('completed',),
+    LIFECYCLE: ('completed',),
 }
 
 
@@ -74,6 +78,9 @@ def work_phases():
 
 
 def fixture(case, host='Linux'):
+    if case == LIFECYCLE:
+        return dict(burst=dict(requests=8, transitions=['RESOLVING', 'RESOLVED'], sameClient=True,
+                    nativeEvents=[], rootEvents=0, current=True), restart=restart_fixture(MAIN_DECLARATION))
     if case == ROOT:
         return dict(phases=root_phases(), builds=[dict(phase=p, exit=0, size=12345, runtimeMarker=False) for p in ('root', 'subdir')], restoredBytes=True)
     if case == MODULES:
@@ -120,6 +127,16 @@ def valid_evidence(case, data, host):
         return False
     expected = fixture(case, host)
     actual = {k: v for k, v in data.items() if k != 'runId'}
+    if case == LIFECYCLE:
+        burst = actual.get('burst')
+        if set(actual) != {'burst', 'restart'} or not isinstance(burst, dict):
+            return False
+        transitions = burst.get('transitions')
+        if (not isinstance(transitions, list) or not transitions or not all(isinstance(t, str) for t in transitions)
+                or 'RESOLVING' not in transitions or transitions[-1] != 'RESOLVED'):
+            return False
+        return (same(dict(burst, transitions=expected['burst']['transitions']), expected['burst'])
+                and valid_restart(actual.get('restart'), MAIN_DECLARATION, len('value')))
     if case == OVERRIDES:
         phases = actual.get('phases')
         if not isinstance(phases, list) or len(phases) != 2 or not isinstance(phases[0], dict):

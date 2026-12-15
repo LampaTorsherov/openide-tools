@@ -1,4 +1,8 @@
-## Go Tools — R28-H.4 execution acceptance (CI_PENDING)
+## Go Tools — R28-H.5 lifecycle acceptance (CI_PENDING)
+
+- H.4 accepted at efac5d3 (72/72). Extend I21/I27 and add I37 with actual native registrations, burst settlement and explicit restart/navigation. Production unchanged.
+
+## Go Tools — R28-H.4 execution acceptance (ACCEPTED at efac5d3)
 
 - H.3.1 observed 68/68 at 9b07b7c. Extend native execution acceptance with package/directory Test scope, secondary SDK/policy/flags/arguments, invalid and GOFLAGS conflict rejection, runtime Stop/cleanup, and Before Launch failure gating. Independently validate run-bound evidence; production unchanged. Original 92-case acceptance remains open.
 

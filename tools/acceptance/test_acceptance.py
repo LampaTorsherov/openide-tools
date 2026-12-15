@@ -436,7 +436,7 @@ class ReportTests(unittest.TestCase):
         self.fill_ide('all')
         for case, variants in (
                 ('I27-external-editor-workspace-change', [('newClient', False), ('outsideProject', False), ('openFiles', ['source.go', 'main.go']),
-                                                          ('membersAfter', 2), ('caret', 0)]),
+                                                          ('membersAfter', 2), ('caret', 0), ('restart', None), ('restart', dict(f2.restart_fixture(f2.DECLARATION), added=2))]),
                 ('U23-resolution-notifications', [('distinctManualWarning', False), ('recoveryExpired', False),
                     ('actions', [dict(f2.NOTIFICATION_ACTIONS[0]), dict(f2.NOTIFICATION_ACTIONS[1], page='Environment')]),
                     ('actions', [dict(f2.NOTIFICATION_ACTIONS[0], sameSnapshot=False), f2.NOTIFICATION_ACTIONS[1]])])):
@@ -478,10 +478,30 @@ class ReportTests(unittest.TestCase):
     def test_r28_f_rejects_root_event_client_change_missing_transition(self):
         self.fill_ide('all')
         path = 'execution-traces/I21-unchanged-refresh-r28-f.json'
-        for key, wrong in [('rootEvents', 1), ('sameClient', False), ('transitions', ['RESOLVED'])]:
+        for key, wrong in [('rootEvents', 1), ('sameClient', False), ('nativeEvents', ['removed', 'added']), ('transitions', ['RESOLVED'])]:
             phases = rff.refresh_fixture(); phases[1][key] = wrong
             self.write(path, dict(runId='fixture-run', phases=phases))
             self.assertFalse(self.evaluate('all')['success'])
+
+    def test_r28_h_lifecycle_requires_native_events_and_navigation(self):
+        self.fill_ide('all')
+        case = hf.LIFECYCLE
+        path = f'execution-traces/{case}-r28-h.json'
+        for mutate in (lambda d: d['burst'].update(requests=1),
+                       lambda d: d['burst'].update(nativeEvents=['removed', 'added']),
+                       lambda d: d['burst'].update(rootEvents=1),
+                       lambda d: d['burst'].update(transitions=['RESOLVED']),
+                       lambda d: d['restart'].update(added=0),
+                       lambda d: d['restart'].update(removed=2),
+                       lambda d: d['restart'].update(sameOpenFiles=False),
+                       lambda d: d['restart'].update(caret=0),
+                       lambda d: d['restart'].update(reconciled=False)):
+            proof = hf.fixture(case)
+            mutate(proof)
+            self.write(path, dict(proof, runId='fixture-run'))
+            self.assertFalse(self.evaluate('all')['success'])
+        self.write(path, dict(hf.fixture(case), runId='fixture-run'))
+        self.assertTrue(self.evaluate('all')['success'])
 
     def test_r28_f_rejects_wrong_child_exit_args_environment(self):
         self.fill_ide('all')

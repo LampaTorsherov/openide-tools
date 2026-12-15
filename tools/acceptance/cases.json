@@ -35,7 +35,8 @@
     "I33-recursive-test-targets",
     "I34-run-overrides-and-conflicts",
     "I35-native-runtime-stop",
-    "I36-before-launch-failure-gates-parent"
+    "I36-before-launch-failure-gates-parent",
+    "I37-native-lifecycle-restart"
   ],
   "ui": [
     "U01-environment",

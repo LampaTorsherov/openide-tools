@@ -8,7 +8,7 @@ import re
 SCREENSHOTS = {
     'I25-toolbar-build': ('toolbar', 'completed'),
     'I26-failed-build-old-artifact': ('seed-completed', 'completed'),
-    'I27-external-editor-workspace-change': ('completed',),
+    'I27-external-editor-workspace-change': ('automatic', 'completed'),
     'U23-resolution-notifications': ('details', 'settings', 'recovered'),
     'U24-native-icon-sheet': ('icons',),
     'U25-run-capability-boundary': ('test-options',),
@@ -33,7 +33,8 @@ def fixture(case):
                     runMarkerPresent=False, replacementApproved=True)
     if case == 'I27-external-editor-workspace-change':
         return dict(openFiles=['source.go'], outsideProject=True, membersBefore=2, membersAfter=3,
-                    newClient=True, caret=DECLARATION, declaration=DECLARATION, current=True)
+                    newClient=True, caret=DECLARATION, declaration=DECLARATION, current=True,
+                    restart=restart_fixture(DECLARATION))
     if case == 'U23-resolution-notifications':
         return dict(actions=[dict(row) for row in NOTIFICATION_ACTIONS], firstExpired=True,
                     distinctManualWarning=True, recoveryExpired=True, recovered=True)
@@ -44,6 +45,18 @@ def fixture(case):
         return dict(targets=['PACKAGE', 'DIRECTORY'], modes=['TEST', 'BENCHMARK', 'FUZZ'],
                     unsupportedControls=[], delveVisible=True, debugRunner=False, originalUnchanged=True)
     raise ValueError(f'Unknown F2 case {case}')
+
+
+def restart_fixture(declaration):
+    return dict(added=1, removed=1, differentClient=True, initialized=True, reconciled=True,
+                sameOpenFiles=True, caret=declaration, declaration=declaration)
+
+
+def valid_restart(data, declaration, length):
+    expected = restart_fixture(declaration)
+    del expected['caret']
+    return (matches(data, expected) and set(data) == set(expected) | {'caret'}
+            and type(data.get('caret')) is int and declaration <= data['caret'] < declaration + length)
 
 
 def matches(data, expected):
@@ -64,8 +77,8 @@ def valid_evidence(case, data):
         return (matches(data, expected) and isinstance(digest, str) and re.fullmatch('[0-9a-f]{64}', digest) is not None
                 and data.get('afterSha256') == digest)
     if case == 'I27-external-editor-workspace-change':
-        del expected['caret']
-        return (matches(data, expected) and type(data.get('caret')) is int
+        del expected['caret']; del expected['restart']
+        return (valid_restart(data.get('restart'), DECLARATION, len('r28ExternalTarget')) and matches(data, expected) and type(data.get('caret')) is int
                 and DECLARATION <= data['caret'] < DECLARATION + len('r28ExternalTarget'))
     if case == 'U23-resolution-notifications':
         del expected['actions']

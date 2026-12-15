@@ -46,6 +46,7 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
+import com.intellij.platform.lsp.api.LspClientManagerListener
 import java.awt.Component
 import java.awt.Dialog
 import java.awt.Dimension
@@ -167,6 +168,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("I34-run-overrides-and-conflicts", ::runOverridesAndConflicts)
                     case("I35-native-runtime-stop", ::nativeRuntimeStop)
                     case("I36-before-launch-failure-gates-parent", ::beforeLaunchFailureGatesParent)
+                    case("I37-native-lifecycle-restart", ::nativeLifecycleRestart)
                 }
             }
             if (suite == "all" || suite == "ui") {
@@ -575,6 +577,151 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
     }
 
+    /** Actual native client registrations, not estimates from final identity or PID.
+     * Observe only Go clients of this project and detach the listener on every path. */
+    @Suppress("UnstableApiUsage")
+    private class NativeClientEvents(manager: LspClientManager) : AutoCloseable {
+        private val owner = Disposer.newDisposable("Go acceptance native client events")
+        private val events = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, LspClient>>()
+        init {
+            manager.addListener(object : LspClientManagerListener {
+                override fun clientAdded(lspClient: LspClient) {
+                    if (lspClient.descriptor is GoLspDescriptor) events.add("added" to lspClient)
+                }
+                override fun clientRemoved(lspClient: LspClient) {
+                    if (lspClient.descriptor is GoLspDescriptor) events.add("removed" to lspClient)
+                }
+            }, owner, false)
+        }
+        fun snapshot() = events.toList()
+        override fun close() { Disposer.dispose(owner) }
+    }
+
+    /** Exercise the native manager's explicit restart API once, preserving editor
+     * demand. This is not a physical status-widget click or a process PID count. */
+    private fun restartObserved(file: VirtualFile, call: Int, declaration: Int, length: Int): Map<String, Any> {
+        val manager = LspClientManager.getInstance(project)
+        val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
+        val editors = FileEditorManager.getInstance(project)
+        val provider = GoLspIntegrationProvider::class.java
+        val old = edt { manager.getClients(provider).single() }
+        val openBefore = edt { editors.openFiles.toList() }
+        check(file in openBefore)
+        val events = edt { NativeClientEvents(manager) }
+        try {
+            edt {
+                check(lifecycle.isReconciled(old))
+                manager.stopAndRestartClientsIfNeeded(provider)
+            }
+            await("explicit native restart reconciled", 150) { edt {
+                val now = manager.getClients(provider).singleOrNull()
+                now != null && now !== old && now.initializeResult != null && lifecycle.isReconciled(now) &&
+                    events.snapshot().any { it.first == "removed" && it.second === old } &&
+                    events.snapshot().any { it.first == "added" && it.second === now }
+            } }
+            await("editor preserved across native restart", 15) { edt {
+                editors.openFiles.toSet() == openBefore.toSet() && editors.selectedFiles.contains(file)
+            } }
+            val editor = edt { requireNotNull(editors.selectedTextEditor).also {
+                check(FileDocumentManager.getInstance().getFile(it.document) == file)
+                it.caretModel.moveToOffset(call + 1)
+                it.contentComponent.requestFocusInWindow()
+            } }
+            await("restart editor focus", 15) { edt { editor.contentComponent.isFocusOwner } }
+            editorAction("GotoDeclaration", file, editor)
+            await("native navigation after explicit restart", 30) { edt {
+                editors.selectedFiles.contains(file) && (editors.selectedTextEditor?.caretModel?.offset ?: -1) in declaration until declaration + length
+            } }
+            return edt {
+                val now = manager.getClients(provider).single()
+                val observed = events.snapshot()
+                val added = observed.filter { it.first == "added" }
+                val removed = observed.filter { it.first == "removed" }
+                check(now !== old && lifecycle.isReconciled(now) && added.size == 1 && added.single().second === now &&
+                    removed.size == 1 && removed.single().second === old) { "Unexpected native restart registrations: ${observed.map { it.first }}" }
+                val caret = requireNotNull(editors.selectedTextEditor).caretModel.offset
+                check(caret in declaration until declaration + length && editors.openFiles.toSet() == openBefore.toSet())
+                mapOf("added" to added.size, "removed" to removed.size, "differentClient" to (now !== old),
+                    "initialized" to (now.initializeResult != null), "reconciled" to lifecycle.isReconciled(now),
+                    "sameOpenFiles" to (editors.openFiles.toSet() == openBefore.toSet()), "caret" to caret, "declaration" to declaration)
+            }
+        } catch (e: Throwable) {
+            runCatching { screenshot("$activeCase-native-restart-failure", null) }
+            writeJson(traces.resolve("$activeCase-native-restart-failure.json"), mapOf("runId" to runId,
+                "events" to events.snapshot().map { it.first }, "clients" to edt { manager.getClients(provider).size }))
+            throw e
+        } finally { edt { events.close() } }
+    }
+
+    /** A burst of actual resolver and lifecycle requests must converge without
+     * replacing an equivalent live client; then one explicit restart must work. */
+    private fun nativeLifecycleRestart() {
+        val file = openGoSource()
+        awaitEditorSession()
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
+        val manager = LspClientManager.getInstance(project)
+        val provider = GoLspIntegrationProvider::class.java
+        val events = edt { NativeClientEvents(manager) }
+        val rootEvents = java.util.concurrent.atomic.AtomicInteger()
+        val connection = project.messageBus.connect()
+        val transitions = mutableListOf<String>()
+        var unsubscribe: (() -> Unit)? = null
+        val burst = try {
+            connection.subscribe(ModuleRootListener.TOPIC, object : ModuleRootListener {
+                override fun rootsChanged(event: ModuleRootEvent) { rootEvents.incrementAndGet() }
+            })
+            val client = edt { manager.getClients(provider).single() }
+            val before = edt {
+                unsubscribe = sync.observe { transitions.add(it.status.name) }
+                transitions.clear()
+                sync.snapshot.also {
+                    repeat(8) {
+                        sync.request(explicit = true)
+                        lifecycle.request(GoLifecycleReason.DEMAND)
+                    }
+                    check(sync.packageRefreshPending())
+                }
+            }
+            await("burst resolver settlement", 180) { edt {
+                !sync.packageRefreshPending() && sync.packagesCurrent() && sync.snapshot !== before &&
+                    sync.snapshot.status == GoResolutionStatus.RESOLVED && sync.snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT &&
+                    "RESOLVING" in transitions && transitions.lastOrNull() == "RESOLVED"
+            } }
+            awaitEditorSession()
+            edt {
+                check(manager.getClients(provider).single() === client && lifecycle.isReconciled(client))
+                check(events.snapshot().isEmpty() && rootEvents.get() == 0)
+                mapOf("requests" to 8, "transitions" to transitions.toList(), "sameClient" to true,
+                    "nativeEvents" to events.snapshot().map { it.first }, "rootEvents" to rootEvents.get(),
+                    "current" to sync.packagesCurrent())
+            }
+        } catch (e: Throwable) {
+            runCatching { screenshot("$activeCase-burst-failure", null) }
+            writeJson(traces.resolve("$activeCase-burst-failure.json"), edt {
+                mapOf("runId" to runId, "transitions" to transitions.toList(),
+                    "nativeEvents" to events.snapshot().map { it.first }, "rootEvents" to rootEvents.get(),
+                    "status" to sync.snapshot.status.name, "refreshPending" to sync.packageRefreshPending(),
+                    "clients" to manager.getClients(provider).size)
+            })
+            throw e
+        } finally {
+            edt { unsubscribe?.invoke(); events.close() }
+            connection.disconnect()
+        }
+        writeJson(traces.resolve("$activeCase-burst.json"), mapOf("runId" to runId, "burst" to burst))
+        val (call, target) = edt {
+            val text = requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor).document.text
+            val call = text.indexOf("fmt.Println(value())") + "fmt.Println(".length
+            val target = text.indexOf("func value()") + "func ".length
+            check(call >= 12 && target >= 5)
+            call to target
+        }
+        val restart = restartObserved(file, call, target, "value".length)
+        writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "burst" to burst, "restart" to restart))
+        screenshot("$activeCase-completed", null)
+    }
+
     /** L19-04: require both actual refreshes to resolve, without replacing the
      * live session, changing native roots or relying on a delay. */
     private fun unchangedRefresh() {
@@ -583,6 +730,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
         val manager = LspClientManager.getInstance(project)
+        val nativeEvents = edt { NativeClientEvents(manager) }
         val rootEvents = java.util.concurrent.atomic.AtomicInteger()
         val connection = project.messageBus.connect()
         val phases = mutableListOf<Map<String, Any>>()
@@ -612,16 +760,17 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 phases.add(edt {
                     val same = manager.getClients(GoLspIntegrationProvider::class.java).singleOrNull() === client
                     check(same && lifecycle.isReconciled(client)) { "Unchanged refresh replaced gopls" }
+                    check(nativeEvents.snapshot().isEmpty()) { "Unchanged refresh registered or removed a native client" }
                     check(rootEvents.get() == 0) { "Unchanged refresh published a native root event" }
                     mapOf("refresh" to index + 1, "transitions" to transitions.toList(), "sameClient" to same,
-                        "rootEvents" to rootEvents.get(), "current" to sync.packagesCurrent(),
+                        "nativeEvents" to nativeEvents.snapshot().map { it.first }, "rootEvents" to rootEvents.get(), "current" to sync.packagesCurrent(),
                         "projection" to sync.snapshot.nativeProjection.name)
                 })
             }
             writeJson(traces.resolve("$activeCase-r28-f.json"), mapOf("runId" to runId, "phases" to phases))
             screenshot("$activeCase-completed", null)
         } finally {
-            edt { unsubscribe?.invoke() }
+            edt { unsubscribe?.invoke(); nativeEvents.close() }
             connection.disconnect()
         }
     }
@@ -2411,7 +2560,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     "caret" to requireNotNull(editorManager.selectedTextEditor).caretModel.offset, "declaration" to target,
                     "current" to sync.packagesCurrent())
             }
-            writeJson(traces.resolve("$activeCase-r28-f2.json"), proof)
+            writeJson(traces.resolve("$activeCase-automatic.json"), proof)
+            screenshot("$activeCase-automatic", null)
+            val restart = restartObserved(file, call, target, "r28ExternalTarget".length)
+            writeJson(traces.resolve("$activeCase-r28-f2.json"), proof + ("restart" to restart))
             screenshot("$activeCase-completed", null)
         } finally {
             edt { external?.let { editorManager.closeFile(it) } }

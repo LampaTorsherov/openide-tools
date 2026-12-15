@@ -959,7 +959,7 @@
         "testLiveDefaultRunTemplateApplyAndDetachedRoundTrip"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native file/package build and package test pattern/benchmark/fuzz passed on 5a589c1; H.4 adds native rejection of invalid/owned/resolution/test-file options and actual package/directory scope (CI_PENDING). Remaining: all templates, unsupported file test mode decision."
+      "assessment": "Native file/package build and package test pattern/benchmark/fuzz passed on 5a589c1; H.4 adds native rejection of invalid/owned/resolution/test-file options and actual package/directory scope (observed PASS on efac5d3). Remaining: all templates, unsupported file test mode decision."
     },
     {
       "id": "C18-02",
@@ -1023,7 +1023,7 @@
         "GoSdkHomeChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Real native compiler failure preserved an approved existing executable and did not execute it (I26); H.4 adds native handler Stop during real child runtime and requires process exit and owned temp deletion (CI_PENDING). Remaining: compile/between-phase cancellation and concurrent failure matrix."
+      "assessment": "Real native compiler failure preserved an approved existing executable and did not execute it (I26); H.4 adds native handler Stop during real child runtime and requires process exit and owned temp deletion (observed PASS on efac5d3). Remaining: compile/between-phase cancellation and concurrent failure matrix."
     },
     {
       "id": "C18-06",
@@ -1040,7 +1040,7 @@
         "GoAuditPureChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native persistent file output and pure staging/ownership/consent. H.4 adds temporary artifact cleanup on Stop (CI_PENDING); parallel collision and persistent output rerun still open."
+      "assessment": "Native persistent file output and pure staging/ownership/consent. H.4 adds temporary artifact cleanup on Stop (observed PASS on efac5d3); parallel collision and persistent output rerun still open."
     },
     {
       "id": "C18-07",
@@ -1057,7 +1057,7 @@
         "GoFoundationChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native quoted spaces, empty, Unicode, semicolon argv (I22); H.4 adds actual macro, quote/backslash argv and native parent-env expansion (CI_PENDING)."
+      "assessment": "Native quoted spaces, empty, Unicode, semicolon argv (I22); H.4 adds actual macro, quote/backslash argv and native parent-env expansion (observed PASS on efac5d3)."
     },
     {
       "id": "C18-08",
@@ -1078,7 +1078,7 @@
         "GoExecutionChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native runtime overrides/empty/unset with parent controls and same editor session; H.4 adds actual secondary SDK and distinct toolchain policy, linker flag and GOFLAGS owned-option conflict; verifies unchanged project graph/client (CI_PENDING). Remaining: SDK/GOROOT conflict and further per-run variants."
+      "assessment": "Native runtime overrides/empty/unset with parent controls and same editor session; H.4 adds actual secondary SDK and distinct toolchain policy, linker flag and GOFLAGS owned-option conflict; verifies unchanged project graph/client (observed PASS on efac5d3). Remaining: SDK/GOROOT conflict and further per-run variants."
     },
     {
       "id": "C18-09",
@@ -1097,7 +1097,7 @@
         "GoProductChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native package pattern/subtest, benchmark and bounded fuzz passed on 5a589c1. H.4 adds root/child package and recursive/child-directory execution with adjacent source, exact markers and service messages; file-target rejection is a capability boundary, not file-target support (CI_PENDING). Actual SM tree and file-target requirement remain."
+      "assessment": "Native package pattern/subtest, benchmark and bounded fuzz passed on 5a589c1. H.4 adds root/child package and recursive/child-directory execution with adjacent source, exact markers and service messages; file-target rejection is a capability boundary, not file-target support (observed PASS on efac5d3). Actual SM tree and file-target requirement remain."
     },
     {
       "id": "C18-10a",
@@ -1144,7 +1144,7 @@
         "testBeforeLaunchStateRoundTrip"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native Go Tool env mutation/nonmutation and successful Before Launch. H.4 adds failing native Go Tool, new RunContent descriptor and exit code, and platform processNotStarted/zero parent starts with on-disk canary (CI_PENDING); cancel/reorder and native dialog task edits remain."
+      "assessment": "Native Go Tool env mutation/nonmutation and successful Before Launch. H.4 adds failing native Go Tool, new RunContent descriptor and exit code, and platform processNotStarted/zero parent starts with on-disk canary (observed PASS on efac5d3); cancel/reorder and native dialog task edits remain."
     },
     {
       "id": "C18-12",
@@ -1250,7 +1250,7 @@
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Two completed actual resolver cycles with same reconciled client and zero root events. Missing direct process-start and index event evidence separate from client/root identity."
+      "assessment": "Two completed actual resolver cycles with same reconciled client and zero root events. Missing direct process-start and index event evidence separate from client/root identity. H.5 strengthens I21 with actual native client-added/removed events; zero required, CI_PENDING. Process PID/index events remain unmeasured."
     },
     {
       "id": "L19-05",
@@ -1316,7 +1316,7 @@
       ],
       "otherChecks": [],
       "coverage": "PARTIAL",
-      "assessment": "External workspace member is sole open editor; automatic workspace change replaces/reconciles session and native declaration navigation succeeds. Missing explicit native restart, automatic SDK change and hover/completion/usages/Code Vision matrix."
+      "assessment": "External workspace member is sole open editor; automatic workspace change replaces/reconciles session and native declaration navigation succeeds. Missing explicit native restart, automatic SDK change and hover/completion/usages/Code Vision matrix. H.5 extends I27 with one explicit native manager restart and declaration navigation with unchanged external-only tabs, CI_PENDING. Physical status-widget restart is not claimed."
     },
     {
       "id": "L19-09",
@@ -1344,14 +1344,15 @@
       "scenario": "rapid requests, pending start, superseded generation, trust/close, explicit native restart",
       "expected": "no stale callbacks or orphan client, no unconditional retries, cancellation/disposal correct",
       "ideCases": [
-        "I27-external-editor-workspace-change"
+        "I27-external-editor-workspace-change",
+        "I37-native-lifecycle-restart"
       ],
       "otherChecks": [
         "GoLifecycleChecks",
         "GoLibrarySyncChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure pending/superseded/cancel state and actual external-only replacement after workspace change. Missing native rapid requests, trust/close, explicit restart/orphan checks."
+      "assessment": "Pure pending/superseded/cancel state and actual external-only replacement after workspace change. Missing native rapid requests, trust/close, explicit restart/orphan checks. H.5 adds an actual eight-request resolver/lifecycle burst and explicit native restart with registration/removal counts and subsequent navigation (CI_PENDING). Trust/close and pending-start disposal remain open."
     },
     {
       "id": "CP01-T",

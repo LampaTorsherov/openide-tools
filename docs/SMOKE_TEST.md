@@ -602,3 +602,7 @@ Use one integrated Go project/session rather than requiring a manual test per ca
 ### R28-H.4 execution evidence (CI_PENDING)
 
 Run the default Linux integration/UI CI plus Native and Build/host lanes. Require I33–I36 PASS with the run-bound execution evidence; do not infer compile-phase cancellation, output collision, SM tree or all original Run requirements from these cases. No additional graphical OS matrix. Full six-profile Linux UI matrix follows completion of the original requirements.
+
+### R28-H.5 lifecycle evidence (CI_PENDING)
+
+Run the default Build/Native/Integration workflows. I21 requires zero actual native client events; I27 requires automatic and explicit external-only restart navigation; I37 requires an eight-request burst with unchanged client, zero client/root events, then one native restart with exactly one registration/removal, unchanged tabs and navigation. Do not equate registrations to PIDs or claim physical status-widget coverage. Full Linux six-profile matrix follows remaining original requirements.
