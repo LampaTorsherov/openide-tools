@@ -24,6 +24,8 @@ import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionPlaces
+import com.intellij.openapi.actionSystem.DefaultActionGroup
+import com.intellij.openapi.actionSystem.ex.ActionUtil
 import com.intellij.openapi.actionSystem.ActionUiKind
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
@@ -623,8 +625,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     val editor = requireNotNull(editors.selectedTextEditor)
                     check(FileDocumentManager.getInstance().getFile(editor.document) == file)
                     check(old.descriptor.isSupportedFile(file))
-                    val action = GoLspIntegrationProvider().createWidgetItem(old, file).createWidgetInlineActions()
-                        .single { it.javaClass.simpleName == "RestartLspClientAction" }
+                    // Use the public action factory: New UI exposes inline actions on
+                    // the presentation, Classic UI exposes them as group children.
+                    val widgetAction = GoLspIntegrationProvider().createWidgetItem(old, file).createWidgetAction()
+                    val candidates = if (widgetAction is DefaultActionGroup) {
+                        widgetAction.getChildren(null).toList()
+                    } else {
+                        widgetAction.templatePresentation.getClientProperty(ActionUtil.INLINE_ACTIONS).orEmpty()
+                    }
+                    val action = candidates.single { it.javaClass.simpleName == "RestartLspClientAction" }
                     val context = DataManager.getInstance().getDataContext(editor.contentComponent)
                     route = "widget:${action.javaClass.simpleName}"
                     action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))

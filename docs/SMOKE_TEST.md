@@ -610,3 +610,7 @@ Run the default Build/Native/Integration workflows. I21 requires zero actual nat
 ### R28-H.5.1
 
 I27 uses the native current-file widget Restart action with an external-only editor, not the provider-wide restart scan. I37 retains provider-wide restart for project content. Require one removed/added client, same open tabs, initialized/reconciled session and declaration navigation. No physical widget click claimed; CI_PENDING.
+
+### R28-H.5.2 — public widget action factory (CI_PENDING)
+
+At `cf7d1dd9719e0edf8db479f58e369a2f3b27afb5` Build 49536210420 (both hosts) and Native 49536210291 (7/7) passed. Integration 49536210261 failed in `compileAcceptanceChecksKotlin`: `LspClientWidgetItem.createWidgetInlineActions()` is protected; all 66 IDE cases NOT_RUN. No runtime evidence for H.5.1. Use the public `LanguageServiceWidgetItem.createWidgetAction()` on the actual Go provider item, extracting New UI presentation inline actions (`ActionUtil.INLINE_ACTIONS`) or Classic UI group children, as implemented in the [pinned comparable upstream](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lang-api/src/com/intellij/platform/lang/lsWidget/LanguageServiceWidgetItem.kt). Require exactly one native Restart action, not Stop or provider-wide restart. The H.5.1 evidence contract is unchanged. No visibility suppression, reflection, or production changes. Exact vendor ABI and runtime remain CI_PENDING; 73 unique cases / 403 full matrix.

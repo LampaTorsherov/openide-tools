@@ -1316,7 +1316,7 @@
       ],
       "otherChecks": [],
       "coverage": "PARTIAL",
-      "assessment": "External workspace member is sole open editor; automatic workspace change replaces/reconciles session and native declaration navigation succeeds. Missing explicit native restart, automatic SDK change and hover/completion/usages/Code Vision matrix. H.5 provider-wide restart failed at c158108 (removed, zero clients): the upstream open-file scan excludes non-content editors. H.5.1 invokes the actual native current-file widget Restart action once and requires exact registration/navigation evidence, CI_PENDING. Physical popup traversal/click is not claimed."
+      "assessment": "External workspace member is sole open editor; automatic workspace change replaces/reconciles session and native declaration navigation succeeds. Missing explicit native restart, automatic SDK change and hover/completion/usages/Code Vision matrix. H.5 provider-wide restart failed at c158108 (removed, zero clients): the upstream open-file scan excludes non-content editors. H.5.1 invokes the actual native current-file widget Restart action once and requires exact registration/navigation evidence, CI_PENDING. H.5.1 compilation failed on protected createWidgetInlineActions (cf7d1dd); H.5.2 uses the public createWidgetAction factory and extracts the native actions from presentation or group. Exact target compilation/runtime pending. Physical popup traversal/click is not claimed."
     },
     {
       "id": "L19-09",
