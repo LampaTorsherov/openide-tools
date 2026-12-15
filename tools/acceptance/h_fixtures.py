@@ -14,6 +14,8 @@ OVERRIDES = 'I34-run-overrides-and-conflicts'
 STOP = 'I35-native-runtime-stop'
 BEFORE_FAILURE = 'I36-before-launch-failure-gates-parent'
 LIFECYCLE = 'I37-native-lifecycle-restart'
+PROXY = 'I38-local-proxy-vendor-modes'
+PROXY_RUNS = ('proxy-mod', 'offline-readonly', 'vendor-empty-cache', 'auto-recovered', 'mod-bypass', 'auto-renamed', 'auto-restored')
 MAIN_DECLARATION = len('package main\n\nimport (\n    "encoding/json"\n    "fmt"\n    "os"\n)\n\nfunc ')
 RECURSIVE_PHASES = ('root-package', 'child-package', 'recursive-directory', 'child-directory')
 RUN_PHASES = {RECURSIVE: RECURSIVE_PHASES, OVERRIDES: ('secondary', 'goflags-conflict'), STOP: ('stop',)}
@@ -35,6 +37,7 @@ SCREENSHOTS = {
     STOP: ('running', 'stop-completed', 'completed'),
     BEFORE_FAILURE: ('completed',),
     LIFECYCLE: ('completed',),
+    PROXY: tuple(p + '-completed' for p in PROXY_RUNS) + ('completed',),
 }
 
 
@@ -77,7 +80,31 @@ def work_phases():
                 ('restored', True, True, 'ANCESTOR'), ('off-again', False, True, 'off'), ('cleanup', False, False, 'off'))]
 
 
+def proxy_fixture():
+    phases = []
+    for phase, mode, proxy, cache, source, present in (
+            ('proxy-mod', 'MOD', 'FILE', 'cache', 'CACHE', False),
+            ('offline-readonly', 'READONLY', 'off', 'cache', 'CACHE', False),
+            ('vendor-empty-cache', 'VENDOR', 'off', 'offline-cache', 'VENDOR', True),
+            ('auto-vendor', 'AUTO', 'off', 'offline-cache', 'VENDOR', True),
+            ('auto-recovered', 'AUTO', 'off', 'offline-cache', 'VENDOR', True),
+            ('mod-bypass', 'MOD', 'off', 'cache', 'CACHE', True),
+            ('auto-existing', 'AUTO', 'off', 'cache', 'VENDOR', True),
+            ('auto-renamed', 'AUTO', 'off', 'cache', 'CACHE', False),
+            ('auto-restored', 'AUTO', 'off', 'cache', 'VENDOR', True)):
+        phases.append(dict(phase=phase, mode=mode, proxy=proxy, cache=cache, source=source,
+                           archivePresent=cache == 'cache', version='v1.0.0', rootMatches=True,
+                           vendorActive=source == 'VENDOR', vendorPresent=present, status='RESOLVED', projection='CURRENT'))
+    return dict(phases=phases, executions=[dict(phase=row['phase'], exit=0, marker='R28_PROXY_' + row['source'])
+                 for row in phases if row['phase'] in PROXY_RUNS],
+                offlineMiss=dict(status='PARTIAL', primaryStatus='RESOLVED', consumerStatus='FAILED',
+                                 vendorPresent=True, archivePresent=False, cause='PROXY_OFF', exitCodes=[1]),
+                coldCache=dict(archivePresent=False, modulePresent=False), projectRestored=True, consumerRemoved=True)
+
+
 def fixture(case, host='Linux'):
+    if case == PROXY:
+        return proxy_fixture()
     if case == LIFECYCLE:
         return dict(burst=dict(requests=8, transitions=['RESOLVING', 'RESOLVED'], sameClient=True,
                     nativeEvents=[], rootEvents=0, current=True), restart=restart_fixture(MAIN_DECLARATION))
@@ -127,6 +154,15 @@ def valid_evidence(case, data, host):
         return False
     expected = fixture(case, host)
     actual = {k: v for k, v in data.items() if k != 'runId'}
+    if case == PROXY:
+        miss = actual.get('offlineMiss')
+        if not isinstance(miss, dict) or miss.get('consumerStatus') not in ('FAILED', 'PARTIAL', 'STALE'):
+            return False
+        codes = miss.get('exitCodes')
+        if not isinstance(codes, list) or not codes or any(type(c) is not int or c == 0 for c in codes):
+            return False
+        actual['offlineMiss'] = dict(miss, consumerStatus='FAILED', exitCodes=[1])
+        return same(actual, expected)
     if case == LIFECYCLE:
         burst = actual.get('burst')
         if set(actual) != {'burst', 'restart'} or not isinstance(burst, dict):
@@ -209,6 +245,27 @@ def valid_evidence(case, data, host):
 
 def valid_execution_traces(case, proof, directory, run_id):
     """Cross-check aggregate assertions with the actual per-execution console/exit traces."""
+    if case == PROXY:
+        # Check the independent observation files and actual native handler/console.
+        try:
+            for row in proof['phases']:
+                trace = json.loads((directory / f"{case}-{row['phase']}-observed.json").read_text(encoding='utf-8'))
+                if not same(trace, dict(runId=run_id, observation=row)):
+                    return False
+            trace = json.loads((directory / f'{case}-readonly-miss.json').read_text(encoding='utf-8'))
+            if not same(trace, dict(runId=run_id, observation=proof['offlineMiss'])):
+                return False
+            for row in proof['executions']:
+                trace = json.loads((directory / f"{case}-{row['phase']}.json").read_text(encoding='utf-8'))
+                if (not isinstance(trace, dict) or trace.get('runId') != run_id or type(trace.get('exitCode')) is not int
+                        or trace['exitCode'] != 0 or trace.get('kind') != 'BUILD' or trace.get('buildOnly') is not False
+                        or trace.get('beforeLaunchRequested') is not False or trace.get('executionMarkerPresent') is not False
+                        or trace.get('handler') != 'io.github.lampatorsherov.openide.tools.go.GoNativeExecution'
+                        or not isinstance(trace.get('consolePrefix'), str) or row['marker'] not in trace['consolePrefix']):
+                    return False
+        except (OSError, ValueError, TypeError, KeyError):
+            return False
+        return True
     if case not in RUN_PHASES:
         return True
     for i, phase in enumerate(RUN_PHASES[case]):

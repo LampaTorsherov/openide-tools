@@ -1,4 +1,8 @@
-## Go Tools — R28-H.6.1 (CI_PENDING)
+## Go Tools — R28-H.7 (CI_PENDING)
+
+- H.6.1 accepted: 73/73 on 017e8e6. Add I38 file-proxy cold-cache, offline readonly, vendor and mode switching, VFS vendor rename/restore, typed offline failure and recovery, seven native executions with distinct source canaries. No production changes. Original plan remains open.
+
+## Go Tools — R28-H.6.1 (ACCEPTED at 017e8e6)
 
 - Acceptance: reuse native workspace preview input verification in U08, requiring four distinct same-run confirmation traces and closure before graph publication. H.6 I27 passed; no production changes.
 

@@ -172,6 +172,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("I35-native-runtime-stop", ::nativeRuntimeStop)
                     case("I36-before-launch-failure-gates-parent", ::beforeLaunchFailureGatesParent)
                     case("I37-native-lifecycle-restart", ::nativeLifecycleRestart)
+                    case("I38-local-proxy-vendor-modes", ::localProxyAndVendorModes)
                 }
             }
             if (suite == "all" || suite == "ui") {
@@ -1973,6 +1974,213 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
         writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "phases" to phases,
             "projectRestored" to (ProbeSettings.coreDraft(project) == baseline)))
+        screenshot("$activeCase-completed", null)
+    }
+
+    /** G06/G13: real file proxy, independent empty module cache and native mode transitions. */
+    private fun localProxyAndVendorModes() {
+        val base = root.resolve("project").toRealPath()
+        val scratch = root.resolve("r28-proxy-fixture")
+        val consumer = base.resolve("r28-proxy-consumer")
+        val module = "example.invalid/r28-proxy-dep"
+        val version = "v1.0.0"
+        val cache = scratch.resolve("cache")
+        val emptyCache = scratch.resolve("offline-cache")
+        val proxy = scratch.resolve("proxy")
+        val proxyUrl = proxy.toUri().toString()
+        val vendor = consumer.resolve("vendor")
+        val primaryVendor = base.resolve("vendor")
+        val held = scratch.resolve("held-vendor")
+        val sum = "$module $version h1:1Mi1udKOaYIgYIplRIob2/6PfnJoxNbiNqv4PzFgack=\n" +
+            "$module $version/go.mod h1:IwZk7QtEg2gcKptW9aOsdTvOTn6bANxoqhNYeJXU+FQ=\n"
+        val marker = consumer.resolve("result.txt")
+        val baseline = ProbeSettings.coreDraft(project)
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val phases = mutableListOf<Map<String, Any>>()
+        val executions = mutableListOf<Map<String, Any>>()
+        var offlineMiss: Map<String, Any>? = null
+        var coldCache: Map<String, Boolean>? = null
+        check(!Files.exists(scratch) && !Files.exists(consumer) && !Files.exists(primaryVendor))
+        openGoSource(); awaitEditorSession()
+        check(ProbeSettings.autoLibraries(project))
+        fun refresh() = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+        fun configure(mode: GoDependencyMode, proxyValue: String, cachePath: Path) = edt {
+            val old = ProbeSettings.coreDraft(project)
+            val next = old.copy(local = old.local.copy(dependencyMode = mode, environment = old.local.environment + mapOf(
+                "GOPROXY" to proxyValue, "GOMODCACHE" to cachePath.toString(), "GOSUMDB" to "off", "GONOPROXY" to "none", "GOWORK" to "off")))
+            if (next != old) ProbeSettings.applyProjectCore(project, next, old)
+        }
+        fun archivePresent(cachePath: Path) = Files.isRegularFile(cachePath.resolve("cache/download/$module/@v/$version.zip"))
+        fun observe(phase: String, mode: GoDependencyMode, proxyValue: String, cachePath: Path, source: GoSourceKind,
+                    prior: GoProjectSnapshot?) {
+            val expectedRoot = if (source == GoSourceKind.VENDOR) vendor.resolve(module) else cachePath.resolve("$module@$version")
+            val cacheExpected = cachePath == cache
+            await("file proxy / vendor $phase", 180) { edt {
+                val graph = sync.snapshot
+                val context = graph.contexts[consumer]
+                val dep = context?.dependencies?.singleOrNull { it.module.path == module && it.module.version == version }
+                graph !== prior && !sync.packageRefreshPending() && sync.packagesCurrent() &&
+                    graph.status == GoResolutionStatus.RESOLVED && graph.nativeProjection == GoNativeProjectionStatus.CURRENT &&
+                    context != null && context.status == GoResolutionStatus.RESOLVED &&
+                    context.effectiveEnvironment["GOPROXY"] == proxyValue && context.effectiveEnvironment["GOMODCACHE"] == cachePath.toString() &&
+                    context.vendorActive == (source == GoSourceKind.VENDOR) &&
+                    dep != null && dep.source == source && dep.root == expectedRoot && dep.packageDirectories[module] == expectedRoot &&
+                    graph.contexts[base]?.status == GoResolutionStatus.RESOLVED && archivePresent(cachePath) == cacheExpected
+            } }
+            phases.add(edt {
+                val graph = sync.snapshot
+                val context = graph.contexts.getValue(consumer)
+                val dep = context.dependencies.single { it.module.path == module }
+                check(ProbeSettings.projectConfiguration(project).dependencyMode == mode)
+                check(Files.readString(consumer.resolve("go.sum")) == sum)
+                mapOf("phase" to phase, "mode" to mode.name, "proxy" to (if (context.effectiveEnvironment["GOPROXY"] == proxyUrl) "FILE" else context.effectiveEnvironment.getValue("GOPROXY")),
+                    "cache" to cachePath.fileName.toString(), "archivePresent" to archivePresent(cachePath),
+                    "source" to requireNotNull(dep.source).name, "version" to dep.module.version,
+                    "rootMatches" to (dep.root == expectedRoot && dep.packageDirectories[module] == expectedRoot),
+                    "vendorActive" to context.vendorActive, "vendorPresent" to Files.isDirectory(vendor),
+                    "status" to graph.status.name, "projection" to graph.nativeProjection.name)
+            })
+            writeJson(traces.resolve("$activeCase-$phase-observed.json"), mapOf("runId" to runId, "observation" to phases.last()))
+        }
+        fun runConsumer(phase: String, expected: String) {
+            Files.deleteIfExists(marker)
+            execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-$phase", customize = { cfg ->
+                cfg.directory = consumer.toString()
+                cfg.captureIntent(cfg.local, resetMissingBinding = true)
+            }, verify = { exit, console ->
+                val result = Files.readString(marker)
+                check(result == expected && expected in console) { "Unexpected dependency selected in $phase: $result" }
+                executions.add(mapOf("phase" to phase, "exit" to exit, "marker" to result))
+            })
+        }
+        editorFixtureRestorationFailed = true
+        try {
+            val versionDir = Files.createDirectories(proxy.resolve("$module/@v"))
+            Files.createDirectories(cache); Files.createDirectories(emptyCache)
+            val dependencyManifest = "module $module\n\ngo 1.23.0\n"
+            val dependencySource = "package dep\nfunc Value() string { return \"R28_PROXY_CACHE\" }\n"
+            Files.writeString(versionDir.resolve("list"), "$version\n")
+            Files.writeString(versionDir.resolve("$version.mod"), dependencyManifest)
+            Files.writeString(versionDir.resolve("$version.info"), "{\"Version\":\"$version\",\"Time\":\"2024-01-01T00:00:00Z\"}")
+            java.util.zip.ZipOutputStream(Files.newOutputStream(versionDir.resolve("$version.zip"))).use { zip ->
+                for ((name, text) in listOf("go.mod" to dependencyManifest, "dep.go" to dependencySource)) {
+                    zip.putNextEntry(java.util.zip.ZipEntry("$module@$version/$name")); zip.write(text.toByteArray(Charsets.UTF_8)); zip.closeEntry()
+                }
+            }
+            val initialCache = mapOf("archivePresent" to archivePresent(cache), "modulePresent" to Files.exists(cache.resolve("$module@$version")))
+            check(initialCache.values.none { it })
+            coldCache = initialCache
+            configure(GoDependencyMode.MOD, proxyUrl, cache)
+            val pending = Files.createDirectory(scratch.resolve("consumer"))
+            Files.writeString(pending.resolve("go.mod"), "module example.invalid/r28-proxy-consumer\n\ngo 1.23.0\n\nrequire $module $version\n")
+            Files.writeString(pending.resolve("go.sum"), sum)
+            Files.writeString(pending.resolve("main.go"), """package main
+                import ("fmt"; "os"; dep "$module")
+                func main(){v:=dep.Value(); if err:=os.WriteFile("result.txt",[]byte(v),0600);err!=nil{panic(err)};fmt.Println(v)}
+                """.trimIndent() + "\n")
+            val before = sync.snapshot
+            Files.move(pending, consumer); refresh()
+            observe("proxy-mod", GoDependencyMode.MOD, proxyUrl, cache, GoSourceKind.CACHE, before)
+            runConsumer("proxy-mod", "R28_PROXY_CACHE")
+            val cached = sync.snapshot
+            configure(GoDependencyMode.READONLY, "off", cache)
+            observe("offline-readonly", GoDependencyMode.READONLY, "off", cache, GoSourceKind.CACHE, cached)
+            runConsumer("offline-readonly", "R28_PROXY_CACHE")
+            // Prepare vendor by the real CLI, then give its copy a distinct canary.
+            // No CLI result is used as the evidence of the IDE's selected source.
+            val invocation = requireNotNull(GoToolchain.invocation(ProbeSettings.projectConfiguration(project)))
+            val log = traces.resolve("$activeCase-vendor-fixture.log")
+            val process = ProcessBuilder(invocation.executable, "mod", "vendor").directory(consumer.toFile())
+                .redirectErrorStream(true).redirectOutput(log.toFile()).apply { environment().clear(); environment().putAll(invocation.environment) }.start()
+            if (!process.waitFor(90, TimeUnit.SECONDS)) { process.destroyForcibly(); error("Vendor fixture command timed out") }
+            check(process.exitValue() == 0 && Files.isRegularFile(vendor.resolve("modules.txt")))
+            val vendorSource = vendor.resolve("$module/dep.go")
+            check(Files.readString(vendorSource) == dependencySource)
+            Files.writeString(vendorSource, dependencySource.replace("R28_PROXY_CACHE", "R28_PROXY_VENDOR"))
+            // Global VENDOR mode applies to both modules. Provide valid empty
+            // metadata for the dependency-free primary fixture, so the case isolates
+            // the consumer rather than testing absent metadata in the primary.
+            Files.createDirectory(primaryVendor)
+            Files.writeString(primaryVendor.resolve("modules.txt"), "")
+            val readonly = sync.snapshot
+            configure(GoDependencyMode.VENDOR, "off", emptyCache); refresh()
+            observe("vendor-empty-cache", GoDependencyMode.VENDOR, "off", emptyCache, GoSourceKind.VENDOR, readonly)
+            runConsumer("vendor-empty-cache", "R28_PROXY_VENDOR")
+            val explicitVendor = sync.snapshot
+            configure(GoDependencyMode.AUTO, "off", emptyCache)
+            observe("auto-vendor", GoDependencyMode.AUTO, "off", emptyCache, GoSourceKind.VENDOR, explicitVendor)
+            val automatic = sync.snapshot
+            configure(GoDependencyMode.READONLY, "off", emptyCache)
+            await("readonly offline miss despite vendor on disk", 180) { edt {
+                val graph = sync.snapshot
+                graph !== automatic && !sync.packageRefreshPending() && sync.packagesCurrent() &&
+                    graph.status == GoResolutionStatus.PARTIAL && graph.contexts[base]?.status == GoResolutionStatus.RESOLVED &&
+                    graph.contexts[consumer]?.status in setOf(GoResolutionStatus.FAILED, GoResolutionStatus.PARTIAL, GoResolutionStatus.STALE) &&
+                    graph.diagnosticReport.groups.any { it.key.cause == GoQueryCause.PROXY_OFF && it.occurrences.any { fact -> fact.exitCode != null && fact.exitCode != 0 } }
+            } }
+            val failure = edt {
+                val graph = sync.snapshot
+                check(Files.isDirectory(vendor) && !archivePresent(emptyCache))
+                mapOf("status" to graph.status.name, "primaryStatus" to graph.contexts.getValue(base).status.name,
+                    "consumerStatus" to graph.contexts.getValue(consumer).status.name, "vendorPresent" to Files.isDirectory(vendor),
+                    "archivePresent" to archivePresent(emptyCache), "cause" to graph.diagnosticReport.groups.first { it.key.cause == GoQueryCause.PROXY_OFF }.key.cause.name,
+                    "exitCodes" to graph.diagnosticReport.groups.filter { it.key.cause == GoQueryCause.PROXY_OFF }.flatMap { it.occurrences.mapNotNull { fact -> fact.exitCode } })
+            }
+            offlineMiss = failure
+            writeJson(traces.resolve("$activeCase-readonly-miss.json"), mapOf("runId" to runId, "observation" to failure))
+            val failed = sync.snapshot
+            configure(GoDependencyMode.AUTO, "off", emptyCache)
+            observe("auto-recovered", GoDependencyMode.AUTO, "off", emptyCache, GoSourceKind.VENDOR, failed)
+            runConsumer("auto-recovered", "R28_PROXY_VENDOR")
+            val recovered = sync.snapshot
+            configure(GoDependencyMode.MOD, "off", cache)
+            observe("mod-bypass", GoDependencyMode.MOD, "off", cache, GoSourceKind.CACHE, recovered)
+            runConsumer("mod-bypass", "R28_PROXY_CACHE")
+            val bypass = sync.snapshot
+            configure(GoDependencyMode.AUTO, "off", cache)
+            observe("auto-existing", GoDependencyMode.AUTO, "off", cache, GoSourceKind.VENDOR, bypass)
+            val existing = sync.snapshot
+            Files.move(vendor, held); refresh()
+            observe("auto-renamed", GoDependencyMode.AUTO, "off", cache, GoSourceKind.CACHE, existing)
+            runConsumer("auto-renamed", "R28_PROXY_CACHE")
+            val renamed = sync.snapshot
+            Files.move(held, vendor); refresh()
+            observe("auto-restored", GoDependencyMode.AUTO, "off", cache, GoSourceKind.VENDOR, renamed)
+            runConsumer("auto-restored", "R28_PROXY_VENDOR")
+        } catch (failure: Throwable) {
+            runCatching { screenshot("$activeCase-before-cleanup-failure", null) }
+            runCatching {
+                val state = edt {
+                    val graph = sync.snapshot
+                    mapOf("runId" to runId, "lastCompleted" to phases.lastOrNull()?.get("phase"),
+                        "status" to graph.status.name, "projection" to graph.nativeProjection.name,
+                        "pending" to sync.packageRefreshPending(), "current" to sync.packagesCurrent(),
+                        "contexts" to graph.contexts.mapKeys { it.key.fileName.toString() }.mapValues { it.value.status.name },
+                        "causes" to graph.diagnosticReport.groups.map { it.key.cause.name })
+                }
+                writeJson(traces.resolve("$activeCase-before-cleanup-failure.json"), state)
+            }
+            throw failure
+        } finally {
+            check(consumer.toFile().deleteRecursively()) { "Could not remove proxy consumer fixture" }
+            Files.deleteIfExists(primaryVendor.resolve("modules.txt")); Files.deleteIfExists(primaryVendor)
+            refresh()
+            edt {
+                val saved = ProbeSettings.coreDraft(project)
+                if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved)
+            }
+            await("proxy fixture cleanup", 180) { edt {
+                val graph = sync.snapshot
+                !sync.packageRefreshPending() && sync.packagesCurrent() && graph.status == GoResolutionStatus.RESOLVED &&
+                    graph.nativeProjection == GoNativeProjectionStatus.CURRENT && graph.contexts.keys == setOf(base) &&
+                    ProbeSettings.coreDraft(project) == baseline
+            } }
+            openGoSource(); awaitEditorSession()
+            editorFixtureRestorationFailed = false
+        }
+        writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "phases" to phases, "executions" to executions,
+            "offlineMiss" to requireNotNull(offlineMiss), "coldCache" to requireNotNull(coldCache), "projectRestored" to (ProbeSettings.coreDraft(project) == baseline),
+            "consumerRemoved" to !Files.exists(consumer)))
         screenshot("$activeCase-completed", null)
     }
 

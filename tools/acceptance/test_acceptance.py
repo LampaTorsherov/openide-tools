@@ -164,6 +164,14 @@ class ReportTests(unittest.TestCase):
                     elif path.endswith('-r28-h.json'):
                         proof = hf.fixture(id)
                         self.write(path, dict(proof, runId='fixture-run'))
+                        if id == hf.PROXY:
+                            for row in proof['phases']:
+                                self.write(f"execution-traces/{id}-{row['phase']}-observed.json", dict(runId='fixture-run', observation=row))
+                            self.write(f'execution-traces/{id}-readonly-miss.json', dict(runId='fixture-run', observation=proof['offlineMiss']))
+                            for row in proof['executions']:
+                                self.write(f"execution-traces/{id}-{row['phase']}.json", dict(runId='fixture-run', exitCode=0, kind='BUILD', buildOnly=False,
+                                    beforeLaunchRequested=False, executionMarkerPresent=False,
+                                    handler='io.github.lampatorsherov.openide.tools.go.GoNativeExecution', consolePrefix=row['marker']))
                         for phase in hf.RUN_PHASES.get(id, ()):
                             self.write(f'execution-traces/{id}-{phase}.json', hf.execution_fixture(id, phase, proof))
                     elif path.endswith('fixture.json'):
@@ -311,6 +319,33 @@ class ReportTests(unittest.TestCase):
         self.assertTrue((self.root / 'junit.xml').exists())
         self.assertTrue((self.root / 'report.html').exists())
         return summary
+
+    def test_r28_h_proxy_vendor_requires_source_execution_and_offline_miss(self):
+        self.fill_ide('integration')
+        self.assertTrue(self.evaluate('integration')['success'])
+        case = hf.PROXY
+        path = f'execution-traces/{case}-r28-h.json'
+        for mutate in (
+                lambda d: d['phases'][0].update(archivePresent=False),
+                lambda d: d['phases'][2].update(source='CACHE'),
+                lambda d: d['phases'][7].update(vendorPresent=True),
+                lambda d: d['offlineMiss'].update(consumerStatus='RESOLVED'),
+                lambda d: d['offlineMiss'].update(cause='UNKNOWN'),
+                lambda d: d['offlineMiss'].update(exitCodes=[True]),
+                lambda d: d['coldCache'].update(archivePresent=True),
+                lambda d: d['executions'][2].update(marker='R28_PROXY_CACHE'),
+                lambda d: d.update(projectRestored=False)):
+            proof = dict(hf.proxy_fixture(), runId='fixture-run')
+            mutate(proof); self.write(path, proof)
+            self.assertFalse(self.evaluate('integration')['success'])
+        self.write(path, dict(hf.proxy_fixture(), runId='fixture-run'))
+        path = f'execution-traces/{case}-auto-restored.json'
+        trace = json.loads((self.root / path).read_text(encoding='utf-8'))
+        self.write(path, dict(trace, consolePrefix='R28_PROXY_CACHE'))
+        self.assertFalse(self.evaluate('integration')['success'])
+        self.write(path, trace)
+        (self.root / f'execution-traces/{case}-readonly-miss.json').unlink()
+        self.assertFalse(self.evaluate('integration')['success'])
 
     def test_r28_h_integration_contract_rejects_missing_or_wrong_phase(self):
         self.fill_ide('integration')

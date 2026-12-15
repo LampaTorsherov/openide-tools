@@ -1,4 +1,8 @@
-## R28-H.6.1 — U08 workspace preview input (CI_PENDING)
+## R28-H.7 local proxy / vendor mode acceptance (CI_PENDING)
+
+Run the default CI first: 74 outcomes. I38 must prove cold module archive absence and actual file-proxy acquisition, offline readonly reuse, vendor without cached modules, automatic vendor selection, readonly offline miss with typed PROXY_OFF/nonzero exit while primary context survives, recovery, explicit mod bypass, and automatic source changes after moving/restoring vendor. Compare each actual package directory, graph source and runtime canary. Require the nine same-run phase observations, offline miss, seven native process traces and cleanup evidence. On failure inspect the active phase and before-cleanup trace/screenshot. No retries or forced graph refresh. H.6.1 accepted on 017e8e6; Deluxe deferred.
+
+## R28-H.6.1 — U08 workspace preview input (ACCEPTED at 017e8e6)
 
 Observed `2b562bd31a9caabe29544322fa8e0e25c8eb6e1d`: Build 49611877353 (both hosts), Native 49611877217 (7/7), Integration/UI 49611877476 (37/37 + 28/29). Extended I27 passed in 17.915s. U08 failed waiting for the added workspace module; the desktop failure screenshot still shows the native Edit Go Workspace preview with the correct added use entry. Publication was not demonstrated. U08 retained the old generic click path, unlike U10. Reuse the already accepted U10 stable active-modal preview input for all four U08 confirmations (cancel, optimistic conflict, add, remove), require independent same-run press/release/ActionEvent evidence, and assert preview closure before waiting for add/remove graph publication. Keep the existing manifest, conflict and graph assertions, no click retries, synthetic actions or production changes. The exact cause of the missed confirmation is not proven retrospectively. 73 unique cases; target CI pending.
 
