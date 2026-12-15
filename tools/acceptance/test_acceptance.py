@@ -116,6 +116,8 @@ class ReportTests(unittest.TestCase):
                                          previewClicks={phase: dict(button='Cancel' if phase == 'cancel' else 'OK',
                                                                     aimed=True, pressed=1, released=1)
                                                         for phase in ('cancel', 'replace', 'remove')})
+                        elif id == pf.MULTI_APPLY:
+                            proof = pf.multi_apply_fixture()
                         elif id == pf.INVALID:
                             tree = pf.expected_tree()
                             proof = dict(baselineTree=tree, afterCancel=tree, baselineProjects=1, baselineSdks=0,
@@ -132,6 +134,9 @@ class ReportTests(unittest.TestCase):
                                          autoSync=True, selection='', membersBefore=members, membersAfter=members,
                                          baselineOpenProjects=1, openProjectsAfterClose=1,
                                          baselineRegisteredSdks=0, registeredSdksAfterClose=0)
+                            if id == pf.CONFIGURED:
+                                proof['selection'] = '/usr/local/go/bin/go'
+                                proof['configured'] = pf.configured_fixture(directory, '/usr/local/go')
                         self.write(path, dict(proof, runId='fixture-run'))
                     elif id in rf.SUFFIX and path.endswith('-' + rf.SUFFIX[id] + '.json'):
                         self.write(path, dict(self.run_fixture_evidence(id), runId='fixture-run'))
@@ -349,7 +354,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(92, trace['total'])
         self.assertEqual(0, trace['originalPass'])
         self.assertFalse(trace['releaseAccepted'])
-        self.assertEqual({'COMPLETE_DESIGN': 1, 'PARTIAL': 91, 'NOT_COVERED': 0}, trace['counts'])
+        self.assertEqual({'COMPLETE_DESIGN': 2, 'PARTIAL': 90, 'NOT_COVERED': 0}, trace['counts'])
         rows = {r['id']: r for r in trace['cases']}
         self.assertEqual('PASS', rows['L19-04']['linkedIDEResults']['I21-unchanged-refresh'])
         self.assertEqual('NOT_RUN', rows['L19-04']['originalAcceptance'])
@@ -720,6 +725,39 @@ class ReportTests(unittest.TestCase):
                        dict(registeredSdksAfterClose=1)):
             self.write(path, dict(original, **change))
             self.assertFalse(self.evaluate('all')['success'])
+        self.write(path, original)
+        self.assertTrue(self.evaluate('all')['success'])
+
+    def test_h3_configured_wizard_requires_git_and_real_resolution_evidence(self):
+        self.fill_ide('all')
+        path = f'execution-traces/{pf.CONFIGURED}-project.json'
+        original = json.loads((self.root / path).read_text())
+        self.assertTrue(self.evaluate('all')['success'])
+        for change in (dict(gitHead=''), dict(gitObjects=False), dict(observedProxy='off'),
+                       dict(launcher='/wrong/go'), dict(toolchain='auto'), dict(localMode='AUTO'),
+                       dict(sharedMode='MOD'), dict(packageFlags=['-mod=readonly']),
+                       dict(effectiveRoot='/wrong/sdk'), dict(graph='STALE'), dict(projection='STALE'),
+                       dict(package='wrong'), dict(clientCount=True), dict(serverName='other'),
+                       dict(sampleFile='/wrong/main.go')):
+            self.write(path, dict(original, configured=dict(original['configured'], **change)))
+            self.assertFalse(self.evaluate('all')['success'], change)
+        self.write(path, dict(original, selection=''))
+        self.assertFalse(self.evaluate('all')['success'])
+        self.write(path, original)
+        self.assertTrue(self.evaluate('all')['success'])
+
+    def test_h3_multi_page_apply_requires_real_graph_and_cancel_evidence(self):
+        self.fill_ide('all')
+        path = f'execution-traces/{pf.MULTI_APPLY}-project.json'
+        original = json.loads((self.root / path).read_text())
+        self.assertTrue(self.evaluate('all')['success'])
+        for phase, change in (('buildOnly', dict(sameGraph=False)), ('buildOnly', dict(sameClient=False)),
+                              ('buildOnly', dict(rootEvents=True)), ('buildOnly', dict(transitions=['RESOLVED'])),
+                              ('combined', dict(transitions=['RESOLVED'])), ('combined', dict(effectiveFlags=['-mod=readonly'])),
+                              ('combined', dict(graph='STALE')), ('afterCancel', dict(flags=[])),
+                              ('restored', dict(modeInherited=False))):
+            self.write(path, dict(original, **{phase: dict(original[phase], **change)}))
+            self.assertFalse(self.evaluate('all')['success'], (phase, change))
         self.write(path, original)
         self.assertTrue(self.evaluate('all')['success'])
 

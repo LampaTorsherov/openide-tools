@@ -1,3 +1,9 @@
+## R28-H.3 configured wizard and Settings Apply (CI_PENDING)
+
+U28: create `create-module Git Ω` using the native New Project wizard; enable Git, set explicit installed SDK/local toolchain, local Mod/shared Readonly, and a disposable file GOPROXY via Advanced settings. Require exact Go files, native Git HEAD/config/objects, saved configuration, actual resolved package and observed effective Go environment, current initialized gopls with the sample open, and restoration of the original project and registry. The exact first process start count, disk chooser and full reopen are not covered. Standard Dark 100% first; 68 unique cases, full matrix after expansion.
+U29 verifies native build-only Apply with unchanged graph/client and zero root events, combined Build/Dependencies Apply and actual resolution, reopened values, uncommitted Cancel and native OK restoration. It does not measure process counts or cover all seven pages.
+
+
 ## R28-H.2.1 ancestor workspace restoration (CI_PENDING)
 
 Default CI, 66 outcomes. Require I32 to transition off -> auto -> explicit -> auto -> deleted -> restored -> off -> cleanup by the existing disk/VFS fixture and settings actions. After delete the graph must be module-only while the exact absent ancestor go.work remains tracked; no manual resolver refresh, synthetic file event, retries or changed deadlines. Require the actual external package after restore, no active ancestor identity in off, all previous assertions and same-run phase proofs. Host CLI fixture must emit `R28 I32 real Go ancestor workspace lookup identity PASS`. If I32 fails inspect its per-phase observations and failure state before fixture cleanup (disk, VFS, graph, candidate, pending). Do not declare the original 92-case plan closed.

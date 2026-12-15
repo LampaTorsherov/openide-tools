@@ -1,3 +1,9 @@
+## Go Tools — R28-H.3 wizard and Settings acceptance (CI_PENDING)
+
+- H.2.1 accepted at 5a589c1 (66/66). Add native configured Git project creation with Unicode/space destination, persisted local/shared configuration, actual Go observations and settled gopls; add independent run-bound evidence validation. Production unchanged; initial ordering and reopen remain separate requirements.
+- U29 verifies native build-only Apply with unchanged graph/client and zero root events, combined Build/Dependencies Apply and actual resolution, reopened values, uncommitted Cancel and native OK restoration. It does not measure process counts or cover all seven pages.
+
+
 ## Go Tools — R28-H.2.1 ancestor workspace observation (CI_PENDING)
 
 - At 9f9e0c2 Build/hosts and Native passed, Integration 31/32 and UI 27/27. I32 alone failed on restoring a removed ancestor go.work. Preserve exact absent workspace lookup paths when Go reports workspace mode enabled, register only flat watches for manifest parents not already observed recursively, and retain the existing event-driven resolver. Add host regression and per-phase IDE evidence; no timeout increase or extra refresh request.

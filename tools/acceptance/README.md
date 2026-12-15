@@ -1,3 +1,9 @@
+## R28-H.3 configured wizard and Settings Apply (CI_PENDING)
+
+U28 adds a real native module creation with a Git repository, Unicode/space destination, explicit SDK, local toolchain, local file GOPROXY, local Mod/shared Readonly and an open sample. The independent project-evidence validator checks observed Go environment, resolved package, effective SDK and current initialized client as well as native files and cleanup. Field input uses real Swing controls/table model, not direct persistence; it does not prove first-start count, disk chooser or reopen. 61 IDE cases (32 Integration, 29 UI) plus 7 Native. H.2.1 baseline `5a589c1` passed 66/66 including I32.
+U29 verifies native build-only Apply with unchanged graph/client and zero root events, combined Build/Dependencies Apply and actual resolution, reopened values, uncommitted Cancel and native OK restoration. It does not measure process counts or cover all seven pages.
+
+
 ## R28-H.2.1: ancestor workspace observation (CI_PENDING)
 
 At 9f9e0c2 all cases except I32 passed. A module-only snapshot after deleting the ancestor workspace discarded the exact workspace path and its external watch; restoration did not trigger a resolver run. Preserve absent lookup candidates in workspace-enabled mode and use flat native watches for their external parents. Check `lookupTracked` on every I32 phase (true after deletion, false for off) and exact graph/package recovery, and retain per-phase disk/VFS and model diagnostics before cleanup. Host regression uses real Go CLI. No new case count, retries or timeout changes.

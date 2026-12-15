@@ -46,6 +46,8 @@ FEATURE_CASES = {
     'native-file-library-multiple-and-foreign-build': ['I30-build-targets'],
     'native-test-pattern-benchmark-fuzz-retained-output': ['I31-test-modes'],
     'above-root-workspace-off-auto-explicit-recovery': ['I32-above-root-workspace'],
+    'native-multi-page-apply-cancel-restore-build-only-session-preservation': ['U29-project-multi-page-apply'],
+    'wizard-configured-git-module-unicode-path-resolved-client': ['U28-wizard-configured-git-module'],
     'wizard-no-sample-and-empty-workspace': ['U26-wizard-module-no-sample', 'U27-wizard-empty-workspace'],
     'editor-definition-navigation': ['I10-editor-navigation'],
     'editor-completion-cross-file-members': ['I11-editor-completion'],

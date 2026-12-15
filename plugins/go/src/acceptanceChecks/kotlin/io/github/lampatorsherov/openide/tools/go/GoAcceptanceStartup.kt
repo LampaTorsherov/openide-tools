@@ -193,6 +193,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("U25-run-capability-boundary", ::runCapabilityBoundary)
                     case("U26-wizard-module-no-sample") { wizardCreate(GoProjectKind.MODULE, sample = false) }
                     case("U27-wizard-empty-workspace") { wizardCreate(GoProjectKind.WORKSPACE, populated = false) }
+                    case("U28-wizard-configured-git-module") { wizardCreate(GoProjectKind.MODULE, configuredGit = true) }
+                    case("U29-project-multi-page-apply", ::projectMultiPageApply)
                 }
             }
         } catch (e: Throwable) {
@@ -3251,10 +3253,56 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     /** A successful native Create must actually publish files, a dedicated Go
      * module, native content root and SDK. New windows are required to keep the
      * suite's original project alive. Close only the newly created fixture. */
-    private fun wizardCreate(kind: GoProjectKind, sample: Boolean = true, populated: Boolean = true) {
+    /** Commit the actual secondary wizard draft through its native dialogs. Field input
+     * uses the Swing controls/table model, not ProbeSettings or the creation builder. */
+    private fun configureWizard(dialog: Dialog, launcher: String, proxy: String) {
+        val existing = visibleWindows()
+        click(ui { find<JButton>(dialog) { it.text == "Advanced Go settings…" }.single() })
+        val advanced = awaitDialog("Advanced Go Project Settings", existing)
+        val tabs = ui { find<JTabbedPane>(advanced) { it.tabCount == 6 }.single() }
+        ui {
+            tabs.selectedIndex = tabs.indexOfTab("Project")
+            find<GoSdkSelection>(advanced) { true }.single().selection = launcher
+            find<GoToolchainField>(advanced) { true }.single().text = "local"
+            tabs.selectedIndex = tabs.indexOfTab("Dependencies")
+            advanced.validate()
+            val modes = find<JComboBox<*>>(advanced) { it.itemCount == 5 && it.getItemAt(0) == "Inherit" }
+            check(modes.size == 2)
+            // Identify local/shared by the actual associated label or row, not order.
+            fun mode(label: String): JComboBox<*> {
+                val l = find<JLabel>(advanced) { it.text?.trim()?.removeSuffix(":") == label }.single()
+                return (l.labelFor as? JComboBox<*>)?.takeIf { it in modes } ?: modes.single { box ->
+                    val y = l.locationOnScreen.y + l.height / 2
+                    y in box.locationOnScreen.y until box.locationOnScreen.y + box.height
+                }
+            }
+            mode("Local dependency mode").selectedItem = "Mod"
+            mode("Shared dependency mode").selectedItem = "Readonly"
+            tabs.selectedIndex = tabs.indexOfTab("Environment")
+        }
+        val beforeEnv = visibleWindows()
+        click(ui { find<JButton>(advanced) { it.accessibleContext.accessibleName == "Edit environment overrides" }.single() })
+        val env = awaitDialog("Environment Overrides", beforeEnv)
+        ui {
+            val table = find<JTable>(env) { it.columnCount == 3 && it.getColumnName(0) == "Variable" }.single()
+            val model = table.model as javax.swing.table.DefaultTableModel
+            check((0 until model.rowCount).none { model.getValueAt(it, 0) == "GOPROXY" })
+            model.addRow(arrayOf("GOPROXY", "Set", proxy))
+        }
+        click(dialogButton(env, "OK"))
+        await("wizard environment committed", 15) { ui { !env.isShowing && find<GoEnvironmentEditor>(advanced) { true }.singleOrNull()?.savedDraft()?.get("GOPROXY") == proxy } }
+        click(dialogButton(advanced, "OK"))
+        await("wizard advanced configuration committed", 15) { ui {
+            !advanced.isShowing && find<GoSdkSelection>(dialog) { true }.singleOrNull()?.selection == launcher &&
+                find<GoToolchainField>(dialog) { true }.singleOrNull()?.text == "local"
+        } }
+    }
+
+    private fun wizardCreate(kind: GoProjectKind, sample: Boolean = true, populated: Boolean = true, configuredGit: Boolean = false) {
         val parent = root.resolve("r28-wizard")
         Files.createDirectories(parent)
         val name = "create-${kind.name.lowercase(java.util.Locale.ROOT)}" + when {
+            configuredGit -> " Git Ω"
             kind == GoProjectKind.MODULE && !sample -> "-no-sample"
             kind == GoProjectKind.WORKSPACE && !populated -> "-empty"
             else -> ""
@@ -3279,6 +3327,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val priorSdk = edt { rootManager.projectSdk }
         val priorDraft = ProbeSettings.coreDraft(project)
         val expectedSdk = requireNotNull(GoToolchain.configuredHome(ProbeSettings.projectConfiguration(project)))
+        val launcher = expectedSdk.resolve("bin/go${GoHost.current().executableSuffix}").toString()
+        val proxy = if (configuredGit) Files.createDirectories(parent.resolve("offline-proxy")).toUri().toString() else ""
         fun created(): Project? = manager.openProjects.singleOrNull { !it.isDisposed && it.basePath?.let { p -> Path.of(p).normalize() == target } == true }
         val expectedFiles = when (kind) {
             GoProjectKind.MODULE -> mapOf("go.mod" to "module example.invalid/r28-created\n\ngo 1.23.0\n",
@@ -3298,12 +3348,23 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             edt { settings.confirmOpenNewProject = com.intellij.ide.GeneralSettings.OPEN_PROJECT_NEW_WINDOW }
             withNativeWizard { dialog, combo ->
                 wizardInputs(dialog, combo, kind, parent, name, members = members, sample = sample)
+                if (configuredGit) {
+                    configureWizard(dialog, launcher, proxy)
+                    val git = ui { find<JCheckBox>(dialog) { it.text == "Create Git repository" }.single() }
+                    check(!ui { git.isSelected })
+                    click(git)
+                    await("wizard Git requested", 10) { ui { git.isSelected } }
+                }
                 screenshot("$activeCase-plan", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
                 click(dialogButton(dialog, "Create"))
                 await("wizard creates actual $name project", 90) { edt { created() != null } }
                 await("wizard closed after creation", 30) { ui { !dialog.isShowing } }
             }
             val opened = edt { requireNotNull(created()) }
+            if (configuredGit) edt {
+                val sampleFile = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(target.resolve("main.go")))
+                OpenFileDescriptor(opened, sampleFile).navigate(true)
+            }
             await("dedicated native Go project roots and SDK for $name", 90) { edt {
                 if (!isDedicatedGoProject(opened)) return@edt false
                 val modules = com.intellij.openapi.module.ModuleManager.getInstance(opened).modules
@@ -3338,6 +3399,46 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         "members" to graph.workspaceRoots.size, "activeWorkspace" to graph.contexts.values.any { it.workspace == target.resolve("go.work") })
                 }
             } else null
+            val configured = if (configuredGit) {
+                await("native Git repository initialized", 45) {
+                    Files.isRegularFile(target.resolve(".git/HEAD")) && Files.isRegularFile(target.resolve(".git/config")) &&
+                        Files.isDirectory(target.resolve(".git/objects"))
+                }
+                val gitHead = Files.readString(target.resolve(".git/HEAD")).trim()
+                check(gitHead.startsWith("ref: refs/heads/") && gitHead.length > "ref: refs/heads/".length)
+                val sync = opened.getService(GoLibrarySynchronizer::class.java)
+                // SDK validation may run Go; never invoke it from the EDT.
+                val invocation = requireNotNull(GoToolchain.invocation(edt { ProbeSettings.projectConfiguration(opened) }))
+                val gitObjects = Files.isDirectory(target.resolve(".git/objects"))
+                var observation: Map<String, Any?>? = null
+                await("configured new project graph and current gopls", 180) { edt {
+                    val graph = sync.snapshot
+                    val context = graph.contexts.values.singleOrNull() ?: return@edt false
+                    val client = LspClientManager.getInstance(opened).getClients(GoLspIntegrationProvider::class.java).singleOrNull() ?: return@edt false
+                    val initialized = client.initializeResult ?: return@edt false
+                    val editor = FileEditorManager.getInstance(opened).selectedTextEditor ?: return@edt false
+                    if (sync.packageRefreshPending() || !sync.packagesCurrent() || graph.status != GoResolutionStatus.RESOLVED ||
+                        graph.nativeProjection != GoNativeProjectionStatus.CURRENT || !goSessionCurrent(opened, client) ||
+                        !opened.getService(GoLifecycleCoordinator::class.java).isReconciled(client) || !context.mainPackages.containsKey("example.invalid/r28-created") || !graph.diagnosticReport.groups.isEmpty()) return@edt false
+                    val selectedFile = FileEditorManager.getInstance(opened).selectedFiles.singleOrNull { it.path.replace('\\', '/') == target.resolve("main.go").toString().replace('\\', '/') } ?: return@edt false
+                    check(!editor.isDisposed)
+                    val draft = ProbeSettings.coreDraft(opened)
+                    check(draft.selection == launcher && draft.local.toolchain == "local" && draft.local.environment["GOPROXY"] == proxy &&
+                        draft.local.dependencyMode == GoDependencyMode.MOD && draft.shared.dependencyMode == GoDependencyMode.READONLY)
+                    check(context.effectiveEnvironment["GOPROXY"] == proxy && context.toolchain?.policy == "local" &&
+                        context.toolchain?.root?.normalize() == expectedSdk.normalize())
+                    check(invocation.packageFlags.contains("-mod=mod") && !invocation.packageFlags.contains("-mod=readonly"))
+                    observation = mapOf("gitHead" to gitHead, "gitObjects" to gitObjects,
+                        "proxy" to proxy, "observedProxy" to context.effectiveEnvironment["GOPROXY"], "launcher" to invocation.executable,
+                        "toolchain" to context.toolchain?.policy, "effectiveRoot" to context.toolchain?.root?.toString(),
+                        "localMode" to draft.local.dependencyMode?.name, "sharedMode" to draft.shared.dependencyMode?.name,
+                        "packageFlags" to invocation.packageFlags, "graph" to graph.status.name, "projection" to graph.nativeProjection.name,
+                        "package" to context.mainPackages.keys.single(), "clientCount" to 1, "serverName" to initialized.serverInfo?.name,
+                        "sampleFile" to selectedFile.path)
+                    true
+                } }
+                requireNotNull(observation)
+            } else null
             check(memberBefore.all { (path, text) -> Files.readString(path.resolve("go.mod")) == text }) { "Wizard modified a member manifest" }
             check(edt { manager.openProjects.toSet() == knownProjects + opened && !project.isDisposed }) { "Wizard did not isolate the new project window" }
             proof = edt {
@@ -3345,13 +3446,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val model = com.intellij.openapi.roots.ModuleRootManager.getInstance(module)
                 val sdk = requireNotNull(com.intellij.openapi.roots.ProjectRootManager.getInstance(opened).projectSdk)
                 val draft = ProbeSettings.coreDraft(opened)
-                check(draft.selection.isBlank() && draft.autoSync) { "Wizard did not publish its default Go draft" }
+                check(draft.selection == (if (configuredGit) launcher else "") && draft.autoSync) { "Wizard did not publish the requested Go draft" }
                 mapOf("kind" to kind.name, "projectName" to opened.name, "directory" to target.toString(), "files" to publishedFiles(),
                     "moduleType" to com.intellij.openapi.module.ModuleType.get(module).id, "moduleCount" to 1,
                     "contentRoots" to model.contentRoots.map { it.path }, "sdkInherited" to model.isSdkInherited, "sdkType" to sdk.sdkType.name,
                     "sdkHome" to sdk.homePath, "expectedSdkHome" to expectedSdk.toString(), "sdkVersion" to sdk.versionString,
                     "autoSync" to draft.autoSync, "selection" to draft.selection, "membersBefore" to memberBefore.mapKeys { it.key.fileName.toString() },
-                    "membersAfter" to members.associate { it.fileName.toString() to Files.readString(it.resolve("go.mod")) }, "resolution" to resolution)
+                    "membersAfter" to members.associate { it.fileName.toString() to Files.readString(it.resolve("go.mod")) }, "resolution" to resolution, "configured" to configured)
             }
             screenshot("$activeCase-created", null)
         } finally {
@@ -3457,6 +3558,142 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             // Cancel closes the dialog without publishing this last edit.
         }
         check(ProbeSettings.autoLibraries(project) == initial) { "Cancel published an uncommitted draft" }
+    }
+
+    /** Apply build-only settings, then a multi-page resolution+build change, and
+     * verify native Cancel/reopen/restore. Never call Configurable.apply directly. */
+    private fun projectMultiPageApply() {
+        openGoSource()
+        awaitEditorSession()
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val manager = LspClientManager.getInstance(project)
+        val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
+        val baseline = edt { ProbeSettings.coreDraft(project) }
+        check(baseline.local.buildFlags == null && baseline.local.dependencyMode == null &&
+            edt { ProbeSettings.projectConfiguration(project).dependencyMode == GoDependencyMode.AUTO }) { "Unexpected acceptance fixture defaults" }
+        val firstFlags = listOf("-ldflags=-s", "-v")
+        val secondFlags = listOf("-ldflags=-w")
+        val first = baseline.copy(local = baseline.local.copy(buildFlags = firstFlags))
+        val second = baseline.copy(local = baseline.local.copy(buildFlags = secondFlags, dependencyMode = GoDependencyMode.MOD))
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val transitions = mutableListOf<String>()
+        val rootEvents = java.util.concurrent.atomic.AtomicInteger()
+        val connection = project.messageBus.connect()
+        var unsubscribe: (() -> Unit)? = null
+        val proof = linkedMapOf<String, Any?>()
+        fun select(dialog: Dialog, page: String) = ui {
+            requireNotNull(navigation(dialog, pages)).selectedIndex = pages.indexOf(page)
+            dialog.validate()
+        }
+        fun flags(dialog: Dialog, wanted: List<String>?) {
+            select(dialog, "Build")
+            val box = ui { find<JCheckBox>(dialog) { it.text == "Override build-only flags" }.single() }
+            if (ui { box.isSelected } != (wanted != null)) click(box)
+            await("build-only override draft", 10) { ui { box.isSelected == (wanted != null) } }
+            if (wanted != null) ui {
+                find<JTextArea>(dialog) { it.accessibleContext.accessibleName == "Build-only flags (one argument per line)" }.single().text = wanted.joinToString("\n")
+            }
+        }
+        fun mode(dialog: Dialog, wanted: String) {
+            select(dialog, "Dependencies")
+            ui {
+                val label = find<JLabel>(dialog) { it.text?.trim()?.removeSuffix(":") == "Local dependency mode" }.single()
+                val combo = label.labelFor as JComboBox<*>
+                check(combo.isShowing)
+                combo.selectedItem = wanted
+            }
+        }
+        fun verifyFlags(dialog: Dialog, wanted: List<String>?) {
+            select(dialog, "Build")
+            check(ui {
+                val box = find<JCheckBox>(dialog) { it.text == "Override build-only flags" }.single()
+                box.isSelected == (wanted != null) && (wanted == null || find<JTextArea>(dialog) {
+                    it.accessibleContext.accessibleName == "Build-only flags (one argument per line)"
+                }.single().text == wanted.joinToString("\n"))
+            }) { "Reopened Build page did not reflect the committed draft" }
+        }
+        fun apply(dialog: Dialog, config: GoProjectConfigurable, from: GoProjectCoreDraft, to: GoProjectCoreDraft) {
+            await("changed multi-page draft", 10) { edt { config.isModified() } }
+            check(edt { ProbeSettings.coreDraft(project) == from }) { "Draft leaked before native Apply" }
+            val button = dialogButton(dialog, "Apply")
+            await("native Apply available", 10) { ui { button.isEnabled } }
+            click(button)
+            await("native Apply published exact combined draft", 30) { edt { ProbeSettings.coreDraft(project) == to && !config.isModified() } }
+        }
+        try {
+            connection.subscribe(ModuleRootListener.TOPIC, object : ModuleRootListener {
+                override fun rootsChanged(event: ModuleRootEvent) { rootEvents.incrementAndGet() }
+            })
+            val client = edt { manager.getClients(GoLspIntegrationProvider::class.java).single() }
+            val graph = edt { sync.snapshot }
+            edt { unsubscribe = sync.observe { transitions.add(it.status.name) }; transitions.clear() }
+            val config = edt { GoProjectConfigurable(project) }
+            withSettings(config, "GoTools.ProjectStructure", { navigation(it, pages) != null }) { dialog ->
+                flags(dialog, firstFlags)
+                apply(dialog, config, baseline, first)
+                screenshot("$activeCase-build-only", null)
+            }
+            val reopened = edt { GoProjectConfigurable(project) }
+            withSettings(reopened, "GoTools.ProjectStructure", { navigation(it, pages) != null }) { dialog ->
+                verifyFlags(dialog, firstFlags)
+                proof["buildOnly"] = edt {
+                    val same = manager.getClients(GoLspIntegrationProvider::class.java).singleOrNull() === client
+                    check(sync.snapshot === graph && !sync.packageRefreshPending() && sync.packagesCurrent() &&
+                        same && lifecycle.isReconciled(client) && rootEvents.get() == 0 && transitions.isEmpty()) { "Build-only Apply triggered graph/client/root work" }
+                    mapOf("flags" to ProbeSettings.coreDraft(project).local.buildFlags, "sameGraph" to (sync.snapshot === graph),
+                        "sameClient" to same, "rootEvents" to rootEvents.get(), "transitions" to transitions.toList())
+                }
+                mode(dialog, "Mod")
+                flags(dialog, secondFlags)
+                edt { transitions.clear() }
+                apply(dialog, reopened, first, second)
+                await("multi-page Apply actually reconciled package graph", 180) { edt {
+                    "RESOLVING" in transitions && !sync.packageRefreshPending() && sync.packagesCurrent() &&
+                        sync.snapshot.status == GoResolutionStatus.RESOLVED && sync.snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT
+                } }
+                proof["combined"] = edt {
+                    val saved = ProbeSettings.coreDraft(project)
+                    mapOf("flags" to saved.local.buildFlags, "mode" to saved.local.dependencyMode?.name,
+                        "transitions" to transitions.toList(), "projection" to sync.snapshot.nativeProjection.name,
+                        "graph" to sync.snapshot.status.name, "effectiveFlags" to ProbeSettings.projectConfiguration(project).packageFlags)
+                }
+                screenshot("$activeCase-combined", null)
+                mode(dialog, "Inherit")
+                flags(dialog, null)
+                await("uncommitted second draft", 10) { edt { reopened.isModified() && ProbeSettings.coreDraft(project) == second } }
+                screenshot("$activeCase-cancel", null)
+            }
+            check(edt { ProbeSettings.coreDraft(project) == second }) { "Cancel published a multi-page draft" }
+            proof["afterCancel"] = edt { val saved = ProbeSettings.coreDraft(project); mapOf("flags" to saved.local.buildFlags, "mode" to saved.local.dependencyMode?.name) }
+            val restore = edt { GoProjectConfigurable(project) }
+            withSettings(restore, "GoTools.ProjectStructure", { navigation(it, pages) != null }, accept = true) { dialog ->
+                verifyFlags(dialog, secondFlags)
+                mode(dialog, "Inherit")
+                flags(dialog, null)
+                await("restoration draft modified", 10) { edt { restore.isModified() && ProbeSettings.coreDraft(project) == second } }
+            }
+            awaitEditorSession()
+            check(edt { ProbeSettings.coreDraft(project) == baseline }) { "Native OK did not restore original project configuration" }
+            proof["restored"] = edt { val saved = ProbeSettings.coreDraft(project); mapOf("flagsInherited" to (saved.local.buildFlags == null),
+                "modeInherited" to (saved.local.dependencyMode == null), "graph" to sync.snapshot.status.name, "projection" to sync.snapshot.nativeProjection.name) }
+            screenshot("$activeCase-restored", null)
+            writeJson(traces.resolve("$activeCase-project.json"), proof + mapOf("runId" to runId))
+        } catch (failure: Throwable) {
+            runCatching { screenshot("$activeCase-before-cleanup-failure", null) }
+            runCatching { writeJson(traces.resolve("$activeCase-partial.json"), proof + mapOf("runId" to runId, "transitions" to edt { transitions.toList() })) }
+            throw failure
+        } finally {
+            editorFixtureRestorationFailed = true
+            edt {
+                unsubscribe?.invoke()
+                val saved = ProbeSettings.coreDraft(project)
+                if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved)
+            }
+            connection.disconnect()
+            check(edt { ProbeSettings.coreDraft(project) == baseline })
+            awaitEditorSession()
+            editorFixtureRestorationFailed = false
+        }
     }
 
     /** Real installations provisioned by CI. Native SDK registration is fixture

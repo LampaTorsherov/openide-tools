@@ -60,6 +60,8 @@
     "U24-native-icon-sheet",
     "U25-run-capability-boundary",
     "U26-wizard-module-no-sample",
-    "U27-wizard-empty-workspace"
+    "U27-wizard-empty-workspace",
+    "U28-wizard-configured-git-module",
+    "U29-project-multi-page-apply"
   ]
 }

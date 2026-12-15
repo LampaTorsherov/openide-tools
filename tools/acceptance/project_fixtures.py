@@ -1,15 +1,19 @@
 """Independent expected outcomes for R28-C project-model evidence."""
 import base64
 import re
+from urllib.parse import unquote, urlsplit
 
 WORKSPACE = 'U10-workspace-replace-undo'
 INVALID = 'U11-wizard-invalid-plans'
+CONFIGURED = 'U28-wizard-configured-git-module'
+MULTI_APPLY = 'U29-project-multi-page-apply'
 CREATION_CASES = {
     'U12-wizard-create-module': 'MODULE',
     'U13-wizard-create-workspace': 'WORKSPACE',
     'U14-wizard-create-empty': 'EMPTY',
     'U26-wizard-module-no-sample': 'MODULE',
     'U27-wizard-empty-workspace': 'WORKSPACE',
+    CONFIGURED: 'MODULE',
 }
 REJECTIONS = {
     'invalid-module': 'Invalid Go module path.',
@@ -36,6 +40,7 @@ PROJECT_FILES = {
 SCREENSHOTS = {
     WORKSPACE: ('cancel-preview', 'replace-preview', 'undo', 'redo', 'remove-preview'),
     INVALID: tuple(REJECTIONS),
+    MULTI_APPLY: ('build-only', 'combined', 'cancel', 'restored'),
     **{case: ('plan', 'created') for case in CREATION_CASES},
 }
 
@@ -46,7 +51,9 @@ def creation_expected(case):
     files = dict(PROJECT_FILES[kind])
     members = {'member': PROTECTED_FILES['member/go.mod']} if kind == 'WORKSPACE' else {}
     resolution = None
-    if case == 'U26-wizard-module-no-sample':
+    if case == CONFIGURED:
+        name += ' Git Ω'
+    elif case == 'U26-wizard-module-no-sample':
         name += '-no-sample'
         files.pop('main.go')
     elif case == 'U27-wizard-empty-workspace':
@@ -86,7 +93,76 @@ def _absolute(value):
     return value.startswith('/') or re.match(r'^[A-Za-z]:/', value) is not None
 
 
+def configured_fixture(directory, sdk):
+    return dict(gitHead='ref: refs/heads/main', gitObjects=True,
+                proxy='file://' + directory.rsplit('/', 1)[0] + '/offline-proxy/',
+                observedProxy='file://' + directory.rsplit('/', 1)[0] + '/offline-proxy/',
+                launcher=sdk + '/bin/go', toolchain='local', effectiveRoot=sdk,
+                localMode='MOD', sharedMode='READONLY', packageFlags=['-mod=mod'],
+                graph='RESOLVED', projection='CURRENT', package='example.invalid/r28-created',
+                clientCount=1, serverName='gopls', sampleFile=directory + '/main.go')
+
+
+def valid_configured(row, directory, sdk, selection):
+    if not isinstance(row, dict):
+        return False
+    proxy = row.get('proxy')
+    if not isinstance(proxy, str) or proxy != row.get('observedProxy'):
+        return False
+    try:
+        uri = urlsplit(proxy)
+    except ValueError:
+        return False
+    path = unquote(uri.path)
+    if re.match(r'^/[A-Za-z]:/', path):
+        path = path[1:]
+    launcher = sdk + ('/bin/go.exe' if re.match(r'^[A-Za-z]:/', sdk) else '/bin/go')
+    flags = row.get('packageFlags')
+    return (uri.scheme == 'file' and not uri.netloc and not uri.query and not uri.fragment
+            and _path(path) == directory.rsplit('/', 1)[0] + '/offline-proxy'
+            and _path(selection) == _path(row.get('launcher')) == launcher
+            and _path(row.get('effectiveRoot')) == sdk
+            and isinstance(row.get('gitHead'), str) and re.fullmatch(r'ref: refs/heads/[^\s]+', row['gitHead']) is not None
+            and row.get('gitObjects') is True
+            and row.get('toolchain') == 'local' and row.get('localMode') == 'MOD' and row.get('sharedMode') == 'READONLY'
+            and isinstance(flags, list) and all(isinstance(flag, str) for flag in flags)
+            and [flag for flag in flags if flag.startswith('-mod=')] == ['-mod=mod']
+            and row.get('graph') == 'RESOLVED' and row.get('projection') == 'CURRENT'
+            and row.get('package') == 'example.invalid/r28-created'
+            and type(row.get('clientCount')) is int and row['clientCount'] == 1 and row.get('serverName') == 'gopls'
+            and _path(row.get('sampleFile')) == directory + '/main.go')
+
+
+def multi_apply_fixture():
+    return dict(buildOnly=dict(flags=['-ldflags=-s', '-v'], sameGraph=True, sameClient=True, rootEvents=0, transitions=[]),
+                combined=dict(flags=['-ldflags=-w'], mode='MOD', transitions=['STALE', 'RESOLVING', 'RESOLVED'],
+                              projection='CURRENT', graph='RESOLVED', effectiveFlags=['-mod=mod']),
+                afterCancel=dict(flags=['-ldflags=-w'], mode='MOD'),
+                restored=dict(flagsInherited=True, modeInherited=True, graph='RESOLVED', projection='CURRENT'))
+
+
+def valid_multi_apply(data):
+    before, combined, cancel, restored = (data.get(key) for key in ('buildOnly', 'combined', 'afterCancel', 'restored'))
+    if not all(isinstance(row, dict) for row in (before, combined, cancel, restored)):
+        return False
+    transitions, flags = combined.get('transitions'), combined.get('effectiveFlags')
+    return (before.get('flags') == ['-ldflags=-s', '-v'] and before.get('sameGraph') is True
+            and before.get('sameClient') is True and type(before.get('rootEvents')) is int and before['rootEvents'] == 0
+            and before.get('transitions') == []
+            and combined.get('flags') == ['-ldflags=-w'] and combined.get('mode') == 'MOD'
+            and combined.get('graph') == 'RESOLVED' and combined.get('projection') == 'CURRENT'
+            and isinstance(transitions, list) and all(t in ('STALE', 'RESOLVING', 'RESOLVED') for t in transitions)
+            and 'RESOLVING' in transitions and transitions[-1] == 'RESOLVED'
+            and isinstance(flags, list) and all(isinstance(f, str) for f in flags)
+            and [f for f in flags if f.startswith('-mod=')] == ['-mod=mod']
+            and cancel == dict(flags=['-ldflags=-w'], mode='MOD')
+            and restored.get('flagsInherited') is True and restored.get('modeInherited') is True
+            and restored.get('graph') == 'RESOLVED' and restored.get('projection') == 'CURRENT')
+
+
 def valid_project_evidence(case, data):
+    if case == MULTI_APPLY:
+        return valid_multi_apply(data)
     if case == WORKSPACE:
         uses = data.get('uses')
         if uses not in (['.', '../r28-c-member'], ['.', '../r28-c-member', './member']):
@@ -133,7 +209,9 @@ def valid_project_evidence(case, data):
                 and data.get('sdkInherited') is True and data.get('sdkType') == 'OpenIDE Go SDK'
                 and _absolute(sdk) and sdk == _path(data.get('expectedSdkHome'))
                 and isinstance(data.get('sdkVersion'), str) and re.fullmatch(r'go1\.\d+(?:\.\d+)?(?:(?:beta|rc)\d+)?', data['sdkVersion']) is not None
-                and data.get('autoSync') is True and data.get('selection') == ''
+                and data.get('autoSync') is True
+                and (valid_configured(data.get('configured'), directory, sdk, data.get('selection')) if case == CONFIGURED
+                     else data.get('selection') == '' and data.get('configured') is None)
                 and data.get('membersBefore') == data.get('membersAfter') == members
                 and _int(data.get('baselineOpenProjects'), 1) and _int(data.get('openProjectsAfterClose'), 1)
                 and data['baselineOpenProjects'] == data['openProjectsAfterClose']

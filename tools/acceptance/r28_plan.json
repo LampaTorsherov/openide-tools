@@ -22,7 +22,7 @@
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Root manifest removal/restoration, exact root and subdirectory native build added (H.2, CI_PENDING). Remaining: all root/subdir editor/test and stdlib/local dependency variants."
+      "assessment": "Root manifest removal/restoration, exact root and subdirectory native build added (H.2, observed PASS on 5a589c1). Remaining: all root/subdir editor/test and stdlib/local dependency variants."
     },
     {
       "id": "G02",
@@ -38,7 +38,7 @@
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Nested independent contexts added, broken sibling isolation, native primary build during partial resolution, recovery/move/remove (H.2, CI_PENDING). Remaining: differing dependency versions, adjacent external roots and failed-context editor isolation."
+      "assessment": "Nested independent contexts added, broken sibling isolation, native primary build during partial resolution, recovery/move/remove (H.2, observed PASS on 5a589c1). Remaining: differing dependency versions, adjacent external roots and failed-context editor isolation."
     },
     {
       "id": "G03",
@@ -56,7 +56,7 @@
         "GoNewProjectChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Above-root workspace off/auto/explicit, delete/restore and external member graph added (H.2, CI_PENDING). Remaining: independent module outside use in active workspace and actual build list/replace variants."
+      "assessment": "Above-root workspace off/auto/explicit, delete/restore and external member graph passed on 5a589c1. Remaining: independent module outside use in active workspace and actual build list/replace variants."
     },
     {
       "id": "G04",
@@ -159,7 +159,7 @@
         "GoLifecycleChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Root manifest, sibling add/move/remove and ancestor workspace VFS events added (H.2, CI_PENDING). Remaining: rapid edits/cancel/dispose/trust/listener lifecycle in IDE."
+      "assessment": "Root manifest, sibling add/move/remove and ancestor workspace VFS events added (H.2, observed PASS on 5a589c1). Remaining: rapid edits/cancel/dispose/trust/listener lifecycle in IDE."
     },
     {
       "id": "G10",
@@ -267,11 +267,12 @@
         "U09-new-project-wizard",
         "U12-wizard-create-module",
         "U13-wizard-create-workspace",
-        "U14-wizard-create-empty"
+        "U14-wizard-create-empty",
+        "U28-wizard-configured-git-module"
       ],
       "otherChecks": [],
       "coverage": "PARTIAL",
-      "assessment": "Native wizard and three actual projects, local SDK/module type. Missing Git and other-language entry comparison."
+      "assessment": "Native configured Git module with explicit SDK and Unicode/space destination added (H.3, CI_PENDING). Remaining: other-language entry comparison and native disk chooser."
     },
     {
       "id": "P15-02",
@@ -281,13 +282,14 @@
       "expected": "correct manifest, selected intent persisted, no hidden bootstrap",
       "ideCases": [
         "U12-wizard-create-module",
-        "U26-wizard-module-no-sample"
+        "U26-wizard-module-no-sample",
+        "U28-wizard-configured-git-module"
       ],
       "otherChecks": [
         "GoNewProjectChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native module without sample added (H.2, CI_PENDING). Remaining: Git variant."
+      "assessment": "No-sample module passed on 5a589c1. Native Git variant added (H.3, CI_PENDING); remaining Git/no-sample combination if required by exact plan."
     },
     {
       "id": "P15-03",
@@ -302,8 +304,8 @@
       "otherChecks": [
         "GoNewProjectChecks"
       ],
-      "coverage": "PARTIAL",
-      "assessment": "Native empty workspace creation and settled graph added (H.2, CI_PENDING). Remaining: actual CI evidence."
+      "coverage": "COMPLETE_DESIGN",
+      "assessment": "Actual U13 and U27 require only go.work, exact explicit use path, no module manifest or sample, unchanged member manifest, valid empty workspace and current graph. Both passed on 5a589c1; final-revision acceptance still pending."
     },
     {
       "id": "P15-04",
@@ -318,7 +320,7 @@
         "GoNewProjectChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Settled empty native project graph and absence of false dependency failure added (H.2, CI_PENDING). Remaining: actual CI evidence."
+      "assessment": "U14 verifies no manifests, dedicated native project module/SDK and settled empty graph without false diagnostics; passed on 5a589c1. Remaining: actual Go Project Structure UI in the empty project and final-revision acceptance."
     },
     {
       "id": "P15-05",
@@ -328,11 +330,12 @@
       "expected": "committed config visible in first resolver/LSP invocation, no interim default launch, no network readiness barrier",
       "ideCases": [
         "U09-new-project-wizard",
-        "U12-wizard-create-module"
+        "U12-wizard-create-module",
+        "U28-wizard-configured-git-module"
       ],
       "otherChecks": [],
       "coverage": "PARTIAL",
-      "assessment": "Advanced edit/cancel and ordinary creation separately. Missing custom committed config on first resolver/LSP invocation and actual start count."
+      "assessment": "Committed explicit SDK, local policy, local file GOPROXY, local Mod/shared Readonly priority, sample editor, settled resolver and one reconciled current gopls added (H.3, CI_PENDING). Remaining: first invocation/start count, actual initialization payload and reopen."
     },
     {
       "id": "P15-06",
@@ -342,13 +345,14 @@
       "expected": "reject before mutation; no new SDK/path/files on cancel; preserve existing; partial failure accurately reported",
       "ideCases": [
         "U09-new-project-wizard",
-        "U11-wizard-invalid-plans"
+        "U11-wizard-invalid-plans",
+        "U28-wizard-configured-git-module"
       ],
       "otherChecks": [
         "GoNewProjectChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Eight actual rejection plans, Cancel and file/project/SDK preservation. Missing native relative/literal location, whitespace/Unicode and partial failure variants."
+      "assessment": "Eight actual rejection plans, Cancel and file/project/SDK preservation. Valid Unicode/space destination added (H.3, CI_PENDING). Remaining: relative/literal location and partial failure variants."
     },
     {
       "id": "P15-07",
@@ -402,13 +406,14 @@
       "ideCases": [
         "U02-project-structure",
         "U07-settings-apply-cancel",
-        "U20-project-keyboard"
+        "U20-project-keyboard",
+        "U29-project-multi-page-apply"
       ],
       "otherChecks": [
         "testGlobalSettingsDraftDoesNotPublish"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native checkbox Reset/Apply/Cancel and modal observations. Missing editing all pages, validation across cards and OK/reopen variants."
+      "assessment": "Native checkbox Reset/Apply/Cancel and modal observations. H.3 adds actual multi-page Build/Dependencies Apply, reopen, second draft Cancel and native OK restoration. Remaining: other pages and validation across cards."
     },
     {
       "id": "P16-03",
@@ -525,14 +530,15 @@
         "U04-run-build",
         "U05-run-test",
         "U16-run-build-options",
-        "U17-run-test-options"
+        "U17-run-test-options",
+        "U29-project-multi-page-apply"
       ],
       "otherChecks": [
         "GoFoundationChecks",
         "GoExecutionChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native settings/fragments and pure flag intent separation. Missing actual all typed target controls and command-specific propagation."
+      "assessment": "Native settings/fragments and pure flag intent separation; H.3 adds native build-only flags and dependency mode Apply. Missing all typed target controls and actual command-specific propagation."
     },
     {
       "id": "P16-10",
@@ -579,14 +585,15 @@
         "I21-unchanged-refresh",
         "I22-runtime-arguments-exit",
         "U07-settings-apply-cancel",
-        "U15-sdk-registry-switch"
+        "U15-sdk-registry-switch",
+        "U29-project-multi-page-apply"
       ],
       "otherChecks": [
         "GoFoundationChecks",
         "GoLifecycleChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure classified changes and native no-op refresh, run-only preservation, SDK switch and Apply. Missing one multi-field native Apply, precise sync and process counts."
+      "assessment": "Native no-op refresh, run-only preservation, SDK switch and Apply. H.3 adds build-only Apply with same graph/current client and zero root events, then one combined Build/Dependencies Apply with real resolution and Cancel/restore. Missing simultaneous SDK/UI/auto-sync changes and exact process counts."
     },
     {
       "id": "P16-13",
@@ -846,7 +853,7 @@
         "GoVisualChecks"
       ],
       "coverage": "COMPLETE_DESIGN",
-      "assessment": "Exact distinct version/status/TLS/unknown-operation keys, deterministic reverse order; A-only complete design; CI result still required."
+      "assessment": "Exact distinct version/status/TLS/unknown-operation keys, deterministic reverse order; A-only complete design; CI evidence at 5a589c1, final-revision gate pending."
     },
     {
       "id": "D26-04",
@@ -909,7 +916,7 @@
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Empty workspace/project and independent partial-failure graph checks added (H.2, CI_PENDING). Remaining: actual notification assertions incl explicit success."
+      "assessment": "Empty workspace/project and independent partial-failure graph checks added (H.2, observed PASS on 5a589c1). Remaining: actual notification assertions incl explicit success."
     },
     {
       "id": "D26-08",
@@ -950,7 +957,7 @@
         "testLiveDefaultRunTemplateApplyAndDetachedRoundTrip"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native file/package build and package test pattern/benchmark/fuzz added (H.2, CI_PENDING). Remaining: all templates, invalid target and file test modes."
+      "assessment": "Native file/package build and package test pattern/benchmark/fuzz added (H.2, observed PASS on 5a589c1). Remaining: all templates, invalid target and file test modes."
     },
     {
       "id": "C18-02",
@@ -982,7 +989,7 @@
         "GoExecutionChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native library/multiple-package build-only and foreign binary header/rejection added (H.2, CI_PENDING). Remaining: target artifact variants and actual CI evidence."
+      "assessment": "Native library/multiple-package build-only and foreign binary header/rejection added (H.2, observed PASS on 5a589c1). Remaining: target artifact variants and actual CI evidence."
     },
     {
       "id": "C18-04",
@@ -1082,7 +1089,7 @@
         "GoProductChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native package pattern/subtest, benchmark and bounded fuzz added (H.2, CI_PENDING). Remaining: test file target uses adjacent source, actual SM tree inspection."
+      "assessment": "Native package pattern/subtest, benchmark and bounded fuzz added (H.2, observed PASS on 5a589c1). Remaining: test file target uses adjacent source, actual SM tree inspection."
     },
     {
       "id": "C18-10a",
@@ -1098,7 +1105,7 @@
         "GoProductChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native retained single-package test artifact and subtest event evidence added (H.2, CI_PENDING). Remaining: actual SM tree and CI evidence."
+      "assessment": "Native retained single-package test artifact and subtest event evidence added (H.2, observed PASS on 5a589c1). Remaining: actual SM tree and CI evidence."
     },
     {
       "id": "C18-10b",
@@ -1251,7 +1258,7 @@
         "GoLifecycleChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Broken independent context with surviving primary native build added (H.2, CI_PENDING). Remaining: independent A/B vendor offline transition and B editor usability without restart."
+      "assessment": "Broken independent context with surviving primary native build added (H.2, observed PASS on 5a589c1). Remaining: independent A/B vendor offline transition and B editor usability without restart."
     },
     {
       "id": "L19-06",
@@ -1287,7 +1294,7 @@
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Ancestor workspace resolution and external member added (H.2, CI_PENDING). Remaining: actual initialize folder payload matrix and independent contexts outside use."
+      "assessment": "Ancestor workspace resolution and external member passed on 5a589c1. Remaining: actual initialize folder payload matrix and independent contexts outside use."
     },
     {
       "id": "L19-08",
@@ -1310,7 +1317,8 @@
       "expected": "independent diff; actual index event only physical changes; graph-only reconciles if significant; UI/build-only zero LSP restart",
       "ideCases": [
         "I21-unchanged-refresh",
-        "I22-runtime-arguments-exit"
+        "I22-runtime-arguments-exit",
+        "U29-project-multi-page-apply"
       ],
       "otherChecks": [
         "GoFoundationChecks",
@@ -1318,7 +1326,7 @@
         "GoLifecycleChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native no-op refresh zero root event/same client; run-local preservation; pure diff separation. Missing actual presentation/build-only Apply, graph-only and physical/index/process counters."
+      "assessment": "Native no-op refresh zero root event/same client; run-local preservation; pure diff separation. H.3 adds build-only native Apply no graph/client/root work, and combined package/build change with actual resolution. Missing presentation-only and graph-only/physical/index/process counters."
     },
     {
       "id": "L19-10",
@@ -1376,7 +1384,7 @@
         "GoEnvLocationChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure host-specific GOENV defaults, explicit/off and SDK candidate exclusion; GoEnvLocationChecks now checks six actual CLI location/config-read variants on scheduled hosts. Linux local Go 1.23.2 passed; exact CI Go 1.27.5 Linux/Windows pending; macOS root is a pure check, no macOS runner."
+      "assessment": "Six actual GOENV variants passed on Linux/Windows hosts at 5a589c1; macOS root is a pure check, no macOS runner. Final-revision evidence pending."
     },
     {
       "id": "CP04-T",
@@ -1410,7 +1418,7 @@
         "GoExecutionChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native foreign build with executable header and incompatible run rejection added (H.2, CI_PENDING). Remaining: actual CI evidence."
+      "assessment": "Native foreign build with executable header and incompatible run rejection passed on Linux at 5a589c1; final-revision evidence and independent host capability checks remain."
     },
     {
       "id": "CP06-T",
