@@ -1998,6 +1998,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val baseline = ProbeSettings.coreDraft(project)
         val phases = mutableListOf<Map<String, Any>>()
         val executions = mutableListOf<Map<String, Any>>()
+        val navigations = mutableListOf<Map<String, Any>>()
         val manifest = "go 1.23.0\nuse (\n .\n ./r28-mvs-a\n ./r28-mvs-b\n)\n"
         val replace = "replace $module v1.1.0 => $module v1.2.0\n"
         val sums = listOf("v+YtrP1KKMO9A9NLcT8atW5fsZE8JJHqy2L7NJQ62NU=", "dB14t/kHpoSuXSbHOPRJVie57uJABIxFBb39rfL5pg4=", "1Ab61kRIPUotuTRO5JlDMHZLbSZXwTbReZXryf2skb4=")
@@ -2062,6 +2063,73 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 "vendorScope" to vendorScope, "completeBuildList" to !vendor, "memberVendorsPreserved" to retainMemberVendors,
                 "workspaceVendorPresent" to Files.isDirectory(workspaceVendor))
         }
+        // Open only the consumer; the dependency editor must be opened by the
+        // actual registered declaration action, not by the test. Close fixture
+        // editors before changing the next physical source on disk.
+        fun navigateDependency(phase: String, dir: Path, index: Int, vendorScope: String) {
+            val fs = LocalFileSystem.getInstance()
+            val manager = FileEditorManager.getInstance(project)
+            val source = edt { requireNotNull(fs.refreshAndFindFileByNioFile(dir.resolve("main.go"))) }
+            val targetPath = when (vendorScope) {
+                "MEMBER" -> dir.resolve("vendor/$module/dep.go")
+                "WORKSPACE" -> workspaceVendor.resolve("$module/dep.go")
+                else -> cache.resolve("$module@${versions[index]}/dep.go")
+            }.toRealPath()
+            val target = edt { requireNotNull(fs.refreshAndFindFileByNioFile(targetPath)) }
+            val label = "$phase-${dir.fileName.toString().substringAfterLast('-')}"
+            val expected = vendorMarker(dir, index, vendorScope)
+            val fixtureRoot = root.toRealPath()
+            val consumerPath = fixtureRoot.relativize(dir.resolve("main.go").toRealPath()).toString().replace('\\', '/')
+            val targetText = Files.readString(targetPath)
+            val declaration = targetText.indexOf("func Value()") + "func ".length
+            check(declaration >= "func ".length && expected in targetText)
+            val previouslyOpen = edt { manager.openFiles.toSet() }
+            check(target !in previouslyOpen && source !in previouslyOpen) { "Dependency editor already open: $label" }
+            try {
+                edt { OpenFileDescriptor(project, source).navigate(true) }
+                await("MVS consumer selected $label", 30) { edt {
+                    manager.selectedTextEditor?.let { FileDocumentManager.getInstance().getFile(it.document) == source } == true
+                } }
+                awaitEditorSession()
+                val editor = edt {
+                    requireNotNull(manager.selectedTextEditor).also {
+                        val offset = it.document.text.indexOf("dep.Value()") + "dep.".length
+                        check(offset >= "dep.".length && FileDocumentManager.getInstance().getFile(it.document) == source)
+                        it.caretModel.moveToOffset(offset + 1)
+                        it.contentComponent.requestFocusInWindow()
+                    }
+                }
+                check(edt { ActionManager.getInstance().getAction("GotoDeclaration") is GoDeclarationOrUsages })
+                editorAction("GotoDeclaration", source, editor)
+                await("MVS physical declaration $label", 30) { edt {
+                    val selected = manager.selectedTextEditor
+                    selected != null && FileDocumentManager.getInstance().getFile(selected.document) == target &&
+                        selected.caretModel.offset in declaration until declaration + "Value".length
+                } }
+                val (actualPath, caret) = edt {
+                    val selected = requireNotNull(manager.selectedTextEditor)
+                    val actual = requireNotNull(FileDocumentManager.getInstance().getFile(selected.document))
+                    check(actual == target && selected.document.text == targetText && target in manager.openFiles)
+                    actual.path to selected.caretModel.offset
+                }
+                val row = mapOf("phase" to label, "action" to "GotoDeclaration", "consumer" to consumerPath,
+                    "target" to fixtureRoot.relativize(Path.of(actualPath).toRealPath()).toString().replace('\\', '/'),
+                    "caret" to caret, "declaration" to declaration, "marker" to expected)
+                navigations.add(row)
+                writeJson(traces.resolve("$activeCase-$label-navigation.json"), mapOf("runId" to runId, "observation" to row))
+                screenshot("$activeCase-$label-navigation", null)
+            } catch (failure: Throwable) {
+                runCatching { screenshot("$activeCase-$label-navigation-failure", null) }
+                runCatching { writeJson(traces.resolve("$activeCase-$label-navigation-failure.json"), edt {
+                    mapOf("runId" to runId, "expectedTarget" to target.path,
+                        "selectedFiles" to manager.selectedFiles.map { it.path },
+                        "caret" to manager.selectedTextEditor?.caretModel?.offset)
+                }) }
+                throw failure
+            } finally {
+                edt { manager.openFiles.filter { it !in previouslyOpen }.forEach { manager.closeFile(it) } }
+            }
+        }
         fun observe(phase: String, active: Boolean, ia: Int, ib: Int, replacement: Boolean, prior: GoProjectSnapshot,
                     vendorScope: String = "NONE", retainMemberVendors: Boolean = false) {
             await("MVS $phase", 180) { edt {
@@ -2080,6 +2148,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     check(exit == 0 && expected in console && allMarkers.filter { it != expected }.none { it in console })
                     executions.add(mapOf("phase" to label, "exit" to exit, "marker" to expected))
                 })
+                if (phase in setOf("independent-vendor", "workspace-ignores-member-vendors", "workspace-vendor", "independent-vendors-restored"))
+                    navigateDependency(phase, dir, index, vendorScope)
             }
         }
         // The CLI prepares a disposable vendor tree outside the observed project.
@@ -2191,7 +2261,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             openGoSource(); awaitEditorSession(); editorFixtureRestorationFailed = false
         }
         writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "phases" to phases, "executions" to executions,
-            "projectRestored" to (ProbeSettings.coreDraft(project) == baseline), "fixturesRemoved" to listOf(a,b,work,workSum,workspaceVendor).none { Files.exists(it) }))
+            "navigations" to navigations, "projectRestored" to (ProbeSettings.coreDraft(project) == baseline), "fixturesRemoved" to listOf(a,b,work,workSum,workspaceVendor).none { Files.exists(it) }))
         screenshot("$activeCase-completed", null)
     }
 

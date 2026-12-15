@@ -124,7 +124,7 @@
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "H.9 extends I39 with independently retained module vendor trees, workspace cache/vendor selection, automatic VFS activation/removal/restoration and return to independent vendor, exact physical source and metadata and twelve additional native runs (CI_PENDING). Retain partial assessment until target evidence and remaining original criteria are audited."
+      "assessment": "H.9 extends I39 with independently retained module vendor trees, workspace cache/vendor selection, automatic VFS activation/removal/restoration and return to independent vendor, exact physical source and metadata and twelve additional native runs (observed PASS on 2c06624). Retain partial assessment until target evidence and remaining original criteria are audited."
     },
     {
       "id": "G08",
@@ -769,7 +769,7 @@
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure separate vendor copies/labels and native vendor transition. H.9 adds distinct actual physical copies and one workspace vendor source (CI_PENDING). Missing actual duplicate labels and Ctrl+B/Reader Mode."
+      "assessment": "Pure separate vendor copies/labels and native vendor transition. H.9 adds distinct actual physical copies and one workspace vendor source (observed PASS on 2c06624). H.10 adds native declaration action to each consumer’s exact selected physical dependency file in four phases (CI_PENDING). Physical shortcut, duplicate labels and Reader Mode remain open."
     },
     {
       "id": "D25-06",

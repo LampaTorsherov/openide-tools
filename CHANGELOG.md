@@ -1,4 +1,8 @@
-## Go Tools — R28-H.9 (CI_PENDING)
+## Go Tools — R28-H.10 (CI_PENDING)
+
+- H.9 accepted: 75/75 at 2c06624. I39 adds eight registered declaration actions with exact physical dependency file/caret and same-run proof, including both independent vendors, workspace cache/vendor and return to independent modules. No production changes.
+
+## Go Tools — R28-H.9 (ACCEPTED at 2c06624)
 
 - H.8 accepted: 75/75 on 7267ba0. Extend I39 with separate member vendor trees and workspace vendor activation/removal/restoration, automatic graph transitions, retained metadata/source bytes and twelve additional native executions. No production changes.
 

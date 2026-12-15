@@ -169,6 +169,9 @@ class ReportTests(unittest.TestCase):
                                 self.write(f"execution-traces/{id}-{row['phase']}-observed.json", dict(runId='fixture-run', observation=row))
                             if id == hf.PROXY:
                                 self.write(f'execution-traces/{id}-readonly-miss.json', dict(runId='fixture-run', observation=proof['offlineMiss']))
+                            if id == hf.MVS:
+                                for row in proof['navigations']:
+                                    self.write(f"execution-traces/{id}-{row['phase']}-navigation.json", dict(runId='fixture-run', observation=row))
                             for row in proof['executions']:
                                 self.write(f"execution-traces/{id}-{row['phase']}.json", dict(runId='fixture-run', exitCode=0, kind='BUILD', buildOnly=False,
                                     beforeLaunchRequested=False, executionMarkerPresent=False,
@@ -397,6 +400,28 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(self.evaluate('integration')['success'])
         self.write(path, trace)
         (self.root / f'execution-traces/{case}-workspace-vendor-restored-observed.json').unlink()
+        self.assertFalse(self.evaluate('integration')['success'])
+
+    def test_r28_h_mvs_navigation_requires_actual_physical_source_and_caret(self):
+        self.fill_ide('integration')
+        self.assertTrue(self.evaluate('integration')['success'])
+        case = hf.MVS
+        path = f'execution-traces/{case}-r28-h.json'
+        for mutate in (
+                lambda d: d['navigations'][0].update(target=d['navigations'][1]['target']),
+                lambda d: d['navigations'][2].update(caret=0),
+                lambda d: d['navigations'][4].update(action='OpenFileDescriptor'),
+                lambda d: d['navigations'][5].update(marker='R28_MEMBER_B'),
+                lambda d: d['navigations'].pop()):
+            proof = dict(hf.mvs_fixture(), runId='fixture-run')
+            mutate(proof); self.write(path, proof)
+            self.assertFalse(self.evaluate('integration')['success'])
+        self.write(path, dict(hf.mvs_fixture(), runId='fixture-run'))
+        trace = self.root / f'execution-traces/{case}-independent-vendor-a-navigation.json'
+        original = json.loads(trace.read_text(encoding='utf-8'))
+        self.write(str(trace.relative_to(self.root)), dict(original, runId='other-run'))
+        self.assertFalse(self.evaluate('integration')['success'])
+        trace.unlink()
         self.assertFalse(self.evaluate('integration')['success'])
 
     def test_r28_h_integration_contract_rejects_missing_or_wrong_phase(self):

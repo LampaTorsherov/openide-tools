@@ -19,6 +19,8 @@ MVS = 'I39-workspace-mvs-replacement'
 MVS_PHASES = ('independent', 'workspace', 'replacement', 'drop-replacement', 'independent-restored',
               'independent-vendor', 'workspace-ignores-member-vendors', 'workspace-vendor',
               'workspace-vendor-removed', 'workspace-vendor-restored', 'independent-vendors-restored')
+MVS_NAV_PHASES = ('independent-vendor', 'workspace-ignores-member-vendors', 'workspace-vendor', 'independent-vendors-restored')
+MVS_DECLARATION = len('package dep\nfunc ')
 MVS_MARKERS = ('R28_MVS_0', 'R28_MVS_1', 'R28_MVS_2', 'R28_MEMBER_A', 'R28_MEMBER_B', 'R28_WORK_VENDOR')
 PROXY_RUNS = ('proxy-mod', 'offline-readonly', 'vendor-empty-cache', 'auto-recovered', 'mod-bypass', 'auto-renamed', 'auto-restored')
 MAIN_DECLARATION = len('package main\n\nimport (\n    "encoding/json"\n    "fmt"\n    "os"\n)\n\nfunc ')
@@ -43,7 +45,8 @@ SCREENSHOTS = {
     BEFORE_FAILURE: ('completed',),
     LIFECYCLE: ('completed',),
     PROXY: tuple(p + '-completed' for p in PROXY_RUNS) + ('completed',),
-    MVS: tuple(f'{p}-{c}-completed' for p in MVS_PHASES for c in ('a', 'b')) + ('completed',),
+    MVS: tuple(f'{p}-{c}-completed' for p in MVS_PHASES for c in ('a', 'b')) +
+         tuple(f'{p}-{c}-navigation' for p in MVS_NAV_PHASES for c in ('a', 'b')) + ('completed',),
 }
 
 
@@ -110,7 +113,7 @@ def proxy_fixture():
 
 def mvs_fixture():
     versions = ('v1.0.0', 'v1.1.0', 'v1.2.0')
-    phases, executions = [], []
+    phases, executions, navigations = [], [], []
     for phase, active, indexes, scope, retained in zip(
             MVS_PHASES, (False, True, True, True, False, False, True, True, True, True, False),
             ((0, 1), (1, 1), (2, 2), (1, 1), (0, 1), (0, 1), (1, 1), (1, 1), (1, 1), (1, 1), (0, 1)),
@@ -124,11 +127,20 @@ def mvs_fixture():
             marker = (f'R28_MEMBER_{consumer.upper()}' if scope == 'MEMBER' else 'R28_WORK_VENDOR'
                       if scope == 'WORKSPACE' else f'R28_MVS_{index}')
             executions.append(dict(phase=f'{phase}-{consumer}', exit=0, marker=marker))
+            if phase in MVS_NAV_PHASES:
+                module = 'example.invalid/r28-mvs-dep'
+                directory = f'project/r28-mvs-{consumer}'
+                target = (f'{directory}/vendor/{module}/dep.go' if scope == 'MEMBER' else
+                          f'project/vendor/{module}/dep.go' if scope == 'WORKSPACE' else
+                          f'r28-mvs-fixture/cache/{module}@{versions[index]}/dep.go')
+                navigations.append(dict(phase=f'{phase}-{consumer}', action='GotoDeclaration',
+                    consumer=directory + '/main.go', target=target, caret=MVS_DECLARATION,
+                    declaration=MVS_DECLARATION, marker=marker))
         phases.append(dict(phase=phase, workspace=active, contexts=1 if active else 3,
                            status='RESOLVED', projection='CURRENT', bindings=bindings, vendorScope=scope,
                            completeBuildList=scope == 'NONE', memberVendorsPreserved=retained,
                            workspaceVendorPresent=scope == 'WORKSPACE'))
-    return dict(phases=phases, executions=executions, projectRestored=True, fixturesRemoved=True)
+    return dict(phases=phases, executions=executions, navigations=navigations, projectRestored=True, fixturesRemoved=True)
 
 
 def fixture(case, host='Linux'):
@@ -185,6 +197,16 @@ def valid_evidence(case, data, host):
         return False
     expected = fixture(case, host)
     actual = {k: v for k, v in data.items() if k != 'runId'}
+    if case == MVS:
+        rows = actual.get('navigations')
+        if not isinstance(rows, list) or len(rows) != len(expected['navigations']):
+            return False
+        normalized = []
+        for row in rows:
+            if not isinstance(row, dict) or type(row.get('caret')) is not int or not MVS_DECLARATION <= row['caret'] < MVS_DECLARATION + len('Value'):
+                return False
+            normalized.append(dict(row, caret=MVS_DECLARATION))
+        actual['navigations'] = normalized
     if case == PROXY:
         miss = actual.get('offlineMiss')
         if not isinstance(miss, dict) or miss.get('consumerStatus') not in ('FAILED', 'PARTIAL', 'STALE'):
@@ -287,6 +309,11 @@ def valid_execution_traces(case, proof, directory, run_id):
                 trace = json.loads((directory / f'{case}-readonly-miss.json').read_text(encoding='utf-8'))
                 if not same(trace, dict(runId=run_id, observation=proof['offlineMiss'])):
                     return False
+            if case == MVS:
+                for row in proof['navigations']:
+                    trace = json.loads((directory / f"{case}-{row['phase']}-navigation.json").read_text(encoding='utf-8'))
+                    if not same(trace, dict(runId=run_id, observation=row)):
+                        return False
             for row in proof['executions']:
                 trace = json.loads((directory / f"{case}-{row['phase']}.json").read_text(encoding='utf-8'))
                 if (not isinstance(trace, dict) or trace.get('runId') != run_id or type(trace.get('exitCode')) is not int
