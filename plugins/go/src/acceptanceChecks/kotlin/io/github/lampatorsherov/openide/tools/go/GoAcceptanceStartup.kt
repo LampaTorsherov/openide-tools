@@ -3367,13 +3367,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 await("workspace ready without vendor", 180) { current(false) && edt { add.isEnabled } }
                 var preview = addPreview()
                 screenshot("$activeCase-preview-cancel", edt { Rectangle(preview.locationOnScreen, preview.size) })
-                click(dialogButton(preview, "Cancel"))
+                clickWorkspacePreview(preview, "Cancel", "cancel")
                 await("workspace edit canceled", 20) { edt { !preview.isShowing && add.isEnabled } }
                 check(Files.readAllBytes(manifest).contentEquals(original)) { "Cancel changed saved go.work" }
                 preview = addPreview()
                 val external = original + "\n// FA external edit\n".toByteArray()
                 Files.write(manifest, external)
-                click(dialogButton(preview, "OK"))
+                clickWorkspacePreview(preview, "OK", "conflict")
                 val conflict = awaitDialog("Go Workspace", setOf(dialog), 45)
                 check(edt { dialogMessages(conflict).contains("Workspace changed after preview") }) { "Expected optimistic publication conflict, not another workspace error" }
                 click(dialogButton(conflict, "OK"))
@@ -3385,7 +3385,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 refresh()
                 await("workspace ready after conflict", 180) { current(false) && edt { add.isEnabled } }
                 preview = addPreview()
-                click(dialogButton(preview, "OK"))
+                clickWorkspacePreview(preview, "OK", "add")
+                await("workspace add preview closed", 30) { ui { !preview.isShowing } }
                 await("workspace module actually published", 180) { current(false, true) }
                 await("new workspace use row", 30) { edt {
                     val t = table("Kind", "Entry", "Location / replacement")
@@ -3396,7 +3397,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val existing = visibleWindows()
                 click(remove)
                 val drop = awaitWorkspacePreview(existing)
-                click(dialogButton(drop, "OK"))
+                clickWorkspacePreview(drop, "OK", "remove")
+                await("workspace remove preview closed", 30) { ui { !drop.isShowing } }
                 await("selected workspace use removed", 180) { current(false) && sync.snapshot.currentContexts.none { c -> c.mainModules.any { it.path == "example.invalid/extra" } } }
                 check(!Files.readString(manifest).contains("extra-module"))
             }

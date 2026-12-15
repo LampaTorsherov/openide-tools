@@ -329,6 +329,28 @@ def read_ide(report, suite):
                     errors.append(f'{id}: invalid scenario evidence {path}')
             except (OSError, ValueError, TypeError) as error:
                 errors.append(f'{id}: {path}: {error}')
+    # U08 exercises four distinct real native confirmations. Do not infer input
+    # delivery from eventual workspace state or accept traces from another run.
+    populated_case = 'U08-populated-project'
+    if records.get(populated_case, {}).get('status') == 'PASS':
+        paths = {p.name: p for p in (report / 'execution-traces').glob(populated_case + '-*-preview-click.json')}
+        expected_previews = {f'{populated_case}-{phase}-preview-click.json': (phase, button)
+                    for phase, button in (('cancel', 'Cancel'), ('conflict', 'OK'), ('add', 'OK'), ('remove', 'OK'))}
+        if set(paths) != set(expected_previews):
+            errors.append(f'{populated_case}: missing or extra preview click traces')
+        for name, (phase, button) in expected_previews.items():
+            if name not in paths:
+                continue
+            try:
+                data = json_file(paths[name])
+                point = data.get('point')
+                if not (data.get('runId') == run_id and data.get('phase') == phase
+                        and data.get('button') == button and data.get('aimed') is True
+                        and isinstance(point, list) and len(point) == 2 and all(type(v) is int for v in point)
+                        and all(type(data.get(k)) is int and data[k] == 1 for k in ('pressed', 'released', 'actions'))):
+                    errors.append(f'{populated_case}: invalid preview click evidence {name}')
+            except (OSError, ValueError, TypeError) as error:
+                errors.append(f'{populated_case}: {name}: {error}')
     # All actual U15 selections must have independent physical press/release
     # evidence. The draftSecondary guard deliberately observes retention, not a
     # second click of an already selected SDK.

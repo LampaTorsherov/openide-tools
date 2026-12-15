@@ -170,6 +170,11 @@ class ReportTests(unittest.TestCase):
                         self.write(path, {'runId': 'fixture-run', 'modules': ['example.invalid/acceptance', 'example.invalid/member'], 'registeredSdk': 'fixture', 'vendorTransition': True, 'cancel': True, 'conflict': True, 'addAndRemoveUse': True})
                     else:
                         (self.root / path).write_bytes(b'test-only')
+        if 'U08-populated-project' in report.expected_cases(suite):
+            for phase, button in (('cancel', 'Cancel'), ('conflict', 'OK'), ('add', 'OK'), ('remove', 'OK')):
+                self.write(f'execution-traces/U08-populated-project-{phase}-preview-click.json',
+                           dict(runId='fixture-run', phase=phase, button=button, aimed=True, point=[12, 34],
+                                pressed=1, released=1, actions=1))
         if rf.SDK in report.expected_cases(suite):
             for i, sdk_index in enumerate(rf.SDK_CLICK_SEQUENCE, 1):
                 self.write(f'execution-traces/{rf.SDK}-row-{i}-click.json',
@@ -449,6 +454,25 @@ class ReportTests(unittest.TestCase):
                 self.assertFalse(self.evaluate('all')['success'], (case, key))
             self.write(path, dict(f2.fixture(case), runId='fixture-run'))
         self.assertTrue(self.evaluate('all')['success'])
+
+    def test_populated_project_requires_each_native_preview_click(self):
+        self.fill_ide('ui')
+        path = self.root / 'execution-traces/U08-populated-project-add-preview-click.json'
+        original = json.loads(path.read_text())
+        self.assertTrue(self.evaluate('ui')['success'])
+        for update in (dict(pressed=0), dict(released=2), dict(actions=0), dict(actions=True),
+                       dict(phase='remove'), dict(button='Cancel'), dict(runId='another-run'),
+                       dict(aimed=False), dict(point=[])):
+            path.write_text(json.dumps(dict(original, **update)))
+            self.assertFalse(self.evaluate('ui')['success'], update)
+        path.unlink()
+        self.assertFalse(self.evaluate('ui')['success'])
+        path.write_text(json.dumps(original))
+        extra = path.with_name('U08-populated-project-extra-preview-click.json')
+        extra.write_text(json.dumps(original))
+        self.assertFalse(self.evaluate('ui')['success'])
+        extra.unlink()
+        self.assertTrue(self.evaluate('ui')['success'])
 
     def test_r28_external_sdk_and_editor_contract(self):
         self.fill_ide('all')

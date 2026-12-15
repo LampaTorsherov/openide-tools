@@ -1,3 +1,7 @@
+## R28-H.6.1 — U08 workspace preview input (CI_PENDING)
+
+Observed `2b562bd31a9caabe29544322fa8e0e25c8eb6e1d`: Build 49611877353 (both hosts), Native 49611877217 (7/7), Integration/UI 49611877476 (37/37 + 28/29). Extended I27 passed in 17.915s. U08 failed waiting for the added workspace module; the desktop failure screenshot still shows the native Edit Go Workspace preview with the correct added use entry. Publication was not demonstrated. U08 retained the old generic click path, unlike U10. Reuse the already accepted U10 stable active-modal preview input for all four U08 confirmations (cancel, optimistic conflict, add, remove), require independent same-run press/release/ActionEvent evidence, and assert preview closure before waiting for add/remove graph publication. Keep the existing manifest, conflict and graph assertions, no click retries, synthetic actions or production changes. The exact cause of the missed confirmation is not proven retrospectively. 73 unique cases; target CI pending.
+
 ## R28-H.6 — external-only SDK and editor operations (CI_PENDING)
 
 Accepted H.5.2 baseline `e80b71aec143be54d39780f9560b89a56e370887`: Build 49550047334 (both hosts), Native 49550047247 (7/7), Integration/UI 49550047466 (37/37 + 29/29). I21, I27 and I37 passed (2.207s, 4.316s, 1.345s respectively), with one removed/one added native client for the explicit restart paths and zero native events for unchanged Refresh/burst. Original plan still has 90 PARTIAL and two COMPLETE_DESIGN rows, not original release PASS.
