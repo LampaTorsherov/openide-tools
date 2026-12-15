@@ -1,7 +1,7 @@
 """Independent expected outcomes for R28-C project-model evidence."""
 import base64
 import re
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 WORKSPACE = 'U10-workspace-replace-undo'
 INVALID = 'U11-wizard-invalid-plans'
@@ -52,7 +52,7 @@ def creation_expected(case):
     members = {'member': PROTECTED_FILES['member/go.mod']} if kind == 'WORKSPACE' else {}
     resolution = None
     if case == CONFIGURED:
-        name += ' Git Ω'
+        name += '-configured'
     elif case == 'U26-wizard-module-no-sample':
         name += '-no-sample'
         files.pop('main.go')
@@ -64,6 +64,10 @@ def creation_expected(case):
         resolution = dict(status='RESOLVED', projection='CURRENT', packages=[], diagnostics=0,
                           members=int(kind == 'MODULE'), activeWorkspace=kind == 'WORKSPACE')
     return name, files, members, resolution
+
+
+def creation_parent(case):
+    return 'r28-wizard/Git Ω' if case == CONFIGURED else 'r28-wizard'
 
 
 def expected_tree():
@@ -95,8 +99,8 @@ def _absolute(value):
 
 def configured_fixture(directory, sdk):
     return dict(gitHead='ref: refs/heads/main', gitObjects=True,
-                proxy='file://' + directory.rsplit('/', 1)[0] + '/offline-proxy/',
-                observedProxy='file://' + directory.rsplit('/', 1)[0] + '/offline-proxy/',
+                proxy='file://' + quote(directory.rsplit('/', 1)[0]) + '/offline-proxy/',
+                observedProxy='file://' + quote(directory.rsplit('/', 1)[0]) + '/offline-proxy/',
                 launcher=sdk + '/bin/go', toolchain='local', effectiveRoot=sdk,
                 localMode='MOD', sharedMode='READONLY', packageFlags=['-mod=mod'],
                 graph='RESOLVED', projection='CURRENT', package='example.invalid/r28-created',
@@ -202,7 +206,7 @@ def valid_project_evidence(case, data):
         if resolution is not None and (not isinstance(observed, dict) or any(type(observed.get(k)) is not type(v) or observed[k] != v for k, v in resolution.items())):
             return False
         return (data.get('kind') == kind and data.get('projectName') == name
-                and _absolute(directory) and directory.endswith('/r28-wizard/' + name)
+                and _absolute(directory) and directory.endswith('/' + creation_parent(case) + '/' + name)
                 and data.get('files') == data.get('filesAfterClose') == files
                 and data.get('moduleType') == 'OPENIDE_GO_MODULE' and type(data.get('moduleCount')) is int and data['moduleCount'] == 1
                 and isinstance(roots, list) and all(isinstance(p, str) for p in roots) and directory in map(_path, roots)

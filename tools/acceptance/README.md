@@ -1,3 +1,7 @@
+## R28-H.3.1 — native Name and Settings input (CI_PENDING)
+
+Observed `6d9627affa4122b7684df663d6a5794de4345c13`: Build 49489694614 and Native 49489694627 (7/7) passed; Integration/UI 49489694527 had 32/32 + 27/29, U28 and U29 failed, no infrastructure errors. U28's native validation tooltip rejects spaces/Unicode in Name. Keep an ASCII Name and move the Unicode/space fixture to Location; independently validate the full destination and encoded file proxy. U29's first Apply preserved graph/client and zero root events; second draft was modified but native Apply remained disabled. Replace programmatic Build text mutations with actual focused keyboard input and verify exact draft. Record before/after button and draft state, including on failure. Native activity hypothesis remains unproven until CI. No production changes, no weakened persistence/graph assertions, no retries or timeout increases.
+
 ## R28-H.3 configured wizard and Settings Apply (CI_PENDING)
 
 U28 adds a real native module creation with a Git repository, Unicode/space destination, explicit SDK, local toolchain, local file GOPROXY, local Mod/shared Readonly and an open sample. The independent project-evidence validator checks observed Go environment, resolved package, effective SDK and current initialized client as well as native files and cleanup. Field input uses real Swing controls/table model, not direct persistence; it does not prove first-start count, disk chooser or reopen. 61 IDE cases (32 Integration, 29 UI) plus 7 Native. H.2.1 baseline `5a589c1` passed 66/66 including I32.

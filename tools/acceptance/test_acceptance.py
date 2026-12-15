@@ -126,7 +126,7 @@ class ReportTests(unittest.TestCase):
                         else:
                             kind = pf.CREATION_CASES[id]
                             name, files, members, resolution = pf.creation_expected(id)
-                            directory = '/tmp/acceptance/r28-wizard/' + name
+                            directory = '/tmp/acceptance/' + pf.creation_parent(id) + '/' + name
                             proof = dict(kind=kind, projectName=name, directory=directory, files=files,
                                          filesAfterClose=files, resolution=resolution, moduleType='OPENIDE_GO_MODULE', moduleCount=1,
                                          contentRoots=[directory], sdkInherited=True, sdkType='OpenIDE Go SDK',
@@ -742,6 +742,11 @@ class ReportTests(unittest.TestCase):
             self.write(path, dict(original, configured=dict(original['configured'], **change)))
             self.assertFalse(self.evaluate('all')['success'], change)
         self.write(path, dict(original, selection=''))
+        self.assertFalse(self.evaluate('all')['success'])
+        # Removing the Unicode/space Location must not silently satisfy U28.
+        plain = original['directory'].replace('/Git Ω/', '/')
+        self.write(path, dict(original, directory=plain, contentRoots=[plain],
+                              configured=pf.configured_fixture(plain, original['sdkHome'])))
         self.assertFalse(self.evaluate('all')['success'])
         self.write(path, original)
         self.assertTrue(self.evaluate('all')['success'])

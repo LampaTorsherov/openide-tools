@@ -3299,10 +3299,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     }
 
     private fun wizardCreate(kind: GoProjectKind, sample: Boolean = true, populated: Boolean = true, configuredGit: Boolean = false) {
-        val parent = root.resolve("r28-wizard")
+        // The native New Project shell restricts Name to Latin characters,
+        // digits, underscores, hyphens and dots. Exercise the Unicode/space
+        // destination through Location instead of an invalid project name.
+        val parent = root.resolve("r28-wizard").let { if (configuredGit) it.resolve("Git Ω") else it }
         Files.createDirectories(parent)
         val name = "create-${kind.name.lowercase(java.util.Locale.ROOT)}" + when {
-            configuredGit -> " Git Ω"
+            configuredGit -> "-configured"
             kind == GoProjectKind.MODULE && !sample -> "-no-sample"
             kind == GoProjectKind.WORKSPACE && !populated -> "-empty"
             else -> ""
@@ -3328,7 +3331,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val priorDraft = ProbeSettings.coreDraft(project)
         val expectedSdk = requireNotNull(GoToolchain.configuredHome(ProbeSettings.projectConfiguration(project)))
         val launcher = expectedSdk.resolve("bin/go${GoHost.current().executableSuffix}").toString()
-        val proxy = if (configuredGit) Files.createDirectories(parent.resolve("offline-proxy")).toUri().toString() else ""
+        val proxy = if (configuredGit) Files.createDirectories(parent.resolve("offline-proxy")).toUri().toASCIIString() else ""
         fun created(): Project? = manager.openProjects.singleOrNull { !it.isDisposed && it.basePath?.let { p -> Path.of(p).normalize() == target } == true }
         val expectedFiles = when (kind) {
             GoProjectKind.MODULE -> mapOf("go.mod" to "module example.invalid/r28-created\n\ngo 1.23.0\n",
@@ -3590,8 +3593,38 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val box = ui { find<JCheckBox>(dialog) { it.text == "Override build-only flags" }.single() }
             if (ui { box.isSelected } != (wanted != null)) click(box)
             await("build-only override draft", 10) { ui { box.isSelected == (wanted != null) } }
-            if (wanted != null) ui {
-                find<JTextArea>(dialog) { it.accessibleContext.accessibleName == "Build-only flags (one argument per line)" }.single().text = wanted.joinToString("\n")
+            if (wanted != null) {
+                val area = ui { find<JTextArea>(dialog) { it.accessibleContext.accessibleName == "Build-only flags (one argument per line)" }.single() }
+                // The native dialog observes user activity independently of the
+                // Configurable's draft. Do not rely on setText to wake Apply.
+                ui { GoAcceptanceGeometry.reveal(area); area.requestFocusInWindow() }
+                await("active build flags input", 10) { ui {
+                    dialog.isActive && !settingsLoading(dialog) && area.isFocusOwner && area.isEditable &&
+                        GoAcceptanceGeometry.hitTarget(dialog, area)
+                } }
+                val expected = wanted.joinToString("\n")
+                fun stroke(code: Int) {
+                    try { robot.keyPress(code) } finally { robot.keyRelease(code) }
+                }
+                try {
+                    robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL)
+                    stroke(java.awt.event.KeyEvent.VK_A)
+                } finally { robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL) }
+                // All flags in this fixture are lower-case ASCII; no dependence
+                // on clipboard state or synthesized Document mutations.
+                for (ch in expected) {
+                    val code = when (ch) {
+                        '\n' -> java.awt.event.KeyEvent.VK_ENTER
+                        '-' -> java.awt.event.KeyEvent.VK_MINUS
+                        '=' -> java.awt.event.KeyEvent.VK_EQUALS
+                        in 'a'..'z' -> java.awt.event.KeyEvent.VK_A + (ch - 'a')
+                        else -> error("Unsupported build fixture input: $ch")
+                    }
+                    check(ui { dialog.isActive && area.isFocusOwner }) { "Build input lost focus" }
+                    stroke(code)
+                }
+                robot.waitForIdle()
+                await("physical build flags input matches exact draft", 10) { ui { area.text == expected } }
             }
         }
         fun mode(dialog: Dialog, wanted: String) {
@@ -3601,6 +3634,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val combo = label.labelFor as JComboBox<*>
                 check(combo.isShowing)
                 combo.selectedItem = wanted
+                check(combo.selectedItem == wanted) { "Dependency mode draft was not selected" }
             }
         }
         fun verifyFlags(dialog: Dialog, wanted: List<String>?) {
@@ -3613,12 +3647,29 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }) { "Reopened Build page did not reflect the committed draft" }
         }
         fun apply(dialog: Dialog, config: GoProjectConfigurable, from: GoProjectCoreDraft, to: GoProjectCoreDraft) {
-            await("changed multi-page draft", 10) { edt { config.isModified() } }
-            check(edt { ProbeSettings.coreDraft(project) == from }) { "Draft leaked before native Apply" }
+            val phase = if (from == baseline) "build-only" else "combined"
             val button = dialogButton(dialog, "Apply")
-            await("native Apply available", 10) { ui { button.isEnabled } }
-            click(button)
-            await("native Apply published exact combined draft", 30) { edt { ProbeSettings.coreDraft(project) == to && !config.isModified() } }
+            fun diagnostic() = ui {
+                mapOf("runId" to runId, "phase" to phase, "modified" to config.isModified(),
+                    "buttonEnabled" to button.isEnabled, "buttonShowing" to button.isShowing,
+                    "active" to dialog.isActive, "loading" to settingsLoading(dialog),
+                    "focus" to java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner?.javaClass?.name,
+                    "savedUnchanged" to (ProbeSettings.coreDraft(project) == from),
+                    "savedExpected" to (ProbeSettings.coreDraft(project) == to))
+            }
+            try {
+                await("changed multi-page draft", 10) { edt { config.isModified() } }
+                check(edt { ProbeSettings.coreDraft(project) == from }) { "Draft leaked before native Apply" }
+                await("native Apply available", 10) { ui {
+                    dialog.isActive && !settingsLoading(dialog) && button.isEnabled &&
+                        GoAcceptanceGeometry.hitTarget(dialog, button)
+                } }
+                writeJson(traces.resolve("$activeCase-$phase-before-apply.json"), diagnostic())
+                click(button)
+                await("native Apply published exact combined draft", 30) { edt { ProbeSettings.coreDraft(project) == to && !config.isModified() } }
+            } finally {
+                writeJson(traces.resolve("$activeCase-$phase-after-apply.json"), diagnostic())
+            }
         }
         try {
             connection.subscribe(ModuleRootListener.TOPIC, object : ModuleRootListener {
