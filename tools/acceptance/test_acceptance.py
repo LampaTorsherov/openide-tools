@@ -23,6 +23,7 @@ import r28_coverage as rc
 import r28_fixtures as rff
 import f2_fixtures as f2
 import h_fixtures as hf
+import batch_fixtures as batch
 
 
 class ReportTests(unittest.TestCase):
@@ -137,6 +138,7 @@ class ReportTests(unittest.TestCase):
                             if id == pf.CONFIGURED:
                                 proof['selection'] = '/usr/local/go/bin/go'
                                 proof['configured'] = pf.configured_fixture(directory, '/usr/local/go')
+                                proof['reopen'] = pf.reopen_fixture()
                         self.write(path, dict(proof, runId='fixture-run'))
                     elif id in rf.SUFFIX and path.endswith('-' + rf.SUFFIX[id] + '.json'):
                         self.write(path, dict(self.run_fixture_evidence(id), runId='fixture-run'))
@@ -169,6 +171,10 @@ class ReportTests(unittest.TestCase):
                                 self.write(f"execution-traces/{id}-{row['phase']}-observed.json", dict(runId='fixture-run', observation=row))
                             if id == hf.PROXY:
                                 self.write(f'execution-traces/{id}-readonly-miss.json', dict(runId='fixture-run', observation=proof['offlineMiss']))
+                                self.write(f'execution-traces/{id}-inconsistent-vendor-observed.json', dict(runId='fixture-run', observation=proof['vendorFailure']))
+                                self.write(f'execution-traces/{id}-inconsistent-vendor.json', dict(runId='fixture-run', exitCode=1, kind='BUILD', buildOnly=False,
+                                    beforeLaunchRequested=False, executionMarkerPresent=False,
+                                    handler='io.github.lampatorsherov.openide.tools.go.GoNativeExecution', consolePrefix='go: inconsistent vendoring'))
                             if id == hf.MVS:
                                 for row in proof['navigations']:
                                     self.write(f"execution-traces/{id}-{row['phase']}-navigation.json", dict(runId='fixture-run', observation=row))
@@ -178,6 +184,14 @@ class ReportTests(unittest.TestCase):
                                     handler='io.github.lampatorsherov.openide.tools.go.GoNativeExecution', consolePrefix=row['marker']))
                         for phase in hf.RUN_PHASES.get(id, ()):
                             self.write(f'execution-traces/{id}-{phase}.json', hf.execution_fixture(id, phase, proof))
+                    elif path.endswith('-batch.json'):
+                        proof = dict(batch.fixture(id), runId='fixture-run')
+                        self.write(path, proof)
+                        for phase in batch.trace_phases(id):
+                            self.write(f'execution-traces/{id}-{phase}.json', batch.execution_fixture(id, phase, proof, 'fixture-run'))
+                        if id == batch.ALIASES:
+                            for row in proof['phases']:
+                                self.write(f"execution-traces/{id}-{row['phase']}-observed.json", dict(runId='fixture-run', observation=row))
                     elif path.endswith('fixture.json'):
                         self.write(path, {'runId': 'fixture-run', 'modules': ['example.invalid/acceptance', 'example.invalid/member'], 'registeredSdk': 'fixture', 'vendorTransition': True, 'cancel': True, 'conflict': True, 'addAndRemoveUse': True})
                     else:
@@ -196,6 +210,40 @@ class ReportTests(unittest.TestCase):
         for id in report.MINIMUM_GEOMETRY:
             if id in report.expected_cases(suite):
                 self.write(f'execution-traces/{id}-fixture-reachability.json', {'runId': 'fixture-run', 'targets': 1, 'reached': 1})
+
+    def test_batch_evidence_fail_closed(self):
+        for case in batch.SCREENSHOTS:
+            self.assertTrue(batch.valid_evidence(case, batch.fixture(case)), case)
+            proof = batch.fixture(case)
+            proof.pop(next(iter(proof)))
+            self.assertFalse(batch.valid_evidence(case, proof), case)
+        for case, corrupt in (
+                (batch.COMPILE, lambda p: p['phases'][2].update(gateAlive=True)),
+                (batch.COMPILE, lambda p: p['phases'][2].update(originalSha='0'*64)),
+                (batch.TRUST, lambda p: p['blocked'].update(clients=1)),
+                (batch.ROOTS, lambda p: p['phases'][2].update(excluded=False)),
+                (batch.HTTP, lambda p: p['phases'][1].update(sameNotice=False)),
+                (batch.HTTP, lambda p: p['phases'][0].update(notice='Go resolution partial: HTTP 401 R28_HTTP_BODY_DO_NOT_PUBLISH_92')),
+                (batch.TREE, lambda p: p['phases'][1].update(passed=True)),
+                (batch.PIDS, lambda p: p.update(newPid=p['oldPid'])),
+                (batch.DRAFT, lambda p: p.update(sameGraph=False)),
+                (batch.ALIASES, lambda p: p['phases'][0].update(libraryCount=2)),
+                (batch.ORDER, lambda p: p['phases'][0].update(order=['B','A']))):
+            proof = batch.fixture(case)
+            corrupt(proof)
+            self.assertFalse(batch.valid_evidence(case, proof), case)
+
+    def test_batch_execution_trace_wrong_run_and_exit(self):
+        directory = self.root / 'execution-traces'
+        directory.mkdir()
+        for case in (batch.COMPILE, batch.TREE):
+            proof = batch.fixture(case)
+            for phase in batch.trace_phases(case):
+                self.write(f'execution-traces/{case}-{phase}.json', batch.execution_fixture(case, phase, proof, 'fixture-run'))
+            self.assertTrue(batch.valid_execution_traces(case, proof, directory, 'fixture-run'))
+            phase = batch.trace_phases(case)[-1]
+            self.write(f'execution-traces/{case}-{phase}.json', dict(batch.execution_fixture(case, phase, proof, 'fixture-run'), runId='other-run'))
+            self.assertFalse(batch.valid_execution_traces(case, proof, directory, 'fixture-run'))
 
     @staticmethod
     def focus_fixture_evidence(case):
@@ -349,6 +397,33 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(self.evaluate('integration')['success'])
         self.write(path, trace)
         (self.root / f'execution-traces/{case}-readonly-miss.json').unlink()
+        self.assertFalse(self.evaluate('integration')['success'])
+
+    def test_r28_h_vendor_inconsistency_requires_failure_no_mutation_and_recreation(self):
+        self.fill_ide('integration')
+        self.assertTrue(self.evaluate('integration')['success'])
+        case = hf.PROXY
+        path = f'execution-traces/{case}-r28-h.json'
+        for mutate in (
+                lambda d: d['vendorFailure'].update(subtype='VENDOR_METADATA'),
+                lambda d: d['vendorFailure'].update(consumerStatus='RESOLVED'),
+                lambda d: d['vendorFailure'].update(cachePresent=False),
+                lambda d: d['vendorFailure'].update(runExit=0),
+                lambda d: d['vendorFailure'].update(runtimeMarker=True),
+                lambda d: d['vendorFailure'].update(filesUnchanged=False),
+                lambda d: d['phases'][-2].update(vendorPresent=True),
+                lambda d: d['executions'].pop()):
+            proof = dict(hf.proxy_fixture(), runId='fixture-run')
+            mutate(proof); self.write(path, proof)
+            self.assertFalse(self.evaluate('integration')['success'])
+        self.write(path, dict(hf.proxy_fixture(), runId='fixture-run'))
+        path = f'execution-traces/{case}-inconsistent-vendor.json'
+        trace = json.loads((self.root / path).read_text(encoding='utf-8'))
+        for mutation in (dict(exitCode=0), dict(consolePrefix='go: unrelated failure'), dict(consolePrefix='go: inconsistent vendoring R28_PROXY_CACHE'), dict(executionMarkerPresent=True)):
+            self.write(path, dict(trace, **mutation))
+            self.assertFalse(self.evaluate('integration')['success'])
+        self.write(path, trace)
+        (self.root / f'execution-traces/{case}-inconsistent-vendor-observed.json').unlink()
         self.assertFalse(self.evaluate('integration')['success'])
 
     def test_r28_h_mvs_requires_selected_and_replacement_versions_and_real_runs(self):
@@ -512,7 +587,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(92, trace['total'])
         self.assertEqual(0, trace['originalPass'])
         self.assertFalse(trace['releaseAccepted'])
-        self.assertEqual({'COMPLETE_DESIGN': 2, 'PARTIAL': 90, 'NOT_COVERED': 0}, trace['counts'])
+        self.assertEqual({'COMPLETE_DESIGN': 3, 'PARTIAL': 89, 'NOT_COVERED': 0}, trace['counts'])
         rows = {r['id']: r for r in trace['cases']}
         self.assertEqual('PASS', rows['L19-04']['linkedIDEResults']['I21-unchanged-refresh'])
         self.assertEqual('NOT_RUN', rows['L19-04']['originalAcceptance'])

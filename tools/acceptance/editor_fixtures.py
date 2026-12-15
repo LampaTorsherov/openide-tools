@@ -82,14 +82,15 @@ IMPORT_COMPLETION_AFTER = tuple(IMPORT_COMPLETION_BEFORE.replace('http.StatusTe'
 
 def color_expected():
     text = EDITOR_FIXTURES['r28_colors.go']
-    return [dict(symbol=symbol, start=text.index(symbol), end=text.index(symbol) + len(symbol),
-                 key='OPENIDE_GO_' + kind, source=source)
-            for symbol, kind, source in (
-                ('r28ColorConstant', 'CONSTANT', 'installed-markup'),
-                ('r28ColorVariable', 'VARIABLE', 'installed-markup'),
-                ('12345', 'NUMBER', 'lexer'),
-                ('true', 'PREDECLARED_CONSTANT', 'lexer'),
-                ('false', 'PREDECLARED_CONSTANT', 'lexer'))]
+    return [dict(symbol=symbol, start=offset, end=offset + len(symbol), key='OPENIDE_GO_' + kind, source=source)
+            for symbol, kind, source, offset in (
+                ('r28ColorConstant', 'CONSTANT', 'installed-markup', text.index('r28ColorConstant')),
+                ('r28ColorVariable', 'VARIABLE', 'installed-markup', text.index('r28ColorVariable')),
+                ('12345', 'NUMBER', 'lexer', text.index('12345')),
+                ('true', 'PREDECLARED_CONSTANT', 'lexer', text.index('true')),
+                ('false', 'PREDECLARED_CONSTANT', 'lexer', text.index('false')),
+                ('r28ColorConstant', 'CONSTANT', 'installed-markup', text.rindex('r28ColorConstant')),
+                ('r28ColorVariable', 'VARIABLE', 'installed-markup', text.rindex('r28ColorVariable')))]
 
 
 def hint_expected():

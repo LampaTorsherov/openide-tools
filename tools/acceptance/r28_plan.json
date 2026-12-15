@@ -32,13 +32,14 @@
       "expected": "independent contexts, closest owner, other unaffected, no fake workspace",
       "ideCases": [
         "I23-empty-module-transition",
-        "I29-independent-module-isolation"
+        "I29-independent-module-isolation",
+        "I42-native-content-root-transitions"
       ],
       "otherChecks": [
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Nested independent contexts added, broken sibling isolation, native primary build during partial resolution, recovery/move/remove (H.2, observed PASS on 5a589c1). Remaining: differing dependency versions, adjacent external roots and failed-context editor isolation."
+      "assessment": "Nested independent contexts added, broken sibling isolation, native primary build during partial resolution, recovery/move/remove (H.2, observed PASS on 5a589c1). Remaining: differing dependency versions, adjacent external roots and failed-context editor isolation. H.12 candidate (CI_PENDING): actual native attach/exclude/include/detach of independent roots."
     },
     {
       "id": "G03",
@@ -84,7 +85,8 @@
       "ideCases": [
         "U08-populated-project",
         "U10-workspace-replace-undo",
-        "I39-workspace-mvs-replacement"
+        "I39-workspace-mvs-replacement",
+        "I46-local-replacement-aliases"
       ],
       "otherChecks": [
         "GoWorkspaceChecks",
@@ -92,7 +94,7 @@
         "GoFoundationChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "CLI MVS and native local replace; physical dedup pure. H.8 adds native independent version selection, workspace MVS, version-specific same-path replacement and restoration with ten actual native runs (observed PASS on 7267ba0). Missing cache aliases, other replacement variants and native binding details."
+      "assessment": "CLI MVS and native local replace; physical dedup pure. H.8 adds native independent version selection, workspace MVS, version-specific same-path replacement and restoration with ten actual native runs (observed PASS on 7267ba0). Missing cache aliases, other replacement variants and native binding details. H.12 candidate (CI_PENDING): actual local replacements with relative and symlink aliases to a shared physical root."
     },
     {
       "id": "G06",
@@ -102,13 +104,14 @@
       "expected": "actual Go selection, D01a, D05, no fallback network or auto mutation, Ctrl+B to correct source",
       "ideCases": [
         "U08-populated-project",
-        "I38-local-proxy-vendor-modes"
+        "I38-local-proxy-vendor-modes",
+        "I39-workspace-mvs-replacement"
       ],
       "otherChecks": [
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "CLI module vendor toggles and native vendor/local transition. H.7 adds actual native auto/vendor/readonly/mod source transitions, vendor rename/restore, offline miss/recovery, separate cache and vendor execution canaries (observed PASS on f224c76). Remaining: inconsistent metadata, add/delete variants, source navigation."
+      "assessment": "CLI module vendor toggles and native vendor/local transition. H.7 adds actual native auto/vendor/readonly/mod source transitions, vendor rename/restore, offline miss/recovery, separate cache and vendor execution canaries (observed PASS on f224c76). H.11 adds inconsistent metadata with usable cache, context-scoped typed failure, actual failed Run without fallback/mutation, automatic repair, deletion and fresh creation (CI_PENDING). I39 also covers native action navigation to independent vendor copies (PASS on f1aac5c); remaining physical shortcut and standalone D01a/D05 evidence audit."
     },
     {
       "id": "G07",
@@ -123,8 +126,8 @@
       "otherChecks": [
         "GoWorkspaceChecks"
       ],
-      "coverage": "PARTIAL",
-      "assessment": "H.9 extends I39 with independently retained module vendor trees, workspace cache/vendor selection, automatic VFS activation/removal/restoration and return to independent vendor, exact physical source and metadata and twelve additional native runs (observed PASS on 2c06624). Retain partial assessment until target evidence and remaining original criteria are audited."
+      "coverage": "COMPLETE_DESIGN",
+      "assessment": "H.9/H.10 I39 covers the approved scenario: separate member vendor trees retained, one workspace context, workspace vendor creation/activation/removal/restoration and independent mode recovery on real VFS changes, exact physical source and metadata, actual native execution and navigation from both consumers (observed PASS on 2c06624 and f1aac5c). Original release acceptance awaits final-revision evidence; D25-05 labels/Reader Mode remain separate."
     },
     {
       "id": "G08",
@@ -133,14 +136,15 @@
       "scenario": "local replace outside root, different aliases to same dir, change/remove/recover",
       "expected": "source identity, editable as allowed by platform; no new module cache scan",
       "ideCases": [
-        "U10-workspace-replace-undo"
+        "U10-workspace-replace-undo",
+        "I46-local-replacement-aliases"
       ],
       "otherChecks": [
         "GoWorkspaceChecks",
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Local replace outside root plus Undo/Redo and actual resolver target, pure physical dedup. Missing alias matrix and native editability/cache scan negative controls."
+      "assessment": "Local replace outside root plus Undo/Redo and actual resolver target, pure physical dedup. Missing alias matrix and native editability/cache scan negative controls. H.12 candidate (CI_PENDING): actual external relative and symlink replacement, source removal/restoration, two native consumers and one native projected library."
     },
     {
       "id": "G09",
@@ -155,14 +159,15 @@
         "U08-populated-project",
         "I28-root-manifest-recovery",
         "I29-independent-module-isolation",
-        "I32-above-root-workspace"
+        "I32-above-root-workspace",
+        "I41-native-trust-lifecycle"
       ],
       "otherChecks": [
         "GoLibrarySyncChecks",
         "GoLifecycleChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Root manifest, sibling add/move/remove and ancestor workspace VFS events added (H.2, observed PASS on 5a589c1). Remaining: rapid edits/cancel/dispose/trust/listener lifecycle in IDE."
+      "assessment": "Root manifest, sibling add/move/remove and ancestor workspace VFS events added (H.2, observed PASS on 5a589c1). Remaining: rapid edits/cancel/dispose/trust/listener lifecycle in IDE. H.12 candidate (CI_PENDING): native trust revocation and restoration."
     },
     {
       "id": "G10",
@@ -221,14 +226,15 @@
       "expected": "network neutrality, per-context failure, safe concrete diagnosis, no TLS bypass or global config mutation",
       "ideCases": [
         "I24-incompatible-manifest-recovery",
-        "I38-local-proxy-vendor-modes"
+        "I38-local-proxy-vendor-modes",
+        "I43-local-http-diagnostics"
       ],
       "otherChecks": [
         "GoWorkspaceChecks",
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Offline incompatible toolchain and CLI vendor cases; pure proxy/transport diagnostics. H.7 adds actual local file proxy with cold cache, GOPROXY=off with populated cache versus vendor in an empty cache, typed readonly offline failure and recovery, real execution and settings restoration (observed PASS on f224c76). Remaining: native auth/TLS/DNS/checksum/timeouts and other configuration variants."
+      "assessment": "Offline incompatible toolchain and CLI vendor cases; pure proxy/transport diagnostics. H.7 adds actual local file proxy with cold cache, GOPROXY=off with populated cache versus vendor in an empty cache, typed readonly offline failure and recovery, real execution and settings restoration (observed PASS on f224c76). Remaining: native auth/TLS/DNS/checksum/timeouts and other configuration variants. H.12 candidate (CI_PENDING): real loopback HTTP 401/503, per-context groups and recovery; TLS/DNS/checksum/timeout remain."
     },
     {
       "id": "G14",
@@ -259,7 +265,7 @@
         "GoExecutionChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Core editor/execution actions and accepted Undo tested. Missing reopen/restored tabs, method variants, duplicate-action inventory and complete inlay representation matrix."
+      "assessment": "Core editor/execution actions and accepted Undo tested. Missing reopen/restored tabs, method variants, duplicate-action inventory and complete inlay representation matrix. H.12 candidate (CI_PENDING): installed declaration and reference attributes."
     },
     {
       "id": "P15-01",
@@ -339,7 +345,7 @@
       ],
       "otherChecks": [],
       "coverage": "PARTIAL",
-      "assessment": "Committed explicit SDK, local policy, local file GOPROXY, local Mod/shared Readonly priority, sample editor, settled resolver and one reconciled current gopls added (H.3.1 observed PASS on 9b07b7c). Remaining: first invocation/start count, actual initialization payload and reopen. Linked H.3.1 case(s) observed PASS on 9b07b7c."
+      "assessment": "Committed explicit SDK, local policy, local file GOPROXY, local Mod/shared Readonly priority, sample editor, settled resolver and one reconciled current gopls added (H.3.1 observed PASS on 9b07b7c). Remaining: first invocation/start count, actual initialization payload and reopen. Linked H.3.1 case(s) observed PASS on 9b07b7c. H.12 candidate (CI_PENDING): actual configured existing-project reopen with and without editor demand, persisted run-local state."
     },
     {
       "id": "P15-06",
@@ -426,13 +432,14 @@
       "scenario": "simultaneous observed snapshot, external settings change, disposed window",
       "expected": "observation no dirty; no stale overwrite; subscriptions disposed; no separate resolver",
       "ideCases": [
-        "U02-project-structure"
+        "U02-project-structure",
+        "U30-settings-concurrent-draft"
       ],
       "otherChecks": [
         "GoSettingsUiChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Modal observations, selection after refresh, reopen. Missing concurrent settings change and disposed subscription assertions."
+      "assessment": "Modal observations, selection after refresh, reopen. Missing concurrent settings change and disposed subscription assertions. H.12 candidate (CI_PENDING): stale native Settings draft rejection and fresh dialog re-open."
     },
     {
       "id": "P16-04",
@@ -457,13 +464,15 @@
       "mode": "A+I",
       "scenario": "content/excluded roots apply/cancel, failure injection across native/config commit",
       "expected": "native roots consistent, explicit scope semantics, restore where possible or truthful partial apply/reconcile",
-      "ideCases": [],
+      "ideCases": [
+        "I42-native-content-root-transitions"
+      ],
       "otherChecks": [
         "GoAuditRegressionChecks",
         "GoFoundationChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure root/config rules. Missing actual root/exclusion edit and partial commit fault injection."
+      "assessment": "Pure root/config rules. Missing actual root/exclusion edit and partial commit fault injection. H.12 candidate (CI_PENDING): actual native root attach/exclude/include/detach; chooser/transaction failure injection remain."
     },
     {
       "id": "P16-06",
@@ -666,7 +675,7 @@
         "testDocumentLexicalInvalidation"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual installed default constant/variable and literal attributes. Missing imported/read-only refs, reopen, restart, live scheme changes and explicit italic approval."
+      "assessment": "Actual installed default constant/variable and literal attributes. Missing imported/read-only refs, reopen, restart, live scheme changes and explicit italic approval. H.12 candidate (CI_PENDING): actual constant/variable reference spans; imported tokens, explicit user scheme and theme-switch still open."
     },
     {
       "id": "P17-04",
@@ -769,7 +778,7 @@
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure separate vendor copies/labels and native vendor transition. H.9 adds distinct actual physical copies and one workspace vendor source (observed PASS on 2c06624). H.10 adds native declaration action to each consumer’s exact selected physical dependency file in four phases (CI_PENDING). Physical shortcut, duplicate labels and Reader Mode remain open."
+      "assessment": "Pure separate vendor copies/labels and native vendor transition. H.9 adds distinct actual physical copies and one workspace vendor source (observed PASS on 2c06624). H.10 adds native declaration action to each consumer’s exact selected physical dependency file in four phases (observed PASS on f1aac5c). Physical shortcut, duplicate labels and Reader Mode remain open. H.12 candidate (CI_PENDING): actual native synthetic library labels, physical roots and index membership for vendor/cache; equal-version disambiguation remains."
     },
     {
       "id": "D25-06",
@@ -777,13 +786,15 @@
       "mode": "A+I",
       "scenario": "same physical cache/local replace through aliases or contexts",
       "expected": "one eligible node, all bindings in details, no duplicate indexing",
-      "ideCases": [],
+      "ideCases": [
+        "I46-local-replacement-aliases"
+      ],
       "otherChecks": [
         "GoVisualChecks",
         "GoFoundationChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure physical dedup with all logical bindings. Missing actual native library node/indexing aliases."
+      "assessment": "Pure physical dedup with all logical bindings. Missing actual native library node/indexing aliases. H.12 candidate (CI_PENDING): observed one native projected physical library with two context bindings."
     },
     {
       "id": "D25-07",
@@ -826,14 +837,15 @@
       "scenario": "mismatch Go versions, GOPROXY=off, TLS/HTTP/auth/checksum/vendor",
       "expected": "safe concrete cause/action, D02 intact, actual failed commands",
       "ideCases": [
-        "I24-incompatible-manifest-recovery"
+        "I24-incompatible-manifest-recovery",
+        "I43-local-http-diagnostics"
       ],
       "otherChecks": [
         "GoVisualChecks",
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual local Go version failure and recovery, pure redacted transport/vendor causes. Missing real proxy/TLS/auth/checksum/vendor failure UI."
+      "assessment": "Actual local Go version failure and recovery, pure redacted transport/vendor causes. Missing real proxy/TLS/auth/checksum/vendor failure UI. H.12 candidate (CI_PENDING): HTTP 401/503 actual Go queries."
     },
     {
       "id": "D26-02",
@@ -841,12 +853,14 @@
       "mode": "A+I",
       "scenario": "same cause multiple ops vs independent contexts/members",
       "expected": "group by cause+context, retain operations and exit codes",
-      "ideCases": [],
+      "ideCases": [
+        "I43-local-http-diagnostics"
+      ],
       "otherChecks": [
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure grouping by context, multiple ops/exit occurrences. Missing actual commands/multiple independent contexts report."
+      "assessment": "Pure grouping by context, multiple ops/exit occurrences. Missing actual commands/multiple independent contexts report. H.12 candidate (CI_PENDING): same failure in two independent actual Go contexts."
     },
     {
       "id": "D26-03",
@@ -867,13 +881,15 @@
       "mode": "A+I",
       "scenario": "userinfo/query/token/HTML/control/truncated/multi-cause/invalid subject",
       "expected": "no raw secret, bounds and omission counts, safe fallback, no false complete diagnosis",
-      "ideCases": [],
+      "ideCases": [
+        "I43-local-http-diagnostics"
+      ],
       "otherChecks": [
         "GoVisualChecks",
         "GoAuditPureChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure secret canaries, allowlisted diagnosis and bounded group/occurrence omission. Missing real UI/log capture and malformed/truncated/subject matrix."
+      "assessment": "Pure secret canaries, allowlisted diagnosis and bounded group/occurrence omission. Missing real UI/log capture and malformed/truncated/subject matrix. H.12 candidate (CI_PENDING): local response body canary absent in structured report and native warning; other secret vectors remain."
     },
     {
       "id": "D26-05",
@@ -882,13 +898,14 @@
       "scenario": "repeated auto fail, changed cause, manual same refresh, auto/partial recovery",
       "expected": "native notification dedup/replace/expire correctly, details remain current",
       "ideCases": [
-        "U23-resolution-notifications"
+        "U23-resolution-notifications",
+        "I43-local-http-diagnostics"
       ],
       "otherChecks": [
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure notice policy plus native dismissal/repeated explicit failure/recovery and no extra resolution on action routing. Missing repeated automatic failure, changed cause, partial recovery and native settings suppression."
+      "assessment": "Pure notice policy plus native dismissal/repeated explicit failure/recovery and no extra resolution on action routing. Missing repeated automatic failure, changed cause, partial recovery and native settings suppression. H.12 candidate (CI_PENDING): same automatic failure, changed HTTP status, explicit same failure and recovery."
     },
     {
       "id": "D26-06",
@@ -896,13 +913,15 @@
       "mode": "A+I",
       "scenario": "stale/cancelled/untrusted/disposed generation, stale action click",
       "expected": "no stale publication/mutation, current scope validated",
-      "ideCases": [],
+      "ideCases": [
+        "I41-native-trust-lifecycle"
+      ],
       "otherChecks": [
         "GoLibrarySyncChecks",
         "GoLifecycleChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure cancellation/stale generation guards. Missing actual stale notification action, untrusted/disposed project mutation refusal."
+      "assessment": "Pure cancellation/stale generation guards. Missing actual stale notification action, untrusted/disposed project mutation refusal. H.12 candidate (CI_PENDING): actual untrusted resolution and LSP gating; stale actions and cancelled/disposed generations remain."
     },
     {
       "id": "D26-07",
@@ -1022,14 +1041,15 @@
       "expected": "no stale launch, one native lifecycle, termination and no leaked child",
       "ideCases": [
         "I26-failed-build-old-artifact",
-        "I35-native-runtime-stop"
+        "I35-native-runtime-stop",
+        "I40-compile-cancel-output-ownership"
       ],
       "otherChecks": [
         "GoExecutionChecks",
         "GoSdkHomeChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Real native compiler failure preserved an approved existing executable and did not execute it (I26); H.4 adds native handler Stop during real child runtime and requires process exit and owned temp deletion (observed PASS on efac5d3). Remaining: compile/between-phase cancellation and concurrent failure matrix."
+      "assessment": "Real native compiler failure preserved an approved existing executable and did not execute it (I26); H.4 adds native handler Stop during real child runtime and requires process exit and owned temp deletion (observed PASS on efac5d3). Remaining: compile/between-phase cancellation and concurrent failure matrix. H.12 candidate (CI_PENDING): cancel a real compiler invocation while old output remains unchanged."
     },
     {
       "id": "C18-06",
@@ -1039,14 +1059,15 @@
       "expected": "unique safe temp, persistent output preserved, collision policy, no deleting user files",
       "ideCases": [
         "I05-build",
-        "I35-native-runtime-stop"
+        "I35-native-runtime-stop",
+        "I40-compile-cancel-output-ownership"
       ],
       "otherChecks": [
         "GoExecutionChecks",
         "GoAuditPureChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native persistent file output and pure staging/ownership/consent. H.4 adds temporary artifact cleanup on Stop (observed PASS on efac5d3); parallel collision and persistent output rerun still open."
+      "assessment": "Native persistent file output and pure staging/ownership/consent. H.4 adds temporary artifact cleanup on Stop (observed PASS on efac5d3); parallel collision and persistent output rerun still open. H.12 candidate (CI_PENDING): actual overlapping and separate concurrent outputs and subsequent destination reuse."
     },
     {
       "id": "C18-07",
@@ -1096,14 +1117,15 @@
         "I07-test",
         "I31-test-modes",
         "I33-recursive-test-targets",
-        "I34-run-overrides-and-conflicts"
+        "I34-run-overrides-and-conflicts",
+        "I44-native-test-result-tree"
       ],
       "otherChecks": [
         "GoExecutionChecks",
         "GoProductChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native package pattern/subtest, benchmark and bounded fuzz passed on 5a589c1. H.4 adds root/child package and recursive/child-directory execution with adjacent source, exact markers and service messages; file-target rejection is a capability boundary, not file-target support (observed PASS on efac5d3). Actual SM tree and file-target requirement remain."
+      "assessment": "Native package pattern/subtest, benchmark and bounded fuzz passed on 5a589c1. H.4 adds root/child package and recursive/child-directory execution with adjacent source, exact markers and service messages; file-target rejection is a capability boundary, not file-target support (observed PASS on efac5d3). Actual SM tree and file-target requirement remain. H.12 candidate (CI_PENDING): native SM console passing and failing nested subtest nodes."
     },
     {
       "id": "C18-10a",
@@ -1143,14 +1165,15 @@
       "ideCases": [
         "I08-tool",
         "I09-before-launch",
-        "I36-before-launch-failure-gates-parent"
+        "I36-before-launch-failure-gates-parent",
+        "I47-before-launch-order"
       ],
       "otherChecks": [
         "GoAuditPureChecks",
         "testBeforeLaunchStateRoundTrip"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native Go Tool env mutation/nonmutation and successful Before Launch. H.4 adds failing native Go Tool, new RunContent descriptor and exit code, and platform processNotStarted/zero parent starts with on-disk canary (observed PASS on efac5d3); cancel/reorder and native dialog task edits remain."
+      "assessment": "Native Go Tool env mutation/nonmutation and successful Before Launch. H.4 adds failing native Go Tool, new RunContent descriptor and exit code, and platform processNotStarted/zero parent starts with on-disk canary (observed PASS on efac5d3); cancel/reorder and native dialog task edits remain. H.12 candidate (CI_PENDING): actual before-launch tool order, reverse order, disabled task and parent run marker; cancellation remains."
     },
     {
       "id": "C18-12",
@@ -1159,7 +1182,8 @@
       "scenario": "clone vs editor snapshot, duplicate/delete/template/Cancel, share/import and canary env",
       "expected": "pure serialize, correct logical local IDs, no leak/cross-edit/delete of original, native storage lifecycle",
       "ideCases": [
-        "U19-run-local-bindings"
+        "U19-run-local-bindings",
+        "U28-wizard-configured-git-module"
       ],
       "otherChecks": [
         "GoAuditPureChecks",
@@ -1167,7 +1191,7 @@
         "testLiveDefaultRunTemplateApplyAndDetachedRoundTrip"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native copy/detached XML/local storage isolation and model deletion. Missing actual full restart/template reload/rename/import across projects."
+      "assessment": "Native copy/detached XML/local storage isolation and model deletion. Missing actual full restart/template reload/rename/import across projects. H.12 candidate (CI_PENDING): actual persisted local run configuration after reopening existing project."
     },
     {
       "id": "C18-13",
@@ -1205,12 +1229,14 @@
       "mode": "A+I",
       "scenario": "cold single-module restored editor vs no tabs; stable local model",
       "expected": "actual start once where no real context change, no provisional_sdk restart solely for metadata; trace reasons if genuine correction",
-      "ideCases": [],
+      "ideCases": [
+        "U28-wizard-configured-git-module"
+      ],
       "otherChecks": [
         "GoLifecycleChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure seed/initial routing and state machine. Missing actual cold restored/no-tab starts and reason count."
+      "assessment": "Pure seed/initial routing and state machine. Missing actual cold restored/no-tab starts and reason count. H.12 candidate (CI_PENDING): project-level reopen with restored editor/no tabs, not a cold new IDE JVM."
     },
     {
       "id": "L19-02",
@@ -1249,14 +1275,15 @@
       "scenario": "two unchanged Refresh",
       "expected": "zero restart, no root/index event, same client, snapshot generation irrelevant",
       "ideCases": [
-        "I21-unchanged-refresh"
+        "I21-unchanged-refresh",
+        "I45-native-lsp-process-identity"
       ],
       "otherChecks": [
         "GoLifecycleChecks",
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Two actual completed resolver cycles with same reconciled client, zero native registrations/removals and root events passed on e80b71a (I21). Process PID/index events remain unmeasured."
+      "assessment": "Two actual completed resolver cycles with same reconciled client, zero native registrations/removals and root events passed on e80b71a (I21). Process PID/index events remain unmeasured. H.12 candidate (CI_PENDING): two Refresh with same real descendant gopls PID and explicit native restart."
     },
     {
       "id": "L19-05",
@@ -1352,14 +1379,15 @@
       "expected": "no stale callbacks or orphan client, no unconditional retries, cancellation/disposal correct",
       "ideCases": [
         "I27-external-editor-workspace-change",
-        "I37-native-lifecycle-restart"
+        "I37-native-lifecycle-restart",
+        "I41-native-trust-lifecycle"
       ],
       "otherChecks": [
         "GoLifecycleChecks",
         "GoLibrarySyncChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure pending/superseded/cancel state; actual eight-request resolver/lifecycle burst and explicit native provider restart with registration/removal counts and subsequent navigation passed on e80b71a (I37); native external widget Restart also passed (I27). Trust/close and pending-start disposal remain open."
+      "assessment": "Pure pending/superseded/cancel state; actual eight-request resolver/lifecycle burst and explicit native provider restart with registration/removal counts and subsequent navigation passed on e80b71a (I37); native external widget Restart also passed (I27). Trust/close and pending-start disposal remain open. H.12 candidate (CI_PENDING): real trust revocation and restoration without synthetic demand."
     },
     {
       "id": "CP01-T",
@@ -1531,7 +1559,8 @@
       "ideCases": [
         "I08-tool",
         "I22-runtime-arguments-exit",
-        "U19-run-local-bindings"
+        "U19-run-local-bindings",
+        "I45-native-lsp-process-identity"
       ],
       "otherChecks": [
         "GoSdkHomeChecks",
@@ -1540,7 +1569,7 @@
         "build.yml"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Bounded process checks, canary redaction/local binding and offline operations. Missing full native resource/network audit and same-revision scope/release package review."
+      "assessment": "Bounded process checks, canary redaction/local binding and offline operations. Missing full native resource/network audit and same-revision scope/release package review. H.12 candidate (CI_PENDING): old gopls PID exited after restart, one replacement observed; full leak/network audit remains."
     }
   ]
 }

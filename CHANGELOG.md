@@ -1,4 +1,25 @@
-## Go Tools — R28-H.10 (CI_PENDING)
+## R28-H.12 — consolidated acceptance batch (CI_PENDING)
+
+Accepted H.10 baseline `f1aac5ccc12d44cdedfd5d0218da790efdb49990` (75/75). H.11 inconsistent vendor recovery is included in this cumulative candidate; H.11 has not separately been accepted. One CI round for the entire candidate. 47 Integration + 30 UI + 7 Native = 84 unique executable scenarios; final Linux Dark/Light × 100/150/200% = 469 executions including Native. The original 92-case plan and its hash are unchanged.
+
+- I40: real native compiler gate via a locally built Go `-toolexec` wrapper; old output hash, overlapping output refusal, separate concurrent successful output, actual Stop and child exit, staging cleanup and reuse with fresh consent.
+- I41: native trust revocation/restoration, no client or resolver requests while untrusted, retained editor and one restored reconciled client.
+- I42: actual native root model attach/exclude/include/detach, root events, resolved contexts and unchanged fixture files. Model API, not root chooser or transactional failure injection.
+- I43: loopback-only Go proxy HTTP 401/503 with two independent consumers; diagnostic groups, native notification repeat/change/explicit/recovery and response-body canary redaction in structured diagnostics and notifications. No public network.
+- I44: actual native SM console package, passing and deliberately failing nested test nodes, not just service-message text.
+- I45: actual descendant gopls process identity across two Refresh operations and explicit native restart; no OS-wide enumeration of unrelated processes.
+- I46: external local replacement through relative and symlink paths, one physical library with two context bindings, missing and restored source, four native runs with distinct markers.
+- I47: actual ordered native Before Launch tools, reversed order, disabled task and parent execution.
+- U30: native Settings stale draft rejected on the production apply boundary after an independent committed change, then fresh dialog reads committed values.
+- Strengthen I16 (constant/variable reference markup), I39 (actual native synthetic library labels, unique roots and native file-index source membership), U28 (ordinary existing-project reopen with and without restored tabs; actual local run state persists). Reopen is not a new IDE JVM. No production code changes.
+
+Independent validators reject missing/wrong-run/invalid execution evidence. Production and source plan unchanged. No acceptance result inferred from local fixture tests. Remaining original requirements are still represented individually in `tools/acceptance/r28_plan.json`: cold separate JVM and multi-module startup, native chooser and project-root transaction failure injection, TLS/DNS/checksum/timeout and cancellation diagnostics, remaining path/provider variants, complete native UI/visual review and run/tool capability cases. No original 92-case closure or final matrix PASS claimed; do not inflate coverage by counting repeated executions.
+
+## Go Tools — R28-H.11 (CI_PENDING)
+
+- H.10 accepted: 75/75 on f1aac5c. Extend I38 with inconsistent vendor metadata rejection despite a usable cache, context-scoped diagnostics and failed native Run without mutation or fallback, then VFS repair, deletion and fresh recreation. No production changes. G07 coverage design complete; original release acceptance remains open.
+
+## Go Tools — R28-H.10 (ACCEPTED at f1aac5c)
 
 - H.9 accepted: 75/75 at 2c06624. I39 adds eight registered declaration actions with exact physical dependency file/caret and same-run proof, including both independent vendors, workspace cache/vendor and return to independent modules. No production changes.
 

@@ -16,6 +16,7 @@ from focus_fixtures import SCREENSHOTS as FOCUS_SCREENSHOTS, valid_focus_evidenc
 from r28_fixtures import SCREENSHOTS as F_SCREENSHOTS, valid_evidence as valid_f_evidence
 from f2_fixtures import SCREENSHOTS as F2_SCREENSHOTS, valid_evidence as valid_f2_evidence
 import r28_coverage
+import batch_fixtures as batch
 from h_fixtures import SCREENSHOTS as H_SCREENSHOTS, valid_evidence as valid_h_evidence, valid_execution_traces as valid_h_execution_traces
 
 HERE = Path(__file__).resolve().parent
@@ -28,6 +29,15 @@ NATIVE_CASES = ['testDocumentLexicalInvalidation', 'testAdaptiveNativeFieldLayou
 # Feature coverage is intentionally narrower than product capability or the 92-case R28 plan.
 # A feature outside this registry has no PASS inferred from a related scenario.
 FEATURE_CASES = {
+    'native-compiler-stop-concurrent-output-ownership': [batch.COMPILE],
+    'native-trust-revocation-restoration': [batch.TRUST],
+    'native-content-root-attach-exclude-detach': [batch.ROOTS],
+    'actual-local-http-diagnostic-contexts-notice-dedup-recovery': [batch.HTTP],
+    'native-sm-runner-passing-and-failing-subtest-tree': [batch.TREE],
+    'native-gopls-process-identity-refresh-restart': [batch.PIDS],
+    'native-settings-stale-draft-rejection-and-reopen': [batch.DRAFT],
+    'real-local-replacement-alias-dedup-and-recovery': [batch.ALIASES],
+    'actual-before-launch-order-and-disabled-task': [batch.ORDER],
     'workspace-resolution-and-native-projection': ['I03-workspace'],
     'gopls-initialize': ['I04-gopls'],
     'native-build-run-test-tool-before-launch': ['I05-build', 'I06-run', 'I07-test', 'I08-tool', 'I09-before-launch'],
@@ -52,6 +62,8 @@ FEATURE_CASES = {
     'native-run-stop-child-exit-and-owned-staging-cleanup': ['I35-native-runtime-stop'],
     'native-failed-before-launch-tool-prevents-parent-start': ['I36-before-launch-failure-gates-parent'],
     'local-file-proxy-cold-cache-offline-vendor-and-mode-transitions': ['I38-local-proxy-vendor-modes'],
+    'inconsistent-vendor-failure-no-fallback-repair-delete-recreate': ['I38-local-proxy-vendor-modes'],
+    'native-navigation-to-selected-physical-dependency': ['I39-workspace-mvs-replacement'],
     'independent-versions-workspace-mvs-and-versioned-replacement': ['I39-workspace-mvs-replacement'],
     'independent-vendor-trees-vs-workspace-vendor-activation-and-restoration': ['I39-workspace-mvs-replacement'],
     'native-client-registration-burst-and-explicit-restart': ['I37-native-lifecycle-restart'],
@@ -156,6 +168,10 @@ REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-r28-f2.json',
 REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-r28-h.json',
     *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
     for case, screenshots in H_SCREENSHOTS.items()})
+
+REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-batch.json',
+    *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
+    for case, screenshots in batch.SCREENSHOTS.items()})
 
 def feature_coverage(records, evidence_errors=()):
     statuses = {r['id']: r['status'] for r in records}
@@ -326,6 +342,8 @@ def read_ide(report, suite):
                     valid = valid and valid_f2_evidence(id, data)
                 elif id in H_SCREENSHOTS:
                     valid = valid and valid_h_evidence(id, data, system) and valid_h_execution_traces(id, data, evidence.parent, run_id)
+                elif id in batch.SCREENSHOTS:
+                    valid = valid and batch.valid_evidence(id, data) and batch.valid_execution_traces(id, data, evidence.parent, run_id)
                 elif id == 'U08-populated-project':
                     valid = valid and data.get('modules') == ['example.invalid/acceptance', 'example.invalid/member'] and bool(data.get('registeredSdk')) and all(data.get(key) is True for key in ('vendorTransition', 'cancel', 'conflict', 'addAndRemoveUse'))
                 if not valid:

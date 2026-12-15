@@ -42,6 +42,7 @@ SCREENSHOTS = {
     INVALID: tuple(REJECTIONS),
     MULTI_APPLY: ('build-only', 'combined', 'cancel', 'restored'),
     **{case: ('plan', 'created') for case in CREATION_CASES},
+    CONFIGURED: ('plan', 'created', 'reopened-tabs', 'reopened-empty'),
 }
 
 
@@ -105,6 +106,15 @@ def configured_fixture(directory, sdk):
                 localMode='MOD', sharedMode='READONLY', packageFlags=['-mod=mod'],
                 graph='RESOLVED', projection='CURRENT', package='example.invalid/r28-created',
                 clientCount=1, serverName='gopls', sampleFile=directory + '/main.go')
+
+
+def reopen_fixture():
+    return dict(tabs=['main.go'], noTabs=[], noDemandClients=0, firstDisposed=True, secondDisposed=True, persistedRun=True, graph='RESOLVED')
+
+
+def valid_reopen(row):
+    expected = reopen_fixture()
+    return isinstance(row, dict) and set(row) == set(expected) and all(type(row[k]) is type(v) and row[k] == v for k,v in expected.items())
 
 
 def valid_configured(row, directory, sdk, selection):
@@ -214,7 +224,7 @@ def valid_project_evidence(case, data):
                 and _absolute(sdk) and sdk == _path(data.get('expectedSdkHome'))
                 and isinstance(data.get('sdkVersion'), str) and re.fullmatch(r'go1\.\d+(?:\.\d+)?(?:(?:beta|rc)\d+)?', data['sdkVersion']) is not None
                 and data.get('autoSync') is True
-                and (valid_configured(data.get('configured'), directory, sdk, data.get('selection')) if case == CONFIGURED
+                and (valid_configured(data.get('configured'), directory, sdk, data.get('selection')) and valid_reopen(data.get('reopen')) if case == CONFIGURED
                      else data.get('selection') == '' and data.get('configured') is None)
                 and data.get('membersBefore') == data.get('membersAfter') == members
                 and _int(data.get('baselineOpenProjects'), 1) and _int(data.get('openProjectsAfterClose'), 1)

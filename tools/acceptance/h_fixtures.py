@@ -22,7 +22,7 @@ MVS_PHASES = ('independent', 'workspace', 'replacement', 'drop-replacement', 'in
 MVS_NAV_PHASES = ('independent-vendor', 'workspace-ignores-member-vendors', 'workspace-vendor', 'independent-vendors-restored')
 MVS_DECLARATION = len('package dep\nfunc ')
 MVS_MARKERS = ('R28_MVS_0', 'R28_MVS_1', 'R28_MVS_2', 'R28_MEMBER_A', 'R28_MEMBER_B', 'R28_WORK_VENDOR')
-PROXY_RUNS = ('proxy-mod', 'offline-readonly', 'vendor-empty-cache', 'auto-recovered', 'mod-bypass', 'auto-renamed', 'auto-restored')
+PROXY_RUNS = ('proxy-mod', 'offline-readonly', 'vendor-empty-cache', 'auto-recovered', 'mod-bypass', 'auto-renamed', 'auto-restored', 'auto-metadata-repaired', 'auto-deleted', 'auto-recreated')
 MAIN_DECLARATION = len('package main\n\nimport (\n    "encoding/json"\n    "fmt"\n    "os"\n)\n\nfunc ')
 RECURSIVE_PHASES = ('root-package', 'child-package', 'recursive-directory', 'child-directory')
 RUN_PHASES = {RECURSIVE: RECURSIVE_PHASES, OVERRIDES: ('secondary', 'goflags-conflict'), STOP: ('stop',)}
@@ -44,7 +44,7 @@ SCREENSHOTS = {
     STOP: ('running', 'stop-completed', 'completed'),
     BEFORE_FAILURE: ('completed',),
     LIFECYCLE: ('completed',),
-    PROXY: tuple(p + '-completed' for p in PROXY_RUNS) + ('completed',),
+    PROXY: tuple(p + '-completed' for p in PROXY_RUNS) + ('inconsistent-vendor-completed', 'completed'),
     MVS: tuple(f'{p}-{c}-completed' for p in MVS_PHASES for c in ('a', 'b')) +
          tuple(f'{p}-{c}-navigation' for p in MVS_NAV_PHASES for c in ('a', 'b')) + ('completed',),
 }
@@ -100,7 +100,10 @@ def proxy_fixture():
             ('mod-bypass', 'MOD', 'off', 'cache', 'CACHE', True),
             ('auto-existing', 'AUTO', 'off', 'cache', 'VENDOR', True),
             ('auto-renamed', 'AUTO', 'off', 'cache', 'CACHE', False),
-            ('auto-restored', 'AUTO', 'off', 'cache', 'VENDOR', True)):
+            ('auto-restored', 'AUTO', 'off', 'cache', 'VENDOR', True),
+            ('auto-metadata-repaired', 'AUTO', 'off', 'cache', 'VENDOR', True),
+            ('auto-deleted', 'AUTO', 'off', 'cache', 'CACHE', False),
+            ('auto-recreated', 'AUTO', 'off', 'cache', 'VENDOR', True)):
         phases.append(dict(phase=phase, mode=mode, proxy=proxy, cache=cache, source=source,
                            archivePresent=cache == 'cache', version='v1.0.0', rootMatches=True,
                            vendorActive=source == 'VENDOR', vendorPresent=present, status='RESOLVED', projection='CURRENT'))
@@ -108,6 +111,9 @@ def proxy_fixture():
                  for row in phases if row['phase'] in PROXY_RUNS],
                 offlineMiss=dict(status='PARTIAL', primaryStatus='RESOLVED', consumerStatus='FAILED',
                                  vendorPresent=True, archivePresent=False, cause='PROXY_OFF', exitCodes=[1]),
+                vendorFailure=dict(status='PARTIAL', primaryStatus='RESOLVED', consumerStatus='FAILED', cause='VENDOR',
+                                   subtype='VENDOR_INCONSISTENT', exitCodes=[1], cachePresent=True, vendorPresent=True,
+                                   metadataUnchanged=True, sourceUnchanged=True, runExit=1, runtimeMarker=False, filesUnchanged=True),
                 coldCache=dict(archivePresent=False, modulePresent=False), projectRestored=True, consumerRemoved=True)
 
 
@@ -135,7 +141,8 @@ def mvs_fixture():
                           f'r28-mvs-fixture/cache/{module}@{versions[index]}/dep.go')
                 navigations.append(dict(phase=f'{phase}-{consumer}', action='GotoDeclaration',
                     consumer=directory + '/main.go', target=target, caret=MVS_DECLARATION,
-                    declaration=MVS_DECLARATION, marker=marker))
+                    declaration=MVS_DECLARATION, marker=marker,
+                    libraryLabel=f"{module}@{versions[index]}" + (" [vendor: workspace]" if scope == "WORKSPACE" else " [vendor]" if scope == "MEMBER" else "")))
         phases.append(dict(phase=phase, workspace=active, contexts=1 if active else 3,
                            status='RESOLVED', projection='CURRENT', bindings=bindings, vendorScope=scope,
                            completeBuildList=scope == 'NONE', memberVendorsPreserved=retained,
@@ -215,6 +222,15 @@ def valid_evidence(case, data, host):
         if not isinstance(codes, list) or not codes or any(type(c) is not int or c == 0 for c in codes):
             return False
         actual['offlineMiss'] = dict(miss, consumerStatus='FAILED', exitCodes=[1])
+        failure = actual.get('vendorFailure')
+        if not isinstance(failure, dict) or failure.get('consumerStatus') not in ('FAILED', 'PARTIAL', 'STALE'):
+            return False
+        codes = failure.get('exitCodes')
+        exit = failure.get('runExit')
+        if (not isinstance(codes, list) or not codes or any(type(c) is not int or c == 0 for c in codes)
+                or type(exit) is not int or exit == 0):
+            return False
+        actual['vendorFailure'] = dict(failure, consumerStatus='FAILED', exitCodes=[1], runExit=1)
         return same(actual, expected)
     if case == LIFECYCLE:
         burst = actual.get('burst')
@@ -308,6 +324,18 @@ def valid_execution_traces(case, proof, directory, run_id):
             if case == PROXY:
                 trace = json.loads((directory / f'{case}-readonly-miss.json').read_text(encoding='utf-8'))
                 if not same(trace, dict(runId=run_id, observation=proof['offlineMiss'])):
+                    return False
+                failure = proof['vendorFailure']
+                trace = json.loads((directory / f'{case}-inconsistent-vendor-observed.json').read_text(encoding='utf-8'))
+                if not same(trace, dict(runId=run_id, observation=failure)):
+                    return False
+                trace = json.loads((directory / f'{case}-inconsistent-vendor.json').read_text(encoding='utf-8'))
+                if (not isinstance(trace, dict) or trace.get('runId') != run_id or type(trace.get('exitCode')) is not int
+                        or trace['exitCode'] != failure['runExit'] or trace.get('kind') != 'BUILD' or trace.get('buildOnly') is not False
+                        or trace.get('beforeLaunchRequested') is not False or trace.get('executionMarkerPresent') is not False
+                        or trace.get('handler') != 'io.github.lampatorsherov.openide.tools.go.GoNativeExecution'
+                        or not isinstance(trace.get('consolePrefix'), str) or 'inconsistent vendoring' not in trace['consolePrefix']
+                        or any(marker in trace['consolePrefix'] for marker in ('R28_PROXY_CACHE', 'R28_PROXY_VENDOR'))):
                     return False
             if case == MVS:
                 for row in proof['navigations']:
