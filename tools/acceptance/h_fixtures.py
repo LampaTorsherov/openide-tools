@@ -357,6 +357,15 @@ def valid_execution_traces(case, proof, directory, run_id):
         return True
     if case not in RUN_PHASES:
         return True
+    if case == OVERRIDES:
+        for phase in ('secondary', 'goflags-conflict', 'rejections'):
+            try:
+                isolation = json.loads((directory / f'{case}-{phase}-isolation.json').read_text(encoding='utf-8'))
+                if (isolation.get('runId') != run_id or any(isolation.get(key) is not True for key in ('configurationSame', 'graphSame', 'clientSame'))
+                    or type(isolation.get('snapshotIdentitySame')) is not bool or not same(isolation.get('events'), [])):
+                    return False
+            except (OSError, ValueError, TypeError, AttributeError):
+                return False
     for i, phase in enumerate(RUN_PHASES[case]):
         observed = proof if case == STOP else proof['phases'][i]
         try:

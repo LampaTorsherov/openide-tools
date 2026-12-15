@@ -246,7 +246,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
             // Exact manifest paths also cover custom GOWORK names. Directory removal/move may
             // remove a complete module without an individual manifest event.
             paths.any candidate@{ candidate ->
-                if (candidate in snapshot.manifests) return@candidate true
+                if (candidate in snapshot.manifests || isGoReplacementRecoveryEvent(candidate, directoryEvent, snapshot.recoveryRoots)) return@candidate true
                 if (excludes.any { candidate.startsWith(it) }) return@candidate false
                 isGoLibrarySyncPath(candidate, watch) ||
                     (event is VFileCreateEvent || event is VFileCopyEvent || event is VFileDeleteEvent || renamedOrMoved) &&
@@ -357,6 +357,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         object : Task.Backgroundable(project, "Refresh Go External Libraries", true) {
             private var resolved: GoProjectSnapshot? = null
             private var resolvedExcludes = emptySet<Path>()
+            private var resolvedFlatWatch = emptySet<Path>()
             private var failure = "Go project resolution failed."
             private var failureReport = singleReport(dir, GoQueryCause.UNKNOWN)
             private var reported = false
@@ -412,7 +413,8 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                     stage = System.nanoTime()
                     val merged = retainStaleGoContexts(result, previous)
                     val recursiveWatch = content + merged.watchedRoots + setOf(dir)
-                    val flatWatch = goFlatManifestWatchRoots(merged.manifests, recursiveWatch)
+                    val flatWatch = goFlatManifestWatchRoots(merged.manifests, recursiveWatch) +
+                        goFlatRecoveryWatchRoots(merged.recoveryRoots, recursiveWatch)
                     val paths = projectedRoots(merged, null).map { it.directory } + merged.workspaceRoots + merged.watchedRoots + flatWatch
                     // Resolve physical VFS roots off EDT and outside the write action.
                     for (path in paths.distinct()) {
@@ -422,6 +424,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                             fs.refreshAndFindFileByNioFile(path)
                     }
                     vfsMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - stage)
+                    resolvedFlatWatch = flatWatch
                     resolved = merged
                 } catch (e: ProcessCanceledException) { throw e }
                 catch (e: Exception) {
@@ -455,7 +458,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 val projection = try {
                     if (result != null) {
                         val nextWatch = content + result.watchedRoots + setOf(dir)
-                        updateWatchers(nextWatch, result.manifests)
+                        updateWatchers(nextWatch, resolvedFlatWatch)
                         watch = nextWatch
                     }
                     WriteAction.compute<Boolean, RuntimeException> {
@@ -502,12 +505,12 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
             }
         }.queue()
     }
-    private fun updateWatchers(roots: Set<Path>, manifests: Set<Path>) {
+    private fun updateWatchers(roots: Set<Path>, flatRoots: Set<Path>) {
         val fs = LocalFileSystem.getInstance()
         val external = roots.filter { path -> contentSignature.first.none { path.startsWith(it) } }.map { it.toString() }.toSet()
         // Negative ancestor candidates survive a workspace -> module transition.
         // Do not add their parent directories to `watch` (the recursive event filter).
-        val flat = goFlatManifestWatchRoots(manifests, roots).map { it.toString() }.toSet()
+        val flat = flatRoots.map { it.toString() }.toSet()
         if (external == watchedExternal && flat == watchedFlat) return
         requests = fs.replaceWatchedRoots(requests, external, flat)
         watchedExternal = external

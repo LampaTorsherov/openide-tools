@@ -35,7 +35,8 @@ internal data class GoProjectSnapshot(val contexts: Map<Path, GoResolutionContex
     val status: GoResolutionStatus = GoResolutionStatus.NOT_RESOLVED, val watchedRoots: Set<Path> = emptySet(),
     val manifests: Set<Path> = emptySet(), val failure: String? = null,
     val diagnosticReport: GoDiagnosticReport = GoDiagnosticReport(emptyList(), 0),
-    val nativeProjection: GoNativeProjectionStatus = GoNativeProjectionStatus.NOT_APPLIED) {
+    val nativeProjection: GoNativeProjectionStatus = GoNativeProjectionStatus.NOT_APPLIED,
+    val recoveryRoots: Set<Path> = emptySet()) {
     val workspaceRoots: Set<Path> get() = contexts.values.flatMap { it.members }.toSet()
     val currentContexts get() = contexts.values.filter { it.status != GoResolutionStatus.STALE && it.status != GoResolutionStatus.FAILED }
     fun owner(file: Path): Path? = workspaceRoots.filter { file.startsWith(it) }.maxByOrNull { it.nameCount }
@@ -358,14 +359,24 @@ internal fun readGoVendorMetadata(file: Path): List<GoVendorEntry> {
 }
 
 /** Retain failed observations only by the same context identity. Stale data is not routed as current. */
-internal fun retainStaleGoContexts(next: GoProjectSnapshot, previous: GoProjectSnapshot): GoProjectSnapshot = next.copy(
-    contexts = next.contexts.mapValues { (key, context) ->
+internal fun retainStaleGoContexts(next: GoProjectSnapshot, previous: GoProjectSnapshot): GoProjectSnapshot {
+    val contexts = next.contexts.mapValues { (key, context) ->
         val old = previous.contexts[key]
-        if (context.status == GoResolutionStatus.FAILED && old != null && old.members == context.members)
+        if (context.status == GoResolutionStatus.FAILED && old != null && old.members == context.members &&
+            old.status in setOf(GoResolutionStatus.RESOLVED, GoResolutionStatus.PARTIAL, GoResolutionStatus.STALE))
             context.copy(dependencies = old.dependencies, status = GoResolutionStatus.STALE, completeBuildList = false)
         else context
     }
-)
+    // Do not turn a missing external replacement into a recursive discovery root.
+    // Its previous physical identity (and lexical alias, if known) survives only
+    // while the same unresolved context retains that dependency.
+    val recovery = contexts.values.filter { it.status == GoResolutionStatus.STALE || it.status == GoResolutionStatus.PARTIAL }
+        .flatMap { context -> context.dependencies.filter { it.source == GoSourceKind.LOCAL }.flatMap { dep ->
+            listOfNotNull(dep.root, runCatching { Path.of(requireNotNull(dep.module.replacement).dir)
+                .takeIf { it.isAbsolute }?.normalize() }.getOrNull())
+        } }.toSet()
+    return next.copy(contexts = contexts, recoveryRoots = recovery)
+}
 
 /** Platform libraries are project-wide; preserve actual context identity in the snapshot.
  * Include only current physical sources. Labels are stable and cannot collide across roots. */

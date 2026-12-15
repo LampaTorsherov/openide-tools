@@ -176,6 +176,15 @@ def valid_execution_traces(case, proof, directory, run_id):
                 return False
             if not isinstance(trace.get('consolePrefix'),str) or expected['consolePrefix'] not in trace['consolePrefix']:
                 return False
+        if case==PIDS:
+            for phase, key in (('initial', 'oldPid'), ('restarted', 'newPid')):
+                trace=json.loads((directory / f'{case}-{phase}-processes.json').read_text(encoding='utf-8'))
+                rows=trace.get('servePids')
+                if trace.get('runId')!=run_id or not positive(trace.get('idePid')) or not isinstance(rows,list) or len(rows)!=1:
+                    return False
+                row=rows[0]
+                if not same(row.get('pid'),proof[key]) or type(row.get('descendant')) is not bool or type(row.get('parent')) is not int:
+                    return False
         if case==ALIASES:
             for row in proof['phases']:
                 trace=json.loads((directory / f"{case}-{row['phase']}-observed.json").read_text(encoding='utf-8'))

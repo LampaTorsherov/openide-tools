@@ -90,3 +90,16 @@ internal class GoSdkTransition {
     fun settled() { if (phase == Phase.RESOLVE) phase = null }
     fun invalidate() { epoch++; phase = null }
 }
+
+/** On re-trust of an already open dedicated project, wait for the SDK and
+ * current graph rather than starting an obsolete descriptor and replacing it.
+ * A canceled/failed terminal resolution releases the barrier as well. */
+internal class GoTrustRestoreBarrier {
+    private enum class Phase { ATTACH, RESOLVE }
+    private var phase: Phase? = null
+    val waiting get() = phase != null
+    fun begin(enabled: Boolean) { phase = if (enabled) Phase.ATTACH else null }
+    fun attached(resolve: Boolean) { if (phase == Phase.ATTACH) phase = if (resolve) Phase.RESOLVE else null }
+    fun settled() { if (phase == Phase.RESOLVE) phase = null }
+    fun clear() { phase = null }
+}

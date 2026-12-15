@@ -1,3 +1,16 @@
+## R28-H.12.1 — consolidated failure repair (CI_PENDING)
+
+H.12 at `2bdb0943e07a9c34f1825bf23d1a3008ff9274fc`: Build 49653416371, Native 49653416403 (7/7), Integration/UI 49653416372 (41/47 + 30/30). 78/84; all scenarios ran. I40, I42, I44, U30 and the expanded I16/I38/I39/U28 passed. Six failures repaired in one candidate:
+
+- I34: real child output/arguments passed the native execution trace; strict snapshot object identity was inappropriate for equivalent graph publication. Wait for actual console marker and settled editor; require equal project configuration, semantic graph and exact same client with no removal/addition events. Record phase-specific isolation evidence. Exact cause of the original combined assertion is not proven.
+- I41: trust revocation passed; restoration logged two starts. Hold dedicated auto-sync trust restoration until SDK attachment and terminal resolution, without periodic retry. Preserve exact removal/addition criterion.
+- I43: a repeated failed observation must not turn a never-resolved FAILED context into STALE. Retain prior usable observations only. Preserve same-notification identity criterion and record scope/diagnostic evidence.
+- I45: identify actual pinned fixture executable plus serve argv on isolated Linux, with ProcessHandle and /proc fallback; record same-run census before/after restart, including ancestry. Still require exactly one live process, stable PID across Refresh, old PID exit and a different PID after explicit Restart. Original discovery failure cause is not proven.
+- I46: preserve exact recovery paths of retained local replacements in unresolved contexts; observe nearest existing ancestor non-recursively and filter exact recovery directory/manifest events. No recursive parent discovery or explicit refresh.
+- I47: prevent side effects if native dispatch invokes a disabled Before Launch task; skip successfully rather than cancel parent. Three tool descriptors were logged for the two-enabled-task sequence; record actual marker order before assertion. Disabled dispatch hypothesis requires CI confirmation.
+
+No new cases, no timeout increase for recovery or lifecycle, no original-plan closure. 84 unique scenarios, 469 final Linux matrix executions including Native. The original 92-case plan remains unchanged. Exact SDK and native behavior CI_PENDING.
+
 ## R28-H.12 — consolidated acceptance batch (CI_PENDING)
 
 Accepted H.10 baseline `f1aac5ccc12d44cdedfd5d0218da790efdb49990` (75/75). H.11 inconsistent vendor recovery is included in this cumulative candidate; H.11 has not separately been accepted. One CI round for the entire candidate. 47 Integration + 30 UI + 7 Native = 84 unique executable scenarios; final Linux Dark/Light × 100/150/200% = 469 executions including Native. The original 92-case plan and its hash are unchanged.

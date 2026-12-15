@@ -184,11 +184,19 @@ class ReportTests(unittest.TestCase):
                                     handler='io.github.lampatorsherov.openide.tools.go.GoNativeExecution', consolePrefix=row['marker']))
                         for phase in hf.RUN_PHASES.get(id, ()):
                             self.write(f'execution-traces/{id}-{phase}.json', hf.execution_fixture(id, phase, proof))
+                        if id == hf.OVERRIDES:
+                            for phase in ('secondary', 'goflags-conflict', 'rejections'):
+                                self.write(f'execution-traces/{id}-{phase}-isolation.json', dict(runId='fixture-run', configurationSame=True,
+                                    graphSame=True, snapshotIdentitySame=False, clientSame=True, events=[]))
                     elif path.endswith('-batch.json'):
                         proof = dict(batch.fixture(id), runId='fixture-run')
                         self.write(path, proof)
                         for phase in batch.trace_phases(id):
                             self.write(f'execution-traces/{id}-{phase}.json', batch.execution_fixture(id, phase, proof, 'fixture-run'))
+                        if id == batch.PIDS:
+                            for phase,key in (('initial','oldPid'),('restarted','newPid')):
+                                self.write(f'execution-traces/{id}-{phase}-processes.json', dict(runId='fixture-run', idePid=10,
+                                    servePids=[dict(pid=proof[key], descendant=True, parent=10)]))
                         if id == batch.ALIASES:
                             for row in proof['phases']:
                                 self.write(f"execution-traces/{id}-{row['phase']}-observed.json", dict(runId='fixture-run', observation=row))
@@ -210,6 +218,29 @@ class ReportTests(unittest.TestCase):
         for id in report.MINIMUM_GEOMETRY:
             if id in report.expected_cases(suite):
                 self.write(f'execution-traces/{id}-fixture-reachability.json', {'runId': 'fixture-run', 'targets': 1, 'reached': 1})
+
+    def test_batch_pid_census_rejects_missing_or_wrong_process(self):
+        self.fill_ide('integration')
+        path = f'execution-traces/{batch.PIDS}-restarted-processes.json'
+        trace = json.loads((self.root / path).read_text())
+        for changed in (dict(trace,runId='other-run'), dict(trace,servePids=[]),
+                        dict(trace,servePids=[dict(trace['servePids'][0],pid=999999)])):
+            self.write(path,changed)
+            self.assertFalse(self.evaluate('integration')['success'])
+        (self.root / path).unlink()
+        self.assertFalse(self.evaluate('integration')['success'])
+        self.write(path,trace)
+        self.assertTrue(self.evaluate('integration')['success'])
+
+    def test_override_isolation_requires_semantic_graph_and_no_client_events(self):
+        self.fill_ide('integration')
+        path = f'execution-traces/{hf.OVERRIDES}-secondary-isolation.json'
+        trace = json.loads((self.root / path).read_text())
+        for changed in (dict(trace,graphSame=False),dict(trace,events=['removed','added']),dict(trace,runId='other-run')):
+            self.write(path,changed)
+            self.assertFalse(self.evaluate('integration')['success'])
+        self.write(path,trace)
+        self.assertTrue(self.evaluate('integration')['success'])
 
     def test_batch_evidence_fail_closed(self):
         for case in batch.SCREENSHOTS:

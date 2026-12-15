@@ -123,6 +123,9 @@ class GoBeforeRunTaskProvider : BeforeRunTaskProvider<GoBeforeRunTask>() {
             ?.let { runCatching { it.validateFields() }.isSuccess } == true
     override fun executeTask(context: DataContext, configuration: RunConfiguration, env: ExecutionEnvironment, task: GoBeforeRunTask): Boolean {
         ProgressManager.checkCanceled()
+        // Some native dispatch paths still invoke disabled tasks. Skipping is
+        // success (continue to the next task), never a canceled parent run.
+        if (!task.isEnabled) return true
         val parent = configuration as? GoExecutionConfiguration ?: return false
         val tool = tools(parent.project, parent).singleOrNull { it.localId == task.toolId }?.clone() as? GoExecutionConfiguration ?: return false
         val frozenParent = parent.clone() as GoExecutionConfiguration

@@ -1,6 +1,7 @@
 package io.github.lampatorsherov.openide.tools.go
 
 import java.nio.file.Path
+import java.nio.file.Files
 
 internal fun goAutoLibrariesEnabled(saved: String): Boolean = saved != "false"
 
@@ -87,6 +88,17 @@ internal fun goWorkspaceLookupManifests(directory: Path): Set<Path> =
  * watch of its containing directory, not of unrelated sibling trees. */
 internal fun goFlatManifestWatchRoots(manifests: Collection<Path>, recursiveRoots: Collection<Path>): Set<Path> =
     manifests.mapNotNull { it.parent }.filter { parent -> recursiveRoots.none { parent.startsWith(it) } }.toSet()
+
+/** Watch the nearest existing parent of a missing replacement, not a sibling tree.
+ * If the directory exists but its manifest does not, watch the directory too. */
+internal fun goFlatRecoveryWatchRoots(recoveryRoots: Collection<Path>, recursiveRoots: Collection<Path>): Set<Path> =
+    recoveryRoots.flatMap { root ->
+        listOfNotNull(root.takeIf { Files.isDirectory(it) }, generateSequence(root.parent) { it.parent }.firstOrNull { Files.isDirectory(it) })
+    }.filter { parent -> recursiveRoots.none { parent.startsWith(it) } }.toSet()
+
+internal fun isGoReplacementRecoveryEvent(path: Path, directory: Boolean, roots: Collection<Path>): Boolean =
+    if (directory) roots.any { it.startsWith(path) }
+    else path.fileName?.toString() in setOf("go.mod", "go.sum") && path.parent in roots
 
 /** Only manifest events in the project's known workspace/local module directories. */
 internal fun isGoLibrarySyncPath(path: Path, roots: Collection<Path>): Boolean {

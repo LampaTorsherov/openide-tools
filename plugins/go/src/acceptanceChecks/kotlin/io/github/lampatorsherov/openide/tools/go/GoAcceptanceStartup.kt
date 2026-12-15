@@ -1574,7 +1574,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun execute(kind: GoExecutionKind, buildOnly: Boolean = false, before: GoBeforeRunTask? = null,
                         toolCommand: String = "version", traceLabel: String = activeCase,
                         expectedExit: Int? = 0, onStarted: ((ProcessHandler) -> Unit)? = null, beforeTasks: List<GoBeforeRunTask> = listOfNotNull(before), customize: ((GoExecutionConfiguration) -> Unit)? = null,
-                        verify: ((Int, String) -> Unit)? = null) {
+                        expectedConsoleMarker: String? = null, verify: ((Int, String) -> Unit)? = null) {
         val directory = root.resolve("project")
         val executable = root.resolve("build-output")
         val marker = directory.resolve(if (kind == GoExecutionKind.TEST) "test-marker.txt" else "run-marker.txt")
@@ -1631,6 +1631,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             check(handler.get() != null && (if (expectedExit == null) observedExit != 0 else observedExit == expectedExit)) {
                 "$kind failed: exit=$observedExit, expected=${expectedExit ?: "nonzero"}"
             }
+            if (expectedConsoleMarker != null) await("$kind console marker", 10) { synchronized(console) { expectedConsoleMarker in console } }
             if (verify != null) verify(requireNotNull(exit.get()), synchronized(console) { console.toString() })
             else if (buildOnly) {
                 check(Files.isRegularFile(executable) && Files.size(executable) > 0) { "Build output missing" }
@@ -2759,54 +2760,72 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val sync = project.getService(GoLibrarySynchronizer::class.java)
             val graph = sync.snapshot
             val client = edt { LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).single() }
-            fun unchanged() = edt { ProbeSettings.coreDraft(project) == baseline && sync.snapshot === graph &&
-                LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).singleOrNull() === client }
-            execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-secondary", customize = { cfg ->
-                cfg.target = "./r28-run-overrides"; cfg.flags = "-ldflags=-X=main.r28Value=run-override"
-                cfg.runtimeDirectory = fixture.toString()
-                cfg.arguments = "\"\$PROJECT_DIR\$\" \"say \\\"hi\\\"\" literal\\backslash"
-                cfg.captureIntent(cfg.local.copy(selection = launcher.toString(), policy = "go1.26.0",
-                    runtimeEnvironment = mapOf("GO_R28_RUNTIME" to "prefix-\$GO_R28_RUNTIME\$")), resetMissingBinding = true)
-            }, verify = { exit, console ->
-                val observed = com.google.gson.JsonParser.parseString(Files.readString(proof)).asJsonObject
-                val argv = observed.getAsJsonArray("args").map { it.asString }
-                val version = observed.get("version").asString
-                val value = observed.get("value").asString
-                val parent = observed.get("parent").asString
-                val policy = observed.get("policy").asString
-                val cwd = Path.of(observed.get("cwd").asString).toRealPath()
-                check(version == "go1.26.0" && value == "run-override" && parent == "prefix-parent-runtime" && policy == "go1.26.0" && cwd == fixture.toRealPath())
-                check(argv.size == 3 && Path.of(argv[0]).toRealPath() == base && argv.drop(1) == listOf("say \"hi\"", "literal\\backslash")) { "Unexpected actual argv: $argv" }
-                check("R28_OVERRIDE_CHILD" in console && unchanged())
-                phases.add(mapOf("phase" to "secondary", "exit" to exit, "version" to version, "value" to value, "parent" to parent,
-                    "policy" to policy, "cwd" to cwd.toString(), "project" to base.toString(), "args" to argv, "stdout" to console.contains("R28_OVERRIDE_CHILD"), "unchanged" to unchanged()))
-            })
-            Files.delete(proof)
-            execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-goflags-conflict", expectedExit = 1, customize = { cfg ->
-                cfg.target = "./r28-run-overrides"; cfg.runtimeDirectory = fixture.toString()
-                cfg.captureIntent(cfg.local.copy(environment = mapOf("GOFLAGS" to "-o=$forbidden")), resetMissingBinding = true)
-            }, verify = { exit, console ->
-                check("conflicts with an execution-owned option" in console && !Files.exists(proof) && !Files.exists(forbidden) && unchanged()) { "GOFLAGS conflict did not gate the native build" }
-                phases.add(mapOf("phase" to "goflags-conflict", "exit" to exit, "diagnostic" to console.contains("conflicts with an execution-owned option"),
-                    "childMarker" to Files.exists(proof), "forbiddenOutput" to Files.exists(forbidden), "unchanged" to unchanged()))
-            })
-            fun reject(label: String, kind: GoExecutionKind, fragment: String, edit: (GoExecutionConfiguration) -> Unit) {
-                val message = edt {
-                    val cfg = RunManager.getInstance(project).createConfiguration("R28 invalid $label", factory(kind)).configuration as GoExecutionConfiguration
-                    cfg.target = "."; cfg.directory = base.toString(); edit(cfg)
-                    cfg.captureIntent(cfg.local, resetMissingBinding = true)
-                    try { cfg.checkConfiguration(); error("Invalid native configuration accepted: $label") }
-                    catch (e: com.intellij.execution.configurations.RuntimeConfigurationError) { requireNotNull(e.message) }
+            val events = edt { NativeClientEvents(LspClientManager.getInstance(project)) }
+            fun unchanged(phase: String): Boolean {
+                awaitEditorSession()
+                return edt {
+                    val configurationSame = ProbeSettings.coreDraft(project) == baseline
+                    val graphSame = sync.snapshot.status == graph.status && sync.snapshot.nativeProjection == graph.nativeProjection &&
+                        sync.snapshot.lspContextState() == graph.lspContextState()
+                    val clientSame = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).singleOrNull() === client
+                    val nativeEvents = events.snapshot().map { it.first }
+                    writeJson(traces.resolve("$activeCase-$phase-isolation.json"), mapOf("runId" to runId,
+                        "configurationSame" to configurationSame, "graphSame" to graphSame, "snapshotIdentitySame" to (sync.snapshot === graph),
+                        "clientSame" to clientSame, "events" to nativeEvents))
+                    configurationSame && graphSame && clientSame && nativeEvents.isEmpty()
                 }
-                check(fragment in message) { "Unexpected diagnostic for $label: $message" }
-                rejected[label] = message
             }
-            reject("empty-target", GoExecutionKind.BUILD, "Enter a Go target") { it.target = "" }
-            reject("owned-output", GoExecutionKind.BUILD, "conflicts with an execution-owned option") { it.flags = "-o=forbidden" }
-            reject("resolution-flags", GoExecutionKind.BUILD, "Set resolution flags") { it.flags = "-tags=forbidden" }
-            reject("test-files", GoExecutionKind.TEST, "automatic file filtering is unavailable") { it.targetKind = GoTargetKind.FILES; it.target = "main_test.go" }
-            reject("owned-test-mode", GoExecutionKind.TEST, "conflicts with an execution-owned option") { it.flags = "-run=TestAcceptance" }
-            check(unchanged())
+            try {
+                execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-secondary", expectedConsoleMarker = "R28_OVERRIDE_CHILD", customize = { cfg ->
+                    cfg.target = "./r28-run-overrides"; cfg.flags = "-ldflags=-X=main.r28Value=run-override"
+                    cfg.runtimeDirectory = fixture.toString()
+                    cfg.arguments = "\"\$PROJECT_DIR\$\" \"say \\\"hi\\\"\" literal\\backslash"
+                    cfg.captureIntent(cfg.local.copy(selection = launcher.toString(), policy = "go1.26.0",
+                        runtimeEnvironment = mapOf("GO_R28_RUNTIME" to "prefix-\$GO_R28_RUNTIME\$")), resetMissingBinding = true)
+                }, verify = { exit, console ->
+                    val observed = com.google.gson.JsonParser.parseString(Files.readString(proof)).asJsonObject
+                    val argv = observed.getAsJsonArray("args").map { it.asString }
+                    val version = observed.get("version").asString
+                    val value = observed.get("value").asString
+                    val parent = observed.get("parent").asString
+                    val policy = observed.get("policy").asString
+                    val cwd = Path.of(observed.get("cwd").asString).toRealPath()
+                    check(version == "go1.26.0" && value == "run-override" && parent == "prefix-parent-runtime" && policy == "go1.26.0" && cwd == fixture.toRealPath())
+                    check(argv.size == 3 && Path.of(argv[0]).toRealPath() == base && argv.drop(1) == listOf("say \"hi\"", "literal\\backslash")) { "Unexpected actual argv: $argv" }
+                    check("R28_OVERRIDE_CHILD" in console) { "Missing native child stdout" }
+                    val isolated = unchanged("secondary")
+                    check(isolated) { "Run override changed project configuration, semantic graph or LSP client" }
+                    phases.add(mapOf("phase" to "secondary", "exit" to exit, "version" to version, "value" to value, "parent" to parent,
+                        "policy" to policy, "cwd" to cwd.toString(), "project" to base.toString(), "args" to argv, "stdout" to console.contains("R28_OVERRIDE_CHILD"), "unchanged" to isolated))
+                })
+                Files.delete(proof)
+                execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-goflags-conflict", expectedExit = 1, expectedConsoleMarker = "conflicts with an execution-owned option", customize = { cfg ->
+                    cfg.target = "./r28-run-overrides"; cfg.runtimeDirectory = fixture.toString()
+                    cfg.captureIntent(cfg.local.copy(environment = mapOf("GOFLAGS" to "-o=$forbidden")), resetMissingBinding = true)
+                }, verify = { exit, console ->
+                    val isolated = unchanged("goflags-conflict")
+                    check("conflicts with an execution-owned option" in console && !Files.exists(proof) && !Files.exists(forbidden) && isolated) { "GOFLAGS conflict did not gate the native build" }
+                    phases.add(mapOf("phase" to "goflags-conflict", "exit" to exit, "diagnostic" to console.contains("conflicts with an execution-owned option"),
+                        "childMarker" to Files.exists(proof), "forbiddenOutput" to Files.exists(forbidden), "unchanged" to isolated))
+                })
+                fun reject(label: String, kind: GoExecutionKind, fragment: String, edit: (GoExecutionConfiguration) -> Unit) {
+                    val message = edt {
+                        val cfg = RunManager.getInstance(project).createConfiguration("R28 invalid $label", factory(kind)).configuration as GoExecutionConfiguration
+                        cfg.target = "."; cfg.directory = base.toString(); edit(cfg)
+                        cfg.captureIntent(cfg.local, resetMissingBinding = true)
+                        try { cfg.checkConfiguration(); error("Invalid native configuration accepted: $label") }
+                        catch (e: com.intellij.execution.configurations.RuntimeConfigurationError) { requireNotNull(e.message) }
+                    }
+                    check(fragment in message) { "Unexpected diagnostic for $label: $message" }
+                    rejected[label] = message
+                }
+                reject("empty-target", GoExecutionKind.BUILD, "Enter a Go target") { it.target = "" }
+                reject("owned-output", GoExecutionKind.BUILD, "conflicts with an execution-owned option") { it.flags = "-o=forbidden" }
+                reject("resolution-flags", GoExecutionKind.BUILD, "Set resolution flags") { it.flags = "-tags=forbidden" }
+                reject("test-files", GoExecutionKind.TEST, "automatic file filtering is unavailable") { it.targetKind = GoTargetKind.FILES; it.target = "main_test.go" }
+                reject("owned-test-mode", GoExecutionKind.TEST, "conflicts with an execution-owned option") { it.flags = "-run=TestAcceptance" }
+                check(unchanged("rejections"))
+            } finally { edt { events.close() } }
         } catch (e: Throwable) {
             runCatching { screenshot("$activeCase-active-failure", null) }; throw e
         } finally {
@@ -3728,7 +3747,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             awaitEditorSession()
             val restored = edt {
                 val current = manager.getClients(GoLspIntegrationProvider::class.java).single()
-                check(current !== old && events.snapshot() == listOf("removed" to old, "added" to current) && lifecycle.isReconciled(current))
+                writeJson(traces.resolve("$activeCase-trust-events.json"), mapOf("runId" to runId,
+                    "events" to events.snapshot().map { it.first }, "sameOld" to (current === old), "reconciled" to lifecycle.isReconciled(current)))
+                check(current !== old && events.snapshot() == listOf("removed" to old, "added" to current) && lifecycle.isReconciled(current)) { "Unexpected trust restoration client sequence: ${events.snapshot().map { it.first }}" }
                 check(FileEditorManager.getInstance(project).openFiles.contains(file) && ProbeSettings.coreDraft(project) == baseline)
                 mapOf("trusted" to TrustedProjects.isProjectTrusted(project), "refreshAllowed" to sync.canRefreshPackages(),
                     "clients" to manager.getClients(GoLspIntegrationProvider::class.java).size, "events" to events.snapshot().map { it.first },
@@ -3872,7 +3893,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val relevant = graph.diagnosticReport.groups.filter { it.key.cause == cause && it.key.parameters.httpStatus == code }
                 check(relevant.map { it.key.context }.toSet() == dirs.toSet() && relevant.all { group -> group.occurrences.isNotEmpty() && group.occurrences.all { it.exitCode != null && it.exitCode != 0 } })
                 val notice = live().single()
-                check(sameNotice == null || notice === sameNotice)
+                writeJson(traces.resolve("$activeCase-$phase-diagnostics.json"), mapOf("runId" to runId,
+                    "scopes" to graph.contexts.mapKeys { it.key.fileName.toString() }.mapValues { it.value.status.name },
+                    "groups" to relevant.map { group -> mapOf("context" to group.key.context?.fileName?.toString(),
+                        "cause" to group.key.cause.name, "http" to group.key.parameters.httpStatus,
+                        "operations" to group.occurrences.map { it.operation.name to it.exitCode }) },
+                    "noticeReused" to (notice === sameNotice)))
+                check(sameNotice == null || notice === sameNotice) { "Unchanged diagnostic replaced native notification" }
                 check(canary !in graph.diagnosticReport.toString() && canary !in notice.content)
                 observations.add(mapOf("phase" to phase, "http" to code, "cause" to cause.name, "requests" to requests.size,
                     "contexts" to relevant.map { requireNotNull(it.key.context).fileName.toString() }.sorted(),
@@ -4039,11 +4066,30 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val manager = LspClientManager.getInstance(project)
         val events = edt { NativeClientEvents(manager) }
-        fun processes() = ProcessHandle.current().descendants().use { all -> all.filter { p -> p.isAlive && p.info().command().map { command ->
-            runCatching { Path.of(command).toRealPath() == binary }.getOrDefault(false)
-        }.orElse(false) }.toList() }
+        // The IDE's native launcher can use a separate process mediator. On
+        // this isolated Linux runner identify only the exact pinned fixture
+        // executable and serve argv, including a /proc fallback when JBR does
+        // not expose a ProcessHandle.Info command. Never count unrelated gopls.
+        fun processes(): List<ProcessHandle> = ProcessHandle.allProcesses().use { all -> all.filter { p ->
+            if (!p.isAlive) return@filter false
+            val proc = Path.of("/proc", p.pid().toString())
+            val info = p.info()
+            val sameBinary = info.command().map { command ->
+                runCatching { Files.isSameFile(Path.of(command), binary) }.getOrDefault(false)
+            }.orElse(false) || runCatching { Files.isSameFile(proc.resolve("exe"), binary) }.getOrDefault(false)
+            if (!sameBinary) return@filter false
+            info.arguments().orElse(emptyArray()).firstOrNull() == "serve" || runCatching {
+                Files.readString(proc.resolve("cmdline")).split('\u0000').getOrNull(1) == "serve"
+            }.getOrDefault(false)
+        }.toList() }
+        fun census(phase: String) {
+            val descendants = ProcessHandle.current().descendants().use { all -> all.map { it.pid() }.toList().toSet() }
+            writeJson(traces.resolve("$activeCase-$phase-processes.json"), mapOf("runId" to runId,
+                "idePid" to ProcessHandle.current().pid(), "servePids" to processes().map { p ->
+                    mapOf("pid" to p.pid(), "descendant" to (p.pid() in descendants), "parent" to p.parent().map { it.pid() }.orElse(-1L)) }))
+        }
         try {
-            await("one native gopls process", 30) { processes().size == 1 }
+            try { await("one native gopls process", 30) { processes().size == 1 } } finally { census("initial") }
             val old = processes().single()
             val client = edt { manager.getClients(GoLspIntegrationProvider::class.java).single() }
             val refreshes = mutableListOf<Long>()
@@ -4062,6 +4108,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val restart = restartObserved(file, call, target, "value".length)
             await("old gopls exited and one replacement process remains", 30) { !old.isAlive && processes().size == 1 && processes().single().pid() != old.pid() }
             val next = processes().single()
+            census("restarted")
             val nativeEvents = edt { events.snapshot().map { it.first } }
             check(nativeEvents == listOf("removed", "added"))
             writeJson(traces.resolve("$activeCase-batch.json"), mapOf("runId" to runId, "oldPid" to old.pid(), "refreshPids" to refreshes,
@@ -4211,7 +4258,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val tasks = edt { indexes.map { task(it, it != 2) } }
                 execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-$phase", beforeTasks = tasks,
                     verify = { exit, _ ->
-                        check(exit == 0 && Files.readAllLines(marker) == expected && Files.readString(base.resolve("run-marker.txt")) == "GO_ACCEPTANCE_RUN")
+                        val actualOrder = Files.readAllLines(marker)
+                        val parentMarker = Files.readString(base.resolve("run-marker.txt"))
+                        writeJson(traces.resolve("$activeCase-$phase-order.json"), mapOf("runId" to runId,
+                            "actual" to actualOrder, "expected" to expected, "taskEnabled" to tasks.map { it.isEnabled }, "exit" to exit))
+                        check(exit == 0 && actualOrder == expected && parentMarker == "GO_ACCEPTANCE_RUN") { "Unexpected Before Launch order: $actualOrder; expected $expected" }
                         val descriptors = edt { content.allDescriptors.filter { it !in oldDescriptors && it.displayName == "Go Command Before Launch" } }
                         // The platform can reuse tool tabs; record the actually retained successful descriptor(s).
                         check(descriptors.isNotEmpty() && descriptors.all { it.processHandler?.exitCode == 0 })

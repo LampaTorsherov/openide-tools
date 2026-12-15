@@ -34,6 +34,7 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
     private val manager = LspClientManager.getInstance(project)
     private val state = GoLifecycleState<GoLspIntent>()
     private val sdkTransition = GoSdkTransition()
+    private val trustRestore = GoTrustRestoreBarrier()
     private val log = Logger.getInstance("openide.go.lifecycle")
     private var generation = 0L
     private var reason = GoLifecycleReason.DEMAND
@@ -65,7 +66,14 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
         }
         app.messageBus.connect(this).subscribe(TrustedProjectsListener.TOPIC, object : TrustedProjectsListener {
             override fun onProjectTrusted(project: Project) {
-                if (project === this@GoLifecycleCoordinator.project) request(GoLifecycleReason.TRUST)
+                if (project === this@GoLifecycleCoordinator.project) {
+                    val restore = Runnable {
+                        if (closed || project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return@Runnable
+                        trustRestore.begin(isDedicatedGoProject(project) && ProbeSettings.autoLibraries(project))
+                        request(GoLifecycleReason.TRUST)
+                    }
+                    if (app.isDispatchThread) restore.run() else app.invokeLater(restore)
+                }
             }
             override fun onProjectUntrusted(project: Project) {
                 if (project === this@GoLifecycleCoordinator.project) request(GoLifecycleReason.TRUST)
@@ -109,11 +117,13 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
     fun beginSdkChange(explicit: Boolean): Long = sdkTransition.begin(explicit).also { request(GoLifecycleReason.SDK) }
     fun isCurrentSdkChange(ticket: Long): Boolean = !closed && !project.isDisposed && sdkTransition.current(ticket)
     fun sdkAttached(ticket: Long, awaitResolution: Boolean) {
+        if (sdkTransition.current(ticket)) trustRestore.attached(ProbeSettings.autoLibraries(project))
         sdkTransition.attached(ticket, awaitResolution)
         request(GoLifecycleReason.SDK)
     }
     fun resolutionSettled() {
         sdkTransition.settled()
+        trustRestore.settled()
         request(GoLifecycleReason.SNAPSHOT)
     }
 
@@ -145,6 +155,7 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
             dirty = false
             allowStart = false
             sdkTransition.invalidate()
+            trustRestore.clear()
             state.invalidate()
             confirmedDescriptor = null; confirmedIntent = null
             startJob?.cancel()
@@ -154,7 +165,7 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
             manager.stopClients(provider)
             return
         }
-        if (computing) return
+        if (trustRestore.waiting || computing) return
         dirty = false
         val ticket = generation
         val cause = reason

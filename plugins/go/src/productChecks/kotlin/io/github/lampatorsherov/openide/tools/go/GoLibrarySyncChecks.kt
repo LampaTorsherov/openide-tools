@@ -104,6 +104,19 @@ object GoLibrarySyncChecks {
         check(ancestor in afterDeletion && root !in afterDeletion)
         check(goFlatManifestWatchRoots(candidates, listOf(root, ancestor)) == afterDeletion - setOf(ancestor))
         check(goFlatManifestWatchRoots(emptySet(), listOf(root)).isEmpty())
+        val recoveryBase = java.nio.file.Files.createTempDirectory("go-replacement-watch-").toRealPath()
+        try {
+            val missing = recoveryBase.resolve("external/dep")
+            check(goFlatRecoveryWatchRoots(setOf(missing), emptySet()) == setOf(recoveryBase))
+            check(isGoReplacementRecoveryEvent(missing.parent, true, setOf(missing)))
+            check(isGoReplacementRecoveryEvent(missing, true, setOf(missing)))
+            check(!isGoReplacementRecoveryEvent(recoveryBase.resolve("unrelated"), true, setOf(missing)))
+            check(isGoReplacementRecoveryEvent(missing.resolve("go.mod"), false, setOf(missing)))
+            check(!isGoReplacementRecoveryEvent(missing.resolve("dep.go"), false, setOf(missing)))
+            java.nio.file.Files.createDirectories(missing)
+            check(goFlatRecoveryWatchRoots(setOf(missing), emptySet()) == setOf(missing, missing.parent))
+            check(goFlatRecoveryWatchRoots(setOf(missing), setOf(recoveryBase)).isEmpty())
+        } finally { recoveryBase.toFile().deleteRecursively() }
         for (name in listOf("go.mod", "go.sum", "go.work", "go.work.sum", "nested/go.mod", "vendor/modules.txt")) {
             check(isGoLibrarySyncPath(root.resolve(name), roots)) { name }
         }

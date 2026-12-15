@@ -1,3 +1,7 @@
+## Go Tools — R28-H.12.1 (CI_PENDING)
+
+- H.12 ran all 84 cases, 78 passed. Repair trust restoration convergence, repeated failed observations, external replacement recovery watches and disabled Before Launch dispatch. Strengthen run isolation and actual gopls process evidence; no original acceptance closure.
+
 ## R28-H.12 — consolidated acceptance batch (CI_PENDING)
 
 Accepted H.10 baseline `f1aac5ccc12d44cdedfd5d0218da790efdb49990` (75/75). H.11 inconsistent vendor recovery is included in this cumulative candidate; H.11 has not separately been accepted. One CI round for the entire candidate. 47 Integration + 30 UI + 7 Native = 84 unique executable scenarios; final Linux Dark/Light × 100/150/200% = 469 executions including Native. The original 92-case plan and its hash are unchanged.
