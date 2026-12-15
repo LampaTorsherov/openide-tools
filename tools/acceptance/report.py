@@ -374,6 +374,8 @@ def read_ide(report, suite):
                 point = data.get('point')
                 if not (data.get('runId') == run_id and data.get('phase') == phase
                         and data.get('button') == button and data.get('aimed') is True
+                        and data.get('observation') == 'AWT_PRE_DISPATCH'
+                        and data.get('events') == ['press', 'release', 'action']
                         and isinstance(point, list) and len(point) == 2 and all(type(v) is int for v in point)
                         and all(type(data.get(k)) is int and data[k] == 1 for k in ('pressed', 'released', 'actions'))):
                     errors.append(f'{case}: invalid workspace click evidence {name}')

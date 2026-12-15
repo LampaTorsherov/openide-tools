@@ -1,3 +1,11 @@
+## R28-H.12.3 — observe physical modal button events before delegate dispatch (CI_PENDING)
+
+Observed `29b527f5bb04b9ca3e97200a91addeedab143320`: Build 49664663000 (both hosts), Native 49664663415 (7/7), Integration/UI 49664663288 (47/47 + 29/30). 83/84; all cases ran, no infrastructure errors. I47 passed both real A/B and B/A order traces with the disabled task omitted and the parent exit 0. All H.12.1 product fixes remain accepted on the base profile.
+
+U10 failed at the first Add replace entry with `pressed=1`, `released=0`, `actions=1`. This is not evidence of a missing physical release: a Swing button delegate can fire the action synchronously from mouseReleased and enter a nested modal event loop before a later component MouseListener receives the same event. A real Robot/Swing regression on JDK 21 under Xvfb reproduced the old listener's missing release while the modal remained open, then its delivery after closure. The shared EDT-confined observer registers an AWT event listener before dispatch to the exact target button and an ActionListener; records press, release, action in that order; removes both listeners in finally. The actual modal fixture also checks that a click on another button is not counted. Integrate the regression into the existing goAcceptanceGeometryChecks task. No production changes, repeat clicks, sleep-based mitigation or timeout changes. U08/U10 still require one physical click per action, all native form/preview transitions and independent manifest/graph/Undo/Redo evidence. The report now requires the pre-dispatch observation source and exact event order in addition to the counts. The local Swing reproduction supports the failure mechanism; the exact OpenIDE runtime path requires CI confirmation.
+
+84 unique scenarios, 469 final Linux matrix executions. Original 92-case plan unchanged (89 PARTIAL, 3 COMPLETE_DESIGN); remaining domains still open. Full matrix deferred; exact SDK compilation and native runtime CI_PENDING.
+
 ## R28-H.11 — inconsistent vendor metadata and fresh recreation (CI_PENDING)
 
 Accepted H.10 at `f1aac5ccc12d44cdedfd5d0218da790efdb49990`: Build 49645980916 (both hosts), Native 49645980931 (7/7), Integration/UI 49645980859 (39/39 + 29/29). I39 23.249s; all eight declaration observations match expected physical source, canary and caret. Total 75/75, zero infrastructure errors.

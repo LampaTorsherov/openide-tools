@@ -1,3 +1,7 @@
+## Go Tools — R28-H.12.3 (CI_PENDING)
+
+- H.12.2: 83/84; both Before Launch orders pass. Reproduce late component release delivery under a synchronous modal button action, observe the real event before delegate dispatch, and verify exact press/release/action sequence for U08/U10. Add real Swing regression. No production changes.
+
 ## Go Tools — R28-H.12.2 (CI_PENDING)
 
 - H.12.1: 82/84. Verify Before Launch order by actual tool marker and gated parent execution, not retained Run tabs. Stabilize and independently validate all eight U10 workspace input actions. No production changes.

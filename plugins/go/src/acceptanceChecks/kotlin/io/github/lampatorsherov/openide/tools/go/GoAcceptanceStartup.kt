@@ -4887,18 +4887,6 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
      * readiness/delivery checks as the final preview. A visible dialog alone
      * does not establish that it has become the active input target. */
     private fun clickWorkspaceButton(preview: Dialog, button: AbstractButton, text: String, phase: String, role: String): Map<String, Any> {
-        var pressed = 0
-        var released = 0
-        var actions = 0
-        val listener = object : java.awt.event.MouseAdapter() {
-            override fun mousePressed(e: java.awt.event.MouseEvent) {
-                if (e.button == java.awt.event.MouseEvent.BUTTON1 && button.contains(e.point)) pressed++
-            }
-            override fun mouseReleased(e: java.awt.event.MouseEvent) {
-                if (e.button == java.awt.event.MouseEvent.BUTTON1 && button.contains(e.point)) released++
-            }
-        }
-        val actionListener = java.awt.event.ActionListener { actions++ }
         fun target(): java.awt.Point? {
             if (!preview.isShowing || !preview.isActive || settingsLoading(preview) ||
                 dialogButtonOnEdt(preview, text) !== button || !GoAcceptanceGeometry.hitTarget(preview, button)) return null
@@ -4907,7 +4895,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             return java.awt.Point(origin.x + rect.x + rect.width / 2, origin.y + rect.y + rect.height / 2)
         }
         var aimed: java.awt.Point? = null
-        ui { button.addMouseListener(listener); button.addActionListener(actionListener) }
+        val input = ui { GoAcceptanceButtonInput(button) }
         try {
             awaitUnobstructed(button, "workspace $phase $role $text")
             ui { GoAcceptanceGeometry.reveal(button) }
@@ -4922,18 +4910,19 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
             robot.waitForIdle()
-            check(ui { pressed == 1 && released == 1 && actions == 1 }) { "Physical workspace $phase $role click did not activate $text" }
+            check(ui { input.complete }) { "Physical workspace $phase $role click did not activate $text" }
         } finally {
             val diagnostic = ui {
-                button.removeMouseListener(listener); button.removeActionListener(actionListener)
+                input.close()
                 mapOf("runId" to runId, "phase" to phase, "button" to text,
                     "aimed" to (aimed != null), "point" to (aimed?.let { listOf(it.x, it.y) } ?: emptyList<Int>()),
-                    "pressed" to pressed, "released" to released, "actions" to actions,
+                    "observation" to "AWT_PRE_DISPATCH", "events" to input.events,
+                    "pressed" to input.pressed, "released" to input.released, "actions" to input.actions,
                     "previewShowing" to preview.isShowing, "previewActive" to preview.isActive)
             }
             writeJson(traces.resolve("$activeCase-$phase-$role-click.json"), diagnostic)
         }
-        return ui { mapOf("button" to text, "aimed" to (aimed != null), "pressed" to pressed, "released" to released) }
+        return ui { mapOf("button" to text, "aimed" to (aimed != null), "pressed" to input.pressed, "released" to input.released) }
     }
 
     private fun awaitWorkspacePreview(existing: Set<Window>): Dialog {

@@ -211,12 +211,14 @@ class ReportTests(unittest.TestCase):
             for phase, button in (('cancel', 'Cancel'), ('conflict', 'OK'), ('add', 'OK'), ('remove', 'OK')):
                 self.write(f'execution-traces/U08-populated-project-{phase}-preview-click.json',
                            dict(runId='fixture-run', phase=phase, button=button, aimed=True, point=[12, 34],
-                                pressed=1, released=1, actions=1))
+                                pressed=1, released=1, actions=1, observation="AWT_PRE_DISPATCH",
+                                events=["press", "release", "action"]))
         if pf.WORKSPACE in report.expected_cases(suite):
             for (phase, role), button in pf.WORKSPACE_CLICKS.items():
                 self.write(f'execution-traces/{pf.WORKSPACE}-{phase}-{role}-click.json',
                            dict(runId='fixture-run', phase=phase, button=button, aimed=True, point=[12, 34],
-                                pressed=1, released=1, actions=1))
+                                pressed=1, released=1, actions=1, observation="AWT_PRE_DISPATCH",
+                                events=["press", "release", "action"]))
         if rf.SDK in report.expected_cases(suite):
             for i, sdk_index in enumerate(rf.SDK_CLICK_SEQUENCE, 1):
                 self.write(f'execution-traces/{rf.SDK}-row-{i}-click.json',
@@ -702,7 +704,8 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(self.evaluate('ui')['success'])
         for update in (dict(pressed=0), dict(released=2), dict(actions=0), dict(actions=True),
                        dict(phase='remove'), dict(button='Cancel'), dict(runId='another-run'),
-                       dict(aimed=False), dict(point=[])):
+                       dict(aimed=False), dict(point=[]), dict(observation='COMPONENT_LISTENER'),
+                       dict(events=['press', 'action', 'release']), dict(events=['press', 'action'])):
             path.write_text(json.dumps(dict(original, **update)))
             self.assertFalse(self.evaluate('ui')['success'], update)
         path.unlink()
@@ -1059,8 +1062,10 @@ class ReportTests(unittest.TestCase):
         for (phase, role), button in pf.WORKSPACE_CLICKS.items():
             path = f'execution-traces/{pf.WORKSPACE}-{phase}-{role}-click.json'
             original = json.loads((self.root / path).read_text())
-            self.write(path, dict(original, actions=0))
-            self.assertFalse(self.evaluate('all')['success'])
+            for update in (dict(actions=0), dict(released=0), dict(observation='COMPONENT_LISTENER'),
+                           dict(events=['press', 'action']), dict(events=['press', 'action', 'release'])):
+                self.write(path, dict(original, **update))
+                self.assertFalse(self.evaluate('all')['success'])
             self.write(path, dict(original, runId='other-run'))
             self.assertFalse(self.evaluate('all')['success'])
             (self.root / path).unlink()
