@@ -34,7 +34,7 @@ def fixture(case):
     if case == 'I27-external-editor-workspace-change':
         return dict(openFiles=['source.go'], outsideProject=True, membersBefore=2, membersAfter=3,
                     newClient=True, caret=DECLARATION, declaration=DECLARATION, current=True,
-                    restart=restart_fixture(DECLARATION))
+                    restart=restart_fixture(DECLARATION, widget=True))
     if case == 'U23-resolution-notifications':
         return dict(actions=[dict(row) for row in NOTIFICATION_ACTIONS], firstExpired=True,
                     distinctManualWarning=True, recoveryExpired=True, recovered=True)
@@ -47,13 +47,14 @@ def fixture(case):
     raise ValueError(f'Unknown F2 case {case}')
 
 
-def restart_fixture(declaration):
-    return dict(added=1, removed=1, differentClient=True, initialized=True, reconciled=True,
+def restart_fixture(declaration, widget=False):
+    return dict(route="widget:RestartLspClientAction" if widget else "provider:stopAndRestartClientsIfNeeded",
+                outsideContent=widget, added=1, removed=1, differentClient=True, initialized=True, reconciled=True,
                 sameOpenFiles=True, caret=declaration, declaration=declaration)
 
 
-def valid_restart(data, declaration, length):
-    expected = restart_fixture(declaration)
+def valid_restart(data, declaration, length, widget=False):
+    expected = restart_fixture(declaration, widget=widget)
     del expected['caret']
     return (matches(data, expected) and set(data) == set(expected) | {'caret'}
             and type(data.get('caret')) is int and declaration <= data['caret'] < declaration + length)
@@ -78,7 +79,7 @@ def valid_evidence(case, data):
                 and data.get('afterSha256') == digest)
     if case == 'I27-external-editor-workspace-change':
         del expected['caret']; del expected['restart']
-        return (valid_restart(data.get('restart'), DECLARATION, len('r28ExternalTarget')) and matches(data, expected) and type(data.get('caret')) is int
+        return (valid_restart(data.get('restart'), DECLARATION, len('r28ExternalTarget'), widget=True) and matches(data, expected) and type(data.get('caret')) is int
                 and DECLARATION <= data['caret'] < DECLARATION + len('r28ExternalTarget'))
     if case == 'U23-resolution-notifications':
         del expected['actions']

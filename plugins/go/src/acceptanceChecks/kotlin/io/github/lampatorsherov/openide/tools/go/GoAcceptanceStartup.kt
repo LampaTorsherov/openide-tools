@@ -40,6 +40,7 @@ import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ModuleRootListener
 import com.intellij.openapi.roots.ModuleRootEvent
+import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.LocalFileSystem
@@ -599,7 +600,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     /** Exercise the native manager's explicit restart API once, preserving editor
      * demand. This is not a physical status-widget click or a process PID count. */
-    private fun restartObserved(file: VirtualFile, call: Int, declaration: Int, length: Int): Map<String, Any> {
+    private fun restartObserved(file: VirtualFile, call: Int, declaration: Int, length: Int, widgetRestart: Boolean = false): Map<String, Any> {
         val manager = LspClientManager.getInstance(project)
         val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
         val editors = FileEditorManager.getInstance(project)
@@ -607,11 +608,30 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val old = edt { manager.getClients(provider).single() }
         val openBefore = edt { editors.openFiles.toList() }
         check(file in openBefore)
+        val outsideContent = edt { !ProjectFileIndex.getInstance(project).isInContent(file) }
+        check(outsideContent == widgetRestart) { "Unexpected project-content scope for restart fixture" }
         val events = edt { NativeClientEvents(manager) }
+        var route = "not-dispatched"
         try {
             edt {
                 check(lifecycle.isReconciled(old))
-                manager.stopAndRestartClientsIfNeeded(provider)
+                if (widgetRestart) {
+                    // The provider-wide restart scans only project content. The native
+                    // current-file widget action restarts the actual client/descriptor,
+                    // including a routed external file. Invoke that action once, not
+                    // an internal manager method or an invented editor-demand event.
+                    val editor = requireNotNull(editors.selectedTextEditor)
+                    check(FileDocumentManager.getInstance().getFile(editor.document) == file)
+                    check(old.descriptor.isSupportedFile(file))
+                    val action = GoLspIntegrationProvider().createWidgetItem(old, file).createWidgetInlineActions()
+                        .single { it.javaClass.simpleName == "RestartLspClientAction" }
+                    val context = DataManager.getInstance().getDataContext(editor.contentComponent)
+                    route = "widget:${action.javaClass.simpleName}"
+                    action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+                } else {
+                    route = "provider:stopAndRestartClientsIfNeeded"
+                    manager.stopAndRestartClientsIfNeeded(provider)
+                }
             }
             await("explicit native restart reconciled", 150) { edt {
                 val now = manager.getClients(provider).singleOrNull()
@@ -641,13 +661,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     removed.size == 1 && removed.single().second === old) { "Unexpected native restart registrations: ${observed.map { it.first }}" }
                 val caret = requireNotNull(editors.selectedTextEditor).caretModel.offset
                 check(caret in declaration until declaration + length && editors.openFiles.toSet() == openBefore.toSet())
-                mapOf("added" to added.size, "removed" to removed.size, "differentClient" to (now !== old),
+                mapOf("route" to route, "outsideContent" to outsideContent,
+                    "added" to added.size, "removed" to removed.size, "differentClient" to (now !== old),
                     "initialized" to (now.initializeResult != null), "reconciled" to lifecycle.isReconciled(now),
                     "sameOpenFiles" to (editors.openFiles.toSet() == openBefore.toSet()), "caret" to caret, "declaration" to declaration)
             }
         } catch (e: Throwable) {
             runCatching { screenshot("$activeCase-native-restart-failure", null) }
             writeJson(traces.resolve("$activeCase-native-restart-failure.json"), mapOf("runId" to runId,
+                "route" to route, "outsideContent" to outsideContent,
                 "events" to events.snapshot().map { it.first }, "clients" to edt { manager.getClients(provider).size }))
             throw e
         } finally { edt { events.close() } }
@@ -2562,7 +2584,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
             writeJson(traces.resolve("$activeCase-automatic.json"), proof)
             screenshot("$activeCase-automatic", null)
-            val restart = restartObserved(file, call, target, "r28ExternalTarget".length)
+            val restart = restartObserved(file, call, target, "r28ExternalTarget".length, widgetRestart = true)
             writeJson(traces.resolve("$activeCase-r28-f2.json"), proof + ("restart" to restart))
             screenshot("$activeCase-completed", null)
         } finally {

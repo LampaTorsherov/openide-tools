@@ -606,3 +606,7 @@ Run the default Linux integration/UI CI plus Native and Build/host lanes. Requir
 ### R28-H.5 lifecycle evidence (CI_PENDING)
 
 Run the default Build/Native/Integration workflows. I21 requires zero actual native client events; I27 requires automatic and explicit external-only restart navigation; I37 requires an eight-request burst with unchanged client, zero client/root events, then one native restart with exactly one registration/removal, unchanged tabs and navigation. Do not equate registrations to PIDs or claim physical status-widget coverage. Full Linux six-profile matrix follows remaining original requirements.
+
+### R28-H.5.1
+
+I27 uses the native current-file widget Restart action with an external-only editor, not the provider-wide restart scan. I37 retains provider-wide restart for project content. Require one removed/added client, same open tabs, initialized/reconciled session and declaration navigation. No physical widget click claimed; CI_PENDING.
