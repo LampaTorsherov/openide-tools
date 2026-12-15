@@ -193,6 +193,9 @@ class ReportTests(unittest.TestCase):
                         self.write(path, proof)
                         for phase in batch.trace_phases(id):
                             self.write(f'execution-traces/{id}-{phase}.json', batch.execution_fixture(id, phase, proof, 'fixture-run'))
+                        if id == batch.ORDER:
+                            for row in proof['phases']:
+                                self.write(f"execution-traces/{id}-{row['phase']}-order.json", batch.order_trace(row, 'fixture-run'))
                         if id == batch.PIDS:
                             for phase,key in (('initial','oldPid'),('restarted','newPid')):
                                 self.write(f'execution-traces/{id}-{phase}-processes.json', dict(runId='fixture-run', idePid=10,
@@ -207,6 +210,11 @@ class ReportTests(unittest.TestCase):
         if 'U08-populated-project' in report.expected_cases(suite):
             for phase, button in (('cancel', 'Cancel'), ('conflict', 'OK'), ('add', 'OK'), ('remove', 'OK')):
                 self.write(f'execution-traces/U08-populated-project-{phase}-preview-click.json',
+                           dict(runId='fixture-run', phase=phase, button=button, aimed=True, point=[12, 34],
+                                pressed=1, released=1, actions=1))
+        if pf.WORKSPACE in report.expected_cases(suite):
+            for (phase, role), button in pf.WORKSPACE_CLICKS.items():
+                self.write(f'execution-traces/{pf.WORKSPACE}-{phase}-{role}-click.json',
                            dict(runId='fixture-run', phase=phase, button=button, aimed=True, point=[12, 34],
                                 pressed=1, released=1, actions=1))
         if rf.SDK in report.expected_cases(suite):
@@ -263,6 +271,20 @@ class ReportTests(unittest.TestCase):
             proof = batch.fixture(case)
             corrupt(proof)
             self.assertFalse(batch.valid_evidence(case, proof), case)
+
+    def test_before_launch_order_requires_fresh_marker_and_parent_execution(self):
+        self.fill_ide('integration')
+        path = f'execution-traces/{batch.ORDER}-reversed-order.json'
+        original = json.loads((self.root / path).read_text())
+        for changed in (dict(original, runId='other-run'), dict(original, actual=['A','B']),
+                        dict(original, actual=['B','disabled','A']), dict(original, taskEnabled=[True,True,True]),
+                        dict(original, parentMarker=''), dict(original, exit=1)):
+            self.write(path, changed)
+            self.assertFalse(self.evaluate('integration')['success'])
+        (self.root / path).unlink()
+        self.assertFalse(self.evaluate('integration')['success'])
+        self.write(path, original)
+        self.assertTrue(self.evaluate('integration')['success'])
 
     def test_batch_execution_trace_wrong_run_and_exit(self):
         directory = self.root / 'execution-traces'
@@ -1030,6 +1052,20 @@ class ReportTests(unittest.TestCase):
             self.write(path, data)
             self.assertFalse(self.evaluate('all')['success'])
         self.write(path, original)
+        self.assertTrue(self.evaluate('all')['success'])
+
+    def test_workspace_replacement_requires_entry_form_and_preview_events(self):
+        self.fill_ide('all')
+        for (phase, role), button in pf.WORKSPACE_CLICKS.items():
+            path = f'execution-traces/{pf.WORKSPACE}-{phase}-{role}-click.json'
+            original = json.loads((self.root / path).read_text())
+            self.write(path, dict(original, actions=0))
+            self.assertFalse(self.evaluate('all')['success'])
+            self.write(path, dict(original, runId='other-run'))
+            self.assertFalse(self.evaluate('all')['success'])
+            (self.root / path).unlink()
+            self.assertFalse(self.evaluate('all')['success'])
+            self.write(path, original)
         self.assertTrue(self.evaluate('all')['success'])
 
     def test_r28_c_rejected_wizard_must_preserve_files_projects_and_sdks(self):

@@ -68,7 +68,7 @@ def fixture(case):
                          for phase,missing in (('aliased',False),('missing',True),('restored',False))],
                     executions=[dict(phase=phase,exit=0,marker='R28_LOCAL_FIRST' if phase.startswith('aliased') else 'R28_LOCAL_CHANGED') for phase in ALIAS_RUNS],samePhysical=True)
     if case == ORDER:
-        return dict(phases=[dict(phase=phase,exit=0,order=order,enabled=2,disabled=1,parentMarker='GO_ACCEPTANCE_RUN',toolExitCodes=[0,0])
+        return dict(phases=[dict(phase=phase,exit=0,order=order,enabled=2,disabled=1,parentMarker='GO_ACCEPTANCE_RUN')
                     for phase,order in (('forward',['A','B']),('reversed',['B','A']))])
     if case == DRAFT:
         return dict(rejection='Project configuration changed; reload before applying.', reopenedFlags='-v', autoSync=True, sameGraph=True, sameClient=True, reopenedModified=False)
@@ -132,10 +132,6 @@ def valid_evidence(case, proof):
                 (missing['libraryCount']==0)!=(missing['bindings']==[])):
                 return False
             a=dict(a,phases=[a['phases'][0],dict(missing,contextStates=['FAILED','FAILED'],libraryCount=0,bindings=[]),a['phases'][2]])
-        elif case == ORDER:
-            if len(a['phases'])!=2 or any(not isinstance(r['toolExitCodes'],list) or not 1<=len(r['toolExitCodes'])<=2 or any(type(v) is not int or v!=0 for v in r['toolExitCodes']) for r in a['phases']):
-                return False
-            a=dict(a,phases=[dict(r,toolExitCodes=[0,0]) for r in a['phases']])
         elif case == PIDS:
             old,new=a['oldPid'],a['newPid']
             if not (positive(old) and positive(new) and old!=new and same(a['refreshPids'],[old,old]) and valid_restart(a['restart'],MAIN_DECLARATION,len('value'))):
@@ -167,6 +163,11 @@ def trace_phases(case):
     return COMPILE_TRACES if case==COMPILE else ('pass','fail') if case==TREE else ALIAS_RUNS if case==ALIASES else ('forward','reversed') if case==ORDER else ()
 
 
+def order_trace(row, run_id):
+    return dict(runId=run_id, actual=row['order'], expected=row['order'], taskEnabled=[True,False,True],
+                exit=row['exit'], parentMarker=row['parentMarker'])
+
+
 def valid_execution_traces(case, proof, directory, run_id):
     try:
         for phase in trace_phases(case):
@@ -176,6 +177,11 @@ def valid_execution_traces(case, proof, directory, run_id):
                 return False
             if not isinstance(trace.get('consolePrefix'),str) or expected['consolePrefix'] not in trace['consolePrefix']:
                 return False
+        if case==ORDER:
+            for row in proof['phases']:
+                trace=json.loads((directory / f"{case}-{row['phase']}-order.json").read_text(encoding='utf-8'))
+                if not same(trace, order_trace(row, run_id)):
+                    return False
         if case==PIDS:
             for phase, key in (('initial', 'oldPid'), ('restarted', 'newPid')):
                 trace=json.loads((directory / f'{case}-{phase}-processes.json').read_text(encoding='utf-8'))

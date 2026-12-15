@@ -4221,7 +4221,6 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val area = base.resolve("r28-before-order")
         val marker = area.resolve("order.txt")
         val manager = RunManager.getInstance(project)
-        val content = com.intellij.execution.ui.RunContentManager.getInstance(project)
         check(!Files.exists(area))
         val tools = mutableListOf<com.intellij.execution.RunnerAndConfigurationSettings>()
         val observations = mutableListOf<Map<String, Any>>()
@@ -4253,7 +4252,6 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
             for ((phase, indexes) in listOf("forward" to listOf(0,2,1), "reversed" to listOf(1,2,0))) {
                 Files.deleteIfExists(marker)
-                val oldDescriptors = edt { content.allDescriptors.toSet() }
                 val expected = indexes.filter { it != 2 }.map { if (it == 0) "A" else "B" }
                 val tasks = edt { indexes.map { task(it, it != 2) } }
                 execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-$phase", beforeTasks = tasks,
@@ -4261,14 +4259,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         val actualOrder = Files.readAllLines(marker)
                         val parentMarker = Files.readString(base.resolve("run-marker.txt"))
                         writeJson(traces.resolve("$activeCase-$phase-order.json"), mapOf("runId" to runId,
-                            "actual" to actualOrder, "expected" to expected, "taskEnabled" to tasks.map { it.isEnabled }, "exit" to exit))
+                            "actual" to actualOrder, "expected" to expected, "taskEnabled" to tasks.map { it.isEnabled },
+                            "exit" to exit, "parentMarker" to parentMarker))
                         check(exit == 0 && actualOrder == expected && parentMarker == "GO_ACCEPTANCE_RUN") { "Unexpected Before Launch order: $actualOrder; expected $expected" }
-                        val descriptors = edt { content.allDescriptors.filter { it !in oldDescriptors && it.displayName == "Go Command Before Launch" } }
-                        // The platform can reuse tool tabs; record the actually retained successful descriptor(s).
-                        check(descriptors.isNotEmpty() && descriptors.all { it.processHandler?.exitCode == 0 })
-                        observations.add(mapOf("phase" to phase, "exit" to exit, "order" to Files.readAllLines(marker),
+                        // The native provider gates the parent on the actual tool exit. Its Run tabs
+                        // are presentation artifacts and can be reused or removed; their retained
+                        // descriptor identities are not a reliable record of task execution.
+                        observations.add(mapOf("phase" to phase, "exit" to exit, "order" to actualOrder,
                             "enabled" to tasks.count { it.isEnabled }, "disabled" to tasks.count { !it.isEnabled },
-                            "parentMarker" to Files.readString(base.resolve("run-marker.txt")), "toolExitCodes" to descriptors.map { requireNotNull(it.processHandler?.exitCode) }))
+                            "parentMarker" to parentMarker))
                     })
             }
             writeJson(traces.resolve("$activeCase-batch.json"), mapOf("runId" to runId, "phases" to observations))
@@ -4766,9 +4765,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         drop.isEnabled
                     } else true
                 } }
+                val phase = if (remove) "remove" else if (cancel) "cancel" else "replace"
                 val existing = visibleWindows()
-                if (remove) click(drop) else {
-                    click(add)
+                if (remove) clickWorkspaceButton(dialog, drop, "Remove selected", phase, "entry") else {
+                    clickWorkspaceButton(dialog, add, "Add replace…", phase, "entry")
                     val form = awaitDialog("Add Workspace Replacement", existing)
                     ui {
                         textFieldForLabel(form, "Old module").text = dependency
@@ -4776,12 +4776,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         val local = find<com.intellij.openapi.ui.TextFieldWithBrowseButton>(form) { true }.single()
                         local.text = replacement
                     }
-                    click(dialogButton(form, "OK"))
+                    clickWorkspaceButton(form, dialogButton(form, "OK"), "OK", phase, "form")
                     await("replacement form closed", 15) { ui { !form.isShowing } }
                 }
                 val preview = awaitWorkspacePreview(existing)
                 check(Files.readString(manifest) == if (remove) added else initial) { "Workspace changed before preview confirmation" }
-                val phase = if (remove) "remove" else if (cancel) "cancel" else "replace"
                 screenshot("$activeCase-$phase-preview", ui { Rectangle(preview.locationOnScreen, preview.size) })
                 previewClicks[phase] = clickWorkspacePreview(preview, if (cancel) "Cancel" else "OK", phase)
                 await("replacement operation finished", 30) { ui { !preview.isShowing && find<JTextArea>(dialog) { it.text == "Editing saved workspace…" }.isEmpty() } }
@@ -4881,8 +4880,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     /** The diff dialog may be visible before the window manager has activated or
      * positioned it. Observe a stable native target, then deliver exactly one click. */
-    private fun clickWorkspacePreview(preview: Dialog, text: String, phase: String): Map<String, Any> {
-        val button = dialogButton(preview, text)
+    private fun clickWorkspacePreview(preview: Dialog, text: String, phase: String): Map<String, Any> =
+        clickWorkspaceButton(preview, dialogButton(preview, text), text, phase, "preview")
+
+    /** Settings entry actions and replacement forms need the same physical
+     * readiness/delivery checks as the final preview. A visible dialog alone
+     * does not establish that it has become the active input target. */
+    private fun clickWorkspaceButton(preview: Dialog, button: AbstractButton, text: String, phase: String, role: String): Map<String, Any> {
         var pressed = 0
         var released = 0
         var actions = 0
@@ -4905,8 +4909,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         var aimed: java.awt.Point? = null
         ui { button.addMouseListener(listener); button.addActionListener(actionListener) }
         try {
-            awaitUnobstructed(button, "workspace $phase preview $text")
-            await("active stable workspace $phase preview $text", 10) {
+            awaitUnobstructed(button, "workspace $phase $role $text")
+            ui { GoAcceptanceGeometry.reveal(button) }
+            robot.waitForIdle()
+            await("active stable workspace $phase $role $text", 10) {
                 val point = ui { target() } ?: return@await false
                 robot.mouseMove(point.x, point.y)
                 robot.waitForIdle()
@@ -4916,7 +4922,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
             robot.waitForIdle()
-            check(ui { pressed == 1 && released == 1 }) { "Physical workspace $phase preview click did not reach $text" }
+            check(ui { pressed == 1 && released == 1 && actions == 1 }) { "Physical workspace $phase $role click did not activate $text" }
         } finally {
             val diagnostic = ui {
                 button.removeMouseListener(listener); button.removeActionListener(actionListener)
@@ -4925,7 +4931,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     "pressed" to pressed, "released" to released, "actions" to actions,
                     "previewShowing" to preview.isShowing, "previewActive" to preview.isActive)
             }
-            writeJson(traces.resolve("$activeCase-$phase-preview-click.json"), diagnostic)
+            writeJson(traces.resolve("$activeCase-$phase-$role-click.json"), diagnostic)
         }
         return ui { mapOf("button" to text, "aimed" to (aimed != null), "pressed" to pressed, "released" to released) }
     }

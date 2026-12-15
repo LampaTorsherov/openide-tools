@@ -9,7 +9,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from editor_fixtures import FIXTURE_ID, valid_editor_evidence
-from project_fixtures import SCREENSHOTS as PROJECT_SCREENSHOTS, valid_project_evidence
+from project_fixtures import SCREENSHOTS as PROJECT_SCREENSHOTS, WORKSPACE, WORKSPACE_CLICKS, valid_project_evidence
 from run_fixtures import SCREENSHOTS as RUN_SCREENSHOTS, SUFFIX as RUN_SUFFIX, valid_run_evidence, SDK_CLICK_SEQUENCE, valid_sdk_click
 
 from focus_fixtures import SCREENSHOTS as FOCUS_SCREENSHOTS, valid_focus_evidence
@@ -350,16 +350,23 @@ def read_ide(report, suite):
                     errors.append(f'{id}: invalid scenario evidence {path}')
             except (OSError, ValueError, TypeError) as error:
                 errors.append(f'{id}: {path}: {error}')
-    # U08 exercises four distinct real native confirmations. Do not infer input
-    # delivery from eventual workspace state or accept traces from another run.
-    populated_case = 'U08-populated-project'
-    if records.get(populated_case, {}).get('status') == 'PASS':
-        paths = {p.name: p for p in (report / 'execution-traces').glob(populated_case + '-*-preview-click.json')}
-        expected_previews = {f'{populated_case}-{phase}-preview-click.json': (phase, button)
-                    for phase, button in (('cancel', 'Cancel'), ('conflict', 'OK'), ('add', 'OK'), ('remove', 'OK'))}
-        if set(paths) != set(expected_previews):
-            errors.append(f'{populated_case}: missing or extra preview click traces')
-        for name, (phase, button) in expected_previews.items():
+    # Every workspace confirmation/entry action must reach the native button.
+    # U10 additionally exercises the Settings entry and replacement form; a
+    # successful graph alone cannot establish that the real click was delivered.
+    click_contracts = {
+        'U08-populated-project': {(phase, 'preview'): button for phase, button in
+                                 (('cancel', 'Cancel'), ('conflict', 'OK'), ('add', 'OK'), ('remove', 'OK'))},
+        WORKSPACE: WORKSPACE_CLICKS,
+    }
+    for case, contract in click_contracts.items():
+        if records.get(case, {}).get('status') != 'PASS':
+            continue
+        paths = {p.name: p for p in (report / 'execution-traces').glob(case + '-*-click.json')}
+        expected_clicks = {f'{case}-{phase}-{role}-click.json': (phase, button)
+                           for (phase, role), button in contract.items()}
+        if set(paths) != set(expected_clicks):
+            errors.append(f'{case}: missing or extra workspace click traces')
+        for name, (phase, button) in expected_clicks.items():
             if name not in paths:
                 continue
             try:
@@ -369,9 +376,9 @@ def read_ide(report, suite):
                         and data.get('button') == button and data.get('aimed') is True
                         and isinstance(point, list) and len(point) == 2 and all(type(v) is int for v in point)
                         and all(type(data.get(k)) is int and data[k] == 1 for k in ('pressed', 'released', 'actions'))):
-                    errors.append(f'{populated_case}: invalid preview click evidence {name}')
+                    errors.append(f'{case}: invalid workspace click evidence {name}')
             except (OSError, ValueError, TypeError) as error:
-                errors.append(f'{populated_case}: {name}: {error}')
+                errors.append(f'{case}: {name}: {error}')
     # All actual U15 selections must have independent physical press/release
     # evidence. The draftSecondary guard deliberately observes retention, not a
     # second click of an already selected SDK.

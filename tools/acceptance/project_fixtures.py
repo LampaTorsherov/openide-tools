@@ -4,6 +4,11 @@ import re
 from urllib.parse import quote, unquote, urlsplit
 
 WORKSPACE = 'U10-workspace-replace-undo'
+WORKSPACE_CLICKS = {
+    ('cancel', 'entry'): 'Add replace…', ('cancel', 'form'): 'OK', ('cancel', 'preview'): 'Cancel',
+    ('replace', 'entry'): 'Add replace…', ('replace', 'form'): 'OK', ('replace', 'preview'): 'OK',
+    ('remove', 'entry'): 'Remove selected', ('remove', 'preview'): 'OK',
+}
 INVALID = 'U11-wizard-invalid-plans'
 CONFIGURED = 'U28-wizard-configured-git-module'
 MULTI_APPLY = 'U29-project-multi-page-apply'

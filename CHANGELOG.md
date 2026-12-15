@@ -1,3 +1,7 @@
+## Go Tools — R28-H.12.2 (CI_PENDING)
+
+- H.12.1: 82/84. Verify Before Launch order by actual tool marker and gated parent execution, not retained Run tabs. Stabilize and independently validate all eight U10 workspace input actions. No production changes.
+
 ## Go Tools — R28-H.12.1 (CI_PENDING)
 
 - H.12 ran all 84 cases, 78 passed. Repair trust restoration convergence, repeated failed observations, external replacement recovery watches and disabled Before Launch dispatch. Strengthen run isolation and actual gopls process evidence; no original acceptance closure.

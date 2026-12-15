@@ -1,3 +1,12 @@
+## R28-H.12.2 — execution evidence and workspace entry input (CI_PENDING)
+
+Observed `091a28774e96cb9a6f9c830e8783787b15f873ec`: Build 49660414828 (both hosts), Native 49660414943 (7/7), Integration/UI 49660415056 (46/47 + 29/30). 82/84; all cases ran, no runner error. I34, I41, I43, I45 and I46 passed; retain all H.12.1 product fixes.
+
+- I47: forward marker trace is exactly A, B with the middle task disabled; parent exited 0 and wrote its expected marker. Failure was the subsequent assertion over retained RunContent descriptors, not the order assertion. The reason for the descriptor observation is not proven. Retained tabs are not execution history. Require fresh exact on-disk order in both directions, registered task flags, the actual successful parent handler and marker, and matching run-bound per-phase traces. Do not invent per-tool exit codes; successful parent launch is gated by the provider's actual successful tool exit, with I36 independently testing failure gating. Reverse execution was not reached on 091a287. Cancellation and native task editor coverage remain open.
+- U10: first Add replace entry did not produce the modal form. Failure capture shows Settings still open. Reuse the accepted workspace preview physical click helper for each entry, form confirmation and preview (eight clicks); verify active window, visible target, stable point after motion, exactly one press/release/action. Require exact same-run click evidence independently of the unchanged manifest/undo/redo/graph assertions. The original missed input cause is not proven. No click retries or timeout increases.
+
+Acceptance-only change, no production changes; 84 unique scenarios, 469 final Linux matrix executions. Original 92-case plan and release acceptance remain open. Target SDK compilation and native runtime CI_PENDING.
+
 ## R28-H.12.1 — consolidated failure repair (CI_PENDING)
 
 H.12 at `2bdb0943e07a9c34f1825bf23d1a3008ff9274fc`: Build 49653416371, Native 49653416403 (7/7), Integration/UI 49653416372 (41/47 + 30/30). 78/84; all scenarios ran. I40, I42, I44, U30 and the expanded I16/I38/I39/U28 passed. Six failures repaired in one candidate:
