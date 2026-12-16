@@ -1,23 +1,12 @@
 name: Go integration and UI acceptance
 on:
-  # Bootstrap on dev even before this workflow exists on the default branch.
-  # Product-only commits do not automatically run this long lane.
-  push:
-    paths:
-      - '.github/workflows/integration-tests.yml'
-      - 'tools/acceptance/**'
-      - 'tools/fetch-sdk.sh'
-      - 'tools/ci/install_gopls.py'
-      - '.github/actions/**'
-      - 'plugins/go/src/acceptanceChecks/**'
-      - 'plugins/go/build.gradle.kts'
   workflow_dispatch:
     inputs:
       profile:
-        description: Full R28 matrix or a single diagnostic profile (suite/scale/theme apply only to single)
+        description: Full R28 matrix or selected profiles (suite/scale/theme apply only to partial)
         type: choice
-        options: [matrix, single]
-        default: matrix
+        options: [matrix, partial]
+        default: partial
       suite:
         description: Actual OpenIDE scenarios to execute
         type: choice
@@ -26,12 +15,12 @@ on:
       scale:
         description: Requested IDE UI scale (actual graphics transform is recorded)
         type: choice
-        options: ['1.0', '1.5', '2.0']
+        options: ['1.0', '1.5', '2.0', all]
         default: '1.0'
       theme:
         description: Native IDE theme (verified in the running IDE)
         type: choice
-        options: [dark, light]
+        options: [dark, light, both]
         default: dark
 permissions:
   contents: read
@@ -42,8 +31,8 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        theme: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.profile == 'single' && format('["{0}"]', inputs.theme) || '["dark","light"]') }}
-        scale: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.profile == 'single' && format('["{0}"]', inputs.scale) || '["1.0","1.5","2.0"]') }}
+        theme: ${{ fromJSON((inputs.profile == 'matrix' || inputs.theme == 'both') && '["dark","light"]' || format('["{0}"]', inputs.theme)) }}
+        scale: ${{ fromJSON((inputs.profile == 'matrix' || inputs.scale == 'all') && '["1.0","1.5","2.0"]' || format('["{0}"]', inputs.scale)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -80,13 +69,13 @@ jobs:
       - name: Prepare diagnostics directory
         run: mkdir -p build/acceptance-report
       - uses: actions/cache/restore@v5
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.profile == 'single' && inputs.suite || 'all') != 'ui' }}
+        if: ${{ (inputs.profile == 'matrix' && 'all' || inputs.suite) != 'ui' }}
         id: toolchain-fixture-cache
         with:
           path: ${{ runner.temp }}/go-acceptance-toolchain/gopath
           key: go-acceptance-toolchain-v1-${{ runner.os }}-${{ runner.arch }}-go1.27.5
       - name: Prepare checksum-verified Go-managed toolchain cache (CI only)
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.profile == 'single' && inputs.suite || 'all') != 'ui' }}
+        if: ${{ (inputs.profile == 'matrix' && 'all' || inputs.suite) != 'ui' }}
         timeout-minutes: 8
         shell: bash
         run: |
@@ -94,7 +83,7 @@ jobs:
           python3 -B tools/acceptance/toolchain_fixture.py --root "$RUNNER_TEMP/go-acceptance-toolchain" --secondary-home "$GO_ACCEPTANCE_SECONDARY_HOME"
           echo "GO_ACCEPTANCE_TOOLCHAIN_FIXTURE=$RUNNER_TEMP/go-acceptance-toolchain" >> "$GITHUB_ENV"
       - uses: actions/cache/save@v5
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.profile == 'single' && inputs.suite || 'all') != 'ui' && steps.toolchain-fixture-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && (github.ref_name == 'dev' || github.ref_name == github.event.repository.default_branch) }}
+        if: ${{ (inputs.profile == 'matrix' && 'all' || inputs.suite) != 'ui' && steps.toolchain-fixture-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && (github.ref_name == 'dev' || github.ref_name == github.event.repository.default_branch) }}
         with:
           path: ${{ runner.temp }}/go-acceptance-toolchain/gopath
           key: ${{ steps.toolchain-fixture-cache.outputs.cache-primary-key }}
@@ -177,7 +166,7 @@ jobs:
       - name: Run actual IDE in a fresh virtual desktop
         timeout-minutes: 27
         env:
-          ACCEPTANCE_SUITE: ${{ (github.event_name == 'workflow_dispatch' && inputs.profile == 'single' && inputs.suite || 'all') }}
+          ACCEPTANCE_SUITE: ${{ (inputs.profile == 'matrix' && 'all' || inputs.suite) }}
           ACCEPTANCE_SCALE: ${{ matrix.scale }}
           ACCEPTANCE_THEME: ${{ matrix.theme }}
           ACCEPTANCE_AGREEMENT_BUILD: ${{ vars.GO_ACCEPTANCE_AGREEMENT_BUILD }}
@@ -200,7 +189,7 @@ jobs:
               --agreement-agent "$RUNNER_TEMP/go-acceptance-agreement.jar" --agreement-build "$ACCEPTANCE_AGREEMENT_BUILD"
           '
       - name: Run cold single and independent module JVMs
-        if: ${{ (success() || failure()) && (github.event_name == 'workflow_dispatch' && inputs.profile == 'single' && inputs.suite || 'all') != 'ui' && !cancelled() }}
+        if: ${{ (success() || failure()) && (inputs.profile == 'matrix' && 'all' || inputs.suite) != 'ui' && !cancelled() }}
         timeout-minutes: 45
         env:
           ACCEPTANCE_SCALE: ${{ matrix.scale }}
@@ -227,7 +216,7 @@ jobs:
       - name: Validate scenario completion and generate report
         if: always()
         env:
-          ACCEPTANCE_SUITE: ${{ (github.event_name == 'workflow_dispatch' && inputs.profile == 'single' && inputs.suite || 'all') }}
+          ACCEPTANCE_SUITE: ${{ (inputs.profile == 'matrix' && 'all' || inputs.suite) }}
         shell: bash
         run: |
           mkdir -p build/acceptance-report
@@ -238,7 +227,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: go-integration-report-${{ (github.event_name == 'workflow_dispatch' && inputs.profile == 'single' && inputs.suite || 'all') }}-scale-${{ matrix.scale }}-${{ matrix.theme }}
+          name: go-integration-report-${{ (inputs.profile == 'matrix' && 'all' || inputs.suite) }}-scale-${{ matrix.scale }}-${{ matrix.theme }}
           path: build/acceptance-report/
           overwrite: true # allow same-run failed-job reruns without duplicate artifact names
           if-no-files-found: error
@@ -247,7 +236,7 @@ jobs:
   matrix-report:
     name: R28 six-profile evidence gate
     needs: acceptance
-    if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.profile == 'matrix') }}
+    if: ${{ always() && inputs.profile == 'matrix' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

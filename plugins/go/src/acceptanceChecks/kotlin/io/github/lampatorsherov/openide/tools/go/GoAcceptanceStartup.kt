@@ -8261,6 +8261,29 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             if (!ui { toggle.isSelected }) click(toggle)
             ui { find<GoAdvancedJson>(dialog) { true }.single().text = raw }
         }
+        // A timeout in the observation table must not hide a lost physical
+        // Details click. Record only input/state metadata, never environment values.
+        fun switchDetails(dialog: Dialog, expanded: Boolean) {
+            val label = if (expanded) "Details" else "Back to settings"
+            val phase = if (expanded) "open-details" else "close-details"
+            val button = ui { find<JToggleButton>(dialog) { it.text == label }.single() }
+            val input = ui { GoAcceptanceButtonInput(button) }
+            try {
+                click(button)
+                check(ui { input.complete && button.isSelected == expanded }) {
+                    "Physical environment $label click did not switch the page"
+                }
+            } finally {
+                val diagnostic = ui {
+                    input.close()
+                    val rect = button.visibleRect
+                    mapOf("runId" to runId, "phase" to phase, "events" to input.events,
+                        "selected" to button.isSelected, "label" to button.text,
+                        "visibleBounds" to listOf(rect.x, rect.y, rect.width, rect.height))
+                }
+                writeJson(traces.resolve("$activeCase-$phase-click.json"), diagnostic)
+            }
+        }
         var persisted: Map<String, Any?> = emptyMap()
         editorFixtureRestorationFailed = true
         try {
@@ -8283,8 +8306,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             edit(false) { dialog ->
                 check(ui { find<GoEnvironmentEditor>(dialog) { true }.single().savedDraft().filterKeys { it in keys } == edits &&
                     find<GoAdvancedJson>(dialog) { true }.single().text == json })
-                val details = ui { find<JToggleButton>(dialog) { it.text == "Details" }.single() }
-                click(details)
+                switchDetails(dialog, true)
                 await("observed masked local environment", 30) { edt {
                     val table = find<JTable>(dialog) { t -> t.columnCount == 4 && (0 until t.columnCount).any { t.getColumnName(it) == "Variable" } }.singleOrNull() ?: return@edt false
                     val data = (0 until table.rowCount).map { row -> (0 until table.columnCount).map { col -> table.getValueAt(row,col).toString() } }
@@ -8294,7 +8316,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     } && data.flatten().none { canary in it }
                 } }
                 screenshot("$activeCase-masked", null)
-                click(ui { find<JToggleButton>(dialog) { it.text == "Back to settings" }.single() })
+                switchDetails(dialog, false)
                 draft(dialog, mapOf(keys[0] to "R28_DISCARDED"), "{}")
                 screenshot("$activeCase-cancel", null)
             }

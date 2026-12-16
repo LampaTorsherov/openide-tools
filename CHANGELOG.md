@@ -1,3 +1,7 @@
+## Go Tools — R28-H.17.1 (CI_PENDING)
+
+- Fix mouse-triggered form viewport movement; preserve keyboard focus reveal through nested scroll panes and explicit invalid-field navigation. Add real Swing regression and U36 Details click diagnostics. H.17 high-DPI U15/U36 failures remain pending target re-acceptance. Manual-only Native and graphical workflows; full matrix or selected suite/theme/scale, with the final gate reserved for full matrix. Build/host CI unchanged. Local Python 106/106 and Swing focus regression PASS.
+
 ## Go Tools — R28-H.17 (CI_PENDING)
 
 - H.16 accepted at c63e006 (105/105). Enable full Linux Dark/Light × 100/150/200% matrix with bounded parallelism, raw artifact aggregation and same-SHA three-workflow final evidence check. 595 executions; preserve all 105 cases and original 92-case mapping. No product changes or release approval; target matrix pending.

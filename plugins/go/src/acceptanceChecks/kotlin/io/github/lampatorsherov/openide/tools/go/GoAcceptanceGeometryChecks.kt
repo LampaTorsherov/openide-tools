@@ -75,6 +75,7 @@ object GoAcceptanceGeometryChecks {
         checkViewportWidthBinding()
         checkModalRecovery()
         GoAcceptanceButtonInputChecks.run()
+        GoAcceptanceFocusRevealChecks.run()
         println("Go acceptance geometry self-check PASS")
     }
 

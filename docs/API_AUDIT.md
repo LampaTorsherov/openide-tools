@@ -1,3 +1,7 @@
+## R28-H.17.1 — bounded focus reveal (CI_PENDING)
+
+Production uses standard JDK AWT `FocusEvent.getCause`, Toolkit scoped `AWTEventListener` registration, Swing coordinate conversion, JViewport reveal, list/table selection and text caret geometry. No new IntelliJ API or dependency. Listener lifetime follows `GoForm.addNotify/removeNotify`; explicit validation navigation reuses the bounded reveal. Companion reuses the existing pre-dispatch button observer for U36, with no synthetic action. Standalone Swing regression passed on JDK 21; target SDK linkage/native runtime pending.
+
 ## R28-G U10 preview input (CI_PENDING)
 
 Test-only AWT/Swing active-window, component hit-testing, MouseInfo, MouseAdapter and ActionListener observations on the native preview's existing AbstractButton. No added production API, dependencies, synthetic action dispatch or bypass of the actual diff confirmation. Target runtime pending.

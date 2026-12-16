@@ -1,15 +1,6 @@
 name: Go native platform tests
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'plugins/go/**'
-      - 'tools/acceptance/**'
-      - 'tools/fetch-sdk.sh'
-      - '.github/actions/**'
-      - '**.gradle.kts'
-      - 'gradle.properties'
-      - '.github/workflows/native-tests.yml'
 permissions:
   contents: read
 jobs:

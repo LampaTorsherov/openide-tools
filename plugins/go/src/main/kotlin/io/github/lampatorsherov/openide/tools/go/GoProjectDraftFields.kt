@@ -225,12 +225,11 @@ internal fun goFocusDraftField(error: GoDraftValidation) {
         }
         val field = error.field
         if (field.isShowing) {
-            field.scrollRectToVisible(java.awt.Rectangle(0, 0, field.width, field.height))
             val candidates = descendants(field).filter { it.isFocusable }.toList()
             val target = candidates.firstOrNull { it is javax.swing.text.JTextComponent && it.isEditable }
                 ?: candidates.firstOrNull { it is JComboBox<*> || it is JTable || it is JList<*> || it is AbstractButton }
                 ?: candidates.firstOrNull { it is javax.swing.text.JTextComponent } ?: field
-            if (target is JComponent) target.scrollRectToVisible(java.awt.Rectangle(0, 0, target.width, target.height))
+            goRevealFocusedControl(target as? JComponent ?: field)
             target.requestFocusInWindow()
         }
     }
