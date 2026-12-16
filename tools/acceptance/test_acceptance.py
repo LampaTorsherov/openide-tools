@@ -26,6 +26,7 @@ import h_fixtures as hf
 import batch_fixtures as batch
 import h13_fixtures as h13
 import h14_fixtures as h14
+import h15_fixtures as h15
 import cold_starts as cold
 
 
@@ -138,6 +139,8 @@ class ReportTests(unittest.TestCase):
                                          autoSync=True, selection='', membersBefore=members, membersAfter=members,
                                          baselineOpenProjects=1, openProjectsAfterClose=1,
                                          baselineRegisteredSdks=0, registeredSdksAfterClose=0)
+                            if id == 'U14-wizard-create-empty':
+                                proof['emptyStructure'] = pf.empty_structure_fixture()
                             if id == pf.GIT_EMPTY:
                                 proof['git'] = dict(head='ref: refs/heads/main', objects=True, config=True, openTabs=[], clients=0)
                             if id == pf.CONFIGURED:
@@ -193,6 +196,10 @@ class ReportTests(unittest.TestCase):
                             for phase in ('secondary', 'goflags-conflict', 'rejections'):
                                 self.write(f'execution-traces/{id}-{phase}-isolation.json', dict(runId='fixture-run', configurationSame=True,
                                     graphSame=True, snapshotIdentitySame=False, clientSame=True, events=[]))
+                    elif path.endswith('-h15.json'):
+                        self.write(path, dict(h15.fixture(id), runId='fixture-run'))
+                        for suffix, trace in h15.traces(id, 'fixture-run').items():
+                            self.write(f'execution-traces/{id}-{suffix}', trace)
                     elif path.endswith('-h14.json'):
                         proof = dict(h14.fixture(id), runId='fixture-run')
                         self.write(path, proof)
@@ -266,6 +273,29 @@ class ReportTests(unittest.TestCase):
                 (self.root/path/'cold-serve.log').write_text(''.join(f'{n}\n' for n in serve))
                 shot=self.root/path/'screenshots'/f'cold-{topology}-{phase}-observed.png'
                 shot.parent.mkdir(exist_ok=True); shot.write_bytes(b'test-only')
+
+    def test_h15_evidence_contracts(self):
+        for case in h15.SCREENSHOTS:
+            self.assertTrue(h15.valid_evidence(case,h15.fixture(case)),case)
+        for case,mutate in ((h15.FLAGS,lambda p:p['intents']['LSP'].append('-cover')),
+                            (h15.CANCEL,lambda p:p.update(childDead=False)),
+                            (h15.SDK,lambda p:p['phases'][1].update(registeredBeforeApply=True)),
+                            (h15.ENV,lambda p:p['maskedRows'][0].__setitem__(2,'secret')),
+                            (h15.TASK,lambda p:p.update(managerRestored=False))):
+            proof=h15.fixture(case); mutate(proof)
+            self.assertFalse(h15.valid_evidence(case,proof),case)
+
+    def test_h15_raw_traces(self):
+        directory=self.root/'execution-traces'; directory.mkdir(exist_ok=True)
+        for case in h15.SCREENSHOTS:
+            for suffix,row in h15.traces(case,'fixture-run').items():
+                self.write(f'execution-traces/{case}-{suffix}',row)
+            self.assertTrue(h15.valid_traces(case,directory,'fixture-run'),case)
+            if case!=h15.ENV:
+                suffix=next(iter(h15.traces(case,'fixture-run')))
+                path=directory/f'{case}-{suffix}'
+                row=json.loads(path.read_text()); row['runId']='stale'; path.write_text(json.dumps(row))
+                self.assertFalse(h15.valid_traces(case,directory,'fixture-run'),case)
 
     def test_h14_toolchain_contract(self):
         self.assertTrue(h14.valid_evidence(h14.fixture()))

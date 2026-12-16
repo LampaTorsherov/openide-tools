@@ -50,6 +50,7 @@ SCREENSHOTS = {
     MULTI_APPLY: ('build-only', 'combined', 'cancel', 'restored'),
     **{case: ('plan', 'created') for case in CREATION_CASES},
     CONFIGURED: ('plan', 'created', 'reopened-tabs', 'reopened-empty'),
+    'U14-wizard-create-empty': ('plan', 'created') + tuple('structure-'+page for page in ('Project','Modules','Workspace','Dependencies','Build','Environment','SDKs')),
 }
 
 
@@ -116,8 +117,11 @@ def configured_fixture(directory, sdk):
 
 
 def reopen_fixture():
-    return dict(tabs=['main.go'], noTabs=[], noDemandClients=0, firstDisposed=True, secondDisposed=True, persistedRun=True, graph='RESOLVED')
+    return dict(tabs=['main.go'], noTabs=[], noDemandClients=0, firstDisposed=True, secondDisposed=True, persistedRun=True, graph='RESOLVED', persistedTaskWithTabs=True, persistedTaskWithoutTabs=True)
 
+
+def empty_structure_fixture():
+    return dict(pages=['Project','Modules','Workspace','Dependencies','Build','Environment','SDKs'], action='OpenIDETools.GoProjectStructure', settingsUnchanged=True, diagnostics=0, status='RESOLVED')
 
 def valid_reopen(row):
     expected = reopen_fixture()
@@ -220,6 +224,9 @@ def valid_project_evidence(case, data):
                     or git.get('objects') is not True or git.get('config') is not True or type(git.get('clients')) is not int or git['clients'] != 0
                     or not isinstance(git.get('openTabs'),list) or not all(isinstance(t,str) and not t.endswith('.go') for t in git['openTabs'])):
                 return False
+        if case == 'U14-wizard-create-empty':
+            row=data.get('emptyStructure'); expected=empty_structure_fixture()
+            if not isinstance(row,dict) or set(row)!=set(expected) or not all(type(row[k]) is type(v) and row[k]==v for k,v in expected.items()): return False
         kind = CREATION_CASES[case]
         name, files, members, resolution = creation_expected(case)
         directory = _path(data.get('directory'))

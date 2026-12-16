@@ -52,7 +52,9 @@
     "I50-native-run-context-selection",
     "I53-configured-effective-toolchain",
     "I54-active-workspace-outside-use",
-    "I55-slow-proxy-cancellation"
+    "I55-slow-proxy-cancellation",
+    "I56-native-goenv-build-test-flags",
+    "I57-before-launch-cancel"
   ],
   "ui": [
     "U01-environment",
@@ -88,6 +90,9 @@
     "U31-wizard-git-no-sample",
     "U32-configure-gopls-action",
     "U33-native-manifest-actions",
-    "U34-advanced-owned-settings"
+    "U34-advanced-owned-settings",
+    "U35-sdk-disk-chooser",
+    "U36-project-semantic-and-local-environment",
+    "U37-before-launch-task-editor"
   ]
 }

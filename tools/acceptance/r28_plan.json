@@ -293,7 +293,7 @@
       ],
       "otherChecks": [],
       "coverage": "PARTIAL",
-      "assessment": "Native configured Git module with explicit SDK and Unicode/space destination added (H.3.1 observed PASS on 9b07b7c). Remaining: other-language entry comparison and native disk chooser. Linked H.3.1 case(s) observed PASS on 9b07b7c."
+      "assessment": "Native configured Git module with explicit SDK and Unicode/space destination added (H.3.1 observed PASS on 9b07b7c). Remaining: other-language entry comparison and native disk chooser. Linked H.3.1 case(s) observed PASS on 9b07b7c. H.15 candidate (CI_PENDING): opens all seven Project Structure pages in actual empty wizard project."
     },
     {
       "id": "P15-02",
@@ -342,7 +342,7 @@
         "GoNewProjectChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "U14 verifies no manifests, dedicated native project module/SDK and settled empty graph without false diagnostics; passed on 5a589c1. Remaining: actual Go Project Structure UI in the empty project and final-revision acceptance."
+      "assessment": "U14 verifies no manifests, dedicated native project module/SDK and settled empty graph without false diagnostics; passed on 5a589c1. Remaining: actual Go Project Structure UI in the empty project and final-revision acceptance. H.15 candidate (CI_PENDING): opens all seven Project Structure pages in actual empty wizard project."
     },
     {
       "id": "P15-05",
@@ -357,7 +357,7 @@
       ],
       "otherChecks": [],
       "coverage": "PARTIAL",
-      "assessment": "Committed explicit SDK, local policy, local file GOPROXY, local Mod/shared Readonly priority, sample editor, settled resolver and one reconciled current gopls added (H.3.1 observed PASS on 9b07b7c). Remaining: first invocation/start count, actual initialization payload and reopen. Linked H.3.1 case(s) observed PASS on 9b07b7c. H.12 candidate (CI_PENDING): actual configured existing-project reopen with and without editor demand, persisted run-local state."
+      "assessment": "Committed explicit SDK, local policy, local file GOPROXY, local Mod/shared Readonly priority, sample editor, settled resolver and one reconciled current gopls added (H.3.1 observed PASS on 9b07b7c). Remaining: first invocation/start count, actual initialization payload and reopen. Linked H.3.1 case(s) observed PASS on 9b07b7c. H.12 candidate (CI_PENDING): actual configured existing-project reopen with and without editor demand, persisted run-local state. H.15 candidate (CI_PENDING): Configured reopen also verifies persisted Before Launch task and tool-local environment."
     },
     {
       "id": "P15-06",
@@ -462,7 +462,8 @@
       "scenario": "PATH/env autodetect, registered SDK, native + disk chooser for outside-PATH SDK, add/remove/edit draft, Cancel/Apply, existing Java SDK, referenced Go SDK",
       "expected": "only allowed candidate sources; discovery does not register; registry unchanged on cancel, only intended Go entries mutate, no file deletion or effective auto-registration",
       "ideCases": [
-        "U15-sdk-registry-switch"
+        "U15-sdk-registry-switch",
+        "U35-sdk-disk-chooser"
       ],
       "otherChecks": [
         "GoFoundationChecks",
@@ -470,7 +471,7 @@
         "GoRunUiChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual two SDK registry switch/removal protection; candidate enumeration pure. Missing native disk chooser, aliases, Java SDK coexistence and candidate negative controls."
+      "assessment": "Actual two SDK registry switch/removal protection; candidate enumeration pure. Missing native disk chooser, aliases, Java SDK coexistence and candidate negative controls. H.15 candidate (CI_PENDING): Native disk chooser, staged Cancel/Apply and preservation of installed SDK."
     },
     {
       "id": "P16-05",
@@ -536,7 +537,9 @@
         "I22-runtime-arguments-exit",
         "U04-run-build",
         "U05-run-test",
-        "U06-run-tool"
+        "U06-run-tool",
+        "I56-native-goenv-build-test-flags",
+        "U36-project-semantic-and-local-environment"
       ],
       "otherChecks": [
         "GoFoundationChecks",
@@ -544,7 +547,7 @@
         "GoExecutionChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual runtime empty/unset/override and editor modes; pure layers/conflicts/origins. Missing actual full precedence including GOENV/GOFLAGS and per-run SDK/policy conflicts."
+      "assessment": "Actual runtime empty/unset/override and editor modes; pure layers/conflicts/origins. Missing actual full precedence including GOENV/GOFLAGS and per-run SDK/policy conflicts. H.15 candidate (CI_PENDING): Actual GOENV/GOFLAGS precedence and local set/empty/unset."
     },
     {
       "id": "P16-09",
@@ -559,14 +562,15 @@
         "U05-run-test",
         "U16-run-build-options",
         "U17-run-test-options",
-        "U29-project-multi-page-apply"
+        "U29-project-multi-page-apply",
+        "I56-native-goenv-build-test-flags"
       ],
       "otherChecks": [
         "GoFoundationChecks",
         "GoExecutionChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native settings/fragments and pure flag intent separation; H.3 adds native build-only flags and dependency mode Apply. Missing all typed target controls and actual command-specific propagation. Linked H.3.1 case(s) observed PASS on 9b07b7c."
+      "assessment": "Native settings/fragments and pure flag intent separation; H.3 adds native build-only flags and dependency mode Apply. Missing all typed target controls and actual command-specific propagation. Linked H.3.1 case(s) observed PASS on 9b07b7c. H.15 candidate (CI_PENDING): Real linker/coverage results and intent-specific flag separation."
     },
     {
       "id": "P16-10",
@@ -577,14 +581,15 @@
       "ideCases": [
         "I22-runtime-arguments-exit",
         "U06-run-tool",
-        "U19-run-local-bindings"
+        "U19-run-local-bindings",
+        "U36-project-semantic-and-local-environment"
       ],
       "otherChecks": [
         "GoFoundationChecks",
         "GoAuditPureChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Run local env and XML canaries, host key comparison. Missing project/shared/VCS/log masking and full arbitrary key matrix."
+      "assessment": "Run local env and XML canaries, host key comparison. Missing project/shared/VCS/log masking and full arbitrary key matrix. H.15 candidate (CI_PENDING): Local canary excluded from shared state; read-only observations masked/unknown."
     },
     {
       "id": "P16-11",
@@ -596,14 +601,15 @@
         "U03-global-settings",
         "U09-new-project-wizard",
         "U32-configure-gopls-action",
-        "U34-advanced-owned-settings"
+        "U34-advanced-owned-settings",
+        "U36-project-semantic-and-local-environment"
       ],
       "otherChecks": [
         "testGlobalSettingsDraftDoesNotPublish",
         "GoAuditRegressionChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Global search/advanced JSON/Cancel. Missing complete duplicate owned-key matrix and Configure gopls action. H.13 adds actual Configure gopls action and all twelve owned-key rejects through the real configurable, plus Cancel. Valid advanced JSON persistence remains separate. H.13 runtime CI_PENDING."
+      "assessment": "Global search/advanced JSON/Cancel. Missing complete duplicate owned-key matrix and Configure gopls action. H.13 adds actual Configure gopls action and all twelve owned-key rejects through the real configurable, plus Cancel. Valid advanced JSON persistence remains separate. H.13 runtime CI_PENDING. H.15 candidate (CI_PENDING): Valid semantic JSON apply/reopen/Cancel and effective owned setting."
     },
     {
       "id": "P16-12",
@@ -959,7 +965,7 @@
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Empty workspace/project and independent partial-failure graph checks added (H.2, observed PASS on 5a589c1). Remaining: actual notification assertions incl explicit success."
+      "assessment": "Empty workspace/project and independent partial-failure graph checks added (H.2, observed PASS on 5a589c1). Remaining: actual notification assertions incl explicit success. H.15 candidate (CI_PENDING): opens all seven Project Structure pages in actual empty wizard project."
     },
     {
       "id": "D26-08",
@@ -1061,14 +1067,15 @@
       "ideCases": [
         "I26-failed-build-old-artifact",
         "I35-native-runtime-stop",
-        "I40-compile-cancel-output-ownership"
+        "I40-compile-cancel-output-ownership",
+        "I57-before-launch-cancel"
       ],
       "otherChecks": [
         "GoExecutionChecks",
         "GoSdkHomeChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Real native compiler failure preserved an approved existing executable and did not execute it (I26); H.4 adds native handler Stop during real child runtime and requires process exit and owned temp deletion (observed PASS on efac5d3). Remaining: compile/between-phase cancellation and concurrent failure matrix. H.12 candidate (CI_PENDING): cancel a real compiler invocation while old output remains unchanged."
+      "assessment": "Real native compiler failure preserved an approved existing executable and did not execute it (I26); H.4 adds native handler Stop during real child runtime and requires process exit and owned temp deletion (observed PASS on efac5d3). Remaining: compile/between-phase cancellation and concurrent failure matrix. H.12 candidate (CI_PENDING): cancel a real compiler invocation while old output remains unchanged. H.15 candidate (CI_PENDING): Native progress Cancel and child termination."
     },
     {
       "id": "C18-06",
@@ -1117,14 +1124,15 @@
         "U16-run-build-options",
         "U17-run-test-options",
         "U18-run-tool-options",
-        "I34-run-overrides-and-conflicts"
+        "I34-run-overrides-and-conflicts",
+        "I56-native-goenv-build-test-flags"
       ],
       "otherChecks": [
         "GoFoundationChecks",
         "GoExecutionChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native runtime overrides/empty/unset with parent controls and same editor session; H.4 adds actual secondary SDK and distinct toolchain policy, linker flag and GOFLAGS owned-option conflict; verifies unchanged project graph/client (observed PASS on efac5d3). Remaining: SDK/GOROOT conflict and further per-run variants."
+      "assessment": "Native runtime overrides/empty/unset with parent controls and same editor session; H.4 adds actual secondary SDK and distinct toolchain policy, linker flag and GOFLAGS owned-option conflict; verifies unchanged project graph/client (observed PASS on efac5d3). Remaining: SDK/GOROOT conflict and further per-run variants. H.15 candidate (CI_PENDING): Actual per-run GOFLAGS override and restoration."
     },
     {
       "id": "C18-09",
@@ -1137,14 +1145,15 @@
         "I31-test-modes",
         "I33-recursive-test-targets",
         "I34-run-overrides-and-conflicts",
-        "I44-native-test-result-tree"
+        "I44-native-test-result-tree",
+        "I56-native-goenv-build-test-flags"
       ],
       "otherChecks": [
         "GoExecutionChecks",
         "GoProductChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native package pattern/subtest, benchmark and bounded fuzz passed on 5a589c1. H.4 adds root/child package and recursive/child-directory execution with adjacent source, exact markers and service messages; file-target rejection is a capability boundary, not file-target support (observed PASS on efac5d3). Actual SM tree and file-target requirement remain. H.12 candidate (CI_PENDING): native SM console passing and failing nested subtest nodes."
+      "assessment": "Native package pattern/subtest, benchmark and bounded fuzz passed on 5a589c1. H.4 adds root/child package and recursive/child-directory execution with adjacent source, exact markers and service messages; file-target rejection is a capability boundary, not file-target support (observed PASS on efac5d3). Actual SM tree and file-target requirement remain. H.12 candidate (CI_PENDING): native SM console passing and failing nested subtest nodes. H.15 candidate (CI_PENDING): Native coverage instrumentation."
     },
     {
       "id": "C18-10a",
@@ -1185,14 +1194,17 @@
         "I08-tool",
         "I09-before-launch",
         "I36-before-launch-failure-gates-parent",
-        "I47-before-launch-order"
+        "I47-before-launch-order",
+        "I57-before-launch-cancel",
+        "U37-before-launch-task-editor",
+        "U28-wizard-configured-git-module"
       ],
       "otherChecks": [
         "GoAuditPureChecks",
         "testBeforeLaunchStateRoundTrip"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native Go Tool env mutation/nonmutation and successful Before Launch. H.4 adds failing native Go Tool, new RunContent descriptor and exit code, and platform processNotStarted/zero parent starts with on-disk canary (observed PASS on efac5d3); cancel/reorder and native dialog task edits remain. H.12 candidate (CI_PENDING): actual before-launch tool order, reverse order, disabled task and parent run marker; cancellation remains."
+      "assessment": "Native Go Tool env mutation/nonmutation and successful Before Launch. H.4 adds failing native Go Tool, new RunContent descriptor and exit code, and platform processNotStarted/zero parent starts with on-disk canary (observed PASS on efac5d3); cancel/reorder and native dialog task edits remain. H.12 candidate (CI_PENDING): actual before-launch tool order, reverse order, disabled task and parent run marker; cancellation remains. H.15 candidate (CI_PENDING): Native provider dialog, real task cancellation, persisted task link."
     },
     {
       "id": "C18-12",
@@ -1202,7 +1214,8 @@
       "expected": "pure serialize, correct logical local IDs, no leak/cross-edit/delete of original, native storage lifecycle",
       "ideCases": [
         "U19-run-local-bindings",
-        "U28-wizard-configured-git-module"
+        "U28-wizard-configured-git-module",
+        "U37-before-launch-task-editor"
       ],
       "otherChecks": [
         "GoAuditPureChecks",
@@ -1210,7 +1223,7 @@
         "testLiveDefaultRunTemplateApplyAndDetachedRoundTrip"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Native copy/detached XML/local storage isolation and model deletion. Missing actual full restart/template reload/rename/import across projects. H.12 candidate (CI_PENDING): actual persisted local run configuration after reopening existing project."
+      "assessment": "Native copy/detached XML/local storage isolation and model deletion. Missing actual full restart/template reload/rename/import across projects. H.12 candidate (CI_PENDING): actual persisted local run configuration after reopening existing project. H.15 candidate (CI_PENDING): Persisted task stable IDs and editor Cancel."
     },
     {
       "id": "C18-13",

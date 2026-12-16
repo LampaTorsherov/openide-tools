@@ -1,3 +1,7 @@
+## Go Tools — R28-H.15 (CI_PENDING)
+
+- Accepted H.14.1 at 148c6fa (96/96). Add I56–I57 and U35–U37 for real native environment/compile flags, Before Launch cancellation and task editor, SDK chooser and project semantic/local environment. Extend U14 empty Project Structure and U28 persisted Before Launch binding. Independent trace contracts; no production changes. 101 executable cases; original R28 acceptance remains open. See STATUS for residual scope and verification limits.
+
 ## Go Tools — R28-H.14.1 (CI_PENDING)
 
 - H.14 observed 95/96 at 438eea3. I51 restored-tabs observation failed when mapping the native Welcome LightVirtualFile to NIO. Restrict exact tab observations and cleanup to physical editors, reject non-local editors in Go descriptor routing, retain real restored state and process evidence. No product changes; target CI pending.
