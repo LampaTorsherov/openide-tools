@@ -1,3 +1,7 @@
+## Go Tools — R28-H.15.4 (CI_PENDING)
+
+- H.15.3 observed 100/101 at f3eb8d6; I57 and both cold cases passed. U35 now reads real NIO and VFS chooser selection, preserving exact-path and native click requirements; record and independently validate per-phase readiness. Target CI pending. No product changes.
+
 ## Go Tools — R28-H.15.3 (CI_PENDING)
 
 - H.15.2 observed 99/101 at 832be9d. I52 passed; I57 progress belongs to the existing IDE frame and U35 observed stale chooser readiness. Match the new titled progress component and await the exact resolved SDK tree selection. Preserve native clicks and all functional assertions; target CI pending.

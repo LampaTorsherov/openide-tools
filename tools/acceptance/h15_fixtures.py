@@ -81,7 +81,10 @@ def traces(case,run_id):
     if case==CANCEL:
         return {'cancel-observed.json':dict(runId=run_id,scheduled=1,blocked=1,started=0,toolDescriptors=1,toolExit=130,toolHandler=HANDLER,toolTerminated=True,toolMarker='1234',parentMarker=False,childPid=1234,childAliveBeforeCancel=True,childAliveAfterCancel=False,cancelledThrough='native-progress-Cancel')}
     if case==SDK:
-        return {'registered.json':dict(runId=run_id,home='/fixture/sdk',expectedHome='/fixture/sdk',version='go1.26.0',newCount=1,existingPreserved=True,coreUnchanged=True)}
+        return {'registered.json':dict(runId=run_id,home='/fixture/sdk',expectedHome='/fixture/sdk',version='go1.26.0',newCount=1,existingPreserved=True,coreUnchanged=True),
+                **{p+'-readiness.json':dict(runId=run_id,phase=p,expectedHome='/fixture/sdk',location='/fixture/sdk',selectionCount=1,
+                    nodeType='fixture.NioFileNode',nioPath='/fixture/sdk',vfsPath=None,selectedHome='/fixture/sdk',okEnabled=True,okReachable=True,ready=True)
+                   for p in ('draft-cancel','draft-apply')}}
     if case==TASK:
         return {'task-observed.json':dict(runId=run_id,toolId='00000000-0000-4000-8000-000000000001',alternateId='00000000-0000-4000-8000-000000000002',phases=task_phases('00000000-0000-4000-8000-000000000001'),roundTripId='00000000-0000-4000-8000-000000000001',roundTripInherit=True,marker='GO_ACCEPTANCE_PREPARED'),
                 'execute.json':execution('BUILD','',True)}
@@ -109,7 +112,16 @@ def valid_traces(case, directory, run_id):
         if case==SDK:
             row=read('registered.json'); home=norm(row.get('home'))
             if not home or home!=norm(row.get('expectedHome')) or not (home.startswith('/') or (len(home)>2 and home[1:3]==':/')): return False
-            return same(dict(row,home='/fixture/sdk',expectedHome='/fixture/sdk'),traces(case,run_id)['registered.json'])
+            if not same(dict(row,home='/fixture/sdk',expectedHome='/fixture/sdk'),traces(case,run_id)['registered.json']): return False
+            for phase in ('draft-cancel','draft-apply'):
+                proof=read(phase+'-readiness.json')
+                if proof.get('phase')!=phase or not same(proof.get('selectionCount'),1): return False
+                if not isinstance(proof.get('nodeType'),str) or not proof['nodeType']: return False
+                if any(norm(proof.get(k))!=home for k in ('expectedHome','location','selectedHome')): return False
+                decoded=[norm(proof[k]) for k in ('nioPath','vfsPath') if proof.get(k) is not None]
+                if not decoded or any(p!=home for p in decoded): return False
+                if any(proof.get(k) is not True for k in ('okEnabled','okReachable','ready')): return False
+            return True
         if case==TASK:
             row=read('task-observed.json'); id=row.get('toolId'); alt=row.get('alternateId')
             if not isinstance(id,str) or not isinstance(alt,str) or alt==id or str(uuid.UUID(id))!=id or str(uuid.UUID(alt))!=alt: return False

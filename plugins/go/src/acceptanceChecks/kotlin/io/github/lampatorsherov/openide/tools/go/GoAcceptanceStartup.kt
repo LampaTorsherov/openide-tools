@@ -7923,17 +7923,40 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val field = ui { find<JTextField>(child) { it.isEditable && it.isEnabled && (it.text.startsWith("/") || goAbsoluteHostPath(it.text) != null) }.singleOrNull() }
                 ?: error("Native SDK chooser has no visible absolute location field")
             val tree = ui { find<JTree>(child) { true }.single() }
-            // FileChooser updates its tree asynchronously after the path editor
-            // changes. An enabled OK for the old selection is not readiness.
-            // Test-only platform implementation helper, verified on idea/263.7307.200.
-            fun selectedPath(): Path? = tree.selectionPath?.let {
-                com.intellij.openapi.fileChooser.ex.FileSystemTreeImpl.getVirtualFile(it)
-            }?.let { goAbsoluteHostPath(it.path) }
+            // The platform has both a VFS-backed and a Universal NIO-backed
+            // chooser. The VFS decoder returns null for NioFileNode even when
+            // the right directory is visibly selected. Observe either model,
+            // not the location text or a guessed path from the tree labels.
+            var observation = emptyMap<String, Any?>()
             ui { field.requestFocusInWindow(); field.text = secondary.toString() }
-            await("SDK chooser resolved exact directory and enabled OK", 10) { ui {
-                field.text == secondary.toString() && selectedPath() == secondary &&
-                    dialogButtonOnEdt(child, "OK")?.let { it.isEnabled && GoAcceptanceGeometry.hitTarget(child, it) } == true
-            } }
+            try {
+                await("SDK chooser resolved exact directory and enabled OK", 10) { ui {
+                    val selection = tree.selectionPaths?.singleOrNull()
+                    val nio = selection?.let {
+                        com.intellij.openapi.fileChooser.universal.NioFileSystemTree.getNioPath(it)
+                    }
+                    val vfs = selection?.let {
+                        com.intellij.openapi.fileChooser.ex.FileSystemTreeImpl.getVirtualFile(it)
+                    }
+                    val selected = goAbsoluteHostPath(nio?.toString() ?: vfs?.path)
+                    val ok = dialogButtonOnEdt(child, "OK")
+                    val enabled = ok?.isEnabled == true
+                    val reachable = ok?.let { GoAcceptanceGeometry.hitTarget(child, it) } == true
+                    val ready = field.text == secondary.toString() && selected == secondary && enabled && reachable
+                    observation = mapOf("runId" to runId, "phase" to phase,
+                        "expectedHome" to secondary.toString(), "location" to field.text,
+                        "selectionCount" to tree.selectionCount,
+                        "nodeType" to selection?.lastPathComponent?.javaClass?.name,
+                        "nioPath" to nio?.toString(), "vfsPath" to vfs?.path,
+                        "selectedHome" to selected?.toString(), "okEnabled" to enabled,
+                        "okReachable" to reachable, "ready" to ready)
+                    ready
+                } }
+            } finally {
+                // Record each predicate before the outer Settings recovery
+                // closes the chooser, also on timeout. No click retries.
+                writeJson(traces.resolve("$activeCase-$phase-readiness.json"), observation)
+            }
             screenshot("$activeCase-$phase-chooser", ui { Rectangle(child.locationOnScreen, child.size) })
             click(dialogButton(child, "OK"))
             await("staged real SDK directory", 45) { rows(list).let { it.size == before.size + 1 && it.dropLast(1) == before && it.last().contains(secondary.toString()) && it.last().endsWith("(pending Add)") } }

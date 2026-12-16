@@ -297,6 +297,31 @@ class ReportTests(unittest.TestCase):
                 row=json.loads(path.read_text()); row['runId']='stale'; path.write_text(json.dumps(row))
                 self.assertFalse(h15.valid_traces(case,directory,'fixture-run'),case)
 
+    def test_h15_sdk_chooser_readiness(self):
+        directory=self.root/'execution-traces'; directory.mkdir(exist_ok=True)
+        case=h15.SDK
+        baseline=h15.traces(case,'fixture-run')
+        for suffix,row in baseline.items():
+            self.write(f'execution-traces/{case}-{suffix}',row)
+        self.assertTrue(h15.valid_traces(case,directory,'fixture-run'))
+        for phase in ('draft-cancel','draft-apply'):
+            suffix=phase+'-readiness.json'
+            path=directory/f'{case}-{suffix}'
+            row=baseline[suffix]
+            for change in (dict(nioPath=None,vfsPath='/fixture/sdk'),
+                           dict(nioPath='/fixture/sdk',vfsPath=None)):
+                path.write_text(json.dumps(dict(row,**change)))
+                self.assertTrue(h15.valid_traces(case,directory,'fixture-run'))
+            for change in (dict(nioPath=None,vfsPath=None),dict(nioPath='/wrong'),
+                           dict(vfsPath='/wrong'),dict(location='/wrong'),dict(selectedHome='/wrong'),
+                           dict(selectionCount=2),dict(okEnabled=False),dict(okReachable=False),
+                           dict(ready=False),dict(runId='stale')):
+                path.write_text(json.dumps(dict(row,**change)))
+                self.assertFalse(h15.valid_traces(case,directory,'fixture-run'),change)
+            path.unlink()
+            self.assertFalse(h15.valid_traces(case,directory,'fixture-run'))
+            path.write_text(json.dumps(row))
+
     def test_h14_toolchain_contract(self):
         self.assertTrue(h14.valid_evidence(h14.fixture()))
         for mutate in (lambda p:p['phases'][2].update(effectiveHome=p['configuredHome']),
