@@ -4715,6 +4715,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     manager.selectedConfiguration = setting
                 }
             }
+            val toolStarted = java.util.concurrent.atomic.AtomicReference<ProcessHandler?>()
+            val toolStartCount = java.util.concurrent.atomic.AtomicInteger()
             connection.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
                 override fun processStartScheduled(executorId: String, env: ExecutionEnvironment) {
                     if (env.runProfile.name == name) scheduled.incrementAndGet()
@@ -4724,6 +4726,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 }
                 override fun processStarted(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
                     if (env.runProfile.name == name) { started.incrementAndGet(); parentHandler.set(processHandler) }
+                    if (env.runProfile.name == "Go Command Before Launch") { toolStarted.set(processHandler); toolStartCount.incrementAndGet() }
                 }
             })
             check(!Files.exists(marker) && !Files.exists(parentMarker)) { "Preparation ran while editing configuration" }
@@ -4750,6 +4753,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             awaitNonModal()
             val toolContents = edt { content.allDescriptors.filter { it !in oldContents && it.displayName == "Go Command Before Launch" } }
             val handler = requireNotNull(toolContents.single().processHandler)
+            check(toolStartCount.get() == 1 && toolStarted.get() === handler) { "Before Launch did not publish its child through the native execution lifecycle" }
             if (cancel) await("cancelled preparation and real child terminate", 30) { handler.isProcessTerminated && requireNotNull(toolChild).isAlive.not() }
             val observedExit = requireNotNull(handler.exitCode)
             val observedMarker = Files.readString(marker)
@@ -4881,7 +4885,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     }
                     allProblems.addAll(captureTabs(label, dialog))
                     checkCompactPage()
-                    val details = edt { find<JToggleButton>(dialog) { it.text == "Details" }.singleOrNull() }
+                    val details = edt { find<JToggleButton>(dialog) { it.text == "Go to observations" }.singleOrNull() }
                     if (details != null) {
                         click(details)
                         allProblems.addAll(captureTabs("$label-details", dialog))
@@ -4916,7 +4920,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 edt { nav.selectedIndex = i }
                 val problems = captureTabs("$activeCase-registered-$page", dialog)
                 check(problems.isEmpty()) { problems.joinToString("\n") }
-                val details = edt { find<JToggleButton>(dialog) { it.text == "Details" }.singleOrNull() }
+                val details = edt { find<JToggleButton>(dialog) { it.text == "Go to observations" }.singleOrNull() }
                 if (details != null) {
                     click(details)
                     val detailProblems = captureTabs("$activeCase-registered-$page-details", dialog)
@@ -5015,7 +5019,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     (0 until t.columnCount).map(t::getColumnName) == columns.toList()
                 }.single()
                 page("Modules")
-                click(edt { find<JToggleButton>(dialog) { it.text == "Details" }.single() })
+                click(edt { find<JToggleButton>(dialog) { it.text == "Go to observations" }.single() })
                 await("both real modules in modal table", 30) { edt {
                     val t = table("Module", "Go", "Context", "Status")
                     (0 until t.rowCount).map { t.getValueAt(it, 0) }.containsAll(listOf("example.invalid/acceptance", "example.invalid/member"))
@@ -5023,7 +5027,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val moduleGeometry = captureTabs("$activeCase-modules", dialog)
                 check(moduleGeometry.isEmpty()) { moduleGeometry.joinToString("\n") }
                 page("Dependencies")
-                click(edt { find<JToggleButton>(dialog) { it.text == "Details" }.single() })
+                click(edt { find<JToggleButton>(dialog) { it.text == "Go to observations" }.single() })
                 await("actual vendored dependency row", 30) { edt {
                     val t = table("Kind", "Module / item", "Version", "Context")
                     (0 until t.rowCount).any { t.getValueAt(it, 0) == "VENDOR" && t.getValueAt(it, 1) == "example.invalid/dependency" }
@@ -8263,14 +8267,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         // A timeout in the observation table must not hide a lost physical
         // Details click. Record only input/state metadata, never environment values.
         fun switchDetails(dialog: Dialog, expanded: Boolean) {
-            val label = if (expanded) "Details" else "Back to settings"
+            val label = if (expanded) "Go to observations" else "Go to settings"
             val phase = if (expanded) "open-details" else "close-details"
             val button = ui { find<JToggleButton>(dialog) { it.text == label }.single() }
             val input = ui { GoAcceptanceButtonInput(button) }
             try {
                 click(button)
                 check(ui { input.complete && button.isSelected == expanded }) {
-                    "Physical environment $label click did not switch the page"
+                    "Physical environment $label click did not navigate the page"
                 }
             } finally {
                 val diagnostic = ui {

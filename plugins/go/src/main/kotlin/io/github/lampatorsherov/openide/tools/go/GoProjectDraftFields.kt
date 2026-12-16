@@ -240,7 +240,11 @@ internal class GoProjectDraftFields(private val project: Project?) {
     val sdk = GoSdkSelection(project)
     val delve = GoDelveEditor(project) { GoSettings.delveSelection() }
     val toolchain = GoToolchainField(JBUI::scale)
-    val sdkPreview = GoSdkPreview(project) { goSdkPreviewInput(project, sdk.selection, runCatching { toolchain.text }.getOrNull()) }
+    val sdkPreview = GoSdkPreview(project) {
+        val draft = read(false)
+        val effective = resolveGoConfiguration(draft.selection.ifBlank { GoSettings.get("go") }, GoSettings.applicationCoreLayer(), draft.shared, draft.local)
+        goSdkPreviewInput(project, draft.selection, draft.local.toolchain.orEmpty(), configurationDraft = effective)
+    }
     val autoSync = JBCheckBox("Automatic dependency refresh")
     val dependencyMode = JComboBox(arrayOf("Inherit", "Auto", "Vendor", "Readonly", "Mod"))
     val sharedDependencyMode = JComboBox(arrayOf("Inherit", "Auto", "Vendor", "Readonly", "Mod"))
@@ -267,10 +271,17 @@ internal class GoProjectDraftFields(private val project: Project?) {
     private var baseline = GoProjectCoreDraft("", true, GoConfigurationLayer(), GoConfigurationLayer(), "")
     init {
         sdk.onChanged { sdkPreview.refresh() }; toolchain.onChanged { sdkPreview.refresh() }
+        onEnvironmentChanged { sdkPreview.refresh() }
         overrideResolutionFlags.addActionListener { updateFlagControls() }
         overrideTags.addActionListener { updateFlagControls() }
         overrideBuildFlags.addActionListener { updateFlagControls() }
         updateFlagControls()
+    }
+    fun onEnvironmentChanged(callback: () -> Unit) {
+        environment.addChangeListener { callback() }
+        buildEnv.addChangeListener { callback() }
+        workEnv.onChanged(callback)
+        typedBuild.values.forEach { it.onChanged(callback) }
     }
     private fun updateFlagControls() {
         overrideTags.isEnabled = overrideResolutionFlags.isSelected
@@ -379,7 +390,7 @@ internal class GoProjectDraftFields(private val project: Project?) {
     private fun goInheritedEnvironmentPreview(key: String, lower: Map<String, String?>): String {
         val entry = lower.entries.firstOrNull { GoHost.current().key(it.key) == key }
         return when {
-            entry == null -> "Go / host default (not observed here)"
+            entry == null -> "Go default (not observed)"
             entry.value == null -> "Unset — application defaults"
             entry.value == "" -> "Empty — application defaults"
             // Only these typed, finite-choice settings may reveal a lower-layer value.

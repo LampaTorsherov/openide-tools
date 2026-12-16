@@ -391,6 +391,13 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
     private val original = configuration
     private val draftRevision = GoRunDraftRevision()
     private val runProject = configuration.project
+    private fun ownedDirectoryField(): TextFieldWithBrowseButton = object : TextFieldWithBrowseButton(null as java.awt.event.ActionListener?, this) {
+        init {
+            val descriptor = FileChooserDescriptorFactory.createSingleFolderDescriptor()
+            addBrowseFolderListener(runProject, descriptor, com.intellij.openapi.ui.TextComponentAccessor.TEXT_FIELD_WHOLE_TEXT)
+            installPathCompletion(descriptor, this@GoRunEditor)
+        }
+    }
     private fun isLiveTemplate(s: GoExecutionConfiguration): Boolean = s === original &&
         !runProject.isDisposed && s.factory?.let { factory ->
             RunManager.getInstanceIfCreated(runProject)?.getConfigurationTemplate(factory)?.configuration === s
@@ -404,9 +411,9 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
     private val targetKind = JComboBox(if (test) arrayOf(GoTargetKind.PACKAGE, GoTargetKind.DIRECTORY) else GoTargetKind.entries.toTypedArray())
     private val target = JBTextField(34).apply { accessibleContext.accessibleName = if (tool) "Go command input" else "Go target input" }
     private val targetPicker = JButton("Choose…")
-    private val targetDirectory = TextFieldWithBrowseButton().apply { textField.accessibleContext.accessibleName = "Go target directory" }
+    private val targetDirectory = ownedDirectoryField().apply { textField.accessibleContext.accessibleName = "Go target directory" }
     private val targetCards = JPanel(CardLayout())
-    private val directory = TextFieldWithBrowseButton()
+    private val directory = ownedDirectoryField()
     private var pickedPackage: GoPickedPackage? = null
     private val pickedPackageStatus = GoComment().apply { isVisible = false }
     private fun setPickedPackage(value: GoPickedPackage?) {
@@ -502,7 +509,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
         }
     }
     private val run = JBCheckBox("Run after build", true)
-    private val runtimeDirectory = TextFieldWithBrowseButton()
+    private val runtimeDirectory = ownedDirectoryField()
     private val sdk = GoSdkSelection(runProject, "Inherit project SDK")
     private val delve = GoDelveEditor(runProject) { GoSettings.delveSelection(runProject) }
     private val policy = GoToolchainField(com.intellij.util.ui.JBUI::scale)
@@ -663,9 +670,6 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
             if (required) { fragment.setRemovable(false); fragment.setCanBeHidden(false) }
             goFragments[id] = fragment
         }
-        directory.addBrowseFolderListener(runProject, FileChooserDescriptorFactory.createSingleFolderDescriptor())
-        targetDirectory.addBrowseFolderListener(runProject, FileChooserDescriptorFactory.createSingleFolderDescriptor())
-        runtimeDirectory.addBrowseFolderListener(runProject, FileChooserDescriptorFactory.createSingleFolderDescriptor())
         targetCards.add(GoValueAction(target, targetPicker, com.intellij.util.ui.JBUI::scale), "text"); targetCards.add(targetDirectory, "directory")
         targetPicker.addActionListener { chooseTarget() }
         target.emptyText.text = if (tool) "Example: version or mod tidy" else "Import path, pattern or quoted source files"
@@ -691,7 +695,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
                     full(run); field("Program arguments", args, "Double quotes preserve spaces and empty arguments")
                 }
             }
-            fragment("go.build", "Build options", selected = { it.flags.isNotBlank() || it.output.isNotBlank() || it.outputKind != GoOutputKind.FILE || it.replaceOutput }) {
+            fragment("go.build", "Build options") {
                 field("Go flags", flags, "Use -name=value. Set resolution flags in Go Project Structure.")
                 field("Output", GoAdaptivePair(outputKind, output, gap = { com.intellij.util.ui.JBUI.scale(6) },
                     minimumSecond = { com.intellij.util.ui.JBUI.scale(140) }, naturalFirst = true),
@@ -708,12 +712,12 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
             field("SDK override", sdk, "Empty inherits the project SDK")
             field("Toolchain policy", policy, GO_TOOLCHAIN_HELP)
         }
-        fragment("go.environment", "Environment variables", selected = { it.local.environment.isNotEmpty() }) {
+        fragment("go.environment", "Environment variables") {
             field("Compile / tool environment", environment, "Absent = inherit; Value may be empty; Unset removes the variable. Local only.")
         }
         fragment("go.debugger", "Debugger / Delve", selected = { it.local.delveSelection.isNotBlank() }) { full(delve) }
         fragment("go.share", "Sharing", required = true) {
-            full(withGoHelp(share, "Only portable targets, paths, flags and arguments are shared. SDK and environment stay local. Keep secrets out of shared settings and configuration names."))
+            full(withGoHelp(share, "Store as project file chooses where the configuration is stored. This option includes portable targets, paths, flags and arguments in that configuration; SDK and environment stay local. Do not put secrets in shared arguments or names."))
             full(bindingWarning); full(resetBinding)
         }
         sdk.onChanged { sdkPreview.refresh() }; policy.onChanged { sdkPreview.refresh() }

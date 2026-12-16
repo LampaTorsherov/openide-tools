@@ -22,15 +22,33 @@ internal class GoPackagePicker(private val project: Project, owner: JComponent,
                               private val confirm: (GoPackageChoice) -> Boolean) {
     private val search = JBTextField(28).apply { emptyText.text = "Filter packages or paths"; accessibleContext.accessibleName = "Filter packages" }
     private val status = GoComment()
-    private val list = JBList<GoPackageChoice>().apply {
+    private var labels = emptyMap<GoPackageChoice, GoPackageLabel>()
+    private val selectedPaths = object : com.intellij.ui.components.JBTextArea(3, 32) {
+        override fun scrollRectToVisible(aRect: java.awt.Rectangle) { if (isFocusOwner) super.scrollRectToVisible(aRect) }
+    }.apply {
+        isEditable = false; lineWrap = true; wrapStyleWord = true
+        accessibleContext.accessibleName = "Selected package paths"
+    }
+    private val list = object : JBList<GoPackageChoice>() {
+        override fun getScrollableTracksViewportWidth() = true
+        override fun getToolTipText(event: java.awt.event.MouseEvent): String? {
+            val index = locationToIndex(event.point)
+            if (index < 0 || getCellBounds(index, index)?.contains(event.point) != true) return null
+            val value = model.getElementAt(index)
+            return goDisplayText(listOfNotNull(value.cwd, value.context, value.workspace).joinToString(" · "))
+                .let { "<html>" + it.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</html>" }
+        }
+    }.apply {
+        toolTipText = "Package paths"
         selectionMode = ListSelectionModel.SINGLE_SELECTION
         accessibleContext.accessibleName = "Observed Go packages"
         cellRenderer = object : ColoredListCellRenderer<GoPackageChoice>() {
             override fun customizeCellRenderer(list: JList<out GoPackageChoice>, value: GoPackageChoice?, index: Int, selected: Boolean, hasFocus: Boolean) {
                 if (value == null) return
+                val label = labels[value]
+                label?.duplicateTag?.let { append("[$it] ", SimpleTextAttributes.GRAYED_ATTRIBUTES) }
                 append(goDisplayText(value.name), SimpleTextAttributes.REGULAR_ATTRIBUTES)
-                append("  ${goDisplayNativePath(value.cwd)} · ${goDisplayNativePath(value.context)}", SimpleTextAttributes.GRAYED_ATTRIBUTES)
-                value.workspace?.let { append(" · ${goDisplayNativePath(it)}", SimpleTextAttributes.GRAYED_ATTRIBUTES) }
+                label?.let { append("  ${goDisplayText(it.context, escapeBackslash = false)}", SimpleTextAttributes.GRAYED_ATTRIBUTES) }
             }
         }
     }
@@ -54,9 +72,17 @@ internal class GoPackagePicker(private val project: Project, owner: JComponent,
         init { title = "Choose Go Package"; init(); setOKButtonText("Choose"); setOKActionEnabled(false) }
         override fun createCenterPanel(): JComponent = JPanel(BorderLayout(0, JBUI.scale(8))).apply {
             add(JPanel(BorderLayout(0, JBUI.scale(4))).apply { add(search, BorderLayout.NORTH); add(status, BorderLayout.CENTER) }, BorderLayout.NORTH)
-            add(JBScrollPane(list), BorderLayout.CENTER)
-            add(GoActionPanel().apply { add(refresh); add(cancelRefresh) }, BorderLayout.SOUTH)
-            preferredSize = Dimension(JBUI.scale(720), JBUI.scale(430))
+            add(JBScrollPane(list).apply { horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER }, BorderLayout.CENTER)
+            add(JPanel(BorderLayout(0, JBUI.scale(4))).apply {
+                add(object : JBScrollPane(selectedPaths) {
+                    override fun getPreferredSize(): Dimension = super.getPreferredSize().apply {
+                        height = selectedPaths.getFontMetrics(selectedPaths.font).height * 3 + selectedPaths.insets.top +
+                            selectedPaths.insets.bottom + insets.top + insets.bottom
+                    }
+                }.apply { horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER }, BorderLayout.CENTER)
+                add(GoActionPanel().apply { add(refresh); add(cancelRefresh) }, BorderLayout.SOUTH)
+            }, BorderLayout.SOUTH)
+            preferredSize = Dimension(JBUI.scale(620), JBUI.scale(350))
         }
         override fun getPreferredFocusedComponent(): JComponent = search
         override fun doOKAction() {
@@ -128,6 +154,11 @@ internal class GoPackagePicker(private val project: Project, owner: JComponent,
         updateActions(); debounce.restart()
     }
     private fun updateActions() {
+        val paths = list.selectedValue?.let { value ->
+            listOfNotNull("Directory: ${goDisplayNativePath(value.cwd)}", "Context: ${goDisplayNativePath(value.context)}",
+                value.workspace?.let { "Workspace: ${goDisplayNativePath(it)}" }).joinToString("\n")
+        } ?: "Select a package to see its paths."
+        if (selectedPaths.text != paths) { selectedPaths.text = paths; selectedPaths.caretPosition = 0 }
         val current = currentSnapshot()
         dialog.enableChoose(!closed && !loading() && displayed != null && displayed === current && list.selectedValue != null)
         refresh.isEnabled = !closed && !loading() && synchronizer?.canRefreshPackages() == true
@@ -148,6 +179,7 @@ internal class GoPackagePicker(private val project: Project, owner: JComponent,
                 context.mainPackages.map { (name, dir) -> GoPackageChoice(name, dir, context.key, context.workspace) }
             })
             val matches = goFilterPackageChoices(all, query)
+            val presentations = goPackageChoiceLabels(all)
             SwingUtilities.invokeLater {
                 busy = false
                 if (!closed && !project.isDisposed) {
@@ -155,6 +187,7 @@ internal class GoPackagePicker(private val project: Project, owner: JComponent,
                     if (ticket == generation && currentSnapshot() === snapshot && !loading()) {
                         val wanted = selected
                         displayed = snapshot
+                        labels = presentations
                         list.setListData(matches.toTypedArray())
                         if (wanted != null && wanted in matches) list.setSelectedValue(wanted, true)
                         status.text = if (matches.isEmpty()) "No matching packages. Edit the filter, Refresh, or enter a target manually."

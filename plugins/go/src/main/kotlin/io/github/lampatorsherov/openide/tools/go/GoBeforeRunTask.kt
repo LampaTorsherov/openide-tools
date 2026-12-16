@@ -3,9 +3,22 @@ package io.github.lampatorsherov.openide.tools.go
 import com.intellij.execution.BeforeRunTask
 import com.intellij.execution.BeforeRunTaskProvider
 import com.intellij.execution.RunManager
-import com.intellij.execution.filters.TextConsoleBuilderFactory
-import com.intellij.execution.ui.RunContentDescriptor
-import com.intellij.execution.ui.RunContentManager
+import com.intellij.execution.ExecutionException
+import com.intellij.execution.ExecutionListener
+import com.intellij.execution.ExecutionManager
+import com.intellij.execution.Executor
+import com.intellij.execution.configurations.CommandLineState
+import com.intellij.execution.configurations.RunProfile
+import com.intellij.execution.configurations.RunProfileState
+import com.intellij.execution.executors.DefaultRunExecutor
+import com.intellij.execution.process.ProcessHandler
+import com.intellij.execution.process.ProcessTerminatedListener
+import com.intellij.execution.runners.ExecutionEnvironmentBuilder
+import com.intellij.openapi.progress.ProcessCanceledException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import com.intellij.execution.configurations.RunConfiguration
 import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.openapi.actionSystem.DataContext
@@ -130,35 +143,113 @@ class GoBeforeRunTaskProvider : BeforeRunTaskProvider<GoBeforeRunTask>() {
         val tool = tools(parent.project, parent).singleOrNull { it.localId == task.toolId }?.clone() as? GoExecutionConfiguration ?: return false
         val frozenParent = parent.clone() as GoExecutionConfiguration
         val inherit = task.inheritParent
-        val handler = GoNativeExecution(parent.project) { checkCanceled -> tool.preparePlan(if (inherit) frozenParent.prepareInheritedContext(tool.directory.isBlank(), checkCanceled) else null, checkCanceled) }
-        var success = false
-        val run = Runnable {
-            handler.startNotify()
-            try {
-                // Process wait is cancellable even if a child never produces output.
-                while (!handler.waitFor(100)) ProgressManager.checkCanceled()
-                ProgressManager.checkCanceled()
-                success = handler.exitCode == 0
-            } finally {
-                if (!handler.isProcessTerminated) handler.destroyProcess()
-            }
+        val project = parent.project
+        val profile = GoBeforeRunProfile(project) { checkCanceled ->
+            tool.preparePlan(if (inherit) frozenParent.prepareInheritedContext(tool.directory.isBlank(), checkCanceled) else null, checkCanceled)
         }
         val app = ApplicationManager.getApplication()
-        var completed = false
-        val modal = Runnable {
-            if (parent.project.isDisposed) return@Runnable
-            val console = TextConsoleBuilderFactory.getInstance().createBuilder(parent.project).console
-            console.attachToProcess(handler)
-            val descriptor = RunContentDescriptor(console, handler, console.component, "Go Command Before Launch")
-            RunContentManager.getInstance(parent.project).showRunContent(env.executor, descriptor)
-            completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(run, "Go Command Before Launch", true, parent.project)
+        // ExecutionManager invokes providers on a pooled thread. Never wait for
+        // a child run on EDT, where its native console must be constructed.
+        check(!app.isDispatchThread)
+        val executor = DefaultRunExecutor.getRunExecutorInstance()
+        val child = ExecutionEnvironmentBuilder.createOrNull(project, executor, profile)?.build()
+            ?: run {
+                NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
+                    .createNotification("No native Run executor is available for Go Command before launch.", NotificationType.ERROR).notify(project)
+                return false
+            }
+        val ready = CountDownLatch(1)
+        val started = AtomicReference<ProcessHandler?>()
+        val connection = project.messageBus.connect()
+        var success = false
+        try {
+            connection.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
+                override fun processNotStarted(executorId: String, env: ExecutionEnvironment) {
+                    if (env === child) ready.countDown()
+                }
+                override fun processStarted(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
+                    if (env !== child) return
+                    started.set(processHandler)
+                    ready.countDown()
+                }
+            })
+            app.invokeAndWait(Runnable {
+                if (project.isDisposed) { ready.countDown(); return@Runnable }
+                try { child.runner.execute(child) }
+                catch (_: ExecutionException) { ready.countDown() }
+            }, ModalityState.defaultModalityState())
+            while (!ready.await(100, TimeUnit.MILLISECONDS)) {
+                ProgressManager.checkCanceled()
+                if (project.isDisposed) return false
+            }
+            ProgressManager.checkCanceled()
+            val handler = started.get() ?: return false
+            // Show our cancellable preparation progress only after the native
+            // runner has started. Its startup may itself require the EDT.
+            var completed = false
+            app.invokeAndWait(Runnable {
+                if (project.isDisposed) return@Runnable
+                completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable wait@{
+                    while (!handler.waitFor(100)) {
+                        ProgressManager.checkCanceled()
+                        if (project.isDisposed) return@wait
+                    }
+                    ProgressManager.checkCanceled()
+                }, profile.getName(), true, project)
+            }, ModalityState.defaultModalityState())
+            ProgressManager.checkCanceled()
+            success = completed && handler.exitCode == 0 && !project.isDisposed &&
+                com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project)
+            if (completed && !success && !project.isDisposed) {
+                NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
+                    .createNotification("Go Command before launch failed. See its Run console for output.", NotificationType.ERROR).notify(project)
+            }
+            return success
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return false
+        } catch (_: ProcessCanceledException) {
+            return false
+        } finally {
+            if (!success) profile.cancel() else profile.release()
+            connection.disconnect()
         }
-        if (app.isDispatchThread) modal.run() else app.invokeAndWait(modal)
-        if (completed && !success && !parent.project.isDisposed) {
-            NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
-                .createNotification("Go Command before launch failed. See its Run console for output.", NotificationType.ERROR).notify(parent.project)
+    }
+}
+
+/** A transient one-shot profile, not a RunConfiguration. ExecutionManager owns
+ * the console, descriptor ID and process events; no nested Before Launch tasks
+ * or persisted RunManager settings are involved. A stale console cannot rerun
+ * a frozen preparation context. */
+private class GoBeforeRunProfile(private val project: Project, prepare: (() -> Unit) -> GoNativeInvocationPlan) : RunProfile {
+    private val preparation = AtomicReference<((() -> Unit) -> GoNativeInvocationPlan)?>(prepare)
+    private val canceled = AtomicBoolean()
+    private val claimed = AtomicBoolean()
+    private val handler = AtomicReference<GoNativeExecution?>()
+    override fun getName() = "Go Command Before Launch"
+    override fun getIcon() = GoIcons.TOOL
+    override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState? {
+        if (canceled.get() || !claimed.compareAndSet(false, true)) return null
+        return object : CommandLineState(environment) {
+            override fun startProcess(): ProcessHandler {
+                if (canceled.get() || project.isDisposed || !com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project))
+                    throw ExecutionException("Go Command preparation canceled or project not trusted")
+                val process = GoNativeExecution(project) { checkCanceled ->
+                    if (canceled.get()) throw java.util.concurrent.CancellationException("Go preparation canceled")
+                    val plan = preparation.getAndSet(null) ?: throw java.util.concurrent.CancellationException("Go preparation no longer available")
+                    plan(checkCanceled)
+                }
+                handler.set(process)
+                if (canceled.get()) process.destroyProcess()
+                ProcessTerminatedListener.attach(process)
+                return process
+            }
         }
-        ProgressManager.checkCanceled()
-        return completed && success && !parent.project.isDisposed && com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(parent.project)
+    }
+    fun release() { preparation.set(null); handler.set(null) }
+    fun cancel() {
+        canceled.set(true)
+        preparation.set(null)
+        handler.getAndSet(null)?.takeUnless { it.isProcessTerminated }?.destroyProcess()
     }
 }

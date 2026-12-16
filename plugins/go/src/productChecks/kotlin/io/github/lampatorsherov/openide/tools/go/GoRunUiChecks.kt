@@ -27,6 +27,10 @@ object GoRunUiChecks {
             check(goFilterPackageChoices(sorted, "p319").single().name.endsWith("p319"))
             check(goFilterPackageChoices(sorted, "no-such-package").isEmpty())
             check(goFilterPackageChoices(sorted, "") == sorted)
+            val labels = goPackageChoiceLabels(sorted)
+            check(listOf(first, second, workspace).map { labels.getValue(it) }.distinct().size == 3)
+            check(labels.values.none { root.toString() in it.context })
+            check("work: b/go.work" in labels.getValue(workspace).context)
             val host = GoHost.current()
             fun install(home: Path): Path {
                 Files.createDirectories(home.resolve("src")); Files.createDirectories(home.resolve("bin"))

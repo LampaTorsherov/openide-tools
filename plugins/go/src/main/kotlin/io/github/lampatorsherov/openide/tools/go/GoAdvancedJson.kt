@@ -17,6 +17,7 @@ internal class GoAdvancedJson : JBTextArea(6, 32) {
     private val validation = GoComment()
     private val open = JCheckBox("Edit advanced gopls JSON")
     private val body = JPanel(BorderLayout(0, JBUI.scale(4)))
+    private var alwaysOpen = false
     private var resetting = false
     private var ticket = 0L
     private var worker: SwingWorker<String, Void>? = null
@@ -55,7 +56,7 @@ internal class GoAdvancedJson : JBTextArea(6, 32) {
     fun resetRaw(raw: String) {
         resetting = true
         try { text = raw; undo.discardAllEdits(); caretPosition = 0 } finally { resetting = false }
-        open.isSelected = raw.isNotBlank(); body.isVisible = open.isSelected
+        open.isSelected = raw.isNotBlank(); body.isVisible = alwaysOpen || open.isSelected
         scheduleValidation()
     }
     fun reveal() { open.isSelected = true; body.isVisible = true; body.parent?.revalidate() }
@@ -80,8 +81,10 @@ internal class GoAdvancedJson : JBTextArea(6, 32) {
         }
         worker = job; job.execute()
     }
-    fun disclosure(): JComponent = GoForm().apply {
-        full(open)
+    fun disclosure(alwaysOpen: Boolean = false): JComponent = GoForm().apply {
+        this@GoAdvancedJson.alwaysOpen = alwaysOpen
+        body.isVisible = alwaysOpen || open.isSelected
+        if (!alwaysOpen) full(open)
         body.removeAll()
         body.add(GoComment("Enter a JSON object, e.g. {}. Visible settings cannot be overridden here."), BorderLayout.NORTH)
         body.add(goRowsScroll(this@GoAdvancedJson), BorderLayout.CENTER)

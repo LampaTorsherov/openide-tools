@@ -318,7 +318,11 @@ class GoSettingsConfigurable : com.intellij.openapi.options.SearchableConfigurab
     private var defaultBaseline = GoConfigurationLayer()
     private var globalBaseline = emptyMap<String, String>()
     private val go = JBTextField(40)
-    private val sdkPreview = GoSdkPreview(null) { goSdkPreviewInput(null, go.text.trim(), runCatching { defaults.toolchain.text }.getOrNull()) }
+    private val sdkPreview = GoSdkPreview(null) {
+        val draft = defaults.readLocal()
+        val effective = resolveGoConfiguration(go.text.trim(), draft, GoConfigurationLayer(), GoConfigurationLayer())
+        goSdkPreviewInput(null, go.text.trim(), draft.toolchain.orEmpty(), configurationDraft = effective)
+    }
     private val gopls = JBTextField(40)
     private val delve = GoDelveEditor(null) { "" }
     private val debuggerSection = JBCheckBox("Show Delve settings").apply { addActionListener { delve.isVisible = isSelected } }
@@ -350,7 +354,7 @@ class GoSettingsConfigurable : com.intellij.openapi.options.SearchableConfigurab
             override fun changedUpdate(e: javax.swing.event.DocumentEvent) = changed()
         }
         listOf(go, gopls).forEach { it.document.addDocumentListener(listener) }
-        defaults.toolchain.onChanged { sdkPreview.refresh() }
+        defaults.toolchain.onChanged { sdkPreview.refresh() }; defaults.onEnvironmentChanged { sdkPreview.refresh() }
     }
     override fun getDisplayName() = "Go"
     override fun createComponent(): JComponent {
@@ -397,7 +401,7 @@ class GoSettingsConfigurable : com.intellij.openapi.options.SearchableConfigurab
         page("Inlay hints") {
         hints.forEach { (key, box) -> full(withGoHelp(box, hintDescriptions.getValue(key).second)) }
         }
-        page("Advanced") { full(advanced.disclosure()) }
+        page("Advanced") { full(advanced.disclosure(alwaysOpen = true)) }
         root.add(tabs, java.awt.BorderLayout.CENTER)
         return root
     }

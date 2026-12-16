@@ -6,13 +6,13 @@ import java.awt.event.HierarchyEvent
 import javax.swing.SwingUtilities
 
 internal data class GoSdkPreviewInput(val selection: String, val source: String, val policy: String,
-                                     val savedConfiguration: GoProjectConfiguration, val useObservation: Boolean,
+                                     val configuration: GoProjectConfiguration, val useObservation: Boolean, val draft: Boolean,
                                      val runEnvironment: Map<String, String?> = emptyMap())
 
 /** A draft preview is not an invocation. Only saved-project observations can
  * establish an effective toolchain, and never for an arbitrary Run context. */
 internal fun goSdkPreviewInput(project: Project?, selection: String, policy: String?, run: Boolean = false,
-                               runEnvironment: Map<String, String?> = emptyMap()): GoSdkPreviewInput? {
+                               runEnvironment: Map<String, String?> = emptyMap(), configurationDraft: GoProjectConfiguration? = null): GoSdkPreviewInput? {
     if (policy == null) return null
     val actual = project?.takeUnless { it.isDefault || it.isDisposed }
     val projectSelection = if (actual != null && run) GoSettings.localProjectGet(actual, "go") else ""
@@ -35,22 +35,24 @@ internal fun goSdkPreviewInput(project: Project?, selection: String, policy: Str
     }
     val label = if (selectedPolicy.isBlank() || selectedPolicy == "inherit") "Go default ($origin)" else "${goDisplayText(selectedPolicy)} ($origin)"
     val saved = GoSettings.projectConfiguration(actual)
-    val matches = actual != null && selected == saved.selection && selectedPolicy.takeUnless { it.isBlank() || it == "inherit" } == saved.toolchain &&
-        (!run || selection.isBlank() && policy.isBlank() && runEnvironment.isEmpty())
-    return GoSdkPreviewInput(selected, source, label, saved, matches, runEnvironment)
+    val configuration = (configurationDraft ?: saved).copy(selection = selected, toolchain = selectedPolicy.takeUnless { it.isBlank() || it == "inherit" })
+    val draft = configuration.selection != saved.selection || configuration.environment != saved.environment ||
+        configuration.toolchain != saved.toolchain || runEnvironment.isNotEmpty()
+    val matches = actual != null && !draft && (!run || selection.isBlank() && policy.isBlank())
+    return GoSdkPreviewInput(selected, source, label, configuration, matches, draft, runEnvironment)
 }
 
 /** Filesystem-only, bounded candidate inspection. No SDK validation process,
  * no GOENV lookup, no registry mutation, no guessed home directories. */
 internal fun goSdkCandidatePreview(input: GoSdkPreviewInput, inherited: Map<String, String>): String {
-    val config = input.savedConfiguration.copy(environment = GoToolchain.expandParent(input.savedConfiguration.environment, inherited))
+    val config = input.configuration.copy(environment = GoToolchain.expandParent(input.configuration.environment, inherited))
     val projectEnv = goProcessEnvironment(config, null, inherited = inherited)
     val overrides = GoToolchain.expandParent(input.runEnvironment, projectEnv)
-    val root = goProcessEnvironment(config, null, overrides, inherited)["GOROOT"]
-    val candidate = goFindSdkCandidate(input.selection, input.source, root, inherited)
+    val effective = goProcessEnvironment(config, null, overrides, inherited)
+    val candidate = goFindSdkCandidate(input.selection, input.source, effective["GOROOT"], effective)
         ?: return "${input.source}: no usable SDK layout found. Select an installed SDK or correct PATH/GOROOT."
     if (candidate.rootConflict) return "Configured GOROOT conflicts with the installed SDK candidate. Review Go settings."
-    return "Installed candidate: ${candidate.version ?: "version not observed"} · ${candidate.source} · ${goDisplayNativePath(candidate.home)} (not execution-validated; project/application environment from saved settings)"
+    return "Installed candidate: ${candidate.version ?: "version not observed"} · ${candidate.source} · ${goDisplayNativePath(candidate.home)} (not execution-validated)"
 }
 
 /** A visible-only view over saved observations and a local SDK candidate.
@@ -87,7 +89,7 @@ internal class GoSdkPreview(private val project: Project?, private val input: ()
         pending = false
         val next = runCatching(input).getOrNull()
         if (next == null) { component.text = "SDK preview unavailable — review configuration and toolchain policy."; return }
-        val header = "Policy: ${next.policy}"
+        val header = "Policy: ${next.policy}" + if (next.draft) " · draft inputs" else ""
         val snapshot = sync()?.snapshot
         val observed = if (next.useObservation) snapshot?.contexts?.values?.mapNotNull { it.toolchain }?.distinct().orEmpty() else emptyList()
         if (observed.isNotEmpty()) {

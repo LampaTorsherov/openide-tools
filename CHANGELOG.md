@@ -1,3 +1,9 @@
+## Go Tools — R29.1b (CI_PENDING)
+
+- Use a transient RunProfile through the native execution lifecycle for Go Command Before Launch; retain ordered execution, inherited context, native console and cancellable failure gating. No manual descriptor publication.
+- Keep settings and observations together in Project Structure; share refresh action, improve table density/filter/details, compact package and SDK lists with complete selected paths, open global Advanced JSON directly, clarify Run sharing and show common fragments by default.
+- Use draft environment for SDK candidate preview; bind directory completion to editor disposable; retain focus/caret guards. Extend existing child-lifecycle assertions and UI policy checks. No new acceptance cases or workflow changes. Remaining open audit items and CI requirements are recorded in R29_CORRECTION_PLAN.
+
 ## Go Tools — R29.1a (CI_PENDING)
 
 - Remove engineering probes, their menu and experimental DAP code from production; retain actual tool discovery. Clean obsolete algorithms, settings names/keys, debug telemetry and Build action instrumentation; test current contracts instead. Extend existing production package checker to reject engineering/test classes. Address ten companion compiler-warning sites. No migration, new acceptance cases or workflow changes. Remaining platform lifecycle and UI/UX work stays open in R29; target verification pending.

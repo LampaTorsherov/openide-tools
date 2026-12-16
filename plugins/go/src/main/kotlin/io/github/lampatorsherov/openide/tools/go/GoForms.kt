@@ -266,7 +266,7 @@ internal class GoForm : JPanel(), Scrollable, GoWidthAware {
             add(ContextHelpLabel.create(help), BorderLayout.EAST)
         }
         val row = GoAdaptivePair(labelControl, control, gap = { JBUI.scale(12) }, minimumSecond = { JBUI.scale(120) },
-            firstColumn = { JBUI.scale(180) }, alwaysStack = { labelControl.preferredSize.width > JBUI.scale(180) })
+            firstColumn = { JBUI.scale(160) }, alwaysStack = { labelControl.preferredSize.width > JBUI.scale(160) })
         row.isVisible = control.isVisible
         control.addComponentListener(object : java.awt.event.ComponentAdapter() {
             override fun componentShown(e: java.awt.event.ComponentEvent) { row.isVisible = true; revalidate() }
@@ -347,6 +347,7 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
     private var sourceFresh = false
     private var worker: SwingWorker<List<GoObservationRow>, Void>? = null
     private val filter = com.intellij.ui.components.JBTextField(12).apply {
+        emptyText.text = "Filter observations"
         accessibleContext.accessibleName = "Filter observations"
         toolTipText = "Filter entries by text or path"
     }
@@ -417,9 +418,12 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
     }
     private fun selectedPath(): String? = table.selectedColumn.takeIf { it >= 0 }?.let { selected()?.rawPaths?.get(table.convertColumnIndexToModel(it)) }
     private fun copy(value: String) { CopyPasteManager.getInstance().setContents(StringSelection(value)) }
-    private val detail = com.intellij.ui.components.JBTextArea(3, 32).apply {
+    private val detail = object : com.intellij.ui.components.JBTextArea(3, 32) {
+        override fun scrollRectToVisible(aRect: Rectangle) { if (isFocusOwner) super.scrollRectToVisible(aRect) }
+    }.apply {
         isEditable = false; lineWrap = true; wrapStyleWord = true
         accessibleContext.accessibleName = "Selected observation details"
+        text = "Select a row to see details."
     }
     init {
         val scroll = object : com.intellij.ui.components.JBScrollPane(table) {
@@ -427,7 +431,9 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
                 // The data model may have thousands of rows. The enclosing page
                 // scrolls its controls, while the table scrolls its own rows.
                 val native = super.getPreferredSize()
-                native.height = maxOf(JBUI.scale(110), table.rowHeight * 5 + table.tableHeader.preferredSize.height +
+                val outer = generateSequence(parent) { it.parent }.filterIsInstance<JViewport>().firstOrNull()
+                val visibleRows = ((outer?.extentSize?.height ?: 0) / table.rowHeight / 2).coerceIn(5, 14)
+                native.height = maxOf(JBUI.scale(110), table.rowHeight * visibleRows + table.tableHeader.preferredSize.height +
                     insets.top + insets.bottom + horizontalScrollBar.preferredSize.height)
                 return native
             }
@@ -487,17 +493,15 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
         add(scroll, BorderLayout.CENTER)
         if (details) add(JPanel(BorderLayout(0, JBUI.scale(2))).apply {
             val content = goRowsScroll(detail)
-            val toggle = JToggleButton("Selected entry details", true).apply {
-                addActionListener { content.isVisible = isSelected; this@GoObservationTable.revalidate() }
-            }
-            add(GoActionPanel().apply { add(toggle) }, BorderLayout.NORTH)
+            add(JBLabel("Selected entry"), BorderLayout.NORTH)
             add(content, BorderLayout.CENTER)
         }, BorderLayout.SOUTH)
     }
     private fun selected() = table.selectedRow.takeIf { it >= 0 }?.let { rows.getOrNull(table.convertRowIndexToModel(it)) }
     private fun updateDetails() {
         val next = selected()?.let { (it.cells.mapIndexed { index, value -> it.fullCells[index] ?: value } + (it.lazyDetail?.invoke() ?: it.detail)).filter(String::isNotBlank).joinToString("\n").let { text -> if (text.length > 32768) text.take(32768) + "\n… additional details omitted" else text } }.orEmpty()
-        if (detail.text != next) { detail.text = next; detail.caretPosition = 0 }
+        val text = next.ifBlank { "Select a row to see details." }
+        if (detail.text != text) { detail.text = text; detail.caretPosition = 0 }
     }
     fun selectedIdentity(): GoObservationKey? = selection
     private fun publish(next: List<GoObservationRow>) {

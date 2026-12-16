@@ -115,7 +115,7 @@ internal class GoTypedEnvironmentField(private val key: String, suggestions: Lis
     private val input: javax.swing.JComponent = if (choices.isEmpty()) value else GoAdaptivePair(preset, value, gap = { scale(6) }, minimumSecond = { scale(96) }, naturalFirst = true)
     private val inherited = javax.swing.JLabel().apply { putClientProperty("html.disable", true) }
     private val cards = JPanel(java.awt.CardLayout()).apply { add(input, "value"); add(inherited, "inherited") }
-    private var inheritedPreview = "Go / host default (not observed here)"
+    private var inheritedPreview = "Go default (not observed)"
     fun setInheritedPreview(text: String) { inheritedPreview = text; updateControls() }
     init {
         mode.accessibleContext.accessibleName = "$key input mode"
@@ -145,6 +145,14 @@ internal class GoTypedEnvironmentField(private val key: String, suggestions: Lis
         value.text = entry?.value.orEmpty()
         preset.selectedIndex = choices.indexOf(entry?.value).takeIf { it >= 0 } ?: choices.size
         updateControls()
+    }
+    fun onChanged(callback: () -> Unit) {
+        mode.addActionListener { callback() }; preset.addActionListener { callback() }
+        value.document.addDocumentListener(object : javax.swing.event.DocumentListener {
+            override fun insertUpdate(e: javax.swing.event.DocumentEvent) = callback()
+            override fun removeUpdate(e: javax.swing.event.DocumentEvent) = callback()
+            override fun changedUpdate(e: javax.swing.event.DocumentEvent) = callback()
+        })
     }
     fun read(): Map<String, String?> = when (mode.selectedIndex) {
         0 -> emptyMap()

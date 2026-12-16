@@ -229,9 +229,9 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         val draft = JBTextField("retained draft", 12)
         val settings = GoForm().apply { field("Value", draft); full(JButton("Another action")); finish() }
         val observations = GoObservationTable("Module", "Context", details = true)
-        val page = GoProjectStructurePage(settings, observations, JButton("Refresh observations"), "Observations")
+        val page = GoProjectStructurePage(settings, observations, "Observations")
         val pageScroll = children(page).filterIsInstance<javax.swing.JScrollPane>().first()
-        val details = children(page).filterIsInstance<javax.swing.JToggleButton>().single { it.text == "Details" }
+        val details = children(page).filterIsInstance<javax.swing.JToggleButton>().single { it.text == "Go to observations" }
         for ((step, size) in listOf(Dimension(320, 183), Dimension(299, 225), Dimension(650, 400), Dimension(320, 183)).withIndex()) {
             if (step == 1) observations.replace(List(1079) { index ->
                 GoObservationRow(listOf("module $index", "context"), identity = GoObservationKey("module", null, listOf(index)))
@@ -247,7 +247,8 @@ class GoNativeAuditTest : BasePlatformTestCase() {
             assertTrue("details remain inside the scrollable page", observations.y + observations.height <= pageScroll.viewport.view.height)
             page.showSettings()
             repeat(4) { visit(page) }
-            assertTrue(settings.isVisible && !observations.isVisible)
+            assertTrue(settings.isVisible && observations.isVisible)
+            assertEquals(0, pageScroll.viewport.viewPosition.y)
             assertEquals("retained draft", draft.text)
         }
         observations.dispose()

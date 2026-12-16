@@ -104,7 +104,7 @@ object GoChoiceFieldChecks {
                     // control. In particular Islands Dark's disabled color is faint.
                     javax.swing.SwingUtilities.updateComponentTreeUI(env)
                     env.reset(emptyMap())
-                    val preview = children(env).filterIsInstance<javax.swing.JLabel>().single { it.text == "Go / host default (not observed here)" }
+                    val preview = children(env).filterIsInstance<javax.swing.JLabel>().single { it.text == "Go default (not observed)" }
                     check(preview.foreground.rgb == javax.swing.UIManager.getColor("Label.foreground").rgb)
                     for (field in listOf(policy, target)) {
                         javax.swing.SwingUtilities.updateComponentTreeUI(field)

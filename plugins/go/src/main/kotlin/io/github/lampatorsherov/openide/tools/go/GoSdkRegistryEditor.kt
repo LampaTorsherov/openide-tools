@@ -36,14 +36,22 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
     private fun current() = table.allJdks.filter { it.sdkType is GoSdkType }.map { Entry(it, it.name, it.homePath.orEmpty(), it.versionString) }
     private var baseline = emptyList<Entry>()
     private val entries = DefaultListModel<Entry>()
-    private val list = JBList(entries)
+    private val list = object : JBList<Entry>(entries) {
+        override fun getScrollableTracksViewportWidth() = true
+        override fun getToolTipText(event: java.awt.event.MouseEvent): String? {
+            val index = locationToIndex(event.point)
+            if (index < 0 || getCellBounds(index, index)?.contains(event.point) != true) return null
+            return "<html>" + goDisplayText(model.getElementAt(index).home, escapeBackslash = false)
+                .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</html>"
+        }
+    }.apply { toolTipText = "SDK home" }
     init {
         list.cellRenderer = object : com.intellij.ui.ColoredListCellRenderer<Entry>() {
             override fun customizeCellRenderer(list: JList<out Entry>, value: Entry?, index: Int, selected: Boolean, hasFocus: Boolean) {
                 if (value == null) return
                 icon = GoIcons.SDK
                 append(goDisplayText(value.name), com.intellij.ui.SimpleTextAttributes.REGULAR_ATTRIBUTES)
-                append(" — ${goDisplayText(value.home, escapeBackslash = false)}", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                value.version?.let { append(" · ${goDisplayText(it)}", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES) }
                 if (value.sdk == null) append(" (pending Add)", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
             }
         }
@@ -63,7 +71,16 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
         val use = JButton("Use selected").apply {
             addActionListener { list.selectedValuesList.singleOrNull()?.let(::launcher)?.let { selection.selection = it } }
         }
+        val selectedHome = object : com.intellij.ui.components.JBTextField(20) {
+            override fun scrollRectToVisible(aRect: java.awt.Rectangle) { if (isFocusOwner) super.scrollRectToVisible(aRect) }
+        }.apply {
+            isEditable = false; accessibleContext.accessibleName = "Selected SDK home"
+            emptyText.text = "Select an SDK"
+        }
         fun updateUse() {
+            val home = list.selectedValuesList.singleOrNull()?.home.orEmpty()
+            if (selectedHome.text != home) { selectedHome.text = home; selectedHome.caretPosition = 0 }
+            selectedHome.toolTipText = "<html>" + goDisplayText(home, escapeBackslash = false).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</html>"
             val chosen = list.selectedValue?.let(::launcher)
             use.isEnabled = list.selectedIndices.size == 1 && chosen != null && chosen != selection.selection
             use.toolTipText = if (use.isEnabled) "Use this SDK for the project" else "Select a different Go SDK"
@@ -90,7 +107,7 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
         list.addListSelectionListener { updateActions() }
         selection.onChanged { updateActions() }
         updateUse()
-        add(GoActionPanel().apply { add(use) }, BorderLayout.SOUTH)
+        add(GoValueAction(selectedHome, use, JBUI::scale), BorderLayout.SOUTH)
     }
     /** Read-only reason codes also used by the acceptance companion; do not
      * expose configured paths or local values in diagnostic output. */
