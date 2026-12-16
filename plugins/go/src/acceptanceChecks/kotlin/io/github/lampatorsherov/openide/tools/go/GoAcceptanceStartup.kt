@@ -8045,7 +8045,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 }
                 screenshot("$activeCase-$phase", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
                 click(dialogButton(dialog, if (accept) "OK" else "Cancel"))
-                await("Before Launch editor result $phase", 15) { result.isDone && ui { !dialog.isShowing } }
+                await("Before Launch editor dialog closes $phase", 15) { ui { !dialog.isShowing } }
                 check(result.blockingGet(10, TimeUnit.SECONDS) == accept)
                 check(task.toolId == id && task.inheritParent && !Files.exists(marker))
                 phases.add(mapOf("phase" to phase, "result" to accept, "selected" to task.toolId, "inherit" to task.inheritParent, "ranDuringEdit" to Files.exists(marker)))

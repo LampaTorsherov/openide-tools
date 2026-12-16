@@ -1,3 +1,7 @@
+## Go Tools — R28-H.15.1 (CI_PENDING)
+
+- H.15 build and both host checks passed, Native 7/7; Integration/UI 94 NOT_RUN due to U37 using `isDone` on `Promise<Boolean>`. Wait for dialog closure, then require the bounded Boolean promise result. All task/editor assertions retained; no product changes. Target CI pending.
+
 ## Go Tools — R28-H.15 (CI_PENDING)
 
 - Accepted H.14.1 at 148c6fa (96/96). Add I56–I57 and U35–U37 for real native environment/compile flags, Before Launch cancellation and task editor, SDK chooser and project semantic/local environment. Extend U14 empty Project Structure and U28 persisted Before Launch binding. Independent trace contracts; no production changes. 101 executable cases; original R28 acceptance remains open. See STATUS for residual scope and verification limits.

@@ -1,3 +1,9 @@
+## R28-H.15.1 — Before Launch promise contract (CI_PENDING)
+
+Observed H.15 at `7e18c26cc53169f68262c56567c145d4daab6fd9`: Build 49750026847 (Linux/Windows host checks PASS), Native 49750027095 (7/7 PASS), Integration/UI 49750026846 (94 NOT_RUN). `compileAcceptanceChecksKotlin` failed at `GoAcceptanceStartup.kt:8048`: `Promise<Boolean>` does not expose `isDone`. This is a harness compilation failure; missing runner/start/finish/environment evidence follows from the IDE not starting. No H.15 integration/UI cases are accepted by this run.
+
+U37 now waits for the actual dialog to close (15s bound), then obtains the provider's Boolean result via the existing `blockingGet(10, TimeUnit.SECONDS)` on the acceptance worker, not EDT. Both Apply and Cancel results, immutable task binding, absence of execution during editing, serialized round-trip and subsequent native execution remain required. No production changes, new API dependencies, timeout increases, or coverage changes. Target compilation and runtime remain CI_PENDING; all H.15 and earlier residual obligations are unchanged.
+
 ## R28-H.15 — Project & Execution (CI_PENDING)
 
 Accepted H.14.1 at `148c6faa4f829084bba4ac1a41462d8d2ba1316f`: Build 49738281038, Native 49738280939 (7/7), Integration/UI 49738281062 (55/55 + 34/34). Total 96/96 on Linux Dark 100%. H.15 is a consolidated acceptance candidate against that tree; no product edits.
