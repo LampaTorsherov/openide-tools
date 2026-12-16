@@ -31,7 +31,6 @@ object GoHoverChecks {
         check(goNeedsFunctionDeclarationFallback(false, false))
         check(goNeedsFunctionDeclarationFallback(true, true))
         check(!goNeedsFunctionDeclarationFallback(true, false))
-        check(goDefinitionHtml("<x>& \n y") == "<html><code>&lt;x&gt;&amp;&nbsp;<br>&nbsp;y</code></html>")
         val ctrl = java.awt.event.InputEvent.CTRL_DOWN_MASK
         val shift = java.awt.event.InputEvent.SHIFT_DOWN_MASK
         check(goNavigationModifiers(ctrl or shift) == (ctrl or shift))

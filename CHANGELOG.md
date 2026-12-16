@@ -1,3 +1,7 @@
+## Go Tools — R29.1a (CI_PENDING)
+
+- Remove engineering probes, their menu and experimental DAP code from production; retain actual tool discovery. Clean obsolete algorithms, settings names/keys, debug telemetry and Build action instrumentation; test current contracts instead. Extend existing production package checker to reject engineering/test classes. Address ten companion compiler-warning sites. No migration, new acceptance cases or workflow changes. Remaining platform lifecycle and UI/UX work stays open in R29; target verification pending.
+
 ## Go Tools — R29 plan (documentation only)
 
 - Establish the final two-step corrective cycle: production cleanup/platform hygiene/UI, then execution/editor/module parity. Add R29 plan; replace stale current-state and acceptance instructions with actual baseline and archive prior checkpoint logs. Reaffirm no backward compatibility until explicitly reinstated. No implementation or release in this change.

@@ -15,8 +15,8 @@ internal fun goSdkPreviewInput(project: Project?, selection: String, policy: Str
                                runEnvironment: Map<String, String?> = emptyMap()): GoSdkPreviewInput? {
     if (policy == null) return null
     val actual = project?.takeUnless { it.isDefault || it.isDisposed }
-    val projectSelection = if (actual != null && run) ProbeSettings.localProjectGet(actual, "go") else ""
-    val appSelection = if (project != null) ProbeSettings.get("go") else ""
+    val projectSelection = if (actual != null && run) GoSettings.localProjectGet(actual, "go") else ""
+    val appSelection = if (project != null) GoSettings.get("go") else ""
     val selected = selection.ifBlank { projectSelection.ifBlank { appSelection } }
     val source = when {
         selection.isNotBlank() -> if (run) "Run override" else if (project != null) "Project override" else "Application default"
@@ -24,8 +24,8 @@ internal fun goSdkPreviewInput(project: Project?, selection: String, policy: Str
         appSelection.isNotBlank() -> "Application default"
         else -> "PATH / GOROOT"
     }
-    val appPolicy = ProbeSettings.applicationCoreLayer().toolchain.orEmpty()
-    val projectPolicy = if (actual != null && run) ProbeSettings.localCoreLayer(actual).toolchain.orEmpty() else ""
+    val appPolicy = GoSettings.applicationCoreLayer().toolchain.orEmpty()
+    val projectPolicy = if (actual != null && run) GoSettings.localCoreLayer(actual).toolchain.orEmpty() else ""
     val selectedPolicy = if (project == null) policy else policy.ifBlank { projectPolicy.ifBlank { appPolicy } }
     val origin = when {
         policy.isNotBlank() -> if (run) "Run" else if (project == null) "Application" else "Project"
@@ -34,7 +34,7 @@ internal fun goSdkPreviewInput(project: Project?, selection: String, policy: Str
         else -> "Go / host default"
     }
     val label = if (selectedPolicy.isBlank() || selectedPolicy == "inherit") "Go default ($origin)" else "${goDisplayText(selectedPolicy)} ($origin)"
-    val saved = ProbeSettings.projectConfiguration(actual)
+    val saved = GoSettings.projectConfiguration(actual)
     val matches = actual != null && selected == saved.selection && selectedPolicy.takeUnless { it.isBlank() || it == "inherit" } == saved.toolchain &&
         (!run || selection.isBlank() && policy.isBlank() && runEnvironment.isEmpty())
     return GoSdkPreviewInput(selected, source, label, saved, matches, runEnvironment)

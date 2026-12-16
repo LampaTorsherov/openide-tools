@@ -203,9 +203,8 @@ internal object GoVisionQueries {
                 // A stale/incomplete result is not zero; omit this declaration until a real event.
                 if (resolved != null && current() && (kind == GoLensKind.USAGES || resolved.isNotEmpty())) {
                     val offset = com.intellij.openapi.application.ReadAction.computeBlocking<Int?, RuntimeException> {
-                        if (document.modificationStamp != view.stamp || !goTargetPositionValid(pos.line, pos.character, document.lineCount) {
-                                document.getLineEndOffset(it) - document.getLineStartOffset(it)
-                            }) null else document.getLineStartOffset(pos.line) + pos.character
+                        if (document.modificationStamp != view.stamp) null else goUtf16Offset(pos.line, pos.character,
+                            document.lineCount, document::getLineStartOffset, document::getLineEndOffset)
                     }
                     if (offset != null) hits.add(Hit(offset, pos.line, declaration.forward, resolved))
                 }

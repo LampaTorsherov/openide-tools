@@ -90,8 +90,8 @@ object GoWorkspaceChecks {
             check(vendorRoots.size == 2 && vendorRoots.map { it.label }.toSet().size == 2)
             check(two.lspContextState() == two.copy(contexts = two.contexts.entries.reversed().associate { it.key to it.value }).lspContextState())
             check(retainStaleGoContexts(GoProjectSnapshot(), old).contexts.isEmpty())
-            check(goQueryFailureKind("407 Proxy Authentication Required") == "repository or proxy authentication/access failure")
-            check(goQueryFailureKind("checksum mismatch") == "module checksum verification failed")
+            check(goExtractQueryDiagnostics(temp, GoQueryOperation.MODULE_LIST, "407 Proxy Authentication Required", 1).single().cause == GoQueryCause.ACCESS)
+            check(goExtractQueryDiagnostics(temp, GoQueryOperation.MODULE_LIST, "checksum mismatch", 1).single().cause == GoQueryCause.CHECKSUM)
             println("Go workspace core checks PASS")
         } finally { temp.toFile().deleteRecursively() }
         if (args.isNotEmpty()) realGo(args.single())
@@ -113,7 +113,9 @@ object GoWorkspaceChecks {
                     check(p.waitFor(90, TimeUnit.SECONDS)) { "Go fixture timeout" }
                     if (p.exitValue() != 0) {
                         val stderr = Files.readString(err)
-                        throw GoQueryFailure("Go ${args.first()}: ${goQueryFailureKind(stderr)}", "can't compute 'all' using the vendor directory" in stderr)
+                        val facts = goExtractQueryDiagnostics(dir, goQueryOperation(args), stderr, p.exitValue())
+                        throw GoQueryFailure("Go ${args.first()}: ${facts.joinToString { it.cause.label }}",
+                            goExpectedVendorFallback(args, stderr, true), facts = facts)
                     }
                     return Files.readString(out)
                 } finally { if (p.isAlive) p.destroyForcibly() }

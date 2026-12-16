@@ -10,12 +10,12 @@ object GoNewProjectChecks {
         for (invalid in listOf("", "a b", "a\ngo 1.99", "../a", "a//b", "/a", "a/", "a\\b", "a@v1", "a/..")) {
             check(goNewModulePath(invalid, "") == null)
         }
-        check(goNewModuleManifest("dbg", "go1.27.5") == "module dbg\n\ngo 1.27.5\n")
-        check(goNewModuleManifest("dbg", "go1.20.14") == "module dbg\n\ngo 1.20\n")
-        check(goNewModuleManifest("dbg", "go1.27rc1") == "module dbg\n\ngo 1.27\n")
-        check(goNewModuleManifest("dbg", "go1.10") == null)
-        check(goNewModuleManifest("x\ny", "go1.27.5") == null)
-        check(goNewModuleManifest("dbg", "unknown") == null)
+        check(goSdkDirective("go1.27.5")?.let { goModuleManifest("dbg", it) } == "module dbg\n\ngo 1.27.5\n")
+        check(goSdkDirective("go1.20.14")?.let { goModuleManifest("dbg", it) } == "module dbg\n\ngo 1.20\n")
+        check(goSdkDirective("go1.27rc1")?.let { goModuleManifest("dbg", it) } == "module dbg\n\ngo 1.27\n")
+        check(goSdkDirective("go1.10")?.let { goModuleManifest("dbg", it) } == null)
+        check(goSdkDirective("go1.27.5")?.let { goModuleManifest("x\ny", it) } == null)
+        check(goSdkDirective("unknown")?.let { goModuleManifest("dbg", it) } == null)
         check(GO_PROJECT_SAMPLE.startsWith("package main\n") && "func main()" in GO_PROJECT_SAMPLE)
         check(compareGoDirectives("1.20", "1.20.0") == 0)
         check(compareGoDirectives("1.23", "1.23beta1") < 0)

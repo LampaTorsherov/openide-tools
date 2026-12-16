@@ -254,7 +254,6 @@ private fun goOutputApproval(destination: Path, kind: GoOutputKind, parent: GoOu
     checkCanceled()
     return GoOutputApproval(destination, "v3:" + java.util.HexFormat.of().formatHex(digest.digest()))
 }
-internal fun goReplacementConsent(path: String, kind: GoOutputKind): String? = goOutputApproval(path, kind)?.consent
 /** One compile-side intent shared by a normal run and the detached hammer. */
 internal data class GoBuildIntent(val targetKind: GoTargetKind, val target: String, val directory: String,
                                   val flags: String, val output: String, val outputKind: GoOutputKind, val replaceOutput: Boolean)

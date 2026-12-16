@@ -96,9 +96,9 @@ class GoNativeAuditTest : BasePlatformTestCase() {
     }
 
     fun testGlobalSettingsDraftDoesNotPublish() {
-        val saved = ProbeSettings.get("semanticTokens")
-        val enabled = ProbeSettings.enabled("semanticTokens")
-        val config = GoProbeConfigurable()
+        val saved = GoSettings.get("semanticTokens")
+        val enabled = GoSettings.enabled("semanticTokens")
+        val config = GoSettingsConfigurable()
         try {
             val component = config.createComponent()
             fun children(c: Component): Sequence<Component> = sequence {
@@ -110,11 +110,11 @@ class GoNativeAuditTest : BasePlatformTestCase() {
             assertEquals(enabled, checkbox.isSelected)
             checkbox.doClick()
             assertTrue(config.isModified())
-            assertEquals(saved, ProbeSettings.get("semanticTokens"))
+            assertEquals(saved, GoSettings.get("semanticTokens"))
             config.reset()
             assertEquals(enabled, checkbox.isSelected)
             assertFalse(config.isModified())
-            assertEquals(saved, ProbeSettings.get("semanticTokens"))
+            assertEquals(saved, GoSettings.get("semanticTokens"))
             val tabs = children(component).filterIsInstance<javax.swing.JTabbedPane>().single()
             config.enableSearch("advanced gopls JSON")!!.run()
             assertEquals("Advanced", tabs.getTitleAt(tabs.selectedIndex))
@@ -123,16 +123,16 @@ class GoNativeAuditTest : BasePlatformTestCase() {
             val raw = "  {\n  \"uiFixture\": true\n}  \n"
             json.resetRaw(raw)
             assertEquals(raw, json.text)
-            assertEquals(true, ProbeSettings.semanticObject(json.text)["uiFixture"])
+            assertEquals(true, GoSettings.semanticObject(json.text)["uiFixture"])
             json.document.insertString(json.document.length, " ", null)
             json.actionMap.get("go.json.undo").actionPerformed(java.awt.event.ActionEvent(json, 0, "undo"))
             assertEquals(raw, json.text)
             json.text = "{"
-            assertTrue(runCatching { ProbeSettings.semanticObject(json.text) }.isFailure)
+            assertTrue(runCatching { GoSettings.semanticObject(json.text) }.isFailure)
             json.text = "{\"gofumpt\": true}"
-            assertTrue(runCatching { ProbeSettings.semanticObject(json.text) }.isFailure)
+            assertTrue(runCatching { GoSettings.semanticObject(json.text) }.isFailure)
             config.reset()
-            assertEquals(ProbeSettings.get("advanced"), json.text)
+            assertEquals(GoSettings.get("advanced"), json.text)
             assertFalse(config.isModified())
         } finally { config.disposeUIResources() }
     }
@@ -290,7 +290,7 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         for (factory in factories) {
             val live = manager.getConfigurationTemplate(factory).configuration as GoExecutionConfiguration
             val key = goRunTemplateKey(live.kind)
-            val oldRaw = ProbeSettings.get(key)
+            val oldRaw = GoSettings.get(key)
             val oldXml = Element("configuration").setAttribute("default", "true").also(live::writeExternal)
             try {
                 val target = if (live.kind == GoExecutionKind.TOOL) "version" else "."
@@ -302,10 +302,10 @@ class GoNativeAuditTest : BasePlatformTestCase() {
                 try {
                     editor.component
                     editor.resetFrom(live)
-                    assertEquals("Reset must not publish the template", oldRaw, ProbeSettings.get(key))
+                    assertEquals("Reset must not publish the template", oldRaw, GoSettings.get(key))
                     val preview = Element("configuration").setAttribute("default", "true").also(live::writeExternal)
                     assertNull(preview.getAttributeValue("goTarget"))
-                    assertEquals(oldRaw, ProbeSettings.get(key))
+                    assertEquals(oldRaw, GoSettings.get(key))
                     fun children(c: Component): Sequence<Component> = sequence {
                         yield(c)
                         if (c is Container) for (child in c.components) yieldAll(children(child))
@@ -322,7 +322,7 @@ class GoNativeAuditTest : BasePlatformTestCase() {
                         assertTrue("Invalid template must reject Apply: $failure", failure is com.intellij.openapi.options.ConfigurationException)
                         assertEquals(target, live.target)
                         assertEquals(before, live.local)
-                        assertEquals(oldRaw, ProbeSettings.get(key))
+                        assertEquals(oldRaw, GoSettings.get(key))
                         field.single().text = "" // Empty tool template is allowed.
                         editor.applyTo(live)
                         assertEquals("", live.target)
@@ -332,7 +332,7 @@ class GoNativeAuditTest : BasePlatformTestCase() {
                     editor.applyTo(live)
                 } finally { Disposer.dispose(editor) }
                 val xml = Element("configuration").setAttribute("default", "true").also(live::writeExternal)
-                val saved = ProbeSettings.get(key)
+                val saved = GoSettings.get(key)
                 assertFalse(saved.isBlank())
                 assertEquals("harmless", live.local.environment["GO_AUDIT_FIXTURE"])
                 assertEquals("Delve override must survive native Reset / Apply", dlv, live.local.delveSelection)
@@ -351,14 +351,14 @@ class GoNativeAuditTest : BasePlatformTestCase() {
                     detachedEditor.component
                     detachedEditor.resetFrom(restored)
                     detachedEditor.applyTo(restored)
-                    assertEquals("Detached Apply cannot publish live template", saved, ProbeSettings.get(key))
+                    assertEquals("Detached Apply cannot publish live template", saved, GoSettings.get(key))
                 } finally { Disposer.dispose(detachedEditor) }
                 val a = factory.createConfiguration("Audit A", live) as GoExecutionConfiguration
                 val b = factory.createConfiguration("Audit B", live) as GoExecutionConfiguration
                 assertFalse(a.localId == b.localId)
                 a.editLocal(a.local.copy(environment = emptyMap()))
                 assertEquals("harmless", b.local.environment["GO_AUDIT_FIXTURE"])
-                assertEquals(saved, ProbeSettings.get(key))
+                assertEquals(saved, GoSettings.get(key))
                 // The native ConfigurationSettingsEditor may create a fresh object
                 // for each XML comparison. It must inherit the edited instance's
                 // opaque identity, not the factory-generated snapshot identity.
@@ -423,10 +423,10 @@ class GoNativeAuditTest : BasePlatformTestCase() {
                     instanceEditor.applyTo(source)
                     assertTrue(source.shareIntent)
                     assertEquals(revision(shared), revision(source))
-                    assertEquals(saved, ProbeSettings.get(key))
+                    assertEquals(saved, GoSettings.get(key))
                 } finally { Disposer.dispose(instanceEditor) }
             } finally {
-                ProbeSettings.put(key, oldRaw)
+                GoSettings.put(key, oldRaw)
                 live.readExternal(oldXml)
             }
         }

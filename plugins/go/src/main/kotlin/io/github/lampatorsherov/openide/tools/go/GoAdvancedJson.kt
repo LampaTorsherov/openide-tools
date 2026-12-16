@@ -69,7 +69,7 @@ internal class GoAdvancedJson : JBTextArea(6, 32) {
         val revision = ticket
         val job = object : SwingWorker<String, Void>() {
             override fun doInBackground(): String = try {
-                ProbeSettings.semanticObject(raw)
+                GoSettings.semanticObject(raw)
                 if (raw.isBlank()) "Blank — use default semantic options." else "Valid semantic JSON."
             } catch (e: IllegalArgumentException) { "Invalid semantic JSON: ${e.message ?: "Check the object and reserved keys."}" }
             override fun done() {

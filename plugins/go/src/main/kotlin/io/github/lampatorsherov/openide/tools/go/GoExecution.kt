@@ -161,7 +161,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         // Publication must not change the XML revision after serialization.
         local = local.copy(privateIntent = if (shareIntent) emptyMap() else intentFields())
         val owner = ownerKey()
-        ProbeSettings.localProjectPut(project, "run.local.$localId", encodeGoRunLocal(owner, localRevision, local))
+        GoSettings.localProjectPut(project, "run.local.$localId", encodeGoRunLocal(owner, localRevision, local))
         boundOwner = owner; localDirty = false; loadedFromStorage = true
     }
     /** Only an editor Apply to the live RunManager template may call this. */
@@ -170,13 +170,13 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         captureIntent(goRunTemplateState(local))
         val key = goRunTemplateKey(kind)
         val raw = encodeGoRunLocal(goRunTemplateOwner(kind), localRevision, local)
-        if (project.isDefault) ProbeSettings.put(key, raw) else ProbeSettings.localProjectPut(project, key, raw)
+        if (project.isDefault) GoSettings.put(key, raw) else GoSettings.localProjectPut(project, key, raw)
         localDirty = false; loadedFromStorage = true; boundOwner = null
     }
     fun localRemoval(): Pair<String, String>? {
         val owner = boundOwner ?: return null
         val key = "run.local.$localId"
-        val raw = ProbeSettings.localProjectGet(project, key)
+        val raw = GoSettings.localProjectGet(project, key)
         return if (decodeGoRunLocal(owner, localRevision, raw) != null) key to raw else null
     }
     override fun onConfigurationCopied() {
@@ -205,8 +205,8 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         val template = element.getAttributeValue("default") == "true"
         val raw = if (template) {
             val key = goRunTemplateKey(kind)
-            if (project.isDefault) ProbeSettings.get(key) else ProbeSettings.localProjectGet(project, key)
-        } else ProbeSettings.localProjectGet(project, "run.local.$localId")
+            if (project.isDefault) GoSettings.get(key) else GoSettings.localProjectGet(project, key)
+        } else GoSettings.localProjectGet(project, "run.local.$localId")
         val bound = if (template) decodeGoRunLocal(goRunTemplateOwner(kind), localRevision, raw)?.let(::goRunTemplateState)
             else decodeGoRunLocal(ownerKey(), localRevision, raw)
         val required = element.getAttributeValue("goLocalRequired") == "true" ||
@@ -286,11 +286,11 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
             if (live.localRevision != expected.localRevision || live.local != expected.local || live.ownerKey() != expected.ownerKey() ||
                 live.localDirty || live.hasLocalBindingIssue() || live.buildIntent() != expected.buildIntent() || !live.replaceOutput) return@invokeLater
             val key = "run.local.${live.localId}"
-            if (decodeGoRunLocal(live.ownerKey(), live.localRevision, ProbeSettings.localProjectGet(project, key)) != live.local) return@invokeLater
+            if (decodeGoRunLocal(live.ownerKey(), live.localRevision, GoSettings.localProjectGet(project, key)) != live.local) return@invokeLater
             val updated = live.local.copy(replacementConsent = next)
             // Same XML revision: the user's intent did not change. Only the exact
             // local approval advances after successful publication.
-            runCatching { ProbeSettings.localProjectPut(project, key, encodeGoRunLocal(live.ownerKey(), live.localRevision, updated)) }
+            runCatching { GoSettings.localProjectPut(project, key, encodeGoRunLocal(live.ownerKey(), live.localRevision, updated)) }
                 .onSuccess { live.local = updated }
         }
     }
@@ -318,7 +318,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         requireLocalBinding()
         checkCanceled()
         checkGoProjectToolTrust(project)
-        val projectConfig = ProbeSettings.projectConfiguration(project)
+        val projectConfig = GoSettings.projectConfiguration(project)
         val config = projectConfig.copy(selection = local.selection.ifBlank { projectConfig.selection },
             toolchain = when (local.policy) { "" -> projectConfig.toolchain; "inherit" -> null; else -> local.policy })
         return requireNotNull(GoToolchain.invocation(config, local.environment) { checkCanceled(); checkGoProjectToolTrust(project) }) { "Go not found; configure a Go SDK" }
@@ -349,7 +349,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         require(picked == null || !tool && targetKind == GoTargetKind.PACKAGE && resolved.arguments == listOf(picked.name)) {
             "Selected Go package no longer matches the target; review the target in Run settings"
         }
-        val projectConfig = ProbeSettings.projectConfiguration(project)
+        val projectConfig = GoSettings.projectConfiguration(project)
         val invocation = inherit?.invocation ?: compileInvocation(checkCanceled)
         val runFlags = if (tool) emptyList() else goExpandRunArguments(project, compileIntent.flags)
         if (!tool) validateGoRunOverrides(kind, runFlags)
@@ -504,7 +504,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
     private val run = JBCheckBox("Run after build", true)
     private val runtimeDirectory = TextFieldWithBrowseButton()
     private val sdk = GoSdkSelection(runProject, "Inherit project SDK")
-    private val delve = GoDelveEditor(runProject) { ProbeSettings.delveSelection(runProject) }
+    private val delve = GoDelveEditor(runProject) { GoSettings.delveSelection(runProject) }
     private val policy = GoToolchainField(com.intellij.util.ui.JBUI::scale)
     private val environment = GoEnvironmentEditor(runProject) { GoHost.current().key(it) != "GOTOOLCHAIN" }
     private val sdkPreview = GoSdkPreview(runProject) {
@@ -595,7 +595,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
             val nextOutput = if (!tool && visible("go.build")) output.text else ""
             val nextOutputKind = if (!tool && visible("go.build")) outputKind.selectedItem as GoOutputKind else GoOutputKind.FILE
             val templateApply = isLiveTemplate(s)
-            if (templateApply && !runProject.isDefault) require(ProbeSettings.hasLocalProjectIdentity(runProject)) { "No local project descriptor identity for Go templates" }
+            if (templateApply && !runProject.isDefault) require(GoSettings.hasLocalProjectIdentity(runProject)) { "No local project descriptor identity for Go templates" }
             val nextReplace = !templateApply && !editingTemplate && !tool && visible("go.build") && nextOutput.isNotBlank() && replaceOutput.isSelected
             val consent = if (nextReplace) replacementConsent.also {
                 require(it.startsWith("v3:")) { "Confirm the resolved output destination before allowing replacement." }
@@ -729,12 +729,6 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
 }
 /** Executes a transient build-only configuration, never mutating the selected Run configuration. */
 class GoBuildAction : DumbAwareAction() {
-    // Last observed states only, for the explicit Build UI diagnostic. No listener or polling.
-    @Volatile internal var toolbarContext: String = "not updated"
-        private set
-    @Volatile internal var menuContext: String = "not updated"
-        private set
-
     private fun contextProject(e: AnActionEvent): Project? {
         e.project?.let { return it }
         // Header/menu updates may have no focused editor. Never choose between open projects.
@@ -748,16 +742,6 @@ class GoBuildAction : DumbAwareAction() {
         val enabled = project != null && isDedicatedGoProject(project)
         e.presentation.isEnabledAndVisible = enabled
         e.presentation.icon = AllIcons.Actions.Compile
-        if (e.isFromActionToolbar || e.isFromMainMenu) {
-            val state = when {
-                project == null -> "no unambiguous project"
-                !enabled -> "not a dedicated Go project"
-                e.project == null -> "single-project fallback; visible"
-                else -> "event project; visible"
-            }
-            if (e.isFromActionToolbar) toolbarContext = state
-            if (e.isFromMainMenu) menuContext = state
-        }
     }
     override fun actionPerformed(e: AnActionEvent) {
         val project = contextProject(e) ?: return

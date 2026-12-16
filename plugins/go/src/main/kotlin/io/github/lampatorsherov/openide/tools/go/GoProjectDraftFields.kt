@@ -238,7 +238,7 @@ internal fun goFocusDraftField(error: GoDraftValidation) {
 /** Shared project draft controls. They never start resolution or save on editing. */
 internal class GoProjectDraftFields(private val project: Project?) {
     val sdk = GoSdkSelection(project)
-    val delve = GoDelveEditor(project) { ProbeSettings.delveSelection() }
+    val delve = GoDelveEditor(project) { GoSettings.delveSelection() }
     val toolchain = GoToolchainField(JBUI::scale)
     val sdkPreview = GoSdkPreview(project) { goSdkPreviewInput(project, sdk.selection, runCatching { toolchain.text }.getOrNull()) }
     val autoSync = JBCheckBox("Automatic dependency refresh")
@@ -303,7 +303,7 @@ internal class GoProjectDraftFields(private val project: Project?) {
         typedBuild.values.forEach { it.reset(draft.local.environment) }
         // This is a lower-layer configuration preview, not a fresh Go observation.
         // Do not run Go, read GOENV, or disclose arbitrary environment values here.
-        val defaults = if (project == null) GoConfigurationLayer() else try { ProbeSettings.applicationCoreLayer() }
+        val defaults = if (project == null) GoConfigurationLayer() else try { GoSettings.applicationCoreLayer() }
             catch (_: GoStoredLayerFailure) { null } // Wizard preflight still rejects invalid stored settings.
         fun flagsPreview(shared: List<String>?, application: List<String>?): String = when {
             shared != null -> "Inherit: ${shared.size} configured argument(s) from shared project settings"
@@ -369,11 +369,11 @@ internal class GoProjectDraftFields(private val project: Project?) {
         val draft = baseline.copy(selection = sdk.selection, delveSelection = delve.selection, local = local, autoSync = autoSync.isSelected, advanced = advanced.text,
             shared = baseline.shared.copy(dependencyMode = GoDependencyMode.entries.getOrNull(sharedDependencyMode.selectedIndex - 1)))
         if (!validateEffective) return draft
-        try { resolveGoConfiguration(draft.selection.ifBlank { ProbeSettings.get("go") }, ProbeSettings.applicationCoreLayer(), draft.shared, draft.local) }
+        try { resolveGoConfiguration(draft.selection.ifBlank { GoSettings.get("go") }, GoSettings.applicationCoreLayer(), draft.shared, draft.local) }
         catch (e: GoConfigurationValidation) { throw validation(e) }
         checked("Project", sdk) { require(draft.selection.isBlank() || validLocalToolPath(draft.selection)) { "Invalid local Go executable" } }
         checked("SDKs", delve) { require(draft.delveSelection.isBlank() || validLocalToolPath(draft.delveSelection)) { "Invalid local Delve path" } }
-        checked("Environment", advanced) { ProbeSettings.semanticObject(draft.advanced) }
+        checked("Environment", advanced) { GoSettings.semanticObject(draft.advanced) }
         return draft
     }
     private fun goInheritedEnvironmentPreview(key: String, lower: Map<String, String?>): String {

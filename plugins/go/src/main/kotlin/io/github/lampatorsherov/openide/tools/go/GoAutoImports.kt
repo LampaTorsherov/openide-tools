@@ -49,7 +49,7 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
     private val app get() = ApplicationManager.getApplication()
 
     private fun eligible(project: Project): Boolean = !editor.isDisposed && !project.isDisposed &&
-        !editor.isViewer && document.isWritable && ProbeSettings.autoUnusedImports() && TrustedProjects.isProjectTrusted(project)
+        !editor.isViewer && document.isWritable && GoSettings.autoUnusedImports() && TrustedProjects.isProjectTrusted(project)
     private fun active(project: Project): Boolean = eligible(project) && editor.contentComponent.isShowing &&
         editor.contentComponent.isFocusOwner && editor.caretModel.caretCount == 1
     private var waitingLookup: Lookup? = null
@@ -110,31 +110,27 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
             return
         }
         val project = editor.project ?: return
-        if (!ProbeSettings.autoUnusedImports()) { state.userEdit(document.modificationStamp, -1, false); return }
+        if (!GoSettings.autoUnusedImports()) { state.userEdit(document.modificationStamp, -1, false); return }
         val undo = if (!project.isDisposed) UndoManager.getInstance(project) else null
         val eligible = active(project) && undo != null && !undo.isUndoInProgress && !undo.isRedoInProgress &&
             CommandProcessor.getInstance().currentCommand != null
         state.userEdit(document.modificationStamp, event.offset, eligible)
-        LOG.debug("Auto import edit armed=$eligible")
     }
 
     fun offer(diagnostic: Diagnostic, message: String, stamp: Long, endOffset: Int) {
         val project = editor.project ?: return
         if (!eligible(project) || document.modificationStamp != stamp || diagnostic.severity != DiagnosticSeverity.Error) {
-            LOG.debug("Auto import diagnostic skipped: enabled=${ProbeSettings.autoUnusedImports()}, currentStamp=${document.modificationStamp == stamp}, eligible=${eligible(project)}")
             return
         }
         val code = diagnostic.code?.let { if (it.isLeft) it.left else null }
         val path = goUnusedImportPath(code, diagnostic.source, message)
         if (path == null) {
-            LOG.debug("Auto import diagnostic blocked by non-unused error (compiler=${diagnostic.source == "compiler"}, unusedCode=${code == "UnusedImport"})")
             // Avoid automatic edits while another compiler/parser error is known
             // for this document snapshot. Preserve all explicit quick fixes.
             state.block(stamp); alarm.cancelAllRequests(); pending = null; ready = null
             return
         }
-        LOG.debug("Auto import received compiler-confirmed unused diagnostic")
-        if (!state.accepts(stamp, endOffset)) { LOG.debug("Auto import diagnostic not armed for this document stamp"); return }
+        if (!state.accepts(stamp, endOffset)) return
         if (pending == null) {
             pending = Candidate(stamp, endOffset, linkedMapOf(path to diagnostic))
             schedule()
@@ -205,7 +201,6 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                             val actions = client.sendRequestSync(3000) { server ->
                                 server.textDocumentService.codeAction(params).thenApply { result -> result.orEmpty() }
                             }
-                            LOG.debug("Auto import organize actions received: ${actions?.size ?: -1}")
                             val action = actions.orEmpty().filter { it.isRight }.map { it.right }.filter { action ->
                                 action.kind == "source.organizeImports" && action.disabled == null && action.command == null &&
                                     action.edit?.let { edit ->
@@ -231,7 +226,6 @@ internal class GoAutoImports(private val editor: Editor, parent: Disposable) {
                                 }
                                 plannedEdits = if (converted.size == rawEdits.size) goValidateOrganizeImportEdits(documentText, converted, origin, candidate.diagnostics.keys) else null
                                 reason = "organize edit changes more than confirmed unused imports or unsupported import layout"
-                                LOG.debug("Auto import validated edit count=${plannedEdits?.size ?: 0}")
                             }
                         }
                     } finally { permits.release() }

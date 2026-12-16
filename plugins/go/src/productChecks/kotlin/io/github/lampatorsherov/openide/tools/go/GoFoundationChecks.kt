@@ -150,7 +150,7 @@ object GoFoundationChecks {
             val two = GoProjectionIdentity.of(listOf(binding, other))
             check(one != two && one.samePhysicalRoots(two) && two.bindings.getValue(a.parent).size == 2)
             check(!two.samePhysicalRoots(GoProjectionIdentity.of(listOf(binding, other.copy(root = root.copy(directory = b.parent))))))
-            val diagnostic = GoQueryDiagnostic(dir, goQueryOperation(listOf("list", "-deps")), goQueryCause("401 Unauthorized https://user:secret@example.invalid"), 1)
+            val diagnostic = goExtractQueryDiagnostics(dir, goQueryOperation(listOf("list", "-deps")), "401 Unauthorized https://user:secret@example.invalid", 1).single()
             check(diagnostic.operation == GoQueryOperation.PACKAGE_LIST && diagnostic.cause == GoQueryCause.ACCESS && diagnostic.exitCode == 1)
             check("secret" !in diagnostic.toString())
             println("Go Foundation filesystem/environment/invocation/projection/diagnostic checks PASS")

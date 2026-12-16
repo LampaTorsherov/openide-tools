@@ -28,7 +28,7 @@ internal class GoStoredLayerFailure(val layer: GoStoredLayer, val raw: String, v
     IllegalArgumentException("${layer.label}: ${problem.label}")
 
 internal fun readGoStoredLayer(layer: GoStoredLayer, raw: String): GoConfigurationLayer {
-    val fields = try { ProbeSettings.parseObject(raw) } catch (_: IllegalArgumentException) {
+    val fields = try { GoSettings.parseObject(raw) } catch (_: IllegalArgumentException) {
         throw GoStoredLayerFailure(layer, raw, GoStoredLayerProblem.MALFORMED)
     }
     val shared = layer == GoStoredLayer.PROJECT_SHARED
@@ -42,7 +42,7 @@ private fun goAllowedLayerFields(shared: Boolean) = setOf("dependencyMode", "res
     if (shared) emptySet() else setOf("env", "unsetEnv", "toolchain")
 
 internal fun decodeGoConfigurationLayer(json: String, shared: Boolean = false): GoConfigurationLayer {
-    val fields = ProbeSettings.parseObject(json)
+    val fields = GoSettings.parseObject(json)
     val allowed = goAllowedLayerFields(shared)
     require(fields.keys.all { it in allowed }) { "Unknown or local-only Go configuration field" }
     fun string(key: String) = fields[key]?.let { require(it is String); it }

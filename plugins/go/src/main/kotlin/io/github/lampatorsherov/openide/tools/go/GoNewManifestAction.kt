@@ -40,7 +40,7 @@ open class GoNewManifestAction(private val workspace: Boolean = false) : DumbAwa
         val directive = Messages.showInputDialog(project, "Go directive (empty uses the installed SDK version)",
             if (workspace) "New Go Workspace File" else "New Go Module", null, "", null) ?: return
         val kind = if (workspace) GoProjectKind.WORKSPACE else GoProjectKind.MODULE
-        val configuration = runCatching { ProbeSettings.projectConfiguration(project) }.getOrNull() ?: return
+        val configuration = runCatching { GoSettings.projectConfiguration(project) }.getOrNull() ?: return
         object : Task.Backgroundable(project, "Validate $filename creation", true) {
             private var content: String? = null
             private var error = "Invalid Go directive or SDK"

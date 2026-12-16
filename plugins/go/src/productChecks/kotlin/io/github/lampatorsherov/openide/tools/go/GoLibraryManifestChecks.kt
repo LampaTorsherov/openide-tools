@@ -48,23 +48,47 @@ object GoLibraryManifestChecks {
             val downloaded = Files.createDirectory(cache.resolve("module@v1.0.0"))
             val replacement = Files.createDirectory(cache.resolve("other@v2.0.0"))
             val local = Files.createDirectory(cache.resolve("local"))
-            val modules = listOf(
-                GoListedModule("example.org/main", "", project.toString(), true),
-                GoListedModule("example.org/module", "v1.0.0", downloaded.toString()),
-                GoListedModule("example.org/module", "v1.0.0", downloaded.toString()),
-                GoListedModule("example.org/missing", "v1.0.0", cache.resolve("missing").toString()),
-                GoListedModule("example.org/outside", "v1.0.0", project.toString()),
-                GoListedModule("example.org/local", "v1.0.0", local.toString(), replacement = GoListedModule("../local", "", local.toString())),
-                GoListedModule("example.org/old", "v1.0.0", replacement.toString(), replacement = GoListedModule("example.org/other", "v2.0.0", replacement.toString()))
+            val sdk = Files.createDirectories(temp.resolve("sdk/src")).parent
+            Files.writeString(project.resolve("go.mod"), "module example.org/main\ngo 1.27.0\n")
+            fun module(path: String, version: String, dir: java.nio.file.Path, extra: Map<String, Any> = emptyMap()): Map<String, Any> =
+                mapOf("Path" to path, "Version" to version, "Dir" to dir.toString()) + extra
+            val modules = mutableListOf(
+                module("example.org/main", "", project, mapOf("Main" to true)),
+                module("example.org/module", "v1.0.0", downloaded),
+                module("example.org/module", "v1.0.0", downloaded),
+                module("example.org/missing", "v1.0.0", cache.resolve("missing")),
+                module("example.org/outside", "v1.0.0", project),
+                module("example.org/local", "v1.0.0", local, mapOf("Replace" to module("../local", "", local))),
+                module("example.org/old", "v1.0.0", replacement, mapOf("Replace" to module("example.org/other", "v2.0.0", replacement)))
             )
-            val selected = selectGoDependencyRoots(modules, cache, project)
-            check(selected.map { it.directory }.toSet() == setOf(downloaded.toRealPath(), replacement.toRealPath()))
-            check(selected.any { it.label == "example.org/old@v1.0.0 => example.org/other@v2.0.0" })
-            check(selectGoDependencyRoots(modules, cache, downloaded).none { it.directory == downloaded.toRealPath() })
             val link = cache.resolve("link")
-            if (runCatching { Files.createSymbolicLink(link, project) }.isSuccess) {
-                check(selectGoDependencyRoots(listOf(GoListedModule("example.org/link", "v1.0.0", link.toString())), cache).isEmpty())
-            }
+            if (runCatching { Files.createSymbolicLink(link, project) }.isSuccess)
+                modules += module("example.org/link", "v1.0.0", link)
+            val gson = com.google.gson.Gson()
+            fun resolve(failEnv: Boolean = false, failGraph: Boolean = false): GoProjectSnapshot =
+                GoWorkspaceResolver(GoQueryRunner { _, args ->
+                    when (goQueryOperation(args)) {
+                        GoQueryOperation.ENV -> if (failEnv) throw GoQueryFailure("env failed") else gson.toJson(mapOf(
+                            "GOMOD" to project.resolve("go.mod").toString(), "GOWORK" to "off", "GOROOT" to sdk.toString(),
+                            "GOVERSION" to "go1.27.0", "GOTOOLCHAIN" to "local", "GOMODCACHE" to cache.toString()))
+                        GoQueryOperation.PACKAGE_LIST -> if (failGraph) throw GoQueryFailure("packages failed") else ""
+                        GoQueryOperation.MODULE_LIST -> if (failGraph) throw GoQueryFailure("modules failed") else modules.joinToString("\n") { gson.toJson(it) }
+                        else -> error("unexpected query: $args")
+                    }
+                }, emptyList()) {}.resolve(setOf(project.toRealPath()))
+            val snapshot = resolve()
+            check(snapshot.status == GoResolutionStatus.RESOLVED)
+            val bindings = goProjectionBindings(snapshot, null)
+            val selected = bindings.filter { it.source == GoSourceKind.CACHE }.map { it.root }
+            check(selected.size == 2 && selected.map { it.directory }.toSet() == setOf(downloaded.toRealPath(), replacement.toRealPath()))
+            check(selected.any { it.label == "example.org/old@v1.0.0 => example.org/other@v2.0.0" })
+            check(bindings.single { it.source == GoSourceKind.LOCAL }.root.directory == local.toRealPath())
+            val failed = resolve(failGraph = true)
+            check(failed.status == GoResolutionStatus.FAILED && failed.contexts.values.single().toolchain?.root == sdk.toRealPath())
+            check(goProjectionBindings(failed, null).single().root.directory == sdk.toRealPath().resolve("src"))
+            val noEnv = resolve(failEnv = true)
+            check(noEnv.status == GoResolutionStatus.FAILED && noEnv.contexts.values.single().toolchain == null)
+            check(goProjectionBindings(noEnv, null).isEmpty())
         } finally { temp.toFile().deleteRecursively() }
         println("Go library, manifest and semantic checks PASS")
     }

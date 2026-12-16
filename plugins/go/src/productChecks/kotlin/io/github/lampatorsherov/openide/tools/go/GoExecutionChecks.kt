@@ -157,7 +157,7 @@ object GoExecutionChecks {
             val canceledDir = Files.createDirectory(root.resolve("canceled-output"))
             val firstOutput = Files.writeString(canceledDir.resolve("a"), "old-a")
             val secondOutput = Files.writeString(canceledDir.resolve("b"), "old-b")
-            val canceledApproval = requireNotNull(goReplacementConsent(canceledDir.toString(), GoOutputKind.DIRECTORY))
+            val canceledApproval = requireNotNull(goOutputApproval(canceledDir.toString(), GoOutputKind.DIRECTORY)?.consent)
             GoBuildArtifact.create(root, canceledDir.toString(), "", GoOutputKind.DIRECTORY, true, canceledApproval).use { owned ->
                 Files.writeString(owned.file.resolve("a"), "new-a")
                 Files.write(owned.file.resolve("b"), ByteArray(1024 * 1024) { 42 })
@@ -181,8 +181,8 @@ object GoExecutionChecks {
             if (runCatching { Files.createSymbolicLink(alias, firstParent) }.isSuccess) {
                 try {
                     val request = alias.resolve("app").toString()
-                    val consent = requireNotNull(goReplacementConsent(request, GoOutputKind.FILE))
-                    check(goReplacementConsent(originalA.toString(), GoOutputKind.FILE) == consent)
+                    val consent = requireNotNull(goOutputApproval(request, GoOutputKind.FILE)?.consent)
+                    check(goOutputApproval(originalA.toString(), GoOutputKind.FILE)?.consent == consent)
                     GoBuildArtifact.create(root, request, "", replace = true, consent = consent).use { owned ->
                         Files.writeString(owned.file, "must not replace")
                         Files.delete(alias); Files.createSymbolicLink(alias, secondParent)
@@ -193,43 +193,43 @@ object GoExecutionChecks {
                     println("Go output approval symlink retarget regression PASS")
                 } finally { Files.deleteIfExists(alias) }
             } else println("Go output approval symlink fixture NOT_RUN (symbolic link unavailable)")
-            val directoryConsent = requireNotNull(goReplacementConsent(firstParent.toString(), GoOutputKind.DIRECTORY))
+            val directoryConsent = requireNotNull(goOutputApproval(firstParent.toString(), GoOutputKind.DIRECTORY)?.consent)
             Files.writeString(firstParent.resolve("new"), "external")
             fails { GoBuildArtifact.create(root, firstParent.toString(), "", GoOutputKind.DIRECTORY, replace = true, consent = directoryConsent).close() }
             check(Files.readString(firstParent.resolve("new")) == "external")
             // TA-D01: a replaced file (including same length and restored mtime)
             // is not the previously approved object. Directory mode has the same rule.
             val approvedFile = Files.writeString(root.resolve("approved.bin"), "first")
-            val approval = requireNotNull(goReplacementConsent(approvedFile.toString(), GoOutputKind.FILE))
+            val approval = requireNotNull(goOutputApproval(approvedFile.toString(), GoOutputKind.FILE)?.consent)
             val oldTime = Files.getLastModifiedTime(approvedFile)
             Files.writeString(approvedFile, "other"); Files.setLastModifiedTime(approvedFile, oldTime)
             fails { GoBuildArtifact.create(root, approvedFile.toString(), "", replace = true, consent = approval).close() }
             check(Files.readString(approvedFile) == "other")
             val approvedDir = Files.createDirectory(root.resolve("approved-dir"))
             val entry = Files.writeString(approvedDir.resolve("app"), "first")
-            val dirApproval = requireNotNull(goReplacementConsent(approvedDir.toString(), GoOutputKind.DIRECTORY))
+            val dirApproval = requireNotNull(goOutputApproval(approvedDir.toString(), GoOutputKind.DIRECTORY)?.consent)
             Files.delete(entry); Files.writeString(entry, "unrelated")
             fails { GoBuildArtifact.create(root, approvedDir.toString(), "", GoOutputKind.DIRECTORY, true, dirApproval).close() }
             check(Files.readString(entry) == "unrelated")
-            var renewed = requireNotNull(goReplacementConsent(approvedFile.toString(), GoOutputKind.FILE))
+            var renewed = requireNotNull(goOutputApproval(approvedFile.toString(), GoOutputKind.FILE)?.consent)
             repeat(2) { pass ->
                 GoBuildArtifact.create(root, approvedFile.toString(), "", replace = true, consent = renewed).use { owned ->
                     Files.writeString(owned.file, "built-$pass"); owned.publish()
                     renewed = owned.renewedConsent ?: run {
                         // Fail closed on a provider that cannot preserve identity.
-                        check(renewed != goReplacementConsent(approvedFile.toString(), GoOutputKind.FILE))
+                        check(renewed != goOutputApproval(approvedFile.toString(), GoOutputKind.FILE)?.consent)
                         println("Go output identity renewal requires reconfirmation on this filesystem")
-                        requireNotNull(goReplacementConsent(approvedFile.toString(), GoOutputKind.FILE))
+                        requireNotNull(goOutputApproval(approvedFile.toString(), GoOutputKind.FILE)?.consent)
                     }
                 }
-                check(renewed == goReplacementConsent(approvedFile.toString(), GoOutputKind.FILE))
+                check(renewed == goOutputApproval(approvedFile.toString(), GoOutputKind.FILE)?.consent)
             }
             val keepApproved = Files.writeString(approvedDir.resolve("keep"), "before")
-            GoBuildArtifact.create(root, approvedDir.toString(), "", GoOutputKind.DIRECTORY, true, goReplacementConsent(approvedDir.toString(), GoOutputKind.DIRECTORY)).use { owned ->
+            GoBuildArtifact.create(root, approvedDir.toString(), "", GoOutputKind.DIRECTORY, true, goOutputApproval(approvedDir.toString(), GoOutputKind.DIRECTORY)?.consent).use { owned ->
                 Files.writeString(owned.file.resolve("app"), "fresh")
                 Files.writeString(keepApproved, "external")
                 owned.publishAll()
-                check(owned.renewedConsent != goReplacementConsent(approvedDir.toString(), GoOutputKind.DIRECTORY))
+                check(owned.renewedConsent != goOutputApproval(approvedDir.toString(), GoOutputKind.DIRECTORY)?.consent)
             }
             println("Go output object consent and owned renewal regression PASS")
             val foreignDirectory = Files.createDirectory(root.resolve("foreign-staging"))
@@ -253,23 +253,23 @@ object GoExecutionChecks {
             val permanent = Files.writeString(root.resolve("repeat.bin"), "old binary")
             fails { GoBuildArtifact.create(root, permanent.toString(), "", replace = true).close() }
             fails { GoBuildArtifact.create(root, permanent.toString(), "") }
-            GoBuildArtifact.create(root, permanent.toString(), "", replace = true, consent = goReplacementConsent(permanent.toString(), GoOutputKind.FILE)).use { owned ->
+            GoBuildArtifact.create(root, permanent.toString(), "", replace = true, consent = goOutputApproval(permanent.toString(), GoOutputKind.FILE)?.consent).use { owned ->
                 Files.writeString(owned.file, "failed compile output")
                 // No successful compile => no publication.
             }
             check(Files.readString(permanent) == "old binary")
-            GoBuildArtifact.create(root, permanent.toString(), "", replace = true, consent = goReplacementConsent(permanent.toString(), GoOutputKind.FILE)).use { owned ->
+            GoBuildArtifact.create(root, permanent.toString(), "", replace = true, consent = goOutputApproval(permanent.toString(), GoOutputKind.FILE)?.consent).use { owned ->
                 Files.writeString(owned.file, "fresh binary")
                 check(owned.publish() == permanent)
             }
             check(Files.readString(permanent) == "fresh binary")
-            GoBuildArtifact.create(root, permanent.toString(), "", replace = true, consent = goReplacementConsent(permanent.toString(), GoOutputKind.FILE)).use { owned ->
+            GoBuildArtifact.create(root, permanent.toString(), "", replace = true, consent = goOutputApproval(permanent.toString(), GoOutputKind.FILE)?.consent).use { owned ->
                 Files.writeString(owned.file, "stale build")
                 Files.writeString(permanent, "externally changed output")
                 fails { owned.publish() }
             }
             check(Files.readString(permanent) == "externally changed output")
-            GoBuildArtifact.create(root, outputDir.toString(), "", GoOutputKind.DIRECTORY, replace = true, consent = goReplacementConsent(outputDir.toString(), GoOutputKind.DIRECTORY)).use { owned ->
+            GoBuildArtifact.create(root, outputDir.toString(), "", GoOutputKind.DIRECTORY, replace = true, consent = goOutputApproval(outputDir.toString(), GoOutputKind.DIRECTORY)?.consent).use { owned ->
                 Files.writeString(owned.file.resolve("a"), "new a")
                 Files.writeString(owned.file.resolve("c"), "new c")
                 check(owned.publishAll().map { it.fileName.toString() } == listOf("a", "c"))

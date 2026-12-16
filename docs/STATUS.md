@@ -1,6 +1,6 @@
 # Current status — Go Tools
 
-Updated 2026-12-16. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), not yet implemented. Historical candidate notes and superseded instructions: [history](history/README.md).
+Updated 2026-12-16. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a cleanup candidate implemented, target CI_PENDING. Historical candidate notes and superseded instructions: [history](history/README.md).
 
 ## R28 baseline
 
@@ -30,13 +30,13 @@ H17 at `49b7be3` found U15 (SDK pointer target moved between press/release at 20
 
 - Go-only project/model, registered SDKs, workspace/vendor/local replace/module resolution, native library projection, editor/LSP features, lifecycle, native execution and nested test results are implemented and covered by the executable R28 scenarios to the extent recorded in the existing case registry.
 - Remaining product gaps and UI issues are explicitly listed in R29. Full GoLand parity, all original R28 requirements, real Windows GUI and macOS support are not implied by the Linux matrix. Linux/Windows host checks are a separate lane.
-- Known four production compiler warnings are pinned API exceptions, not suppressed or silently accepted on other platform builds. Ten companion warnings and runtime log/lifecycle issues are R29 work. Production engineering probes are still present at baseline and must be removed during R29. No claim that the cleanup already happened.
+- Known four production compiler warnings are pinned API exceptions, not suppressed or silently accepted on other platform builds. R29.1a removes production engineering probes, obsolete API and instrumentation, renames settings without migration and addresses the ten companion warning sites; target verification pending. Runtime lifecycle/disposable issues and UI remain open; see R29.1a checkpoint.
 - GUI Delve/XDebugger/xdbg, golangci-lint, coverage/profiling/trace and Remote Tools are later work, not R29 defects. Optional Delve discovery/configuration remains. Remote Tools is independent and experimental.
 - Backward compatibility is not required until explicitly reinstated by the owner; do not retain legacy formats/IDs/keys solely for compatibility. Exact target SDK, supported environments, trust, and accepted functional contracts still apply.
 
 ## Next
 
-1. R29.1 — production cleanup, warnings/lifecycle, UI/UX consolidation.
+1. R29.1 — verify cleanup candidate, complete remaining lifecycle/platform issues and UI/UX consolidation.
 2. R29.2 — execution/test and editor/module parity, targeted regression and one final full matrix; update status and move to new features.
 
 No new acceptance framework, speculative API substitutions or unapproved release. Follow [R29](R29_CORRECTION_PLAN.md) for item IDs, priorities and completion criteria.

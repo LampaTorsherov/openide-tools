@@ -45,21 +45,6 @@ internal class GoLibrarySyncState {
     fun finish(ticket: Ticket) { if (active == ticket) active = null }
 }
 
-/** SDK discovery is a separate outcome from resolving the module graph. In particular,
- * a failed graph query must not discard a valid GOROOT published before it. */
-internal class GoLibraryResolution<T> {
-    var sdkHome: Path? = null
-        private set
-    var snapshot: T? = null
-        private set
-
-    fun query(resolve: ((Path) -> Unit) -> T) {
-        sdkHome = null
-        snapshot = null
-        snapshot = resolve { sdkHome = it }
-    }
-}
-
 /** Go reports the platform null device when module mode is on but no module exists.
  * A workspace still provides a module graph even if GOMOD is empty or the null device. */
 internal fun goModuleGraphAbsent(gomod: String, gowork: String): Boolean =
@@ -182,55 +167,6 @@ internal fun goQueryOperation(args: List<String>): GoQueryOperation = when (goQu
 internal data class GoQueryDiagnostic(val directory: Path, val operation: GoQueryOperation,
                                       val cause: GoQueryCause, val exitCode: Int? = null,
                                       val parameters: GoCauseParameters = GoCauseParameters())
-
-internal fun goQueryCause(stderr: String): GoQueryCause {
-    val text = stderr.lowercase(java.util.Locale.ROOT)
-    return when {
-        "inconsistent vendoring" in text || "can't compute 'all' using the vendor directory" in text || "cannot compute 'all' using the vendor directory" in text -> GoQueryCause.VENDOR
-        "missing go.sum entry" in text -> GoQueryCause.SUM_ENTRY
-        "errors parsing go.mod" in text || "errors parsing go.work" in text || "unknown directive" in text -> GoQueryCause.MANIFEST
-        "requires go" in text || "toolchain not available" in text -> GoQueryCause.TOOLCHAIN
-        "401 unauthorized" in text || "403 forbidden" in text || "407 proxy authentication" in text || "authentication failed" in text -> GoQueryCause.ACCESS
-        "checksum mismatch" in text || "security error" in text || "verifying module" in text -> GoQueryCause.CHECKSUM
-        "certificate" in text || "x509" in text -> GoQueryCause.TLS
-        "no such host" in text || "connection refused" in text || "connection reset by peer" in text || "i/o timeout" in text || "context deadline exceeded" in text || "proxyconnect" in text -> GoQueryCause.CONNECTIVITY
-        "module lookup disabled by goproxy=off" in text -> GoQueryCause.PROXY_OFF
-        "no required module provides package" in text -> GoQueryCause.MISSING_PACKAGE
-        "go.mod file not found" in text || "cannot find main module" in text -> GoQueryCause.MISSING_MODULE
-        else -> GoQueryCause.UNKNOWN
-    }
-}
-
-internal fun goQueryFailureKind(stderr: String): String = goQueryCause(stderr).label
-
-/** Reconstruct known Go diagnostics from a bounded allowlist, not a best-effort
- * regex redaction of arbitrary stderr (which may contain secrets in paths/headers).
- * Import identifiers must be plain module/package paths, never URLs or userinfo. */
-internal fun goQueryFailureDetail(stderr: String): String {
-    val text = stderr.take(65536)
-    val kind = goQueryFailureKind(text)
-    val version = Regex("(?:go\\.(?:mod|work)|module) requires go >= ([0-9]+(?:\\.[0-9]+){1,2})(?: \\(running go ([0-9]+(?:\\.[0-9]+){1,2})(?:; GOTOOLCHAIN=(local))?\\))?").find(text)
-    if (version != null) {
-        val required = version.groupValues[1]
-        val running = version.groupValues[2]
-        return "Go manifest requires go >= $required" +
-            (if (running.isNotEmpty()) "; running Go $running" else "") +
-            (if (version.groupValues[3] == "local") " (GOTOOLCHAIN=local)" else "")
-    }
-    // Recognize a package only in the compiler's fixed diagnostic grammar.
-    val missing = Regex("no required module provides package [\"']?([A-Za-z0-9][A-Za-z0-9._~+/-]{0,255})(?=[\"';:\\s]|$)").find(text)
-    val disabled = "module lookup disabled by goproxy=off" in text.lowercase(java.util.Locale.ROOT)
-    if (missing != null || disabled) {
-        val name = missing?.groupValues?.get(1)?.takeUnless { it.contains("//") || it.endsWith("/") || it.contains(":") }
-        return listOfNotNull(name?.let { "no required module provides package $it" },
-            "module lookup disabled by GOPROXY=off".takeIf { disabled }).ifEmpty { listOf(kind) }.joinToString("; ")
-    }
-    val statuses = Regex("\\b(?:401 Unauthorized|403 Forbidden|407 Proxy Authentication Required|404 Not Found|410 Gone|429 Too Many Requests|500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\\b", RegexOption.IGNORE_CASE)
-        .findAll(text).map { it.value.lowercase(java.util.Locale.ROOT) }.distinct().toList()
-    val tls = listOf("certificate signed by unknown authority", "certificate has expired", "certificate is not valid for").firstOrNull { it in text.lowercase(java.util.Locale.ROOT) }
-    val network = listOf("no such host", "connection refused", "i/o timeout", "context deadline exceeded", "connection reset by peer").firstOrNull { it in text.lowercase(java.util.Locale.ROOT) }
-    return (listOf(kind) + statuses + listOfNotNull(tls, network)).distinct().joinToString(": ")
-}
 
 /** Only commands which can change the selected module graph. A check for
  * upgrades does not mutate it and must not schedule an extra Go query. */

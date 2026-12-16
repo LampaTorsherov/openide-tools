@@ -17,8 +17,8 @@ import com.intellij.ui.components.JBTextArea
 import com.intellij.ui.components.JBScrollPane
 import javax.swing.*
 
-internal object ProbeSettings {
-    private const val PREFIX = "openide.tools.go.probe."
+internal object GoSettings {
+    private const val PREFIX = "openide.tools.go."
     fun get(key: String) = PropertiesComponent.getInstance().getValue(PREFIX + key).orEmpty()
     fun enabled(key: String) = get(key).ifBlank { "true" } == "true"
     fun put(key: String, value: String) = PropertiesComponent.getInstance().setValue(PREFIX + key, value)
@@ -145,7 +145,7 @@ internal object ProbeSettings {
                 failed++
                 markReconciliationPending(p)
                 // The reset is already committed. No raw settings or exception text in diagnostics.
-                com.intellij.openapi.diagnostic.Logger.getInstance(ProbeSettings::class.java).warn("Go settings recovery: project reconciliation failed")
+                com.intellij.openapi.diagnostic.Logger.getInstance(GoSettings::class.java).warn("Go settings recovery: project reconciliation failed")
             }
         }
         return failed
@@ -297,7 +297,7 @@ internal object ProbeSettings {
     }
 }
 
-class GoProbeConfigurable : com.intellij.openapi.options.SearchableConfigurable {
+class GoSettingsConfigurable : com.intellij.openapi.options.SearchableConfigurable {
     override fun getId() = "openide.tools.go"
     private var sections: JTabbedPane? = null
     private fun focusError(error: GoDraftValidation) {
@@ -338,7 +338,7 @@ class GoProbeConfigurable : com.intellij.openapi.options.SearchableConfigurable 
         "parameterNames" to ("Parameter names" to "Show parameter names at call sites."),
         "rangeVariableTypes" to ("Range variable types" to "Show inferred types of range variables.")
     )
-    private val hints = ProbeSettings.hintKeys.associateWith { key -> JBCheckBox(hintDescriptions.getValue(key).first).apply { toolTipText = hintDescriptions.getValue(key).second } }
+    private val hints = GoSettings.hintKeys.associateWith { key -> JBCheckBox(hintDescriptions.getValue(key).first).apply { toolTipText = hintDescriptions.getValue(key).second } }
     private val advanced = GoAdvancedJson()
     private val status = JLabel(" ")
     private var generation = 0
@@ -420,12 +420,12 @@ class GoProbeConfigurable : com.intellij.openapi.options.SearchableConfigurable 
         }
     }
     private fun storedFields(): Map<String, String> = linkedMapOf(
-        "go" to ProbeSettings.get("go"), "gopls" to configuredGopls().orEmpty(), "dlv" to ProbeSettings.get("dlv"),
-        "local" to ProbeSettings.get("local"), "advanced" to ProbeSettings.get("advanced"),
-        "gofumpt" to ProbeSettings.enabled("gofumpt").toString(), "semanticTokens" to ProbeSettings.enabled("semanticTokens").toString(),
-        "markers" to ProbeSettings.enabled("markers").toString(), "moduleActions" to ProbeSettings.enabled("moduleActions").toString(),
-        "autoUnusedImports" to ProbeSettings.autoUnusedImports().toString()
-    ) + hints.keys.associate { "hint.$it" to ProbeSettings.hintEnabled(it).toString() }
+        "go" to GoSettings.get("go"), "gopls" to configuredGopls().orEmpty(), "dlv" to GoSettings.get("dlv"),
+        "local" to GoSettings.get("local"), "advanced" to GoSettings.get("advanced"),
+        "gofumpt" to GoSettings.enabled("gofumpt").toString(), "semanticTokens" to GoSettings.enabled("semanticTokens").toString(),
+        "markers" to GoSettings.enabled("markers").toString(), "moduleActions" to GoSettings.enabled("moduleActions").toString(),
+        "autoUnusedImports" to GoSettings.autoUnusedImports().toString()
+    ) + hints.keys.associate { "hint.$it" to GoSettings.hintEnabled(it).toString() }
     private fun editedFields(): Map<String, String> = linkedMapOf(
         "go" to go.text.trim(), "gopls" to gopls.text.trim(), "dlv" to delve.selection,
         "local" to local.text.trim(), "advanced" to advanced.text,
@@ -437,21 +437,21 @@ class GoProbeConfigurable : com.intellij.openapi.options.SearchableConfigurable 
     override fun reset() {
         generation++
         if (recovery.active) { recovery.resetDraft(); return }
-        defaultBaseline = try { ProbeSettings.applicationCoreLayer() } catch (e: GoStoredLayerFailure) {
+        defaultBaseline = try { GoSettings.applicationCoreLayer() } catch (e: GoStoredLayerFailure) {
             recovery.showFailure(e)
             settingsRoot?.apply { removeAll(); add(recovery, java.awt.BorderLayout.CENTER); revalidate(); repaint() }
             return
         }
         globalBaseline = storedFields()
         defaults.reset(GoProjectCoreDraft("", true, defaultBaseline, GoConfigurationLayer(), ""))
-        go.text = ProbeSettings.get("go"); gopls.text = configuredGopls().orEmpty(); delve.selection = ProbeSettings.get("dlv")
+        go.text = GoSettings.get("go"); gopls.text = configuredGopls().orEmpty(); delve.selection = GoSettings.get("dlv")
         debuggerSection.isSelected = delve.selection.isNotBlank(); delve.isVisible = debuggerSection.isSelected
-        local.text = ProbeSettings.get("local"); strict.isSelected = ProbeSettings.enabled("gofumpt")
-        tokens.isSelected = ProbeSettings.enabled("semanticTokens"); markers.isSelected = ProbeSettings.enabled("markers")
-        moduleActions.isSelected = ProbeSettings.enabled("moduleActions")
-        autoUnusedImports.isSelected = ProbeSettings.autoUnusedImports()
-        hints.forEach { (key, box) -> box.isSelected = ProbeSettings.hintEnabled(key) }
-        advanced.resetRaw(ProbeSettings.get("advanced")); status.text = "Use Detect to validate installed tools."
+        local.text = GoSettings.get("local"); strict.isSelected = GoSettings.enabled("gofumpt")
+        tokens.isSelected = GoSettings.enabled("semanticTokens"); markers.isSelected = GoSettings.enabled("markers")
+        moduleActions.isSelected = GoSettings.enabled("moduleActions")
+        autoUnusedImports.isSelected = GoSettings.autoUnusedImports()
+        hints.forEach { (key, box) -> box.isSelected = GoSettings.hintEnabled(key) }
+        advanced.resetRaw(GoSettings.get("advanced")); status.text = "Use Detect to validate installed tools."
     }
     override fun apply() {
         if (recovery.active) { recovery.apply(); return }
@@ -461,7 +461,7 @@ class GoProbeConfigurable : com.intellij.openapi.options.SearchableConfigurable 
         if (delta.any { (key, value) -> current[key] != globalBaseline[key] && current[key] != value })
             throw ConfigurationException("The same application settings changed elsewhere; reload settings.")
         val desired = current + delta
-        val currentDefaults = ProbeSettings.applicationCoreLayer()
+        val currentDefaults = GoSettings.applicationCoreLayer()
         val editedDefaults = try { defaults.readLocal() } catch (e: GoDraftValidation) {
             focusError(e); throw ConfigurationException("${e.page}: ${e.message}")
         } catch (e: IllegalArgumentException) {
@@ -473,7 +473,7 @@ class GoProbeConfigurable : com.intellij.openapi.options.SearchableConfigurable 
         val selectedGo = desired.getValue("go")
         val selectedGopls = desired.getValue("gopls")
         try {
-            try { ProbeSettings.semanticObject(desired.getValue("advanced")) }
+            try { GoSettings.semanticObject(desired.getValue("advanced")) }
             catch (e: IllegalArgumentException) { throw GoDraftValidation("Environment", advanced, e) }
             for ((key, field) in listOf("go" to go, "gopls" to gopls, "dlv" to delve)) if (desired.getValue(key).isNotBlank() && !validLocalToolPath(desired.getValue(key)))
                 throw GoDraftValidation("Local tools", field, IllegalArgumentException("Tool paths must be absolute local paths"))
@@ -501,13 +501,13 @@ class GoProbeConfigurable : com.intellij.openapi.options.SearchableConfigurable 
             }, "Validate local Go tools", true, null)
             if (!completed || failure != null) throw ConfigurationException(failure ?: "Local tool validation canceled.")
         }
-        if (ProbeSettings.applicationCoreLayer() != currentDefaults || storedFields() != current || editedFields() != edited) throw ConfigurationException("Application settings changed; reload settings.")
+        if (GoSettings.applicationCoreLayer() != currentDefaults || storedFields() != current || editedFields() != edited) throw ConfigurationException("Application settings changed; reload settings.")
         val defaultJson = encodeGoConfigurationLayer(nextDefaults)
         val openProjects = ProjectManager.getInstance().openProjects.filter { !it.isDisposed && isGoProject(it) }
         val plannedDrafts = linkedMapOf<Project, GoProjectCoreDraft>()
         val previousProjects = openProjects.associateWith { project ->
             try {
-                val draft = ProbeSettings.coreDraft(project)
+                val draft = GoSettings.coreDraft(project)
                 plannedDrafts[project] = draft
                 resolveGoConfiguration(draft.selection.ifBlank { selectedGo }, nextDefaults, draft.shared, draft.local)
             } catch (e: GoConfigurationValidation) {
@@ -517,21 +517,21 @@ class GoProbeConfigurable : com.intellij.openapi.options.SearchableConfigurable 
             } catch (_: IllegalArgumentException) {
                 throw ConfigurationException("Application defaults conflict with project ${goDisplayText(project.name)}. Check its Go settings first.")
             }
-            runCatching { ProbeSettings.projectConfiguration(project) }.getOrNull()
+            runCatching { GoSettings.projectConfiguration(project) }.getOrNull()
         }
-        val oldPaths = listOf(ProbeSettings.get("go"), configuredGopls().orEmpty())
-        val oldConfig = ProbeSettings.configuration()
-        val oldMarkers = ProbeSettings.enabled("markers")
-        val oldAutoUnusedImports = ProbeSettings.autoUnusedImports()
+        val oldPaths = listOf(GoSettings.get("go"), configuredGopls().orEmpty())
+        val oldConfig = GoSettings.configuration()
+        val oldMarkers = GoSettings.enabled("markers")
+        val oldAutoUnusedImports = GoSettings.autoUnusedImports()
         // The modal validation above may dispatch events. No further modal loop is
         // entered between this immutable plan check and plugin-owned writes.
-        if (ProbeSettings.applicationCoreLayer() != currentDefaults || storedFields() != current ||
-            plannedDrafts.any { (project, draft) -> !project.isDisposed && runCatching { ProbeSettings.coreDraft(project) }.getOrNull() != draft } ||
+        if (GoSettings.applicationCoreLayer() != currentDefaults || storedFields() != current ||
+            plannedDrafts.any { (project, draft) -> !project.isDisposed && runCatching { GoSettings.coreDraft(project) }.getOrNull() != draft } ||
             ProjectManager.getInstance().openProjects.any { !it.isDisposed && isGoProject(it) && it !in plannedDrafts })
             throw ConfigurationException("Go settings or open projects changed; reload settings before applying.")
         val writes = delta + if (nextDefaults != currentDefaults) mapOf("core.local" to defaultJson) else emptyMap()
-        fun readRaw(key: String) = if (key == "gopls") configuredGopls().orEmpty() else ProbeSettings.get(key)
-        fun writeRaw(key: String, value: String) { if (key == "gopls") setConfiguredGopls(value) else ProbeSettings.put(key, value) }
+        fun readRaw(key: String) = if (key == "gopls") configuredGopls().orEmpty() else GoSettings.get(key)
+        fun writeRaw(key: String, value: String) { if (key == "gopls") setConfiguredGopls(value) else GoSettings.put(key, value) }
         val rawBefore = writes.keys.associateWith(::readRaw)
         var writeFailed = false
         try { writes.forEach { (key, value) -> writeRaw(key, value) } } catch (_: Exception) {
@@ -541,24 +541,24 @@ class GoProbeConfigurable : com.intellij.openapi.options.SearchableConfigurable 
             rawBefore.forEach { (key, value) -> if (readRaw(key) == writes[key]) runCatching { writeRaw(key, value) } }
         }
         val changedKeys = writes.keys.filter { readRaw(it) != rawBefore[it] }
-        val pathsChanged = oldPaths != listOf(ProbeSettings.get("go"), configuredGopls().orEmpty())
+        val pathsChanged = oldPaths != listOf(GoSettings.get("go"), configuredGopls().orEmpty())
         if (pathsChanged) GoToolchain.clear()
-        val otherServerChanged = oldConfig != ProbeSettings.configuration() || oldPaths[1] != configuredGopls().orEmpty()
+        val otherServerChanged = oldConfig != GoSettings.configuration() || oldPaths[1] != configuredGopls().orEmpty()
         val reconciliationFailures = mutableListOf<String>()
         previousProjects.forEach { (project, previous) ->
             if (project.isDisposed || !isGoProject(project)) return@forEach
             try {
                 val diff = if (previous == null) GoConfigurationDiff(true, true, true, true, false) else
-                    goConfigurationDiff(previous, ProbeSettings.projectConfiguration(project), true, true, otherServerChanged)
+                    goConfigurationDiff(previous, GoSettings.projectConfiguration(project), true, true, otherServerChanged)
                 val sdkChanged = diff.launcher
-                if (oldAutoUnusedImports != ProbeSettings.autoUnusedImports()) GoEditorDecorations.resetAutoImports(project)
-                if (oldMarkers != ProbeSettings.enabled("markers") || otherServerChanged || sdkChanged) GoEditorDecorations.refresh(project)
+                if (oldAutoUnusedImports != GoSettings.autoUnusedImports()) GoEditorDecorations.resetAutoImports(project)
+                if (oldMarkers != GoSettings.enabled("markers") || otherServerChanged || sdkChanged) GoEditorDecorations.refresh(project)
                 if (sdkChanged && isDedicatedGoProject(project)) refreshGoSdk(project, restart = true)
-                else ProbeSettings.reconcileProjectCore(project, diff)
+                else GoSettings.reconcileProjectCore(project, diff)
             } catch (_: Exception) {
                 reconciliationFailures.add(goDisplayText(project.name))
                 // Fail closed on stale routing and continue with other projects.
-                ProbeSettings.markReconciliationPending(project)
+                GoSettings.markReconciliationPending(project)
             }
         }
         reset()

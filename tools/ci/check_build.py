@@ -112,6 +112,23 @@ def check_plugin(folder, expected):
         raise ValueError('Missing action implementation: ' + expected)
 
 
+    if expected == PLUGIN_IDS['go']:
+        namespace = 'io/github/lampatorsherov/openide/tools/go/'
+        engineering = {'GoBuildUiProbe', 'GoPlatformProbe', 'GoEngineeringProbe', 'GoRelationsProbe',
+                       'GoRunProbe', 'GoRunProbeType', 'LocalToolProbe'}
+        forbidden = []
+        for entry in classes:
+            if not entry.startswith(namespace):
+                continue
+            name = entry.rsplit('/', 1)[-1].removesuffix('.class').split('$', 1)[0].removesuffix('Kt')
+            if name in engineering or name.startswith(('GoAcceptance', 'GoNativeAudit')) or name.endswith('Checks'):
+                forbidden.append(entry)
+        if forbidden:
+            raise ValueError('Engineering/test classes in production Go Tools: ' + ', '.join(sorted(forbidden)))
+        if any('Engineering Diagnostics' in (item.get('text') or '') for item in descriptors[0].iter('group')):
+            raise ValueError('Engineering menu in production Go Tools')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('kind', choices=TASKS)

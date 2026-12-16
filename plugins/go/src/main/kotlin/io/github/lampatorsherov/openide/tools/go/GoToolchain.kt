@@ -69,9 +69,9 @@ internal object GoToolchain {
                 }?.toMap().orEmpty()
         } catch (_: Exception) { emptyMap() }
     }
-    fun go(project: Project? = null) = runCatching { invocation(ProbeSettings.projectConfiguration(project)) { ProgressManager.checkCanceled(); checkGoProjectToolTrust(project) }?.executable }.getOrNull()
+    fun go(project: Project? = null) = runCatching { invocation(GoSettings.projectConfiguration(project)) { ProgressManager.checkCanceled(); checkGoProjectToolTrust(project) }?.executable }.getOrNull()
     fun gopls() = resolve("gopls", configuredGopls().orEmpty())
-    fun delve(project: Project? = null, override: String = "") = resolve("dlv", ProbeSettings.delveSelection(project, override))
+    fun delve(project: Project? = null, override: String = "") = resolve("dlv", GoSettings.delveSelection(project, override))
     fun clear() { synchronized(validated) { validated.clear() } }
     fun invocation(config: GoProjectConfiguration, overrides: Map<String, String?> = emptyMap(),
                    checkCanceled: () -> Unit = { ProgressManager.checkCanceled() }): GoInvocation? {
@@ -87,13 +87,13 @@ internal object GoToolchain {
         return GoInvocation(executable, goProcessEnvironment(expandedConfig, executable, expanded, inherited), config.packageFlags, config.buildFlags,
             goInvocationInputs(config, inherited, overrides, host))
     }
-    fun goRoot(project: Project? = null): Path? = runCatching { configuredHome(ProbeSettings.projectConfiguration(project)) }.getOrNull()
+    fun goRoot(project: Project? = null): Path? = runCatching { configuredHome(GoSettings.projectConfiguration(project)) }.getOrNull()
     fun configuredHome(config: GoProjectConfiguration, checkCanceled: () -> Unit = { ProgressManager.checkCanceled() }): Path? {
         val invocation = invocation(config, checkCanceled = checkCanceled) ?: return null
         return resolveGoSdkHome(Path.of(invocation.executable), path(invocation.environment["GOROOT"]), suffix)
     }
     fun goRootForSelection(selection: String): Path? {
-        return configuredHome(ProbeSettings.projectConfiguration().copy(selection = selection))
+        return configuredHome(GoSettings.projectConfiguration().copy(selection = selection))
     }
     fun validateSelection(selection: String, checkCanceled: () -> Unit = {}): GoSdkValidation {
         val inherited = parentEnvironment()

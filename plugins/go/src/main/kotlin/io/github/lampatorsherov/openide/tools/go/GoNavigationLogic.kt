@@ -32,13 +32,6 @@ internal fun goBriefDefinition(value: String): String? {
 internal fun goNeedsFunctionDeclarationFallback(hasDefinition: Boolean, nonGoTarget: Boolean): Boolean =
     !hasDefinition || nonGoTarget
 
-internal fun goDefinitionHtml(text: String): String = "<html><code>" + buildString {
-    for (c in text) append(when (c) {
-        '&' -> "&amp;"; '<' -> "&lt;"; '>' -> "&gt;"; '"' -> "&quot;"
-        ' ' -> "&nbsp;"; '\n' -> "<br>"; else -> c.toString()
-    })
-} + "</code></html>"
-
 /** Wrap at code point boundaries, preserving all characters. */
 internal fun goWrapDefinition(text: String, maxWidth: Int, measure: (String) -> Int): String = text.lines().joinToString("\n") { line ->
     buildString {

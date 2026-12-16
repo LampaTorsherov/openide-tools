@@ -69,7 +69,7 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
                 if (project === this@GoLifecycleCoordinator.project) {
                     val restore = Runnable {
                         if (closed || project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return@Runnable
-                        trustRestore.begin(isDedicatedGoProject(project) && ProbeSettings.autoLibraries(project))
+                        trustRestore.begin(isDedicatedGoProject(project) && GoSettings.autoLibraries(project))
                         request(GoLifecycleReason.TRUST)
                     }
                     if (app.isDispatchThread) restore.run() else app.invokeLater(restore)
@@ -117,7 +117,7 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
     fun beginSdkChange(explicit: Boolean): Long = sdkTransition.begin(explicit).also { request(GoLifecycleReason.SDK) }
     fun isCurrentSdkChange(ticket: Long): Boolean = !closed && !project.isDisposed && sdkTransition.current(ticket)
     fun sdkAttached(ticket: Long, awaitResolution: Boolean) {
-        if (sdkTransition.current(ticket)) trustRestore.attached(ProbeSettings.autoLibraries(project))
+        if (sdkTransition.current(ticket)) trustRestore.attached(GoSettings.autoLibraries(project))
         sdkTransition.attached(ticket, awaitResolution)
         request(GoLifecycleReason.SDK)
     }
@@ -224,7 +224,7 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
         notice.addAction(NotificationAction.createSimple("Go settings") {
             if (eligible()) {
                 if (problem == GoLspProblem.GOPLS_UNAVAILABLE)
-                    com.intellij.openapi.options.ShowSettingsUtil.getInstance().showSettingsDialog(project, GoProbeConfigurable::class.java)
+                    com.intellij.openapi.options.ShowSettingsUtil.getInstance().showSettingsDialog(project, GoSettingsConfigurable::class.java)
                 else showGoProjectStructure(project, if (problem == GoLspProblem.GOROOT_CONFLICT) "Environment" else "Project")
             }
         })
@@ -238,10 +238,10 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
         // asynchronous computation cannot write it; an unavailable store is harmless.
         result.routingHintUpdate?.let { value ->
             runCatching {
-                val old = ProbeSettings.localProjectGet(project, GO_ROUTING_HINT_KEY)
+                val old = GoSettings.localProjectGet(project, GO_ROUTING_HINT_KEY)
                 if (old != value) {
-                    if (value.isEmpty()) ProbeSettings.localProjectRemove(project, GO_ROUTING_HINT_KEY, old)
-                    else ProbeSettings.localProjectPut(project, GO_ROUTING_HINT_KEY, value)
+                    if (value.isEmpty()) GoSettings.localProjectRemove(project, GO_ROUTING_HINT_KEY, old)
+                    else GoSettings.localProjectPut(project, GO_ROUTING_HINT_KEY, value)
                     log.debug("Go lifecycle: local routing hint ${if (value.isEmpty()) "cleared" else "stored"}")
                 }
             }.onFailure { log.debug("Go lifecycle: local routing hint store unavailable") }
@@ -263,8 +263,8 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
         val actual = native.map { if (it === confirmedDescriptor) confirmedIntent ?: it.intent else it.intent }
         val demand = descriptor != null && hasDemand(descriptor, files)
         val action = state.decide(descriptor?.intent, actual, demand, mayStart, sdkTransition.deferReplacement)
-        log.debug("Go lifecycle: reason=$cause, action=$action, clients=${clients.size}, demand=$demand, routingHint=${result.usedRoutingHint}")
-        if (action == GoLifecycleState.Action.REPLACE && actual.size == 1 && descriptor != null) {
+        if (log.isDebugEnabled) log.debug("Go lifecycle: reason=$cause, action=$action, clients=${clients.size}, demand=$demand, routingHint=${result.usedRoutingHint}")
+        if (log.isDebugEnabled && action == GoLifecycleState.Action.REPLACE && actual.size == 1 && descriptor != null) {
             val old = actual.single(); val next = descriptor.intent
             log.debug("Go lifecycle replacement: launcher=${old.executable != next.executable || old.goExecutable != next.goExecutable || old.workingDirectory != next.workingDirectory}, " +
                 "environment=${old.environment != next.environment}, semantic=${old.semantic != next.semantic}, " +

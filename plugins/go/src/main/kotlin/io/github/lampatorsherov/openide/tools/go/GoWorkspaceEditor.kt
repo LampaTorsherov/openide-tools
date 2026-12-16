@@ -198,7 +198,7 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
         val operand = operation.operand
         if (runCatching { operation.arguments(path) }.isFailure) { report("Invalid workspace operation."); return }
         val expectedReplacement = context.workspaceReplacements.singleOrNull { versioned(it.oldPath, it.oldVersion) == operand }
-        val config = runCatching { ProbeSettings.projectConfiguration(project) }.getOrNull() ?: return
+        val config = runCatching { GoSettings.projectConfiguration(project) }.getOrNull() ?: return
         if (!observationsReady || current() != context || !file.isValid || unsaved() || file.modificationStamp != stamp) { report("Workspace changed; refresh before retrying."); return }
         setBusy(true)
         object : Task.Modal(project, "Edit Go Workspace", true) {

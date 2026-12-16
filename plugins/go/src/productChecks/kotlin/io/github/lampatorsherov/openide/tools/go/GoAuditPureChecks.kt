@@ -45,10 +45,10 @@ object GoAuditPureChecks {
         test("GT-R09") {
             val a = java.nio.file.Path.of(System.getProperty("java.io.tmpdir")).resolve("a").toAbsolutePath().toString()
             val b = java.nio.file.Path.of(a).resolveSibling("b").toString()
-            goReplacementConsent(a, GoOutputKind.FILE) != null &&
-                goReplacementConsent(a, GoOutputKind.FILE) != goReplacementConsent(b, GoOutputKind.FILE) &&
-                goReplacementConsent(a, GoOutputKind.FILE) != goReplacementConsent(a, GoOutputKind.DIRECTORY) &&
-                goReplacementConsent("relative", GoOutputKind.FILE) == null
+            goOutputApproval(a, GoOutputKind.FILE)?.consent != null &&
+                goOutputApproval(a, GoOutputKind.FILE)?.consent != goOutputApproval(b, GoOutputKind.FILE)?.consent &&
+                goOutputApproval(a, GoOutputKind.FILE)?.consent != goOutputApproval(a, GoOutputKind.DIRECTORY)?.consent &&
+                goOutputApproval("relative", GoOutputKind.FILE)?.consent == null
         }
         test("GT-R08 template identity and consent") {
             val template = GoRunLocalState(environment = mapOf("DEMO" to "value"), privateIntent = mapOf("goTarget" to "./cmd"), replacementConsent = "old")

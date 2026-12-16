@@ -553,7 +553,7 @@ internal class GoSettingsRecovery(private val project: Project? = null) : JPanel
     fun apply() {
         val current = failure ?: return
         if (!resetLayer.isSelected) return
-        val failed = try { ProbeSettings.resetStoredLayer(current, project) }
+        val failed = try { GoSettings.resetStoredLayer(current, project) }
         catch (e: IllegalArgumentException) { throw com.intellij.openapi.options.ConfigurationException(e.message ?: "Cannot reset stored settings") }
         completed = true; failure = null; resetLayer.isSelected = false; resetLayer.isEnabled = false
         explanation.text = "The selected layer was reset. Close and reopen Go settings to edit the current configuration." +

@@ -76,9 +76,6 @@ internal fun goModuleMinimumVersion(file: Path): String {
     return directives.singleOrNull() ?: "1.16" // Go's default for a module without a go line
 }
 
-internal fun goNewModuleManifest(path: String, sdkVersion: String): String? =
-    goSdkDirective(sdkVersion)?.let { goModuleManifest(path, it) }
-
 internal fun goModuleManifest(path: String, directive: String): String? {
     if (goNewModulePath(path, "") != path || !goDirectiveValid(directive, GoProjectKind.MODULE)) return null
     return "module $path\n\ngo $directive\n"

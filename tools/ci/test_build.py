@@ -10,7 +10,7 @@ import tempfile
 import unittest
 import zipfile
 
-from check_build import ROOT, TASKS, check_log, check_plugin
+from check_build import ROOT, TASKS, PLUGIN_IDS, check_log, check_plugin
 
 
 class BuildTests(unittest.TestCase):
@@ -116,6 +116,34 @@ class BuildTests(unittest.TestCase):
             (folder / 'extra.zip').write_bytes(archive.read_bytes())
             with self.assertRaises(ValueError):
                 check_plugin(folder, 'demo')
+
+
+    def test_go_distribution_excludes_engineering_and_tests(self):
+        with tempfile.TemporaryDirectory() as out:
+            folder = Path(out)
+            namespace = 'io/github/lampatorsherov/openide/tools/go/'
+            def write(extra=None, menu=False):
+                data = io.BytesIO()
+                group = '<group text="Go Tools Engineering Diagnostics"/>' if menu else ''
+                with zipfile.ZipFile(data, 'w') as jar:
+                    jar.writestr('META-INF/plugin.xml', f'<idea-plugin><id>{PLUGIN_IDS["go"]}</id><actions><action class="d.A"/>{group}</actions></idea-plugin>')
+                    jar.writestr('d/A.class', b'fake')
+                    jar.writestr(namespace + 'GoSettings.class', b'fake')
+                    if extra:
+                        jar.writestr(namespace + extra, b'fake')
+                with zipfile.ZipFile(folder / 'plugin.zip', 'w') as z:
+                    z.writestr('go/lib/go.jar', data.getvalue())
+            write()
+            check_plugin(folder, PLUGIN_IDS['go'])
+            for name in ('GoBuildUiProbeKt.class', 'LocalToolProbe$Client.class', 'GoRunProbeType.class',
+                         'GoAcceptanceStartup.class', 'GoNativeAuditTest.class', 'GoLibraryManifestChecks.class'):
+                with self.subTest(name=name):
+                    write(name)
+                    with self.assertRaisesRegex(ValueError, 'Engineering/test classes'):
+                        check_plugin(folder, PLUGIN_IDS['go'])
+            write(menu=True)
+            with self.assertRaisesRegex(ValueError, 'Engineering menu'):
+                check_plugin(folder, PLUGIN_IDS['go'])
 
 
 class GoToolCachePolicyTests(unittest.TestCase):

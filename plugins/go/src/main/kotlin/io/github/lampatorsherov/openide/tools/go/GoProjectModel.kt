@@ -17,7 +17,6 @@ import com.intellij.openapi.projectRoots.*
 import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.openapi.roots.ModifiableRootModel
 import com.intellij.openapi.diagnostic.Logger
-import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.roots.ModuleRootEvent
 import com.intellij.openapi.roots.ModuleRootListener
@@ -81,7 +80,7 @@ class GoModuleBuilder : ModuleBuilder() {
         if (ModuleManager.getInstance(project).modules.any { ModuleType.get(it).id != GO_MODULE }) {
             throw ConfigurationException("Go Tools does not create mixed JVM/Go projects.")
         }
-        val prior = ProbeSettings.coreDraft(project)
+        val prior = GoSettings.coreDraft(project)
         val priorSdk = ProjectRootManager.getInstance(project).projectSdk
         val table = ProjectJdkTable.getInstance(project)
         val knownSdks = table.allJdks.toSet()
@@ -89,7 +88,7 @@ class GoModuleBuilder : ModuleBuilder() {
         var selectedSdk: Sdk? = null
         try {
             // Store the validated intent before publishing roots or manifests.
-            ProbeSettings.initializeProjectCore(project, options.configuration)
+            GoSettings.initializeProjectCore(project, options.configuration)
             val root = doAddContentEntry(model)?.file ?: throw ConfigurationException("Cannot create the Go project directory.")
             if ((setOf("go.mod", "go.work") + options.files.keys).any { root.findChild(it) != null })
                 throw ConfigurationException("A Go manifest or planned file already exists; nothing will be overwritten.")
@@ -117,7 +116,7 @@ class GoModuleBuilder : ModuleBuilder() {
             val removed = selectedSdk?.takeIf { it !in knownSdks }?.let { sdk ->
                 sdkRestored && runCatching { table.removeJdk(sdk) }.isSuccess
             } ?: true
-            val settingsRestored = runCatching { ProbeSettings.initializeProjectCore(project, prior) }.isSuccess
+            val settingsRestored = runCatching { GoSettings.initializeProjectCore(project, prior) }.isSuccess
             throw ConfigurationException("Go creation failed. Remaining created files: ${remaining.ifEmpty { listOf("none") }.joinToString()}; " +
                 "SDK restored: $sdkRestored; new registration removed: $removed; configuration restored: $settingsRestored. " +
                 "The IDE may have created its project directory or metadata.")
@@ -163,7 +162,6 @@ private fun selectGoSdk(project: Project, root: Path, preparedVersion: String? =
 }
 
 /** URL-based roots avoid synchronous VFS refresh while holding the write lock. */
-internal fun goRootUrl(path: Path): String = VirtualFileManager.constructUrl("file", path.toString().replace(java.io.File.separatorChar, '/'))
 /** Only our dedicated modules are eligible. No conversion of existing JVM or mixed projects. */
 internal fun isDedicatedGoProject(project: Project): Boolean = ReadAction.computeBlocking<Boolean, RuntimeException> {
     if (project.isDisposed || project.isDefault) return@computeBlocking false
@@ -195,7 +193,7 @@ internal fun attachGoSdk(project: Project, home: Path) {
 /** Reconcile the selected installed SDK, then submit the actual state to the lifecycle coordinator. */
 internal fun refreshGoSdk(project: Project, restart: Boolean, registryOnly: Boolean = false) {
     if (project.isDisposed || !isDedicatedGoProject(project) || !isLocalProject(project)) return
-    val configuration = runCatching { ProbeSettings.projectConfiguration(project) }.getOrNull()
+    val configuration = runCatching { GoSettings.projectConfiguration(project) }.getOrNull()
     val selection = configuration?.selection.orEmpty()
     val coordinator = project.getService(GoLifecycleCoordinator::class.java)
     val generation = coordinator.beginSdkChange(restart)
@@ -216,7 +214,7 @@ internal fun refreshGoSdk(project: Project, restart: Boolean, registryOnly: Bool
         app.invokeLater {
             if (project.isDisposed || !isDedicatedGoProject(project) || !coordinator.isCurrentSdkChange(generation) ||
                 !com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project)) return@invokeLater
-            val now = runCatching { ProbeSettings.projectConfiguration(project) }.getOrNull()
+            val now = runCatching { GoSettings.projectConfiguration(project) }.getOrNull()
             if (now != configuration && (now == null || configuration == null || goConfigurationDiff(configuration, now, false, false).launcher)) {
                 coordinator.sdkAttached(generation, awaitResolution = false)
                 return@invokeLater
@@ -227,7 +225,7 @@ internal fun refreshGoSdk(project: Project, restart: Boolean, registryOnly: Bool
             }
             synchronizer.configuredSdkChanged(home)
             if (home == null) SDK_LOG.debug("Selected SDK home or source root unavailable during reconciliation")
-            coordinator.sdkAttached(generation, awaitResolution = restart && home != null && ProbeSettings.autoLibraries(project))
+            coordinator.sdkAttached(generation, awaitResolution = restart && home != null && GoSettings.autoLibraries(project))
             if (!registryOnly) synchronizer.request()
         }
     }

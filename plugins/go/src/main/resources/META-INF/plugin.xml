@@ -16,7 +16,7 @@
         <internalFileTemplate name="Go Application"/>
         <internalFileTemplate name="Go Test"/>
         <search.optionContributor implementation="io.github.lampatorsherov.openide.tools.go.GoSettingsSearch"/>
-        <applicationConfigurable groupId="root" groupWeight="1000" id="openide.tools.go" displayName="Go" instance="io.github.lampatorsherov.openide.tools.go.GoProbeConfigurable"/>
+        <applicationConfigurable groupId="root" groupWeight="1000" id="openide.tools.go" displayName="Go" instance="io.github.lampatorsherov.openide.tools.go.GoSettingsConfigurable"/>
         <projectConfigurable id="openide.tools.go.project" parentId="openide.tools.go" displayName="Go Project Structure" nonDefaultProject="true" provider="io.github.lampatorsherov.openide.tools.go.GoProjectConfigurableProvider"/>
         <additionalTextAttributes scheme="Default" file="colorSchemes/GoDefault.xml"/>
         <additionalTextAttributes scheme="Darcula" file="colorSchemes/GoDarcula.xml"/>
@@ -83,15 +83,5 @@
         <action id="OpenIDETools.ConfigureGopls" class="io.github.lampatorsherov.openide.tools.go.ConfigureGoplsAction" text="Configure gopls" description="Configure the local gopls executable">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
-        <group id="OpenIDETools.GoDiagnostics" text="Go Tools Engineering Diagnostics" popup="true">
-            <add-to-group group-id="ToolsMenu" anchor="last"/>
-        <action id="OpenIDETools.GoBuildUiProbe" class="io.github.lampatorsherov.openide.tools.go.GoBuildUiProbe" text="Go Tools: Build UI Diagnostics" description="Inspect registered build action groups and visible toolbars without changing them"/>
-        <action id="OpenIDETools.GoPlatformProbe" class="io.github.lampatorsherov.openide.tools.go.GoPlatformProbe" text="Go Tools: Platform Probe" description="Check platform classes visible to this plugin">
-        </action>
-        <action id="OpenIDETools.GoEngineeringProbe" class="io.github.lampatorsherov.openide.tools.go.GoEngineeringProbe" text="Go Tools: Engineering Probe" description="Run an on-demand diagnostic and save the report">
-        </action>
-        <action id="OpenIDETools.GoRelationsProbe" class="io.github.lampatorsherov.openide.tools.go.GoRelationsProbe" text="Go Tools: Relations Probe" description="Show same-session references and implementations for the caret">
-        </action>
-        </group>
     </actions>
 </idea-plugin>

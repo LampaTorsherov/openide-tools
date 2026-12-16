@@ -278,7 +278,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         if (recovery.active) { recovery.resetDraft(); return }
         try {
             // Decode before mutating any draft or native root editor.
-            ProbeSettings.coreDraft(project)
+            GoSettings.coreDraft(project)
             roots.reset()
             reloadSettings()
         } catch (e: GoStoredLayerFailure) {
@@ -288,7 +288,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         }
     }
     private fun reloadSettings() {
-        val initial = ProbeSettings.coreDraft(project)
+        val initial = GoSettings.coreDraft(project)
         baseline = initial; fields.reset(initial); registry.reset()
         if (!project.isDisposed) render(project.getService(GoLibrarySynchronizer::class.java).snapshot)
     }
@@ -303,8 +303,8 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         } catch (e: IllegalArgumentException) {
             throw ConfigurationException(e.message ?: "Invalid Go configuration. Check Build and Environment settings.")
         }
-        val applicationSelection = ProbeSettings.get("go")
-        val applicationLayer = ProbeSettings.applicationCoreLayer()
+        val applicationSelection = GoSettings.get("go")
+        val applicationLayer = GoSettings.applicationCoreLayer()
         val effective = try { resolveGoConfiguration(draft.selection.ifBlank { applicationSelection },
             applicationLayer, draft.shared, draft.local) }
         catch (e: GoConfigurationValidation) {
@@ -324,11 +324,11 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                 revealError?.invoke(error); throw ConfigurationException("${error.page}: ${error.message}")
             }
         }
-        if (ProbeSettings.get("go") != applicationSelection || ProbeSettings.applicationCoreLayer() != applicationLayer)
+        if (GoSettings.get("go") != applicationSelection || GoSettings.applicationCoreLayer() != applicationLayer)
             throw ConfigurationException("Application Go settings changed during validation; Apply again to validate the current settings.")
         if (runCatching { fields.read() }.getOrNull() != draft) throw ConfigurationException("Go settings draft changed during validation; Apply again.")
-        if (ProbeSettings.coreDraft(project) != initial) throw ConfigurationException("Project configuration changed; reload before applying.")
-        try { ProbeSettings.validateProjectCore(project, draft, initial) }
+        if (GoSettings.coreDraft(project) != initial) throw ConfigurationException("Project configuration changed; reload before applying.")
+        try { GoSettings.validateProjectCore(project, draft, initial) }
         catch (e: GoConfigurationValidation) {
             val error = fields.validation(e); revealError?.invoke(error)
             throw ConfigurationException("${error.page}: ${error.message}")
@@ -350,10 +350,10 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                 throw e
             }
             val diff = try {
-                ProbeSettings.applyProjectCore(project, draft, initial, publish = false)
+                GoSettings.applyProjectCore(project, draft, initial, publish = false)
             } catch (e: Exception) {
                 runCatching { stagedRegistry.restore() }.onFailure { e.addSuppressed(it) }
-                val actual = runCatching { ProbeSettings.coreDraft(project) }.getOrNull()
+                val actual = runCatching { GoSettings.coreDraft(project) }.getOrNull()
                 val fields = actual?.let { goProjectCommitObservation(initial, draft, it) } ?: "configuration unavailable"
                 runCatching { project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION) }.onFailure { e.addSuppressed(it) }
                 val registryState = stagedRegistry.observation()
@@ -362,7 +362,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                     if (recovery) "The draft was reloaded from actual values." else "Reload actual values before editing.").apply { addSuppressed(e) }
             }
             try { stagedRoots.commit() } catch (e: GoContentRootsEditor.CommitFailure) {
-                runCatching { ProbeSettings.reconcileProjectCore(project, diff) }.onFailure { e.addSuppressed(it) }
+                runCatching { GoSettings.reconcileProjectCore(project, diff) }.onFailure { e.addSuppressed(it) }
                 runCatching { project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONTENT_ROOTS) }.onFailure { e.addSuppressed(it) }
                 runCatching { if (isDedicatedGoProject(project)) project.getService(GoLibrarySynchronizer::class.java).request() }.onFailure { e.addSuppressed(it) }
                 val registryState = stagedRegistry.observation()
@@ -374,7 +374,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                     "$recovery ${if (reloaded) "Settings reloaded." else "Reload settings before retrying."} No source files were deleted.").apply { addSuppressed(e) }
             }
             try {
-                ProbeSettings.reconcileProjectCore(project, diff)
+                GoSettings.reconcileProjectCore(project, diff)
                 if (!diff.launcher && registry.isModified()) refreshGoSdk(project, restart = false, registryOnly = true)
             } catch (e: Exception) {
                 runCatching { roots.reloadAfterFailure() }.onFailure { e.addSuppressed(it) }

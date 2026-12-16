@@ -165,7 +165,7 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
             val location = try { Path.of(base.path).resolve(base.name).toString() } catch (_: Exception) {
                 throw WizardInputException("Invalid project location.")
             }
-            val configuration = resolveGoConfiguration(draft.selection.ifBlank { ProbeSettings.goSelection() }, ProbeSettings.applicationCoreLayer(), draft.shared, draft.local)
+            val configuration = resolveGoConfiguration(draft.selection.ifBlank { GoSettings.goSelection() }, GoSettings.applicationCoreLayer(), draft.shared, draft.local)
             var plan: GoCreationPlan? = null
             var failure: String? = null
             val completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {

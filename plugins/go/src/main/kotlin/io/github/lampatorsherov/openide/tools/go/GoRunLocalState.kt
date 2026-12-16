@@ -60,7 +60,7 @@ class GoRunLocalListener(private val project: Project) : RunManagerListener {
                 val active = RunManager.getInstance(project).allSettings.any {
                     (it.configuration as? GoExecutionConfiguration)?.localId == id
                 }
-                if (goRunStorageMayRemove(active, raw, ProbeSettings.localProjectGet(project, key))) ProbeSettings.localProjectRemove(project, key, raw)
+                if (goRunStorageMayRemove(active, raw, GoSettings.localProjectGet(project, key))) GoSettings.localProjectRemove(project, key, raw)
             }
         }
     }

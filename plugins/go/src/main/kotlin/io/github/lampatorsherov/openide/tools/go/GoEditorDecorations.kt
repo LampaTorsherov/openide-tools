@@ -209,9 +209,9 @@ class GoEditorDecorations : EditorFactoryListener {
             val semanticChange = view?.sameSource(current) != true
             view = current.copy(first = (current.first - 16).coerceAtLeast(0), last = current.last + 16); generation++; cache = emptyMap(); pending.clear()
             if (force || discardTargets || semanticChange) clearDisplays()
-            if (force || discardTargets || semanticChange || !ProbeSettings.enabled("markers")) clearMarkers()
+            if (force || discardTargets || semanticChange || !GoSettings.enabled("markers")) clearMarkers()
             else pruneMarkers()
-            if (ProbeSettings.enabled("markers")) pending.add(GoLensKind.IMPLEMENTATIONS)
+            if (GoSettings.enabled("markers")) pending.add(GoLensKind.IMPLEMENTATIONS)
             invalidatePending = true
             if (discardTargets) editor.project?.let { invalidate(it, GoLensKind.entries) }
             schedule()
@@ -299,7 +299,7 @@ class GoEditorDecorations : EditorFactoryListener {
             }
         }
         private fun publishMarkers(result: GoVisionQueries.Result) {
-            if (!ProbeSettings.enabled("markers") || editor.isDisposed || result.client == null) { clearMarkers(); return }
+            if (!GoSettings.enabled("markers") || editor.isDisposed || result.client == null) { clearMarkers(); return }
             val project = editor.project ?: return
             pruneMarkers()
             val remaining = markers.toMutableList()

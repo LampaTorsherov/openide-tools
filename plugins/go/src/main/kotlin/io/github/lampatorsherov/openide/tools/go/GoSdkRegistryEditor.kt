@@ -169,12 +169,12 @@ internal class GoSdkRegistryEditor(private val project: Project, private val sel
         } == true
         return buildList {
             if (matches(draftSelection)) add("draft-launcher")
-            if (matches(ProbeSettings.get("go"))) add("application-launcher")
+            if (matches(GoSettings.get("go"))) add("application-launcher")
             for (p in ProjectManager.getInstance().openProjects.filterNot { it.isDisposed }) {
                 val prefix = if (p === project) "current-project" else "other-project"
                 if (ProjectRootManager.getInstance(p).projectSdk == sdk) add("$prefix-sdk")
                 if (ModuleManager.getInstance(p).modules.any { ModuleRootManager.getInstance(it).sdk == sdk }) add("$prefix-module-sdk")
-                if (matches(ProbeSettings.localProjectGet(p, "go"))) add("$prefix-launcher")
+                if (matches(GoSettings.localProjectGet(p, "go"))) add("$prefix-launcher")
             }
         }.distinct()
     }

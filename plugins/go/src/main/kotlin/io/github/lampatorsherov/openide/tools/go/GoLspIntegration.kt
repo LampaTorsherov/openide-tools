@@ -47,7 +47,6 @@ import com.intellij.codeInspection.ProblemHighlightType
 import com.intellij.codeInsight.intention.IntentionAction
 import com.intellij.lang.annotation.AnnotationHolder
 import com.intellij.openapi.util.TextRange
-import com.intellij.openapi.diagnostic.Logger
 import com.intellij.lang.annotation.HighlightSeverity
 import org.eclipse.lsp4j.Diagnostic
 import org.eclipse.lsp4j.DiagnosticSeverity
@@ -80,7 +79,6 @@ internal fun isLocalProject(project: Project): Boolean {
 internal fun isGoFile(file: VirtualFile): Boolean =
     file.isValid && !file.isDirectory && file.isInLocalFileSystem && (file.extension == "go" || file.name in setOf("go.mod", "go.sum", "go.work", "go.work.sum"))
 
-private val GO_DIAGNOSTIC_LOG = Logger.getInstance("openide.go.diagnostics.range")
 internal fun isGoProject(project: Project): Boolean = ReadAction.computeBlocking<Boolean, RuntimeException> {
     if (project.isDisposed) return@computeBlocking false
     if (ModuleManager.getInstance(project).modules.any { ModuleType.get(it).id == GO_MODULE }) return@computeBlocking true
@@ -117,7 +115,7 @@ private fun nestedGoManifestDirectories(project: Project): Set<VirtualFile> {
 }
 class GoLspIntegrationProvider : LspIntegrationProvider {
     override fun createWidgetItem(lspClient: LspClient, currentFile: VirtualFile?): LspClientWidgetItem =
-        object : LspClientWidgetItem(lspClient, currentFile, GoIcons.TOOL, GoProbeConfigurable::class.java) {
+        object : LspClientWidgetItem(lspClient, currentFile, GoIcons.TOOL, GoSettingsConfigurable::class.java) {
             override val versionPostfix: String
                 get() {
                     val raw = lspClient.initializeResult?.serverInfo?.version.orEmpty()
@@ -145,13 +143,13 @@ internal data class GoDesiredSession(val descriptor: GoLspDescriptor?, val probl
 /** Build one immutable descriptor from a single configuration/observation read.
  * Do not notify from a background computation that may already be superseded. */
 internal fun desiredGoDescriptor(project: Project, captureBootstrap: Boolean = false, captureHint: Boolean = false): GoDesiredSession {
-    val config = runCatching { ProbeSettings.projectConfiguration(project) }.getOrNull()
+    val config = runCatching { GoSettings.projectConfiguration(project) }.getOrNull()
         ?: return GoDesiredSession(null, GoLspProblem.CONFIGURATION)
     val invocation = try { GoToolchain.invocation(config) } catch (_: GoSdkRootConflictException) {
         return GoDesiredSession(null, GoLspProblem.GOROOT_CONFLICT)
     } ?: return GoDesiredSession(null, GoLspProblem.GO_UNAVAILABLE)
     val executable = GoToolchain.gopls() ?: return GoDesiredSession(null, GoLspProblem.GOPLS_UNAVAILABLE)
-    val semantic = ProbeSettings.configuration(project) + mapOf("buildFlags" to invocation.flags(GoCommandIntent.LSP))
+    val semantic = GoSettings.configuration(project) + mapOf("buildFlags" to invocation.flags(GoCommandIntent.LSP))
     val home = resolveGoSdkHome(Path.of(invocation.executable), goAbsoluteHostPath(invocation.environment["GOROOT"]), GoHost.current().executableSuffix)
     // A configured SDK root already known locally need not wait for the full graph query.
     val fs = LocalFileSystem.getInstance()
@@ -184,8 +182,8 @@ internal fun desiredGoDescriptor(project: Project, captureBootstrap: Boolean = f
         if (project.isDisposed || !TrustedProjects.isProjectTrusted(project)) throw com.intellij.openapi.progress.ProcessCanceledException()
     }
     val canUseHint = snapshot != null && snapshot.contexts.isEmpty() &&
-        snapshot.status in setOf(GoResolutionStatus.NOT_RESOLVED, GoResolutionStatus.RESOLVING) && ProbeSettings.autoLibraries(project)
-    val hinted = if (canUseHint) goDecodeRoutingHint(ProbeSettings.localProjectGet(project, GO_ROUTING_HINT_KEY), seed, invocation, checkCanceled).orEmpty() else emptySet()
+        snapshot.status in setOf(GoResolutionStatus.NOT_RESOLVED, GoResolutionStatus.RESOLVING) && GoSettings.autoLibraries(project)
+    val hinted = if (canUseHint) goDecodeRoutingHint(GoSettings.localProjectGet(project, GO_ROUTING_HINT_KEY), seed, invocation, checkCanceled).orEmpty() else emptySet()
     // Only roots from the last successful observation, after local validation. A
     // missed/invalid VFS root invalidates the entire hint, not part of the graph.
     val hintFiles = hinted.mapNotNull { path ->
@@ -235,11 +233,11 @@ internal data class GoLspIntent(val executable: String, val workingDirectory: St
     val routing: Set<VirtualFile>, val contexts: Map<Path, GoLspContextState>)
 
 internal class GoLspDescriptor(project: Project, private val executable: String, private val goRoots: GoLspRoots,
-    private val invocation: GoInvocation, internal val probeConfiguration: Map<String, Any>,
+    private val invocation: GoInvocation, internal val serverConfiguration: Map<String, Any>,
     internal val bootstrap: GoLocalSessionSeed? = null) :
     LspClientDescriptor(project, "gopls", *goRoots.routing.toTypedArray()), Lsp4jServerWrapperCreator {
     private val workingDirectory = requireNotNull(project.basePath)
-    internal val intent = GoLspIntent(executable, workingDirectory, invocation.executable, invocation.environment, probeConfiguration,
+    internal val intent = GoLspIntent(executable, workingDirectory, invocation.executable, invocation.environment, serverConfiguration,
         goRoots.workspace.toSet(), goRoots.routing.toSet(), goRoots.contexts)
 
     // Internal connector hook in the pinned SDK; isolate the temporary adapter.
@@ -307,7 +305,7 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
                                         com.intellij.notification.NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
                                             .createNotification("Go manifest changes are unsaved. Save the document when ready to refresh dependencies.",
                                                 com.intellij.notification.NotificationType.INFORMATION).notify(project)
-                                    } else if (ProbeSettings.autoLibraries(project)) {
+                                    } else if (GoSettings.autoLibraries(project)) {
                                         project.getService(GoLibrarySynchronizer::class.java).request(false)
                                     }
                                 }
@@ -330,20 +328,8 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
         }
         override val diagnosticsCustomizer = object : LspDiagnosticsSupport() {
             override fun createAnnotation(holder: AnnotationHolder, diagnostic: Diagnostic, textRange: TextRange, quickFixes: List<IntentionAction>) {
-                // Diagnostic evidence only when this debug category is explicitly enabled.
-                // No paths, source text, message, arguments or project data in the trace.
-                if (GO_DIAGNOSTIC_LOG.isDebugEnabled) {
-                    val start = diagnostic.range.start
-                    val end = diagnostic.range.end
-                    val document = com.intellij.psi.PsiDocumentManager.getInstance(project).getDocument(holder.currentAnnotationSession.file)
-                    val expectedStart = document?.let { goUtf16Offset(start.line, start.character, it.lineCount, it::getLineStartOffset, it::getLineEndOffset) }
-                    val expectedEnd = document?.let { goUtf16Offset(end.line, end.character, it.lineCount, it::getLineStartOffset, it::getLineEndOffset) }
-                    val matches = expectedStart == textRange.startOffset && expectedEnd == textRange.endOffset
-                    GO_DIAGNOSTIC_LOG.debug("Go diagnostic LSP range ${start.line}:${start.character}-${end.line}:${end.character}; editor offsets ${textRange.startOffset}-${textRange.endOffset}; expected UTF-16 offsets $expectedStart-$expectedEnd; matches=$matches")
-                }
                 super.createAnnotation(holder, diagnostic, textRange, quickFixes)
-                if (ProbeSettings.autoUnusedImports() && diagnostic.severity == DiagnosticSeverity.Error) {
-                    Logger.getInstance("openide.go.imports.auto").debug("Auto import annotation hook received an error")
+                if (GoSettings.autoUnusedImports() && diagnostic.severity == DiagnosticSeverity.Error) {
                     val psiFile = holder.currentAnnotationSession.file
                     if (psiFile.virtualFile?.extension == "go") {
                         com.intellij.psi.PsiDocumentManager.getInstance(project).getDocument(psiFile)?.let { document ->
@@ -361,7 +347,7 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
         override val inlayHintCustomizer: LspInlayHintSupport = object : LspInlayHintSupport() {
             @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
             override fun shouldAskServerForInlayHints(file: VirtualFile): Boolean =
-                isGoFile(file) && (probeConfiguration["hints"] as? Map<*, *>)?.values?.any { it == true } == true
+                isGoFile(file) && (serverConfiguration["hints"] as? Map<*, *>)?.values?.any { it == true } == true
         }
         override val semanticTokensCustomizer: LspSemanticTokensSupport = object : LspSemanticTokensSupport() {
             @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
@@ -369,7 +355,7 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
                 goSemanticKind(tokenType, tokenModifiers)?.let(GoColors.semantic::get)
                     ?: super.getTextAttributesKey(tokenType, tokenModifiers)
             override fun shouldAskServerForSemanticTokens(psiFile: PsiFile): Boolean =
-                probeConfiguration["semanticTokens"] == true && psiFile.virtualFile?.let { isGoFile(it) && it.extension == "go" } == true
+                serverConfiguration["semanticTokens"] == true && psiFile.virtualFile?.let { isGoFile(it) && it.extension == "go" } == true
         }
         override val formattingCustomizer: LspFormattingCustomizer = object : LspFormattingSupport() {
             // Go has a canonical formatter. Prefer gopls even when the file's
@@ -382,15 +368,15 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
         }
     }
 
-    override fun createInitializationOptions(): Any = probeConfiguration
+    override fun createInitializationOptions(): Any = serverConfiguration
 
     override fun getWorkspaceConfiguration(item: ConfigurationItem): Any {
         configurationRequests.incrementAndGet()
         val section = item.section.orEmpty()
         return when {
-            section.isEmpty() || section == "gopls" -> probeConfiguration
+            section.isEmpty() || section == "gopls" -> serverConfiguration
             section.startsWith("gopls.") -> {
-                var value: Any? = probeConfiguration
+                var value: Any? = serverConfiguration
                 for (key in section.removePrefix("gopls.").split('.')) value = (value as? Map<*, *>)?.get(key)
                 value ?: emptyMap<String, Any>()
             }
@@ -409,6 +395,6 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
 class ConfigureGoplsAction : AnAction() {
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
     override fun actionPerformed(e: AnActionEvent) {
-        com.intellij.openapi.options.ShowSettingsUtil.getInstance().showSettingsDialog(e.project, GoProbeConfigurable::class.java)
+        com.intellij.openapi.options.ShowSettingsUtil.getInstance().showSettingsDialog(e.project, GoSettingsConfigurable::class.java)
     }
 }

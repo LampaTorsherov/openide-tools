@@ -337,7 +337,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 "serveLive" to live, "status" to sync.snapshot.status.name,
                 "projection" to sync.snapshot.nativeProjection.name, "packagesCurrent" to sync.packagesCurrent(),
                 "dedicated" to isDedicatedGoProject(project), "trusted" to TrustedProjects.isProjectTrusted(project),
-                "routingHintPresent" to ProbeSettings.localProjectGet(project, GO_ROUTING_HINT_KEY).isNotBlank(),
+                "routingHintPresent" to GoSettings.localProjectGet(project, GO_ROUTING_HINT_KEY).isNotBlank(),
                 "stableSeconds" to 3
             ) }
             screenshot("$activeCase-observed", null)
@@ -468,7 +468,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         await("dedicated Go module import", 90) { isDedicatedGoProject(project) }
         // Fresh imports may intentionally leave the SDK registry empty; verify
         // the actual project resolution, not an invented required registration.
-        val configuration = ProbeSettings.projectConfiguration(project)
+        val configuration = GoSettings.projectConfiguration(project)
         val invocation = requireNotNull(GoToolchain.invocation(configuration)) { "No effective Go SDK" }
         writeJson(traces.resolve("$activeCase.json"), mapOf("project" to project.name,
             "effectiveGo" to invocation.executable, "dedicated" to true))
@@ -1228,11 +1228,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     }
 
     private fun editorImports(automatic: Boolean) {
-        val old = edt { ProbeSettings.get("autoUnusedImports") }
+        val old = edt { GoSettings.get("autoUnusedImports") }
         val name = if (automatic) "r28_auto_imports.go" else "r28_imports.go"
         try {
             edt {
-                ProbeSettings.put("autoUnusedImports", automatic.toString())
+                GoSettings.put("autoUnusedImports", automatic.toString())
                 GoEditorDecorations.resetAutoImports(project)
             }
             withEditorFixture(name) { file, editor, original ->
@@ -1257,7 +1257,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
         } finally {
             edt {
-                ProbeSettings.put("autoUnusedImports", old)
+                GoSettings.put("autoUnusedImports", old)
                 GoEditorDecorations.resetAutoImports(project)
             }
         }
@@ -1317,7 +1317,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             ColorProbe("false", GoSemanticKind.PREDECLARED_CONSTANT, true),
             ColorProbe("r28ColorConstant", GoSemanticKind.CONSTANT, reference = true),
             ColorProbe("r28ColorVariable", GoSemanticKind.VARIABLE, reference = true))
-        check(ProbeSettings.enabled("semanticTokens")) { "Fresh fixture must enable semantic tokens" }
+        check(GoSettings.enabled("semanticTokens")) { "Fresh fixture must enable semantic tokens" }
         val observations = mutableListOf<Map<String, Any?>>()
         for (probe in probes) {
             val start = if (probe.reference) text.lastIndexOf(probe.symbol) else text.indexOf(probe.symbol)
@@ -1602,7 +1602,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     /** No direct server hint request and no renderer mutation. Observe native
      * inline elements after editing one call, then all calls, then restoring. */
     private fun editorInlayLifecycle() = withEditorFixture("r28_hints.go") { _, editor, original ->
-        check(ProbeSettings.hintEnabled("parameterNames")) { "Fresh fixture must enable parameter hints" }
+        check(GoSettings.hintEnabled("parameterNames")) { "Fresh fixture must enable parameter hints" }
         val first = "r28HintPair(17, 29)"
         val second = "r28HintPair(31, 43)"
         val reduced = original.replace(first, "0")
@@ -2028,7 +2028,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val directory = root.resolve("r28 runtime Ω")
         Files.createDirectory(directory)
         val proof = directory.resolve("runtime-proof.json")
-        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val baseline = edt { GoSettings.coreDraft(project) }
         val baselineClient = edt { LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).single() }
         try {
             execute(GoExecutionKind.BUILD, expectedExit = 7, customize = { cfg ->
@@ -2046,7 +2046,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 check(observed.get("value").asString == "runtime-canary" && observed.get("emptyPresent").asBoolean &&
                     observed.get("emptyValue").asString.isEmpty() && !observed.get("dropPresent").asBoolean)
                 check("R28_RUNTIME_STDOUT" in console) { "Missing child stdout" }
-                check(edt { ProbeSettings.coreDraft(project) == baseline }) { "Run changed project intent" }
+                check(edt { GoSettings.coreDraft(project) == baseline }) { "Run changed project intent" }
                 awaitEditorSession()
                 val sameClient = edt { LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).singleOrNull() === baselineClient }
                 check(sameClient) { "Run-local overrides replaced editor gopls" }
@@ -2073,7 +2073,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val moduleName = "example.invalid/r28-empty"
         val manifestText = "module $moduleName\n\ngo 1.23.0\n"
         val sync = project.getService(GoLibrarySynchronizer::class.java)
-        check(ProbeSettings.autoLibraries(project))
+        check(GoSettings.autoLibraries(project))
         awaitEditorSession()
         check(!Files.exists(directory))
         val phases = mutableListOf<Map<String, Any>>()
@@ -2258,10 +2258,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val member = ancestor.resolve("r28-external-demand")
         val source = member.resolve("source.go")
         val manifest = "go 1.23.0\n\nuse (\n ./project\n ./r28-external-demand\n)\n"
-        val baseline = ProbeSettings.coreDraft(project)
+        val baseline = GoSettings.coreDraft(project)
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         openGoSource(); awaitEditorSession()
-        check(System.getenv("GOWORK") == "off" && ProbeSettings.autoLibraries(project))
+        check(System.getenv("GOWORK") == "off" && GoSettings.autoLibraries(project))
         check(!Files.exists(work) && !Files.exists(member))
         val phases = mutableListOf<Map<String, Any>>()
         fun refresh() = edt {
@@ -2270,9 +2270,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             fs.findFileByNioFile(work)?.refresh(false, false)
         }
         fun policy(value: String) = edt {
-            val old = ProbeSettings.coreDraft(project)
+            val old = GoSettings.coreDraft(project)
             val next = old.copy(local = old.local.copy(environment = old.local.environment + ("GOWORK" to value)))
-            if (next != old) ProbeSettings.applyProjectCore(project, next, old)
+            if (next != old) GoSettings.applyProjectCore(project, next, old)
         }
         fun observe(phase: String, active: Boolean, onDisk: Boolean, goWork: String, prior: GoProjectSnapshot? = null) {
             try {
@@ -2337,16 +2337,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             Files.deleteIfExists(work); Files.deleteIfExists(source); Files.deleteIfExists(member.resolve("go.mod")); Files.deleteIfExists(member)
             refresh()
             edt {
-                val saved = ProbeSettings.coreDraft(project)
-                if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved)
+                val saved = GoSettings.coreDraft(project)
+                if (saved != baseline) GoSettings.applyProjectCore(project, baseline, saved)
             }
             observe("cleanup", false, false, "off")
             openGoSource(); awaitEditorSession()
-            check(ProbeSettings.coreDraft(project) == baseline)
+            check(GoSettings.coreDraft(project) == baseline)
             editorFixtureRestorationFailed = false
         }
         writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "phases" to phases,
-            "projectRestored" to (ProbeSettings.coreDraft(project) == baseline)))
+            "projectRestored" to (GoSettings.coreDraft(project) == baseline)))
         screenshot("$activeCase-completed", null)
     }
 
@@ -2367,7 +2367,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val proxy = scratch.resolve("proxy")
         val cache = scratch.resolve("cache")
         val sync = project.getService(GoLibrarySynchronizer::class.java)
-        val baseline = ProbeSettings.coreDraft(project)
+        val baseline = GoSettings.coreDraft(project)
         val phases = mutableListOf<Map<String, Any>>()
         val executions = mutableListOf<Map<String, Any>>()
         val navigations = mutableListOf<Map<String, Any>>()
@@ -2379,13 +2379,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
         check(listOf(scratch, a, b, work, workSum, workspaceVendor).none { Files.exists(it) })
         openGoSource(); awaitEditorSession()
-        check(ProbeSettings.autoLibraries(project))
+        check(GoSettings.autoLibraries(project))
         fun refresh() = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
         fun configure(policy: String) = edt {
-            val old = ProbeSettings.coreDraft(project)
+            val old = GoSettings.coreDraft(project)
             val next = old.copy(local = old.local.copy(dependencyMode = GoDependencyMode.AUTO, environment = old.local.environment + mapOf(
                 "GOPROXY" to proxy.toUri().toString(), "GOMODCACHE" to cache.toString(), "GOSUMDB" to "off", "GONOPROXY" to "none", "GOWORK" to policy)))
-            if (next != old) ProbeSettings.applyProjectCore(project, next, old)
+            if (next != old) GoSettings.applyProjectCore(project, next, old)
         }
         fun memberVendorsPreserved() = memberVendorFiles.size == 4 && memberVendorFiles.all { (file, bytes) ->
             Files.isRegularFile(file) && Files.readAllBytes(file).contentEquals(bytes)
@@ -2536,7 +2536,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         // A single real directory move publishes it; only the IDE's own VFS listener
         // may trigger graph reconciliation after publication.
         fun prepareVendor(dir: Path, workspace: Boolean, staging: Path, marker: String, original: String) {
-            val invocation = requireNotNull(GoToolchain.invocation(ProbeSettings.projectConfiguration(project)))
+            val invocation = requireNotNull(GoToolchain.invocation(GoSettings.projectConfiguration(project)))
             val log = traces.resolve("$activeCase-${staging.fileName}-fixture.log")
             val process = ProcessBuilder(invocation.executable, if (workspace) "work" else "mod", "vendor", "-o", staging.toString())
                 .directory(dir.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).apply {
@@ -2632,16 +2632,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             check(workspaceVendor.toFile().deleteRecursively())
             check(a.toFile().deleteRecursively() && b.toFile().deleteRecursively())
             refresh()
-            edt { val saved = ProbeSettings.coreDraft(project); if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved) }
+            edt { val saved = GoSettings.coreDraft(project); if (saved != baseline) GoSettings.applyProjectCore(project, baseline, saved) }
             await("MVS fixture cleanup", 180) { edt {
                 val graph = sync.snapshot
                 !sync.packageRefreshPending() && sync.packagesCurrent() && graph.status == GoResolutionStatus.RESOLVED &&
-                    graph.nativeProjection == GoNativeProjectionStatus.CURRENT && graph.contexts.keys == setOf(base) && ProbeSettings.coreDraft(project) == baseline
+                    graph.nativeProjection == GoNativeProjectionStatus.CURRENT && graph.contexts.keys == setOf(base) && GoSettings.coreDraft(project) == baseline
             } }
             openGoSource(); awaitEditorSession(); editorFixtureRestorationFailed = false
         }
         writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "phases" to phases, "executions" to executions,
-            "navigations" to navigations, "projectRestored" to (ProbeSettings.coreDraft(project) == baseline), "fixturesRemoved" to listOf(a,b,work,workSum,workspaceVendor).none { Files.exists(it) }))
+            "navigations" to navigations, "projectRestored" to (GoSettings.coreDraft(project) == baseline), "fixturesRemoved" to listOf(a,b,work,workSum,workspaceVendor).none { Files.exists(it) }))
         screenshot("$activeCase-completed", null)
     }
 
@@ -2661,7 +2661,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val sum = "$module $version h1:1Mi1udKOaYIgYIplRIob2/6PfnJoxNbiNqv4PzFgack=\n" +
             "$module $version/go.mod h1:IwZk7QtEg2gcKptW9aOsdTvOTn6bANxoqhNYeJXU+FQ=\n"
         val marker = consumer.resolve("result.txt")
-        val baseline = ProbeSettings.coreDraft(project)
+        val baseline = GoSettings.coreDraft(project)
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val phases = mutableListOf<Map<String, Any>>()
         val executions = mutableListOf<Map<String, Any>>()
@@ -2670,13 +2670,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         var coldCache: Map<String, Boolean>? = null
         check(!Files.exists(scratch) && !Files.exists(consumer) && !Files.exists(primaryVendor))
         openGoSource(); awaitEditorSession()
-        check(ProbeSettings.autoLibraries(project))
+        check(GoSettings.autoLibraries(project))
         fun refresh() = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
         fun configure(mode: GoDependencyMode, proxyValue: String, cachePath: Path) = edt {
-            val old = ProbeSettings.coreDraft(project)
+            val old = GoSettings.coreDraft(project)
             val next = old.copy(local = old.local.copy(dependencyMode = mode, environment = old.local.environment + mapOf(
                 "GOPROXY" to proxyValue, "GOMODCACHE" to cachePath.toString(), "GOSUMDB" to "off", "GONOPROXY" to "none", "GOWORK" to "off")))
-            if (next != old) ProbeSettings.applyProjectCore(project, next, old)
+            if (next != old) GoSettings.applyProjectCore(project, next, old)
         }
         fun archivePresent(cachePath: Path) = Files.isRegularFile(cachePath.resolve("cache/download/$module/@v/$version.zip"))
         fun observe(phase: String, mode: GoDependencyMode, proxyValue: String, cachePath: Path, source: GoSourceKind,
@@ -2699,7 +2699,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val graph = sync.snapshot
                 val context = graph.contexts.getValue(consumer)
                 val dep = context.dependencies.single { it.module.path == module }
-                check(ProbeSettings.projectConfiguration(project).dependencyMode == mode)
+                check(GoSettings.projectConfiguration(project).dependencyMode == mode)
                 check(Files.readString(consumer.resolve("go.sum")) == sum)
                 mapOf("phase" to phase, "mode" to mode.name, "proxy" to (if (context.effectiveEnvironment["GOPROXY"] == proxyUrl) "FILE" else context.effectiveEnvironment.getValue("GOPROXY")),
                     "cache" to cachePath.fileName.toString(), "archivePresent" to archivePresent(cachePath),
@@ -2756,7 +2756,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             runConsumer("offline-readonly", "R28_PROXY_CACHE")
             // Prepare vendor by the real CLI, then give its copy a distinct canary.
             // No CLI result is used as the evidence of the IDE's selected source.
-            val invocation = requireNotNull(GoToolchain.invocation(ProbeSettings.projectConfiguration(project)))
+            val invocation = requireNotNull(GoToolchain.invocation(GoSettings.projectConfiguration(project)))
             val log = traces.resolve("$activeCase-vendor-fixture.log")
             val process = ProcessBuilder(invocation.executable, "mod", "vendor").directory(consumer.toFile())
                 .redirectErrorStream(true).redirectOutput(log.toFile()).apply { environment().clear(); environment().putAll(invocation.environment) }.start()
@@ -2871,7 +2871,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             // Prepare a new vendor tree using the Go CLI, outside observed roots;
             // publish once by a real directory creation/move, not by Refresh action.
             val fresh = scratch.resolve("fresh-vendor")
-            val freshInvocation = requireNotNull(GoToolchain.invocation(ProbeSettings.projectConfiguration(project)))
+            val freshInvocation = requireNotNull(GoToolchain.invocation(GoSettings.projectConfiguration(project)))
             val freshLog = traces.resolve("$activeCase-fresh-vendor-fixture.log")
             val freshProcess = ProcessBuilder(freshInvocation.executable, "mod", "vendor", "-o", fresh.toString())
                 .directory(consumer.toFile()).redirectErrorStream(true).redirectOutput(freshLog.toFile()).apply {
@@ -2905,20 +2905,20 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             Files.deleteIfExists(primaryVendor.resolve("modules.txt")); Files.deleteIfExists(primaryVendor)
             refresh()
             edt {
-                val saved = ProbeSettings.coreDraft(project)
-                if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved)
+                val saved = GoSettings.coreDraft(project)
+                if (saved != baseline) GoSettings.applyProjectCore(project, baseline, saved)
             }
             await("proxy fixture cleanup", 180) { edt {
                 val graph = sync.snapshot
                 !sync.packageRefreshPending() && sync.packagesCurrent() && graph.status == GoResolutionStatus.RESOLVED &&
                     graph.nativeProjection == GoNativeProjectionStatus.CURRENT && graph.contexts.keys == setOf(base) &&
-                    ProbeSettings.coreDraft(project) == baseline
+                    GoSettings.coreDraft(project) == baseline
             } }
             openGoSource(); awaitEditorSession()
             editorFixtureRestorationFailed = false
         }
         writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "phases" to phases, "executions" to executions,
-            "offlineMiss" to requireNotNull(offlineMiss), "vendorFailure" to requireNotNull(vendorFailure), "coldCache" to requireNotNull(coldCache), "projectRestored" to (ProbeSettings.coreDraft(project) == baseline),
+            "offlineMiss" to requireNotNull(offlineMiss), "vendorFailure" to requireNotNull(vendorFailure), "coldCache" to requireNotNull(coldCache), "projectRestored" to (GoSettings.coreDraft(project) == baseline),
             "consumerRemoved" to !Files.exists(consumer)))
         screenshot("$activeCase-completed", null)
     }
@@ -2935,7 +2935,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         check(!Files.exists(library) && !Files.exists(foreign))
         Files.createDirectory(library)
         Files.writeString(library.resolve("library.go"), "package library\nfunc Value() int { return 7 }\n")
-        val originalDraft = edt { ProbeSettings.coreDraft(project) }
+        val originalDraft = edt { GoSettings.coreDraft(project) }
         fun build(label: String, target: String, targetKind: GoTargetKind, output: Path?, cross: Boolean = false) {
             execute(GoExecutionKind.BUILD, buildOnly = true, traceLabel = "$activeCase-$label", customize = { cfg ->
                 cfg.target = target; cfg.targetKind = targetKind; cfg.output = output?.toString().orEmpty()
@@ -2966,14 +2966,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     phases.add(mapOf("phase" to "cross-rejected", "exit" to exit, "diagnostic" to console.contains("use build-only for cross-compilation"), "runtimeMarker" to Files.exists(base.resolve("run-marker.txt"))))
                 })
             }
-            check(edt { ProbeSettings.coreDraft(project) == originalDraft })
+            check(edt { GoSettings.coreDraft(project) == originalDraft })
         } finally {
             Files.deleteIfExists(library.resolve("library.go")); Files.deleteIfExists(library); Files.deleteIfExists(outputFile); Files.deleteIfExists(foreign)
             edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
             prepareEditorFixtureSession("build-targets-cleanup"); openGoSource(); awaitEditorSession()
             editorFixtureRestorationFailed = false
         }
-        writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "phases" to phases, "targetOS" to targetOs, "projectUnchanged" to (edt { ProbeSettings.coreDraft(project) } == originalDraft)))
+        writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "phases" to phases, "targetOS" to targetOs, "projectUnchanged" to (edt { GoSettings.coreDraft(project) } == originalDraft)))
         screenshot("$activeCase-completed", null)
     }
 
@@ -3115,7 +3115,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             """.trimIndent() + "\n")
             edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
             prepareEditorFixtureSession("run-overrides-setup"); openGoSource(); awaitEditorSession()
-            val baseline = edt { ProbeSettings.coreDraft(project) }
+            val baseline = edt { GoSettings.coreDraft(project) }
             val sync = project.getService(GoLibrarySynchronizer::class.java)
             val graph = sync.snapshot
             val client = edt { LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).single() }
@@ -3123,7 +3123,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             fun unchanged(phase: String): Boolean {
                 awaitEditorSession()
                 return edt {
-                    val configurationSame = ProbeSettings.coreDraft(project) == baseline
+                    val configurationSame = GoSettings.coreDraft(project) == baseline
                     val graphSame = sync.snapshot.status == graph.status && sync.snapshot.nativeProjection == graph.nativeProjection &&
                         sync.snapshot.lspContextState() == graph.lspContextState()
                     val clientSame = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).singleOrNull() === client
@@ -3173,7 +3173,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         cfg.target = "."; cfg.directory = base.toString(); edit(cfg)
                         cfg.captureIntent(cfg.local, resetMissingBinding = true)
                         try { cfg.checkConfiguration(); error("Invalid native configuration accepted: $label") }
-                        catch (e: com.intellij.execution.configurations.RuntimeConfigurationError) { requireNotNull(e.message) }
+                        catch (e: com.intellij.execution.configurations.RuntimeConfigurationError) { requireNotNull(e.localizedMessage) }
                     }
                     check(fragment in message) { "Unexpected diagnostic for $label: $message" }
                     rejected[label] = message
@@ -3271,7 +3271,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val incompatible = original.replace("go 1.23.0", "go 1.99.0")
         check(original != incompatible && System.getenv("GOTOOLCHAIN") == "local" && System.getenv("GOPROXY") == "off")
         val sync = project.getService(GoLibrarySynchronizer::class.java)
-        check(ProbeSettings.autoLibraries(project))
+        check(GoSettings.autoLibraries(project))
         awaitEditorSession()
         fun replace(text: String) {
             Files.writeString(manifest, text)
@@ -3370,7 +3370,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 }
             }
             fun hammerPoint(button: com.intellij.openapi.actionSystem.impl.ActionButton): java.awt.Point? {
-                if (!selectionRendered() || buildButtons().singleOrNull() !== button || button.action !== action ||
+                if (!button.isEnabled || !selectionRendered() || buildButtons().singleOrNull() !== button || button.action !== action ||
                     !GoAcceptanceGeometry.hitTarget(mainWindow(), button)) return null
                 val rect = button.visibleRect
                 val p = button.locationOnScreen
@@ -3387,13 +3387,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 } }
             } catch (failure: Throwable) {
                 val state = ui { mapOf("dedicated" to isDedicatedGoProject(project), "toolbarWasVisible" to toolbarWasVisible,
-                    "toolbarContext" to action.toolbarContext, "menuContext" to action.menuContext,
                     "groups" to listOf("ToolbarRunGroup", "MainToolbarRight", "RunToolbarMainActionGroup").associateWith { id ->
                         val group = actionManager.getAction(id)
                         if (group is com.intellij.openapi.actionSystem.DefaultActionGroup) group.getChildren(null).map { actionManager.getId(it) } else listOf(group?.javaClass?.name)
                     },
                     "buttons" to find<com.intellij.openapi.actionSystem.impl.ActionButton>(mainWindow()) { true }.map {
-                        mapOf("id" to actionManager.getId(it.action), "enabled" to it.isEnabled) }) }
+                        mapOf("id" to actionManager.getId(it.action), "enabled" to it.isEnabled, "showing" to it.isShowing, "visible" to it.isVisible) }) }
                 writeJson(traces.resolve("$activeCase-toolbar-diagnostic.json"), state)
                 throw failure
             }
@@ -3473,7 +3472,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 cfg.output = outputFile.toString(); cfg.captureIntent(cfg.local, resetMissingBinding = true)
             }, verify = { _, _ -> check(Files.isRegularFile(outputFile) && Files.size(outputFile) > 0 && !Files.exists(marker)) })
             val before = hash(outputFile)
-            val consent = requireNotNull(goReplacementConsent(outputFile.toString(), GoOutputKind.FILE))
+            val consent = requireNotNull(goOutputApproval(outputFile.toString(), GoOutputKind.FILE)?.consent)
             Files.createDirectory(fixture)
             Files.writeString(bad, "package main\nfunc main() { r28UndefinedCompileSymbol() }\n")
             execute(GoExecutionKind.BUILD, customize = { cfg ->
@@ -3509,9 +3508,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val call = text.lastIndexOf("r28ExternalTarget")
         check(!Files.exists(work) && !Files.exists(member) && !Files.exists(extra))
         openGoSource(); awaitEditorSession()
-        check(ProbeSettings.autoLibraries(project))
+        check(GoSettings.autoLibraries(project))
         val sync = project.getService(GoLibrarySynchronizer::class.java)
-        val baseline = ProbeSettings.coreDraft(project)
+        val baseline = GoSettings.coreDraft(project)
         val draft = baseline.copy(selection = "", local = baseline.local.copy(environment = baseline.local.environment + ("GOWORK" to work.toString())))
         val editorManager = FileEditorManager.getInstance(project)
         val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
@@ -3538,7 +3537,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             Files.writeString(extra.resolve("extra.go"), "package extra\nfunc Value() int { return 3 }\n")
             Files.writeString(work, "go 1.23.0\nuse (\n .\n ../r28-external-demand\n)\n")
             refresh()
-            edt { ProbeSettings.applyProjectCore(project, draft, baseline); sync.request(explicit = true) }
+            edt { GoSettings.applyProjectCore(project, draft, baseline); sync.request(explicit = true) }
             observe(setOf(base, member)); awaitEditorSession()
             val file = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(source)) }
             external = file
@@ -3587,7 +3586,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 try {
                     // Publish the real project configuration once. No editor-open,
                     // explicit refresh or restart request compensates for SDK changes.
-                    edt { ProbeSettings.applyProjectCore(project, next, ProbeSettings.coreDraft(project)) }
+                    edt { GoSettings.applyProjectCore(project, next, GoSettings.coreDraft(project)) }
                     await("external-only SDK switch $phase", 180) { edt {
                         val context = sync.snapshot.currentContexts.singleOrNull { it.workspace == work } ?: return@edt false
                         val toolchain = context.toolchain ?: return@edt false
@@ -3670,13 +3669,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             member.toFile().deleteRecursively(); extra.toFile().deleteRecursively()
             refresh()
             edt {
-                val saved = ProbeSettings.coreDraft(project)
-                if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved)
+                val saved = GoSettings.coreDraft(project)
+                if (saved != baseline) GoSettings.applyProjectCore(project, baseline, saved)
                 sync.settingsChanged(scheduleRefresh = false)
                 sync.request(explicit = true)
             }
             openGoSource(); awaitEditorSession()
-            check(ProbeSettings.coreDraft(project) == baseline && sync.snapshot.currentContexts.none { it.workspace == work || member in it.members || extra in it.members })
+            check(GoSettings.coreDraft(project) == baseline && sync.snapshot.currentContexts.none { it.workspace == work || member in it.members || extra in it.members })
             check(!Files.exists(work) && !Files.exists(member) && !Files.exists(extra))
             editorFixtureRestorationFailed = false
         }
@@ -3690,7 +3689,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val manifest = root.resolve("project/go.mod")
         val original = Files.readString(manifest)
         val incompatible = original.replace("go 1.23.0", "go 1.99.0")
-        check(original != incompatible && ProbeSettings.autoLibraries(project))
+        check(original != incompatible && GoSettings.autoLibraries(project))
         val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
         val received = java.util.concurrent.ConcurrentLinkedQueue<com.intellij.notification.Notification>()
         val connection = project.messageBus.connect()
@@ -3892,10 +3891,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val envFile = root.resolve("go-env")
         check(System.getenv("GOENV") == envFile.toString() && !envFile.startsWith(root.resolve("project")))
-        val original = edt { ProbeSettings.coreDraft(project) }
+        val original = edt { GoSettings.coreDraft(project) }
         fun auto(enabled: Boolean) = edt {
-            val saved = ProbeSettings.coreDraft(project)
-            ProbeSettings.applyProjectCore(project, saved.copy(autoSync = enabled), saved)
+            val saved = GoSettings.coreDraft(project)
+            GoSettings.applyProjectCore(project, saved.copy(autoSync = enabled), saved)
         }
         fun current() = sync.snapshot.status == GoResolutionStatus.RESOLVED && sync.packagesCurrent()
         fun observed() = sync.snapshot.contexts.values.single { c ->
@@ -4009,7 +4008,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 cfg.output = outputFile.toString(); cfg.captureIntent(cfg.local, resetMissingBinding = true)
             }, verify = { _, _ -> check(Files.isRegularFile(outputFile) && !Files.exists(marker)) })
             val before = sha(outputFile)
-            val consent = requireNotNull(goReplacementConsent(outputFile.toString(), GoOutputKind.FILE))
+            val consent = requireNotNull(goOutputApproval(outputFile.toString(), GoOutputKind.FILE)?.consent)
             execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-cancel", expectedExit = null, customize = { cfg ->
                 cfg.output = outputFile.toString(); cfg.replaceOutput = true
                 cfg.flags = "-a \"-toolexec=$helper\""
@@ -4053,7 +4052,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             // A previously leased destination must be reusable with fresh consent.
             execute(GoExecutionKind.BUILD, buildOnly = true, traceLabel = "$activeCase-rerun", customize = { cfg ->
                 cfg.output = outputFile.toString(); cfg.replaceOutput = true
-                cfg.captureIntent(cfg.local.copy(replacementConsent = requireNotNull(goReplacementConsent(outputFile.toString(), GoOutputKind.FILE))), resetMissingBinding = true)
+                cfg.captureIntent(cfg.local.copy(replacementConsent = requireNotNull(goOutputApproval(outputFile.toString(), GoOutputKind.FILE)?.consent)), resetMissingBinding = true)
             }, verify = { exit, _ ->
                 check(Files.isRegularFile(outputFile) && goRunnableArtifact(outputFile) && staging().isEmpty())
                 started.add(mapOf("phase" to "rerun", "exit" to exit, "sha" to sha(outputFile), "stagingCount" to staging().size))
@@ -4076,7 +4075,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
         val events = edt { NativeClientEvents(manager) }
         val old = edt { manager.getClients(GoLspIntegrationProvider::class.java).single() }
-        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val baseline = edt { GoSettings.coreDraft(project) }
         val transitions = java.util.concurrent.ConcurrentLinkedQueue<String>()
         val unsubscribe = edt { sync.observe { transitions.add(it.status.name) } }
         editorFixtureRestorationFailed = true
@@ -4096,7 +4095,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val blocked = edt {
                 check(!TrustedProjects.isProjectTrusted(project) && !sync.canRefreshPackages() && !sync.packageRefreshPending() &&
                     manager.getClients(GoLspIntegrationProvider::class.java).isEmpty() && transitions.isEmpty() &&
-                    events.snapshot() == listOf("removed" to old) && ProbeSettings.coreDraft(project) == baseline)
+                    events.snapshot() == listOf("removed" to old) && GoSettings.coreDraft(project) == baseline)
                 mapOf("trusted" to TrustedProjects.isProjectTrusted(project), "refreshAllowed" to sync.canRefreshPackages(),
                     "pending" to sync.packageRefreshPending(), "clients" to manager.getClients(GoLspIntegrationProvider::class.java).size,
                     "events" to events.snapshot().map { it.first }, "transitions" to transitions.toList(), "editorRetained" to FileEditorManager.getInstance(project).openFiles.contains(file))
@@ -4109,7 +4108,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 writeJson(traces.resolve("$activeCase-trust-events.json"), mapOf("runId" to runId,
                     "events" to events.snapshot().map { it.first }, "sameOld" to (current === old), "reconciled" to lifecycle.isReconciled(current)))
                 check(current !== old && events.snapshot() == listOf("removed" to old, "added" to current) && lifecycle.isReconciled(current)) { "Unexpected trust restoration client sequence: ${events.snapshot().map { it.first }}" }
-                check(FileEditorManager.getInstance(project).openFiles.contains(file) && ProbeSettings.coreDraft(project) == baseline)
+                check(FileEditorManager.getInstance(project).openFiles.contains(file) && GoSettings.coreDraft(project) == baseline)
                 mapOf("trusted" to TrustedProjects.isProjectTrusted(project), "refreshAllowed" to sync.canRefreshPackages(),
                     "clients" to manager.getClients(GoLspIntegrationProvider::class.java).size, "events" to events.snapshot().map { it.first },
                     "status" to sync.snapshot.status.name, "projection" to sync.snapshot.nativeProjection.name,
@@ -4205,7 +4204,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val module = "example.invalid/r28-http-dep"
         val canary = "R28_HTTP_BODY_DO_NOT_PUBLISH_92"
         val sync = project.getService(GoLibrarySynchronizer::class.java)
-        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val baseline = edt { GoSettings.coreDraft(project) }
         val notices = java.util.concurrent.ConcurrentLinkedQueue<com.intellij.notification.Notification>()
         val requests = java.util.concurrent.ConcurrentLinkedQueue<Int>()
         val failureCode = java.util.concurrent.atomic.AtomicInteger(401)
@@ -4278,7 +4277,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             edt {
                 val next = baseline.copy(local = baseline.local.copy(dependencyMode = GoDependencyMode.MOD,
                     environment = baseline.local.environment + mapOf("GOPROXY" to proxy, "GOSUMDB" to "off", "GONOPROXY" to "none", "GOWORK" to "off", "GOMODCACHE" to area.resolve("cache").toString())))
-                ProbeSettings.applyProjectCore(project, next, baseline)
+                GoSettings.applyProjectCore(project, next, baseline)
             }
             awaitEditorSession()
             val before = sync.snapshot
@@ -4312,7 +4311,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         } finally {
             try {
                 dirs.forEach { check(it.toFile().deleteRecursively()) }; refresh()
-                edt { val old = ProbeSettings.coreDraft(project); if (old != baseline) ProbeSettings.applyProjectCore(project, baseline, old) }
+                edt { val old = GoSettings.coreDraft(project); if (old != baseline) GoSettings.applyProjectCore(project, baseline, old) }
                 awaitEditorSession(); check(area.toFile().deleteRecursively()); editorFixtureRestorationFailed = false
             } finally { connection.disconnect(); stopping.set(true); server.close(); thread.join(5000); check(!thread.isAlive) }
         }
@@ -4322,7 +4321,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
      * configuration; also verify the disposed configurable can be recreated. */
     private fun settingsConflictAndDisposal() {
         openGoSource(); awaitEditorSession()
-        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val baseline = edt { GoSettings.coreDraft(project) }
         val concurrent = baseline.copy(local = baseline.local.copy(buildFlags = listOf("-v")))
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val manager = LspClientManager.getInstance(project)
@@ -4338,16 +4337,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val toggle = edt { find<JCheckBox>(dialog) { it.text == "Automatic dependency refresh" }.single() }
                 click(toggle)
                 await("stale dialog owns a real modified draft", 10) { edt { config.isModified() && toggle.isSelected != baseline.autoSync } }
-                edt { ProbeSettings.applyProjectCore(project, concurrent, baseline) }
-                check(edt { config.isModified() && ProbeSettings.coreDraft(project) == concurrent })
+                edt { GoSettings.applyProjectCore(project, concurrent, baseline) }
+                check(edt { config.isModified() && GoSettings.coreDraft(project) == concurrent })
                 // Direct Configurable.apply avoids opening a nested platform error dialog.
                 // It is the same transactional production entry used by native Apply.
                 rejection = edt {
                     try { config.apply(); error("A stale draft overwrote concurrent settings") }
-                    catch (e: com.intellij.openapi.options.ConfigurationException) { e.message.orEmpty() }
+                    catch (e: com.intellij.openapi.options.ConfigurationException) { e.localizedMessage.orEmpty() }
                 }
                 check("Project configuration changed" in rejection && "reload" in rejection.lowercase())
-                check(edt { ProbeSettings.coreDraft(project) == concurrent && sync.snapshot === graph && manager.getClients(GoLspIntegrationProvider::class.java).singleOrNull() === client })
+                check(edt { GoSettings.coreDraft(project) == concurrent && sync.snapshot === graph && manager.getClients(GoLspIntegrationProvider::class.java).singleOrNull() === client })
                 screenshot("$activeCase-conflict", null)
             }
             val reopened = edt { GoProjectConfigurable(project) }
@@ -4357,12 +4356,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val flags = edt { find<JTextArea>(dialog) { it.accessibleContext.accessibleName == "Build-only flags (one argument per line)" }.single().text }
                 check(flags == "-v" && edt { !reopened.isModified() })
                 writeJson(traces.resolve("$activeCase-batch.json"), mapOf("runId" to runId, "rejection" to rejection, "reopenedFlags" to flags,
-                    "autoSync" to edt { ProbeSettings.coreDraft(project).autoSync }, "sameGraph" to (sync.snapshot === graph),
+                    "autoSync" to edt { GoSettings.coreDraft(project).autoSync }, "sameGraph" to (sync.snapshot === graph),
                     "sameClient" to edt { manager.getClients(GoLspIntegrationProvider::class.java).singleOrNull() === client }, "reopenedModified" to edt { reopened.isModified() }))
                 screenshot("$activeCase-completed", null)
             }
         } finally {
-            edt { val saved = ProbeSettings.coreDraft(project); if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved) }
+            edt { val saved = GoSettings.coreDraft(project); if (saved != baseline) GoSettings.applyProjectCore(project, baseline, saved) }
             awaitEditorSession(); editorFixtureRestorationFailed = false
         }
     }
@@ -4489,7 +4488,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val b = base.resolve("r28-alias-b")
         val module = "example.invalid/r28-local-dep"
         val sync = project.getService(GoLibrarySynchronizer::class.java)
-        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val baseline = edt { GoSettings.coreDraft(project) }
         val phases = mutableListOf<Map<String, Any>>()
         val runs = mutableListOf<Map<String, Any>>()
         check(listOf(scratch, a, b).none { Files.exists(it) })
@@ -4543,7 +4542,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             edt {
                 val next = baseline.copy(local = baseline.local.copy(dependencyMode = GoDependencyMode.MOD,
                     environment = baseline.local.environment + mapOf("GOWORK" to "off", "GOPROXY" to "off")))
-                ProbeSettings.applyProjectCore(project, next, baseline)
+                GoSettings.applyProjectCore(project, next, baseline)
             }
             awaitEditorSession()
             val before = sync.snapshot
@@ -4567,7 +4566,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             check(a.toFile().deleteRecursively() && b.toFile().deleteRecursively() && scratch.toFile().deleteRecursively())
             edt {
                 requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true)
-                val current = ProbeSettings.coreDraft(project); if (current != baseline) ProbeSettings.applyProjectCore(project, baseline, current)
+                val current = GoSettings.coreDraft(project); if (current != baseline) GoSettings.applyProjectCore(project, baseline, current)
             }
             awaitEditorSession(); editorFixtureRestorationFailed = false
         }
@@ -4898,10 +4897,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             // restore the saved draft without publishing a change.
             edt { nav.selectedIndex = pages.indexOf("Dependencies") }
             val box = edt { find<JCheckBox>(dialog) { it.text == "Automatic dependency refresh" }.single() }
-            val saved = ProbeSettings.autoLibraries(project)
+            val saved = GoSettings.autoLibraries(project)
             edt { box.doClick(); check(configuration.isModified()) { "Checkbox did not modify draft" }; configuration.reset() }
             check(edt { !configuration.isModified() && box.isSelected == saved }) { "Reset did not restore saved draft" }
-            check(ProbeSettings.autoLibraries(project) == saved) { "Draft leaked into project settings" }
+            check(GoSettings.autoLibraries(project) == saved) { "Draft leaked into project settings" }
             check(allProblems.isEmpty()) { allProblems.joinToString("\n") }
         }
         // A newly created Configurable must publish its own snapshot, not rows
@@ -4948,11 +4947,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             "\nrequire example.invalid/dependency v0.0.0\nreplace example.invalid/dependency => ../../local-dependency\n")
         Files.writeString(manifest, "go 1.23.0\n\nuse (\n\t.\n\t./member\n)\n")
         val original = Files.readAllBytes(manifest)
-        val baseline = ProbeSettings.coreDraft(project)
+        val baseline = GoSettings.coreDraft(project)
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
         val go = requireNotNull(GoToolchain.resolve("go", ""))
-        val home = requireNotNull(GoToolchain.configuredHome(ProbeSettings.projectConfiguration(project)))
+        val home = requireNotNull(GoToolchain.configuredHome(GoSettings.projectConfiguration(project)))
         val sdkTable = com.intellij.openapi.projectRoots.ProjectJdkTable.getInstance(project)
         val sdk = edt {
             var entry: com.intellij.openapi.projectRoots.Sdk? = null
@@ -4997,7 +4996,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             if (!process.waitFor(90, TimeUnit.SECONDS)) { process.destroyForcibly(); error("Timed out preparing offline workspace vendor fixture") }
             check(process.exitValue() == 0 && Files.isRegularFile(base.resolve("vendor/modules.txt"))) { "Failed to create workspace vendor fixture: $log" }
             val draft = baseline.copy(selection = "", local = baseline.local.copy(environment = baseline.local.environment + ("GOWORK" to manifest.toString())))
-            edt { ProbeSettings.applyProjectCore(project, draft, baseline) }
+            edt { GoSettings.applyProjectCore(project, draft, baseline) }
             refresh()
             await("resolved multi-module vendor workspace", 180) { current(true) }
             val vendorDir = base.resolve("vendor")
@@ -5039,7 +5038,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 await("SDK selection action", 15) { edt { use.isEnabled } }
                 click(use)
                 check(edt { configuration.isModified() }) { "Use selected did not update draft" }
-                check(ProbeSettings.coreDraft(project) == draft) { "SDK draft leaked before Apply" }
+                check(GoSettings.coreDraft(project) == draft) { "SDK draft leaked before Apply" }
                 check(captureTabs("$activeCase-sdks", dialog).isEmpty())
                 edt { configuration.reset() }
                 page("Workspace")
@@ -5101,13 +5100,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 await("selected workspace use removed", 180) { current(false) && sync.snapshot.currentContexts.none { c -> c.mainModules.any { it.path == "example.invalid/extra" } } }
                 check(!Files.readString(manifest).contains("extra-module"))
             }
-            check(ProbeSettings.coreDraft(project) == draft) { "Canceled Settings published SDK selection" }
+            check(GoSettings.coreDraft(project) == draft) { "Canceled Settings published SDK selection" }
             writeJson(traces.resolve("$activeCase-fixture.json"), mapOf("runId" to runId, "modules" to listOf("example.invalid/acceptance", "example.invalid/member"),
                 "vendorTransition" to true, "registeredSdk" to sdk.name, "cancel" to true, "conflict" to true, "addAndRemoveUse" to true))
         } finally {
             edt {
-                val saved = ProbeSettings.coreDraft(project)
-                if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved)
+                val saved = GoSettings.coreDraft(project)
+                if (saved != baseline) GoSettings.applyProjectCore(project, baseline, saved)
                 com.intellij.openapi.application.WriteAction.run<RuntimeException> { sdkTable.removeJdk(sdk) }
             }
         }
@@ -5126,7 +5125,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val alternateRoot = root.resolve("r28-c-alternate")
         val dependency = "example.invalid/r28-replacement"
         val replacement = "../r28-c-alternate"
-        val baseline = ProbeSettings.coreDraft(project)
+        val baseline = GoSettings.coreDraft(project)
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
         val usePaths = (listOf(".") + listOf("./member").filter { Files.isRegularFile(base.resolve("member/go.mod")) } + "../r28-c-member").sorted()
@@ -5220,7 +5219,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 parent.refresh(false, true)
                 file = requireNotNull(fs.refreshAndFindFileByNioFile(manifest))
                 file.refresh(false, false)
-                ProbeSettings.applyProjectCore(project, draft, baseline)
+                GoSettings.applyProjectCore(project, draft, baseline)
                 sync.request(explicit = true)
             }
             record("before", initial, false)
@@ -5251,7 +5250,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             undoOrRedo(IdeActions.ACTION_REDO, "redo", added, true)
             changeThroughSettings(remove = true)
             record("remove", initial, false)
-            check(ProbeSettings.coreDraft(project) == draft) { "Workspace operation changed project draft" }
+            check(GoSettings.coreDraft(project) == draft) { "Workspace operation changed project draft" }
         } finally {
             editorFixtureRestorationFailed = true
             edt {
@@ -5268,13 +5267,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val fs = LocalFileSystem.getInstance()
                 requireNotNull(fs.refreshAndFindFileByNioFile(base)).refresh(false, false)
                 fs.findFileByNioFile(manifest)?.refresh(false, false)
-                val saved = ProbeSettings.coreDraft(project)
-                if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved)
+                val saved = GoSettings.coreDraft(project)
+                if (saved != baseline) GoSettings.applyProjectCore(project, baseline, saved)
                 sync.settingsChanged(scheduleRefresh = false)
                 sync.request(explicit = true)
             }
             check(if (previous == null) !Files.exists(manifest) else Files.readAllBytes(manifest).contentEquals(previous))
-            check(ProbeSettings.coreDraft(project) == baseline && !Files.exists(held))
+            check(GoSettings.coreDraft(project) == baseline && !Files.exists(held))
             editorFixtureRestorationFailed = false
         }
         writeJson(traces.resolve("$activeCase-project.json"), mapOf("runId" to runId, "phases" to phases, "uses" to usePaths, "previewClicks" to previewClicks))
@@ -5567,7 +5566,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val table = com.intellij.openapi.projectRoots.ProjectJdkTable.getInstance(project)
         val sdkBaseline = edt { table.allJdks.toSet() }
         val projects = edt { manager.openProjects.toSet() }
-        val saved = ProbeSettings.coreDraft(project)
+        val saved = GoSettings.coreDraft(project)
         val results = linkedMapOf<String, Any>()
         fun tree(): Map<String, String> = Files.walk(parent).use { paths ->
             paths.filter { it != parent }.toList().associate { path ->
@@ -5597,7 +5596,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     screenshot("$activeCase-$name", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
                     check(tree() == before) { "Rejected wizard plan changed the destination tree: $name" }
                     check(edt { manager.openProjects.toSet() == projects && table.allJdks.toSet() == sdkBaseline }) { "Rejected wizard plan published a project or SDK: $name" }
-                    check(ProbeSettings.coreDraft(project) == saved)
+                    check(GoSettings.coreDraft(project) == saved)
                     results[name] = mapOf("message" to ui { dialogMessages(dialog) }, "tree" to tree(),
                         "projects" to edt { manager.openProjects.size }, "sdks" to edt { table.allJdks.size })
                 }
@@ -5610,7 +5609,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             check(edt { !project.isDisposed && manager.openProjects.toSet() == projects && table.allJdks.toSet() == sdkBaseline }) {
                 "A rejected wizard plan leaked a project or SDK; aborting remaining cases"
             }
-            check(ProbeSettings.coreDraft(project) == saved)
+            check(GoSettings.coreDraft(project) == saved)
             editorFixtureRestorationFailed = false
         }
         check(tree() == before)
@@ -5622,7 +5621,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
      * module, native content root and SDK. New windows are required to keep the
      * suite's original project alive. Close only the newly created fixture. */
     /** Commit the actual secondary wizard draft through its native dialogs. Field input
-     * uses the Swing controls/table model, not ProbeSettings or the creation builder. */
+     * uses the Swing controls/table model, not GoSettings or the creation builder. */
     private fun configureWizard(dialog: Dialog, launcher: String, proxy: String) {
         val existing = visibleWindows()
         click(ui { find<JButton>(dialog) { it.text == "Advanced Go settings…" }.single() })
@@ -5698,8 +5697,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val knownProjects = edt { manager.openProjects.toSet() }
         val knownSdks = edt { table.allJdks.toSet() }
         val priorSdk = edt { rootManager.projectSdk }
-        val priorDraft = ProbeSettings.coreDraft(project)
-        val expectedSdk = requireNotNull(GoToolchain.configuredHome(ProbeSettings.projectConfiguration(project)))
+        val priorDraft = GoSettings.coreDraft(project)
+        val expectedSdk = requireNotNull(GoToolchain.configuredHome(GoSettings.projectConfiguration(project)))
         val launcher = expectedSdk.resolve("bin/go${GoHost.current().executableSuffix}").toString()
         val proxy = if (configuredGit) Files.createDirectories(parent.resolve("offline-proxy")).toUri().toASCIIString() else ""
         fun created(): Project? = manager.openProjects.singleOrNull { !it.isDisposed && it.basePath?.let { p -> Path.of(p).normalize() == target } == true }
@@ -5754,8 +5753,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 if (kind == GoProjectKind.WORKSPACE) edt {
                     // The lane's inherited GOWORK=off deliberately isolates normal fixtures.
                     // Activate the new empty workfile explicitly after verifying the wizard output.
-                    val saved = ProbeSettings.coreDraft(opened)
-                    ProbeSettings.applyProjectCore(opened, saved.copy(local = saved.local.copy(environment = saved.local.environment + ("GOWORK" to ""))), saved)
+                    val saved = GoSettings.coreDraft(opened)
+                    GoSettings.applyProjectCore(opened, saved.copy(local = saved.local.copy(environment = saved.local.environment + ("GOWORK" to ""))), saved)
                 }
                 await("settled empty project observations $name", 180) { edt {
                     val graph = sync.snapshot
@@ -5784,7 +5783,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val configured = if (configuredGit) {
                 val sync = opened.getService(GoLibrarySynchronizer::class.java)
                 // SDK validation may run Go; never invoke it from the EDT.
-                val invocation = requireNotNull(GoToolchain.invocation(edt { ProbeSettings.projectConfiguration(opened) }))
+                val invocation = requireNotNull(GoToolchain.invocation(edt { GoSettings.projectConfiguration(opened) }))
                 val gitObjects = Files.isDirectory(target.resolve(".git/objects"))
                 var observation: Map<String, Any?>? = null
                 await("configured new project graph and current gopls", 180) { edt {
@@ -5798,16 +5797,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         !opened.getService(GoLifecycleCoordinator::class.java).isReconciled(client) || !context.mainPackages.containsKey("example.invalid/r28-created") || !graph.diagnosticReport.groups.isEmpty()) return@edt false
                     val selectedFile = FileEditorManager.getInstance(opened).selectedFiles.singleOrNull { it.path.replace('\\', '/') == target.resolve("main.go").toString().replace('\\', '/') } ?: return@edt false
                     check(!editor.isDisposed)
-                    val draft = ProbeSettings.coreDraft(opened)
+                    val draft = GoSettings.coreDraft(opened)
                     check(draft.selection == launcher && draft.local.toolchain == "local" && draft.local.environment["GOPROXY"] == proxy &&
                         draft.local.dependencyMode == GoDependencyMode.MOD && draft.shared.dependencyMode == GoDependencyMode.READONLY)
                     check(context.effectiveEnvironment["GOPROXY"] == proxy && context.toolchain?.policy == "local" &&
-                        context.toolchain?.root?.normalize() == expectedSdk.normalize())
+                        context.toolchain.root?.normalize() == expectedSdk.normalize())
                     check(invocation.packageFlags.contains("-mod=mod") && !invocation.packageFlags.contains("-mod=readonly"))
                     observation = mapOf("gitHead" to gitHead, "gitObjects" to gitObjects,
                         "proxy" to proxy, "observedProxy" to context.effectiveEnvironment["GOPROXY"], "launcher" to invocation.executable,
-                        "toolchain" to context.toolchain?.policy, "effectiveRoot" to context.toolchain?.root?.toString(),
-                        "localMode" to draft.local.dependencyMode?.name, "sharedMode" to draft.shared.dependencyMode?.name,
+                        "toolchain" to context.toolchain.policy, "effectiveRoot" to context.toolchain.root?.toString(),
+                        "localMode" to draft.local.dependencyMode.name, "sharedMode" to draft.shared.dependencyMode.name,
                         "packageFlags" to invocation.packageFlags, "graph" to graph.status.name, "projection" to graph.nativeProjection.name,
                         "package" to context.mainPackages.keys.single(), "clientCount" to 1, "serverName" to initialized.serverInfo?.name,
                         "sampleFile" to selectedFile.path)
@@ -5821,7 +5820,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val module = com.intellij.openapi.module.ModuleManager.getInstance(opened).modules.single()
                 val model = com.intellij.openapi.roots.ModuleRootManager.getInstance(module)
                 val sdk = requireNotNull(com.intellij.openapi.roots.ProjectRootManager.getInstance(opened).projectSdk)
-                val draft = ProbeSettings.coreDraft(opened)
+                val draft = GoSettings.coreDraft(opened)
                 check(draft.selection == (if (configuredGit) launcher else "") && draft.autoSync) { "Wizard did not publish the requested Go draft" }
                 mapOf("kind" to kind.name, "projectName" to opened.name, "directory" to target.toString(), "files" to publishedFiles(),
                     "moduleType" to com.intellij.openapi.module.ModuleType.get(module).id, "moduleCount" to 1,
@@ -5842,7 +5841,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             if (kind == GoProjectKind.EMPTY) {
                 val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
                 val action = requireNotNull(ActionManager.getInstance().getAction("OpenIDETools.GoProjectStructure"))
-                val beforeCore = edt { ProbeSettings.coreDraft(opened) }
+                val beforeCore = edt { GoSettings.coreDraft(opened) }
                 val viewed = mutableListOf<String>()
                 withRegisteredSettings("empty Go Project Structure", { navigation(it, pages) != null }, open = {
                     val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, opened).build()
@@ -5857,7 +5856,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         screenshot("$activeCase-structure-$page", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
                     }
                 }
-                val afterCore = edt { ProbeSettings.coreDraft(opened) }
+                val afterCore = edt { GoSettings.coreDraft(opened) }
                 val graph = opened.getService(GoLibrarySynchronizer::class.java).snapshot
                 check(beforeCore == afterCore && graph.status == GoResolutionStatus.RESOLVED && graph.diagnosticReport.groups.isEmpty())
                 proof = requireNotNull(proof) + mapOf("emptyStructure" to mapOf("pages" to viewed,
@@ -5865,7 +5864,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     "diagnostics" to graph.diagnosticReport.groups.size, "status" to graph.status.name))
             }
             if (configuredGit) {
-                val beforeDraft = edt { ProbeSettings.coreDraft(opened) }
+                val beforeDraft = edt { GoSettings.coreDraft(opened) }
                 val runName = "R28 persisted run"
                 val toolName = "R28 persisted tool"
                 val canary = "R28_REOPEN_LOCAL_92"
@@ -5896,7 +5895,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     // Use the ordinary existing-project loader; do not re-import or open a file from the test.
                     val result = kotlinx.coroutines.runBlocking {
                         com.intellij.openapi.project.ex.ProjectManagerEx.getInstanceEx().openProjectAsync(target,
-                            com.intellij.ide.impl.OpenProjectTask().copy(forceOpenInNewFrame = true, runConfigurators = false))
+                            com.intellij.ide.impl.OpenProjectTask { forceOpenInNewFrame = true; runConfigurators = false })
                     }
                     return requireNotNull(result).also { check(edt { created() === it && it !== opened && isDedicatedGoProject(it) }) }
                 }
@@ -5910,7 +5909,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     val cfg = runs.allSettings.singleOrNull { it.name == runName }?.configuration as? GoExecutionConfiguration ?: return false
                     val tool = runs.allSettings.singleOrNull { it.name == toolName }?.configuration as? GoExecutionConfiguration ?: return false
                     val task = cfg.beforeRunTasks.filterIsInstance<GoBeforeRunTask>().singleOrNull() ?: return false
-                    return ProbeSettings.coreDraft(p) == beforeDraft && cfg.target == "." && cfg.directory == target.toString() && cfg.arguments == "r28 reopen" &&
+                    return GoSettings.coreDraft(p) == beforeDraft && cfg.target == "." && cfg.directory == target.toString() && cfg.arguments == "r28 reopen" &&
                         cfg.local.environment["R28_REOPEN_ENV"] == canary && !cfg.hasLocalBindingIssue() &&
                         tool.kind == GoExecutionKind.TOOL && tool.target == "version" && tool.localId == savedToolId &&
                         tool.local.environment["R28_TASK_ENV"] == toolCanary && !tool.hasLocalBindingIssue() &&
@@ -5964,7 +5963,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 }
             }
             awaitNonModal()
-            check(ProbeSettings.coreDraft(project) == priorDraft && edt { table.allJdks.toSet() == knownSdks })
+            check(GoSettings.coreDraft(project) == priorDraft && edt { table.allJdks.toSet() == knownSdks })
             editorFixtureRestorationFailed = false
         }
         writeJson(traces.resolve("$activeCase-project.json"), requireNotNull(proof) + mapOf("runId" to runId,
@@ -6020,14 +6019,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun applyCancel() {
         val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
         val configuration = edt { GoProjectConfigurable(project) }
-        val initial = ProbeSettings.autoLibraries(project)
+        val initial = GoSettings.autoLibraries(project)
         withSettings(configuration, "GoTools.ProjectStructure", { dialog -> navigation(dialog, pages) != null }) { dialog ->
             edt { requireNotNull(navigation(dialog, pages)).selectedIndex = pages.indexOf("Dependencies") }
             val checkbox = edt { find<JCheckBox>(dialog) { it.text == "Automatic dependency refresh" }.single() }
             fun trace(stage: String) {
                 writeJson(traces.resolve("$activeCase-$stage.json"), edt {
                     mapOf("checked" to checkbox.isSelected, "draftModified" to configuration.isModified(),
-                        "saved" to ProbeSettings.autoLibraries(project), "applyEnabled" to
+                        "saved" to GoSettings.autoLibraries(project), "applyEnabled" to
                             find<AbstractButton>(dialog) { it.text?.replace("&", "")?.trim() == "Apply" }.singleOrNull()?.isEnabled)
                 })
             }
@@ -6037,12 +6036,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 click(checkbox)
                 try {
                     await("changed auto-sync draft", 10) { edt { checkbox.isSelected == expected && configuration.isModified() } }
-                    check(ProbeSettings.autoLibraries(project) != expected) { "Draft was published before Apply" }
+                    check(GoSettings.autoLibraries(project) != expected) { "Draft was published before Apply" }
                     await("enabled Apply button", 10) { edt {
                         find<AbstractButton>(dialog) { it.text?.replace("&", "")?.trim() == "Apply" && it.isEnabled }.size == 1
                     } }
                     click(edt { find<AbstractButton>(dialog) { it.text?.replace("&", "")?.trim() == "Apply" && it.isEnabled }.single() })
-                    await("persisted auto-sync setting", 30) { ProbeSettings.autoLibraries(project) == expected && edt { !configuration.isModified() } }
+                    await("persisted auto-sync setting", 30) { GoSettings.autoLibraries(project) == expected && edt { !configuration.isModified() } }
                 } finally { trace("apply-$expected") }
             }
             publish(!initial)
@@ -6053,7 +6052,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             trace("before-cancel")
             // Cancel closes the dialog without publishing this last edit.
         }
-        check(ProbeSettings.autoLibraries(project) == initial) { "Cancel published an uncommitted draft" }
+        check(GoSettings.autoLibraries(project) == initial) { "Cancel published an uncommitted draft" }
     }
 
     /** Apply build-only settings, then a multi-page resolution+build change, and
@@ -6064,9 +6063,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val manager = LspClientManager.getInstance(project)
         val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
-        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val baseline = edt { GoSettings.coreDraft(project) }
         check(baseline.local.buildFlags == null && baseline.local.dependencyMode == null &&
-            edt { ProbeSettings.projectConfiguration(project).dependencyMode == GoDependencyMode.AUTO }) { "Unexpected acceptance fixture defaults" }
+            edt { GoSettings.projectConfiguration(project).dependencyMode == GoDependencyMode.AUTO }) { "Unexpected acceptance fixture defaults" }
         val firstFlags = listOf("-ldflags=-s", "-v")
         val secondFlags = listOf("-ldflags=-w")
         val first = baseline.copy(local = baseline.local.copy(buildFlags = firstFlags))
@@ -6147,19 +6146,19 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     "buttonEnabled" to button.isEnabled, "buttonShowing" to button.isShowing,
                     "active" to dialog.isActive, "loading" to settingsLoading(dialog),
                     "focus" to java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner?.javaClass?.name,
-                    "savedUnchanged" to (ProbeSettings.coreDraft(project) == from),
-                    "savedExpected" to (ProbeSettings.coreDraft(project) == to))
+                    "savedUnchanged" to (GoSettings.coreDraft(project) == from),
+                    "savedExpected" to (GoSettings.coreDraft(project) == to))
             }
             try {
                 await("changed multi-page draft", 10) { edt { config.isModified() } }
-                check(edt { ProbeSettings.coreDraft(project) == from }) { "Draft leaked before native Apply" }
+                check(edt { GoSettings.coreDraft(project) == from }) { "Draft leaked before native Apply" }
                 await("native Apply available", 10) { ui {
                     dialog.isActive && !settingsLoading(dialog) && button.isEnabled &&
                         GoAcceptanceGeometry.hitTarget(dialog, button)
                 } }
                 writeJson(traces.resolve("$activeCase-$phase-before-apply.json"), diagnostic())
                 click(button)
-                await("native Apply published exact combined draft", 30) { edt { ProbeSettings.coreDraft(project) == to && !config.isModified() } }
+                await("native Apply published exact combined draft", 30) { edt { GoSettings.coreDraft(project) == to && !config.isModified() } }
             } finally {
                 writeJson(traces.resolve("$activeCase-$phase-after-apply.json"), diagnostic())
             }
@@ -6184,7 +6183,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     val same = manager.getClients(GoLspIntegrationProvider::class.java).singleOrNull() === client
                     check(sync.snapshot === graph && !sync.packageRefreshPending() && sync.packagesCurrent() &&
                         same && lifecycle.isReconciled(client) && rootEvents.get() == 0 && transitions.isEmpty()) { "Build-only Apply triggered graph/client/root work" }
-                    mapOf("flags" to ProbeSettings.coreDraft(project).local.buildFlags, "sameGraph" to (sync.snapshot === graph),
+                    mapOf("flags" to GoSettings.coreDraft(project).local.buildFlags, "sameGraph" to (sync.snapshot === graph),
                         "sameClient" to same, "rootEvents" to rootEvents.get(), "transitions" to transitions.toList())
                 }
                 mode(dialog, "Mod")
@@ -6196,29 +6195,29 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         sync.snapshot.status == GoResolutionStatus.RESOLVED && sync.snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT
                 } }
                 proof["combined"] = edt {
-                    val saved = ProbeSettings.coreDraft(project)
+                    val saved = GoSettings.coreDraft(project)
                     mapOf("flags" to saved.local.buildFlags, "mode" to saved.local.dependencyMode?.name,
                         "transitions" to transitions.toList(), "projection" to sync.snapshot.nativeProjection.name,
-                        "graph" to sync.snapshot.status.name, "effectiveFlags" to ProbeSettings.projectConfiguration(project).packageFlags)
+                        "graph" to sync.snapshot.status.name, "effectiveFlags" to GoSettings.projectConfiguration(project).packageFlags)
                 }
                 screenshot("$activeCase-combined", null)
                 mode(dialog, "Inherit")
                 flags(dialog, null)
-                await("uncommitted second draft", 10) { edt { reopened.isModified() && ProbeSettings.coreDraft(project) == second } }
+                await("uncommitted second draft", 10) { edt { reopened.isModified() && GoSettings.coreDraft(project) == second } }
                 screenshot("$activeCase-cancel", null)
             }
-            check(edt { ProbeSettings.coreDraft(project) == second }) { "Cancel published a multi-page draft" }
-            proof["afterCancel"] = edt { val saved = ProbeSettings.coreDraft(project); mapOf("flags" to saved.local.buildFlags, "mode" to saved.local.dependencyMode?.name) }
+            check(edt { GoSettings.coreDraft(project) == second }) { "Cancel published a multi-page draft" }
+            proof["afterCancel"] = edt { val saved = GoSettings.coreDraft(project); mapOf("flags" to saved.local.buildFlags, "mode" to saved.local.dependencyMode?.name) }
             val restore = edt { GoProjectConfigurable(project) }
             withSettings(restore, "GoTools.ProjectStructure", { navigation(it, pages) != null }, accept = true) { dialog ->
                 verifyFlags(dialog, secondFlags)
                 mode(dialog, "Inherit")
                 flags(dialog, null)
-                await("restoration draft modified", 10) { edt { restore.isModified() && ProbeSettings.coreDraft(project) == second } }
+                await("restoration draft modified", 10) { edt { restore.isModified() && GoSettings.coreDraft(project) == second } }
             }
             awaitEditorSession()
-            check(edt { ProbeSettings.coreDraft(project) == baseline }) { "Native OK did not restore original project configuration" }
-            proof["restored"] = edt { val saved = ProbeSettings.coreDraft(project); mapOf("flagsInherited" to (saved.local.buildFlags == null),
+            check(edt { GoSettings.coreDraft(project) == baseline }) { "Native OK did not restore original project configuration" }
+            proof["restored"] = edt { val saved = GoSettings.coreDraft(project); mapOf("flagsInherited" to (saved.local.buildFlags == null),
                 "modeInherited" to (saved.local.dependencyMode == null), "graph" to sync.snapshot.status.name, "projection" to sync.snapshot.nativeProjection.name) }
             screenshot("$activeCase-restored", null)
             writeJson(traces.resolve("$activeCase-project.json"), proof + mapOf("runId" to runId))
@@ -6230,11 +6229,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             editorFixtureRestorationFailed = true
             edt {
                 unsubscribe?.invoke()
-                val saved = ProbeSettings.coreDraft(project)
-                if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved)
+                val saved = GoSettings.coreDraft(project)
+                if (saved != baseline) GoSettings.applyProjectCore(project, baseline, saved)
             }
             connection.disconnect()
-            check(edt { ProbeSettings.coreDraft(project) == baseline })
+            check(edt { GoSettings.coreDraft(project) == baseline })
             awaitEditorSession()
             editorFixtureRestorationFailed = false
         }
@@ -6243,7 +6242,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     /** Real installations provisioned by CI. Native SDK registration is fixture
      * setup; switching and protected removal are exercised in the actual Settings UI. */
     private fun sdkRegistrySwitch() {
-        val primary = requireNotNull(GoToolchain.configuredHome(ProbeSettings.projectConfiguration(project))).toRealPath()
+        val primary = requireNotNull(GoToolchain.configuredHome(GoSettings.projectConfiguration(project))).toRealPath()
         val secondary = Path.of(requireNotNull(System.getenv("GO_ACCEPTANCE_SECONDARY_HOME")) {
             "CI must provision the second installed Go SDK"
         }).toRealPath()
@@ -6256,7 +6255,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }) { "Expected distinct real CI Go installations: $versions" }
         val table = com.intellij.openapi.projectRoots.ProjectJdkTable.getInstance(project)
         val type = com.intellij.openapi.projectRoots.SdkType.findInstance(GoSdkType::class.java)
-        val baseline = ProbeSettings.coreDraft(project)
+        val baseline = GoSettings.coreDraft(project)
         val registrations = edt { table.allJdks.toSet() }
         val created = mutableListOf<com.intellij.openapi.projectRoots.Sdk>()
         val sdks = mutableListOf<com.intellij.openapi.projectRoots.Sdk>()
@@ -6270,7 +6269,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val contexts = sync.snapshot.currentContexts.filter { base in it.members }
                 val sdk = com.intellij.openapi.roots.ProjectRootManager.getInstance(project).projectSdk
                 val modules = com.intellij.openapi.module.ModuleManager.getInstance(project).modules
-                ProbeSettings.coreDraft(project).selection == launchers[index] && sdk == sdks[index] && modules.isNotEmpty() &&
+                GoSettings.coreDraft(project).selection == launchers[index] && sdk == sdks[index] && modules.isNotEmpty() &&
                     modules.all { com.intellij.openapi.roots.ModuleRootManager.getInstance(it).let { model -> model.isSdkInherited && model.sdk == sdk } } &&
                     sync.snapshot.status == GoResolutionStatus.RESOLVED && sync.snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT &&
                     sync.packagesCurrent() && contexts.isNotEmpty() && contexts.all { c ->
@@ -6285,7 +6284,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val clients = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
                 check(contexts.all { it.toolchain == effective } && clients.single().initializeResult != null &&
                     project.getService(GoLifecycleCoordinator::class.java).isReconciled(clients.single()))
-                mapOf("phase" to phase, "selection" to ProbeSettings.coreDraft(project).selection,
+                mapOf("phase" to phase, "selection" to GoSettings.coreDraft(project).selection,
                     "nativeHome" to sdk.homePath, "nativeVersion" to sdk.versionString,
                     "effectiveHome" to effective.root.toString(), "effectiveVersion" to effective.version,
                     "clients" to clients.size, "modules" to com.intellij.openapi.module.ModuleManager.getInstance(project).modules.size)
@@ -6404,7 +6403,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         fun use(dialog: Dialog, list: JList<*>, index: Int) {
             select(list, index)
             val button = edt { find<JButton>(dialog) { it.text == "Use selected" }.single() }
-            if (ProbeSettings.coreDraft(project).selection != launchers[index]) {
+            if (GoSettings.coreDraft(project).selection != launchers[index]) {
                 await("selectable SDK draft", 15) { ui { button.isEnabled } }
                 click(button)
             }
@@ -6434,7 +6433,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     mapOf("runId" to runId, "enabled" to remove.isEnabled,
                         "blockers" to registry.removalBlockers(), "rowSelected" to (list.selectedValuesList.size == 1),
                         "nativePrimary" to (com.intellij.openapi.roots.ProjectRootManager.getInstance(project).projectSdk == sdks[0]),
-                        "savedPrimary" to (ProbeSettings.coreDraft(project).selection == launchers[0]))
+                        "savedPrimary" to (GoSettings.coreDraft(project).selection == launchers[0]))
                 })
             }
             clickComponent(remove)
@@ -6462,7 +6461,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             editorOpened = true
             settings(true, "select-primary") { dialog, list ->
                 use(dialog, list, 0)
-                check(ProbeSettings.coreDraft(project) == baseline) { "SDK draft leaked before OK" }
+                check(GoSettings.coreDraft(project) == baseline) { "SDK draft leaked before OK" }
             }
             observe(0, "primary")
             settings(false, "cancel-switch") { dialog, list ->
@@ -6473,11 +6472,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 assertProtectedSelection(dialog, list, 1, "draftSecondary")
                 protected(dialog, list, 0, "stillReferencedPrimary")
             }
-            guards["switchCancelled"] = ProbeSettings.coreDraft(project).selection == launchers[0]
+            guards["switchCancelled"] = GoSettings.coreDraft(project).selection == launchers[0]
             check(guards.getValue("switchCancelled"))
             settings(true, "select-secondary") { dialog, list ->
                 use(dialog, list, 1)
-                check(ProbeSettings.coreDraft(project).selection == launchers[0])
+                check(GoSettings.coreDraft(project).selection == launchers[0])
             }
             observe(1, "secondary")
             settings(true, "return-primary") { dialog, list ->
@@ -6496,8 +6495,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             try {
                 try {
                     edt {
-                        val saved = ProbeSettings.coreDraft(project)
-                        if (saved != baseline) ProbeSettings.applyProjectCore(project, baseline, saved)
+                        val saved = GoSettings.coreDraft(project)
+                        if (saved != baseline) GoSettings.applyProjectCore(project, baseline, saved)
                     }
                     if (editorOpened) awaitEditorSession()
                 } finally {
@@ -6508,7 +6507,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         refreshGoSdk(project, restart = false, registryOnly = true)
                     }
                 }
-                check(edt { table.allJdks.toSet() == registrations && ProbeSettings.coreDraft(project) == baseline })
+                check(edt { table.allJdks.toSet() == registrations && GoSettings.coreDraft(project) == baseline })
                 if (editorOpened) awaitEditorSession()
             } catch (e: Throwable) { editorFixtureRestorationFailed = true; throw e }
         }
@@ -6663,7 +6662,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         return entry
     }
 
-    private fun runLocalRaw(config: GoExecutionConfiguration) = ProbeSettings.localProjectGet(project, "run.local.${config.localId}")
+    private fun runLocalRaw(config: GoExecutionConfiguration) = GoSettings.localProjectGet(project, "run.local.${config.localId}")
 
     private fun runXml(config: GoExecutionConfiguration) = org.jdom.Element("configuration").also(config::writeExternal)
 
@@ -6769,7 +6768,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
         val localKey = "run.local.${requireNotNull(before["id"])}"
         await("Run fixture and local binding removed", 30) { edt {
-            manager.allSettings.none { it.name == name } && ProbeSettings.localProjectGet(project, localKey).isBlank()
+            manager.allSettings.none { it.name == name } && GoSettings.localProjectGet(project, localKey).isBlank()
         } }
         writeJson(traces.resolve("$activeCase-run.json"), mapOf("runId" to runId, "kind" to kind.name, "options" to options,
             "observations" to observations, "before" to before, "after" to after, "afterCancel" to afterCancel, "fixtureRemoved" to true))
@@ -6895,12 +6894,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val copyKey = "run.local.${copied.localId}"
             edt { manager.removeConfiguration(copy) }
             await("native deletion removes only copied local binding", 30) { edt {
-                ProbeSettings.localProjectGet(project, copyKey).isBlank() && runLocalRaw(original()) == oldRaw
+                GoSettings.localProjectGet(project, copyKey).isBlank() && runLocalRaw(original()) == oldRaw
             } }
             proof = mapOf("runId" to runId, "original" to old, "copy" to copiedState, "restored" to restored, "stale" to stale,
                 "privateXml" to privateXml, "sharedXml" to copyXml, "editorSwitch" to editorSwitch,
                 "copyDeleted" to edt { copy !in manager.allSettings },
-                "copyStorageRemoved" to edt { ProbeSettings.localProjectGet(project, copyKey).isBlank() },
+                "copyStorageRemoved" to edt { GoSettings.localProjectGet(project, copyKey).isBlank() },
                 "originalAfterDelete" to edt { runStoredState(original()) })
             screenshot("$activeCase-after-delete", null)
         } finally {
@@ -6909,7 +6908,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val initial = proof["original"] as? Map<*, *> ?: error("Missing original binding proof")
         val key = "run.local.${requireNotNull(initial["id"])}"
         await("restore RunManager fixture baseline", 30) { edt {
-            manager.allSettings.map { it.name }.toSet() == baseline && ProbeSettings.localProjectGet(project, key).isBlank()
+            manager.allSettings.map { it.name }.toSet() == baseline && GoSettings.localProjectGet(project, key).isBlank()
         } }
         writeJson(traces.resolve("$activeCase-binding.json"), proof + ("managerRestored" to true))
     }
@@ -7023,7 +7022,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     private fun projectKeyboard() {
         val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
-        val saved = ProbeSettings.autoLibraries(project)
+        val saved = GoSettings.autoLibraries(project)
         val config = edt { GoProjectConfigurable(project) }
         val result = linkedMapOf<String, Any>()
         withSettings(config, "GoTools.ProjectStructure", { navigation(it, pages) != null }) { dialog ->
@@ -7048,12 +7047,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
             check(!edt { config.isModified() }) { "Keyboard traversal changed the project draft" }
         }
-        check(ProbeSettings.autoLibraries(project) == saved)
+        check(GoSettings.autoLibraries(project) == saved)
         writeJson(traces.resolve("$activeCase-keyboard.json"), mapOf("runId" to runId, "groups" to result))
     }
 
     private fun globalKeyboard() {
-        val config = edt { GoProbeConfigurable() }
+        val config = edt { GoSettingsConfigurable() }
         val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Advanced")
         fun tabs(dialog: Dialog) = find<JTabbedPane>(dialog) { tab -> (0 until tab.tabCount).map(tab::getTitleAt) == sections }.singleOrNull()
         val groups = linkedMapOf<String, Any>()
@@ -7087,14 +7086,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 }) { "Keyboard traversal changed saved Run settings" }
             } finally { edt { manager.allSettings.filter { it.name == name }.forEach(manager::removeConfiguration) } }
             await("keyboard Run fixture removed", 30) { edt {
-                manager.allSettings.none { it.name == name } && ProbeSettings.localProjectGet(project, key).isBlank()
+                manager.allSettings.none { it.name == name } && GoSettings.localProjectGet(project, key).isBlank()
             } }
         }
         writeJson(traces.resolve("$activeCase-keyboard.json"), mapOf("runId" to runId, "groups" to groups))
     }
 
     private fun globalSettings() {
-        val configuration = edt { GoProbeConfigurable() }
+        val configuration = edt { GoSettingsConfigurable() }
         val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Advanced")
         fun tabs(dialog: Dialog) = find<JTabbedPane>(dialog) { tab -> (0 until tab.tabCount).map(tab::getTitleAt) == sections }.singleOrNull()
         withSettings(configuration, "GoTools.Acceptance.Settings", { dialog -> tabs(dialog) != null }) { dialog ->
@@ -7104,7 +7103,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 resize(dialog, width, height)
                 errors.addAll(captureTabs("$activeCase-step$step-$width-$height", dialog))
             }
-            val saved = ProbeSettings.enabled("semanticTokens")
+            val saved = GoSettings.enabled("semanticTokens")
             edt {
                 requireNotNull(configuration.enableSearch("semantic highlighting")).run()
                 check(tabs(dialog)?.selectedIndex == sections.indexOf("Editor"))
@@ -7112,7 +7111,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 box.doClick(); check(configuration.isModified())
                 configuration.reset(); check(!configuration.isModified() && box.isSelected == saved)
             }
-            check(ProbeSettings.enabled("semanticTokens") == saved)
+            check(GoSettings.enabled("semanticTokens") == saved)
             check(errors.isEmpty()) { errors.joinToString("\n") }
         }
         withRegisteredSettings("Go", { dialog -> tabs(dialog) != null }) { dialog ->
@@ -7191,7 +7190,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val work = base.resolve("go.work")
         val member = base.resolve("r28-active-member")
         val outside = base.resolve("r28-outside-use")
-        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val baseline = edt { GoSettings.coreDraft(project) }
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val initial = edt { sync.snapshot.contexts.keys.toSet() }
         check(initial == setOf(base) && listOf(work, member, outside, base.resolve("go.work.sum")).none { Files.exists(it) })
@@ -7199,10 +7198,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val executions = mutableListOf<Map<String, Any>>()
         fun refresh() = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
         fun policy(value: String) = edt {
-            val old = ProbeSettings.coreDraft(project)
+            val old = GoSettings.coreDraft(project)
             val next = old.copy(local = old.local.copy(dependencyMode = GoDependencyMode.READONLY,
                 environment = old.local.environment + ("GOWORK" to value)))
-            if (next != old) ProbeSettings.applyProjectCore(project, next, old)
+            if (next != old) GoSettings.applyProjectCore(project, next, old)
         }
         fun writeWork(include: Boolean) {
             Files.writeString(work, "go 1.23.0\n\nuse (\n .\n ./r28-active-member\n" +
@@ -7264,12 +7263,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         } finally {
             Files.deleteIfExists(work); Files.deleteIfExists(base.resolve("go.work.sum"))
             check(member.toFile().deleteRecursively() && outside.toFile().deleteRecursively())
-            edt { val current = ProbeSettings.coreDraft(project); if (current != baseline) ProbeSettings.applyProjectCore(project, baseline, current) }
+            edt { val current = GoSettings.coreDraft(project); if (current != baseline) GoSettings.applyProjectCore(project, baseline, current) }
             refresh(); observe("cleanup", false, false, cleanup = true); openGoSource(); awaitEditorSession()
             editorFixtureRestorationFailed = false
         }
         writeJson(traces.resolve("$activeCase-h14.json"), mapOf("runId" to runId, "phases" to rows, "executions" to executions,
-            "settingsRestored" to (edt { ProbeSettings.coreDraft(project) } == baseline), "fixtureRemoved" to listOf(work, member, outside).none { Files.exists(it) }))
+            "settingsRestored" to (edt { GoSettings.coreDraft(project) } == baseline), "fixtureRemoved" to listOf(work, member, outside).none { Files.exists(it) }))
         screenshot("$activeCase-completed", null)
     }
 
@@ -7281,7 +7280,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val base = root.resolve("project").toRealPath()
         val consumer = base.resolve("r28-slow-consumer")
         val area = root.resolve("r28-slow-fixture")
-        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val baseline = edt { GoSettings.coreDraft(project) }
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         check(!Files.exists(area) && !Files.exists(consumer) && baseline.autoSync)
         val server = java.net.ServerSocket(0, 16, java.net.InetAddress.getByName("127.0.0.1"))
@@ -7352,8 +7351,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val proxy = "http://127.0.0.1:${server.localPort}"
         fun refresh() = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
         fun auto(enabled: Boolean) = edt {
-            val old = ProbeSettings.coreDraft(project)
-            ProbeSettings.applyProjectCore(project, old.copy(autoSync = enabled), old)
+            val old = GoSettings.coreDraft(project)
+            GoSettings.applyProjectCore(project, old.copy(autoSync = enabled), old)
         }
         editorFixtureRestorationFailed = true
         try {
@@ -7361,7 +7360,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             edt {
                 val next = baseline.copy(local = baseline.local.copy(dependencyMode = GoDependencyMode.MOD,
                     environment = baseline.local.environment + mapOf("GOPROXY" to proxy, "GOSUMDB" to "off", "GONOPROXY" to "none", "GOPRIVATE" to "", "GOWORK" to "off", "GOMODCACHE" to area.resolve("cache").toString())))
-                ProbeSettings.applyProjectCore(project, next, baseline)
+                GoSettings.applyProjectCore(project, next, baseline)
             }
             awaitEditorSession()
             val lastSettled = edt { sync.snapshot }
@@ -7448,7 +7447,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             try {
                 reply.set(true)
                 check(consumer.toFile().deleteRecursively()); refresh()
-                edt { val old = ProbeSettings.coreDraft(project); if (old != baseline) ProbeSettings.applyProjectCore(project, baseline, old) }
+                edt { val old = GoSettings.coreDraft(project); if (old != baseline) GoSettings.applyProjectCore(project, baseline, old) }
                 awaitEditorSession(); check(area.toFile().deleteRecursively())
                 edt { unsubscribe?.invoke() }
                 editorFixtureRestorationFailed = false
@@ -7462,7 +7461,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             "clientsBeforeDemand" to beforeDemandClients, "earlyCaret" to earlyCaret, "earlyDeclaration" to earlyDeclaration, "explicitExits" to explicitExits,
             "socketClosedWithoutReply" to firstClosedWithoutReply.get(), "stableCancelledSeconds" to 3,
             "transitions" to transitions.toList(), "explicitCause" to "HTTP", "explicitHttp" to 503,
-            "settingsRestored" to (edt { ProbeSettings.coreDraft(project) } == baseline), "recovered" to sync.snapshot.status.name,
+            "settingsRestored" to (edt { GoSettings.coreDraft(project) } == baseline), "recovered" to sync.snapshot.status.name,
             "serverStopped" to (!thread.isAlive && workers.none { it.isAlive }), "fixtureRemoved" to (!Files.exists(consumer) && !Files.exists(area))))
         screenshot("$activeCase-completed", null)
     }
@@ -7476,8 +7475,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val manifest = base.resolve("go.mod")
         val original = Files.readString(manifest)
         check(original.lineSequence().none { it.startsWith("toolchain ") })
-        val baseline = edt { ProbeSettings.coreDraft(project) }
-        val primary = requireNotNull(GoToolchain.configuredHome(ProbeSettings.projectConfiguration(project))).toRealPath()
+        val baseline = edt { GoSettings.coreDraft(project) }
+        val primary = requireNotNull(GoToolchain.configuredHome(GoSettings.projectConfiguration(project))).toRealPath()
         val secondary = Path.of(requireNotNull(System.getenv("GO_ACCEPTANCE_SECONDARY_HOME"))).toRealPath()
         val cacheFixture = Path.of(requireNotNull(System.getenv("GO_ACCEPTANCE_TOOLCHAIN_FIXTURE"))).toRealPath()
         check(cacheFixture.startsWith(root.toRealPath())) { "Toolchain cache must be a private sandbox copy" }
@@ -7542,7 +7541,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
         }
         fun observe(phase: String, policy: String, expectedPolicy: String, home: Path, version: String, withAlias: Boolean, run: Boolean) {
-            val before = edt { ProbeSettings.coreDraft(project) }
+            val before = edt { GoSettings.coreDraft(project) }
             // Avoid inherited Go root, GOENV and proxy ambiguity. The native SDK
             // remains the selected secondary installation in all seven phases.
             val draft = before.copy(selection = secondaryLauncher, local = before.local.copy(toolchain = policy,
@@ -7551,18 +7550,18 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     "GOSUMDB" to offlineSumdb, "GOPRIVATE" to "", "GONOSUMDB" to "", "GONOPROXY" to "none", "GOINSECURE" to "",
                     "GOPATH" to gopath.toString(), "GOMODCACHE" to modcache.toString(),
                     "PATH" to (if (withAlias) scratch.toString() + java.io.File.pathSeparator else "") + parentPath)))
-            if (draft != before) edt { ProbeSettings.applyProjectCore(project, draft, before) }
+            if (draft != before) edt { GoSettings.applyProjectCore(project, draft, before) }
             await("configured/effective toolchain $phase", 180) { edt {
                 val graph = sync.snapshot
                 val context = graph.contexts[base]
                 val sdk = com.intellij.openapi.roots.ProjectRootManager.getInstance(project).projectSdk
-                ProbeSettings.coreDraft(project) == draft && sdk != null && sdk.homePath == secondary.toString() && sdk.versionString == "go1.26.0" &&
+                GoSettings.coreDraft(project) == draft && sdk != null && sdk.homePath == secondary.toString() && sdk.versionString == "go1.26.0" &&
                     graph.contexts.keys == initialGraph && graph.status == GoResolutionStatus.RESOLVED && graph.nativeProjection == GoNativeProjectionStatus.CURRENT &&
                     !sync.packageRefreshPending() && sync.packagesCurrent() && context != null && context.toolchain?.let { it.root == home && it.version == version && it.policy == expectedPolicy } == true &&
                     context.effectiveEnvironment["GOPROXY"] == "off" && context.effectiveEnvironment["GOSUMDB"] == offlineSumdb
             } }
             awaitEditorSession()
-            val config = ProbeSettings.projectConfiguration(project)
+            val config = GoSettings.projectConfiguration(project)
             val invocation = requireNotNull(GoToolchain.invocation(config))
             check(invocation.executable == secondaryLauncher && GoToolchain.configuredHome(config)?.toRealPath() == secondary)
             val row = edt {
@@ -7632,13 +7631,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             Files.deleteIfExists(alias); Files.deleteIfExists(scratch)
             edt {
                 editors.openFiles.filter { it !in initialTabs }.forEach { editors.closeFile(it) }
-                val current = ProbeSettings.coreDraft(project)
-                if (current != baseline) ProbeSettings.applyProjectCore(project, baseline, current)
+                val current = GoSettings.coreDraft(project)
+                if (current != baseline) GoSettings.applyProjectCore(project, baseline, current)
             }
             refresh()
             await("effective-toolchain baseline restoration", 180) { edt {
                 val graph = sync.snapshot
-                ProbeSettings.coreDraft(project) == baseline && graph.contexts.keys == initialGraph && graph.status == GoResolutionStatus.RESOLVED &&
+                GoSettings.coreDraft(project) == baseline && graph.contexts.keys == initialGraph && graph.status == GoResolutionStatus.RESOLVED &&
                     graph.nativeProjection == GoNativeProjectionStatus.CURRENT && !sync.packageRefreshPending() && sync.packagesCurrent() &&
                     graph.contexts.getValue(base).toolchain?.root == primary && com.intellij.openapi.roots.ProjectRootManager.getInstance(project).projectSdk == initialSdk
             } }
@@ -7650,7 +7649,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
         writeJson(traces.resolve("$activeCase-h14.json"), mapOf("runId" to runId, "phases" to rows, "executions" to executions,
             "configuredHome" to secondary.toString(), "installedHome" to primary.toString(), "cachedHome" to cached.toString(),
-            "settingsRestored" to (edt { ProbeSettings.coreDraft(project) } == baseline), "registryRestored" to (edt { table.allJdks.toSet() } == initialSdks),
+            "settingsRestored" to (edt { GoSettings.coreDraft(project) } == baseline), "registryRestored" to (edt { table.allJdks.toSet() } == initialSdks),
             "manifestRestored" to (Files.readString(manifest) == original), "fixtureRemoved" to (!Files.exists(probe) && !Files.exists(scratch))))
         screenshot("$activeCase-completed", null)
     }
@@ -7668,7 +7667,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val manifest = "module example.invalid/r28-transport-consumer\n\ngo 1.23.0\n\nrequire $module $version\n"
         val proxy = area.resolve("proxy")
         val sync = project.getService(GoLibrarySynchronizer::class.java)
-        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val baseline = edt { GoSettings.coreDraft(project) }
         val phases = mutableListOf<Map<String, Any?>>()
         val tlsConnections = java.util.concurrent.atomic.AtomicInteger()
         val stopping = AtomicBoolean(false)
@@ -7676,11 +7675,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         var serverThread: Thread? = null
         fun refresh() = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
         fun configure(address: String, phase: String) = edt {
-            val old = ProbeSettings.coreDraft(project)
+            val old = GoSettings.coreDraft(project)
             val next = old.copy(local = old.local.copy(dependencyMode = GoDependencyMode.READONLY,
                 environment = old.local.environment + mapOf("GOPROXY" to address, "GOMODCACHE" to area.resolve("cache-$phase").toString(),
                     "GOSUMDB" to "off", "GONOPROXY" to "none", "GOPRIVATE" to "", "GOINSECURE" to "", "GOWORK" to "off")))
-            if (next != old) ProbeSettings.applyProjectCore(project, next, old)
+            if (next != old) GoSettings.applyProjectCore(project, next, old)
         }
         fun failure(phase: String, cause: GoQueryCause, subtype: GoCauseSubtype?, prior: GoProjectSnapshot, sum: String) {
             await("actual local transport failure $phase", 180) { edt {
@@ -7788,7 +7787,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         } finally {
             stopping.set(true); tlsServer?.close(); serverThread?.join(5000); check(serverThread?.isAlive != true)
             check(consumer.toFile().deleteRecursively()); refresh()
-            edt { val old = ProbeSettings.coreDraft(project); if (old != baseline) ProbeSettings.applyProjectCore(project, baseline, old) }
+            edt { val old = GoSettings.coreDraft(project); if (old != baseline) GoSettings.applyProjectCore(project, baseline, old) }
             openGoSource(); awaitEditorSession(); editorFixtureRestorationFailed = false
         }
     }
@@ -7800,14 +7799,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val nested = base.resolve("r28-run-context")
         val outside = root.resolve("r28-run-context-outside")
         val work = base.resolve("go.work"); val workSum = base.resolve("go.work.sum")
-        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val baseline = edt { GoSettings.coreDraft(project) }
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val rows = mutableListOf<Map<String, Any>>()
         fun refresh() = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
         fun configure(policy: String) = edt {
-            val old = ProbeSettings.coreDraft(project)
+            val old = GoSettings.coreDraft(project)
             val next = old.copy(local = old.local.copy(environment = old.local.environment + mapOf("GOWORK" to policy)))
-            if (next != old) ProbeSettings.applyProjectCore(project, next, old)
+            if (next != old) GoSettings.applyProjectCore(project, next, old)
         }
         fun settled(members: Set<Path>, workspace: Boolean) {
             await("native context selection fixture settled", 180) { edt {
@@ -7861,7 +7860,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             screenshot("$activeCase-completed", null)
         } finally {
             Files.deleteIfExists(work); Files.deleteIfExists(workSum); check(nested.toFile().deleteRecursively() && outside.toFile().deleteRecursively()); refresh()
-            edt { val old = ProbeSettings.coreDraft(project); if (old != baseline) ProbeSettings.applyProjectCore(project, baseline, old) }
+            edt { val old = GoSettings.coreDraft(project); if (old != baseline) GoSettings.applyProjectCore(project, baseline, old) }
             openGoSource(); awaitEditorSession(); editorFixtureRestorationFailed = false
         }
     }
@@ -7931,7 +7930,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         // U08 intentionally leaves the populated workspace for later UI cases.
         // Do not delete it or add the new test module to its membership. Resolve
         // the new module independently, without using the workspace vendor tree.
-        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val baseline = edt { GoSettings.coreDraft(project) }
         val originalManifests = rootManifests()
         val originalModules = nativeModules()
         val originalGraph = edt { sync.snapshot.contexts.mapValues { (_, c) -> c.workspace to c.members } }
@@ -7946,16 +7945,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         var effectiveMode = ""
         editorFixtureRestorationFailed = true
         try {
-            edt { if (independent != baseline) ProbeSettings.applyProjectCore(project, independent, baseline) }
+            edt { if (independent != baseline) GoSettings.applyProjectCore(project, independent, baseline) }
             awaitEditorSession()
             await("manifest action independent context", 180) { edt {
                 val context = sync.snapshot.contexts[base]
                 !sync.packageRefreshPending() && sync.packagesCurrent() && context?.status == GoResolutionStatus.RESOLVED &&
                     context.workspace == null && context.effectiveEnvironment["GOWORK"] == "off" &&
-                    ProbeSettings.projectConfiguration(project).dependencyMode == GoDependencyMode.READONLY
+                    GoSettings.projectConfiguration(project).dependencyMode == GoDependencyMode.READONLY
             } }
             effectiveWork = edt { sync.snapshot.contexts.getValue(base).effectiveEnvironment.getValue("GOWORK") }
-            effectiveMode = edt { ProbeSettings.projectConfiguration(project).dependencyMode.name }
+            effectiveMode = edt { GoSettings.projectConfiguration(project).dependencyMode.name }
             check(rootManifests() == originalManifests) { "Independent fixture setup changed root manifests" }
             Files.createDirectory(moduleDir); moduleOwned = true
             Files.createDirectory(workDir); workOwned = true
@@ -7993,14 +7992,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 refresh()
                 check(moduleRemoved && workRemoved) { "Could not remove U33 fixture directories" }
             } finally {
-                edt { val old = ProbeSettings.coreDraft(project); if (old != baseline) ProbeSettings.applyProjectCore(project, baseline, old) }
+                edt { val old = GoSettings.coreDraft(project); if (old != baseline) GoSettings.applyProjectCore(project, baseline, old) }
             }
             openGoSource(); awaitEditorSession()
             await("manifest action baseline graph restored", 180) { edt {
                 sync.packagesCurrent() && !sync.packageRefreshPending() &&
                     sync.snapshot.contexts.mapValues { (_, c) -> c.workspace to c.members } == originalGraph
             } }
-            check(edt { ProbeSettings.coreDraft(project) == baseline }) { "U33 settings were not restored" }
+            check(edt { GoSettings.coreDraft(project) == baseline }) { "U33 settings were not restored" }
             check(rootManifests() == originalManifests) { "U33 changed original manifests" }
             check(nativeModules() == originalModules)
             check(!Files.exists(moduleDir) && !Files.exists(workDir))
@@ -8023,7 +8022,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val base = root.resolve("project").toRealPath()
         val fixture = base.resolve("r28-h15-flags")
         val envFile = root.resolve("r28-h15-goenv")
-        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val baseline = edt { GoSettings.coreDraft(project) }
         val goenvFlag = "-ldflags=-X=main.r28Value=fromgoenv"
         val runEnvFlag = "-ldflags=-X=main.r28Value=fromrunenv"
         val buildFlags = listOf("-ldflags=-X=main.r28Value=fromproject", "-cover")
@@ -8053,10 +8052,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             """.trimIndent() + "\n")
             edt {
                 requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true)
-                ProbeSettings.applyProjectCore(project, next, baseline)
+                GoSettings.applyProjectCore(project, next, baseline)
             }
             prepareEditorFixtureSession("h15-flags-setup"); openGoSource(); awaitEditorSession()
-            val invocation = requireNotNull(GoToolchain.invocation(edt { ProbeSettings.projectConfiguration(project) }))
+            val invocation = requireNotNull(GoToolchain.invocation(edt { GoSettings.projectConfiguration(project) }))
             check(invocation.environment["GOENV"] == envFile.toString() && !invocation.environment.containsKey("GOFLAGS"))
             intents = GoCommandIntent.entries.associate { it.name to invocation.flags(it) }
             for (intent in GoCommandIntent.entries) {
@@ -8092,20 +8091,20 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 rows.add(mapOf("phase" to "test", "exit" to exit, "marker" to "R28_FLAGS_COVERAGE=set"))
             })
             tool("goenv-restored", goenvFlag, null)
-            check(edt { ProbeSettings.coreDraft(project) } == next)
+            check(edt { GoSettings.coreDraft(project) } == next)
             check(Files.readString(envFile) == "GOFLAGS=$goenvFlag\n")
         } finally {
             check(fixture.toFile().deleteRecursively()); Files.deleteIfExists(envFile)
             edt {
-                val current = ProbeSettings.coreDraft(project)
-                if (current != baseline) ProbeSettings.applyProjectCore(project, baseline, current)
+                val current = GoSettings.coreDraft(project)
+                if (current != baseline) GoSettings.applyProjectCore(project, baseline, current)
                 requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true)
             }
             prepareEditorFixtureSession("h15-flags-cleanup"); openGoSource(); awaitEditorSession()
             editorFixtureRestorationFailed = false
         }
         writeJson(traces.resolve("$activeCase-h15.json"), mapOf("runId" to runId, "phases" to rows, "intents" to intents,
-            "settingsRestored" to (edt { ProbeSettings.coreDraft(project) } == baseline), "fixtureRemoved" to (!Files.exists(fixture) && !Files.exists(envFile)),
+            "settingsRestored" to (edt { GoSettings.coreDraft(project) } == baseline), "fixtureRemoved" to (!Files.exists(fixture) && !Files.exists(envFile)),
             "graph" to sync.snapshot.status.name))
         screenshot("$activeCase-completed", null)
     }
@@ -8115,7 +8114,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun sdkDiskChooser() {
         val table = com.intellij.openapi.projectRoots.ProjectJdkTable.getInstance(project)
         val baseline = edt { table.allJdks.toSet() }
-        val core = edt { ProbeSettings.coreDraft(project) }
+        val core = edt { GoSettings.coreDraft(project) }
         val secondary = Path.of(requireNotNull(System.getenv("GO_ACCEPTANCE_SECONDARY_HOME"))).toRealPath()
         check(Files.isExecutable(secondary.resolve("bin/go${GoHost.current().executableSuffix}")))
         check(baseline.none { it.sdkType is GoSdkType && goAbsoluteHostPath(it.homePath)?.let { path -> goSameSdkHome(path, secondary) } == true })
@@ -8181,7 +8180,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             screenshot("$activeCase-$phase-chooser", ui { Rectangle(child.locationOnScreen, child.size) })
             click(dialogButton(child, "OK"))
             await("staged real SDK directory", 45) { rows(list).let { it.size == before.size + 1 && it.dropLast(1) == before && it.last().contains(secondary.toString()) && it.last().endsWith("(pending Add)") } }
-            check(edt { table.allJdks.toSet() } == baseline && edt { ProbeSettings.coreDraft(project) } == core)
+            check(edt { table.allJdks.toSet() } == baseline && edt { GoSettings.coreDraft(project) } == core)
             phases.add(mapOf("phase" to phase, "rowsBefore" to before.size, "rowsAfter" to rows(list).size,
                 "pending" to true, "registeredBeforeApply" to false, "coreUnchanged" to true))
             screenshot("$activeCase-$phase-staged", null)
@@ -8196,14 +8195,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 await("chooser cancelled", 15) { ui { !child.isShowing } }
                 check(rows(list) == before && edt { table.allJdks.toSet() } == baseline)
                 phases.add(mapOf("phase" to "chooser-cancel", "rowsBefore" to before.size, "rowsAfter" to rows(list).size,
-                    "pending" to false, "registeredBeforeApply" to false, "coreUnchanged" to (edt { ProbeSettings.coreDraft(project) } == core)))
+                    "pending" to false, "registeredBeforeApply" to false, "coreUnchanged" to (edt { GoSettings.coreDraft(project) } == core)))
                 chooseSecondary(dialog, list, "draft-cancel")
             }
-            check(edt { table.allJdks.toSet() } == baseline && edt { ProbeSettings.coreDraft(project) } == core)
+            check(edt { table.allJdks.toSet() } == baseline && edt { GoSettings.coreDraft(project) } == core)
             edit(true) { dialog, list -> chooseSecondary(dialog, list, "draft-apply") }
             val added = edt { (table.allJdks.toSet() - baseline).single() }
             check(added.sdkType is GoSdkType && goAbsoluteHostPath(added.homePath)?.let { goSameSdkHome(it, secondary) } == true &&
-                added.versionString == "go1.26.0" && edt { ProbeSettings.coreDraft(project) } == core)
+                added.versionString == "go1.26.0" && edt { GoSettings.coreDraft(project) } == core)
             val version = added.versionString.orEmpty()
             edit(false) { _, list ->
                 check(rows(list).count { it.contains(secondary.toString()) && !it.endsWith("(pending Add)") } == 1)
@@ -8211,17 +8210,17 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
             writeJson(traces.resolve("$activeCase-registered.json"), mapOf("runId" to runId, "home" to added.homePath,
                 "expectedHome" to secondary.toString(), "version" to version, "newCount" to edt { (table.allJdks.toSet() - baseline).size },
-                "existingPreserved" to edt { table.allJdks.toSet().containsAll(baseline) }, "coreUnchanged" to (edt { ProbeSettings.coreDraft(project) } == core)))
+                "existingPreserved" to edt { table.allJdks.toSet().containsAll(baseline) }, "coreUnchanged" to (edt { GoSettings.coreDraft(project) } == core)))
         } finally {
             edt { com.intellij.openapi.application.WriteAction.run<RuntimeException> {
                 table.allJdks.filter { it !in baseline && it.sdkType is GoSdkType && goAbsoluteHostPath(it.homePath)?.let { path -> goSameSdkHome(path, secondary) } == true }.forEach(table::removeJdk)
             } }
-            check(edt { table.allJdks.toSet() } == baseline && edt { ProbeSettings.coreDraft(project) } == core)
+            check(edt { table.allJdks.toSet() } == baseline && edt { GoSettings.coreDraft(project) } == core)
             check(Files.isExecutable(secondary.resolve("bin/go${GoHost.current().executableSuffix}")))
             editorFixtureRestorationFailed = false
         }
         writeJson(traces.resolve("$activeCase-h15.json"), mapOf("runId" to runId, "phases" to phases,
-            "registryRestored" to edt { table.allJdks.toSet() == baseline }, "coreRestored" to (edt { ProbeSettings.coreDraft(project) } == core),
+            "registryRestored" to edt { table.allJdks.toSet() == baseline }, "coreRestored" to (edt { GoSettings.coreDraft(project) } == core),
             "sdkPreserved" to Files.isExecutable(secondary.resolve("bin/go${GoHost.current().executableSuffix}"))))
         screenshot("$activeCase-completed", null)
     }
@@ -8230,8 +8229,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
      * through real Settings and native environment table. Inspect the saved
      * owners, effective merge and the actual observed masked table. */
     private fun projectSemanticAndLocalEnvironment() {
-        val baseline = edt { ProbeSettings.coreDraft(project) }
-        val global = edt { ProbeSettings.get("advanced") }
+        val baseline = edt { GoSettings.coreDraft(project) }
+        val global = edt { GoSettings.get("advanced") }
         val canary = "R28_H15_PRIVATE_CANARY_94"
         val keys = listOf("R28_H15_PRIVATE", "GO_R28_EMPTY", "GO_R28_DROP")
         val json = "{\"analyses\":{\"unusedparams\":true}}"
@@ -8289,16 +8288,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         try {
             edit(true) { dialog ->
                 draft(dialog, edits, json)
-                check(edt { ProbeSettings.coreDraft(project) } == baseline)
+                check(edt { GoSettings.coreDraft(project) } == baseline)
                 screenshot("$activeCase-draft", null)
             }
-            check(edt { ProbeSettings.coreDraft(project) } == desired && edt { ProbeSettings.get("advanced") } == global)
-            val effective = edt { ProbeSettings.configuration(project) }
+            check(edt { GoSettings.coreDraft(project) } == desired && edt { GoSettings.get("advanced") } == global)
+            val effective = edt { GoSettings.configuration(project) }
             check((effective["analyses"] as? Map<*, *>)?.get("unusedparams") == true && effective["vulncheck"] == "Off")
-            val invocation = requireNotNull(GoToolchain.invocation(edt { ProbeSettings.projectConfiguration(project) }))
+            val invocation = requireNotNull(GoToolchain.invocation(edt { GoSettings.projectConfiguration(project) }))
             check(invocation.environment[keys[0]] == canary && invocation.environment[keys[1]] == "" && keys[2] !in invocation.environment)
             val shared = edt { project.getService(GoSharedConfiguration::class.java).getState().json }
-            check(canary !in shared && keys.none { it in shared } && edt { ProbeSettings.coreDraft(project).shared } == baseline.shared)
+            check(canary !in shared && keys.none { it in shared } && edt { GoSettings.coreDraft(project).shared } == baseline.shared)
             prepareEditorFixtureSession("h15-semantic-apply"); openGoSource(); awaitEditorSession()
             // The explicit environment editor may show values; the read-only
             // summary and observations must never reveal the arbitrary canary.
@@ -8320,15 +8319,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 draft(dialog, mapOf(keys[0] to "R28_DISCARDED"), "{}")
                 screenshot("$activeCase-cancel", null)
             }
-            check(edt { ProbeSettings.coreDraft(project) } == desired)
+            check(edt { GoSettings.coreDraft(project) } == desired)
             persisted = mapOf("advanced" to json, "effectiveAnalysis" to true, "ownedVulncheck" to effective["vulncheck"],
                 "localKeys" to keys, "set" to (invocation.environment[keys[0]] == canary), "empty" to (invocation.environment[keys[1]] == ""),
-                "unset" to (keys[2] !in invocation.environment), "sharedUnchanged" to true, "globalUnchanged" to (edt { ProbeSettings.get("advanced") } == global),
+                "unset" to (keys[2] !in invocation.environment), "sharedUnchanged" to true, "globalUnchanged" to (edt { GoSettings.get("advanced") } == global),
                 "maskedRows" to observed, "cancelPreserved" to true)
         } finally {
-            edt { val current = ProbeSettings.coreDraft(project); if (current != baseline) ProbeSettings.applyProjectCore(project, baseline, current) }
+            edt { val current = GoSettings.coreDraft(project); if (current != baseline) GoSettings.applyProjectCore(project, baseline, current) }
             prepareEditorFixtureSession("h15-semantic-cleanup"); openGoSource(); awaitEditorSession()
-            check(edt { ProbeSettings.coreDraft(project) } == baseline && edt { ProbeSettings.get("advanced") } == global)
+            check(edt { GoSettings.coreDraft(project) } == baseline && edt { GoSettings.get("advanced") } == global)
             editorFixtureRestorationFailed = false
         }
         writeJson(traces.resolve("$activeCase-h15.json"), persisted + mapOf("runId" to runId, "restored" to true))
@@ -8399,10 +8398,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     }
 
     private fun advancedOwnedSettingsRejection() {
-        val config = edt { GoProbeConfigurable() }
+        val config = edt { GoSettingsConfigurable() }
         val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Advanced")
-        val baseline = edt { ProbeSettings.get("advanced") }
-        val defaults = edt { ProbeSettings.configuration(project) }
+        val baseline = edt { GoSettings.get("advanced") }
+        val defaults = edt { GoSettings.configuration(project) }
         val keys = listOf("env", "buildFlags", "PATH", "path", "hints", "semanticTokens", "gofumpt", "local", "codelenses", "vulncheck", "linksInHover", "importShortcut")
         val rejected = mutableListOf<Map<String, Any>>()
         withSettings(config, "GoTools.Acceptance.AdvancedOwnership", { dialog ->
@@ -8416,17 +8415,17 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     field.text = "{\"$key\":true}"
                     check(config.isModified())
                     try { config.apply(); error("Owned gopls option was accepted: $key") }
-                    catch (e: com.intellij.openapi.options.ConfigurationException) { e.message.orEmpty() }
+                    catch (e: com.intellij.openapi.options.ConfigurationException) { e.localizedMessage.orEmpty() }
                 }
                 check("owned gopls settings" in error)
-                check(edt { ProbeSettings.get("advanced") == baseline && ProbeSettings.configuration(project) == defaults })
+                check(edt { GoSettings.get("advanced") == baseline && GoSettings.configuration(project) == defaults })
                 rejected.add(mapOf("key" to key, "message" to error, "persistedUnchanged" to true))
             }
             screenshot("$activeCase-rejected", null)
             edt { field.text = "{\"analyses\":{\"unusedparams\":true}}"; check(config.isModified()) }
             screenshot("$activeCase-valid-draft", null)
         }
-        check(edt { ProbeSettings.get("advanced") == baseline && ProbeSettings.configuration(project) == defaults })
+        check(edt { GoSettings.get("advanced") == baseline && GoSettings.configuration(project) == defaults })
         writeJson(traces.resolve("$activeCase-h13.json"), mapOf("runId" to runId, "rejected" to rejected, "cancelPreserved" to true))
         screenshot("$activeCase-completed", null)
     }
@@ -8437,7 +8436,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         openGoSource(); awaitEditorSession()
         val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Advanced")
         val launcher = GoToolchain.gopls()
-        val core = edt { ProbeSettings.coreDraft(project) }
+        val core = edt { GoSettings.coreDraft(project) }
         val manager = LspClientManager.getInstance(project)
         val provider = GoLspIntegrationProvider::class.java
         val client = edt { manager.getClients(provider).single() }
@@ -8457,10 +8456,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 screenshot("$activeCase-settings", null)
             }
             awaitNonModal()
-            check(GoToolchain.gopls() == launcher && edt { ProbeSettings.coreDraft(project) == core && manager.getClients(provider).singleOrNull() === client && events.snapshot().isEmpty() })
+            check(GoToolchain.gopls() == launcher && edt { GoSettings.coreDraft(project) == core && manager.getClients(provider).singleOrNull() === client && events.snapshot().isEmpty() })
             writeJson(traces.resolve("$activeCase-h13.json"), mapOf("runId" to runId,
                 "action" to "OpenIDETools.ConfigureGopls", "sections" to observed, "toolUnchanged" to (GoToolchain.gopls() == launcher),
-                "projectUnchanged" to edt { ProbeSettings.coreDraft(project) == core }, "clientUnchanged" to edt { manager.getClients(provider).singleOrNull() === client },
+                "projectUnchanged" to edt { GoSettings.coreDraft(project) == core }, "clientUnchanged" to edt { manager.getClients(provider).singleOrNull() === client },
                 "events" to events.snapshot().map { it.first }))
         } finally { edt { events.close() } }
     }
@@ -8951,3 +8950,5 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 }
+
+private fun goRootUrl(path: Path): String = com.intellij.openapi.vfs.VirtualFileManager.constructUrl("file", path.toString().replace(java.io.File.separatorChar, '/'))
