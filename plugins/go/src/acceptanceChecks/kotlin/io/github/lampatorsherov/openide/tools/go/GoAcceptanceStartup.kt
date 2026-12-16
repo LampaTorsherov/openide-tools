@@ -267,10 +267,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val launchLog = root.resolve("cold-serve.log")
         fun starts(): List<Long> = Files.readAllLines(launchLog).map { it.toLong() }
         fun relative(path: Path): String = base.relativize(path.toRealPath()).toString().ifEmpty { "." }
-        // OpenIDE may restore a native Welcome editor (LightVirtualFile), which
-        // is not a physical file and cannot be converted to a NIO path.
-        // Keep the exact set of all physical tabs, not only Go or expected files.
-        fun localEditors(): List<VirtualFile> = manager.openFiles.filter { it.isInLocalFileSystem }
+        // WelcomeScreenFileSystem can report isInLocalFileSystem=true even
+        // though its LightVirtualFile has no NIO mapping. Use the actual host
+        // LocalFileSystem identity, not that advisory flag. Unexpected physical
+        // tabs still participate in the exact editor-set assertion.
+        fun isPhysicalEditor(file: VirtualFile): Boolean = file.fileSystem === LocalFileSystem.getInstance()
+        fun localEditors(): List<VirtualFile> = manager.openFiles.filter(::isPhysicalEditor)
         fun tabs(): List<String> = localEditors().map { relative(it.toNioPath()) }.sorted()
         val expectedTabs = expected.map { relative(it.resolve("main.go")) }.sorted()
         try {
@@ -317,7 +319,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 if (descriptor != null) {
                     // Physical tabs must be supported; native non-local editors
                     // must not be routed into the Go LSP session.
-                    check(manager.openFiles.all { descriptor.isSupportedFile(it) == it.isInLocalFileSystem })
+                    check(manager.openFiles.all { descriptor.isSupportedFile(it) == isPhysicalEditor(it) })
                     check(descriptor.intent.workspace.map { it.toNioPath().toRealPath() }.toSet() == expected)
                 }
                 descriptor?.intent?.workspace?.map { relative(it.toNioPath()) }?.sorted().orEmpty()
@@ -4516,9 +4518,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     name == "r28-before-cancel" || name == "r28-before-cancel.exe"
                 } && !Files.exists(parentMarker))
                 toolChild = child
-                val progress = awaitDialog("Go Command Before Launch", existingWindows, ready = { dialogButtonOnEdt(it, "Cancel") != null })
+                // Native progress can use a decorated lightweight window: its
+                // visible title is not necessarily the AWT Dialog.title and
+                // its modality is not necessarily represented by Dialog.isModal.
+                val (progress, cancelButton) = awaitPreparationProgress(existingWindows)
                 screenshot("$activeCase-running", ui { Rectangle(progress.locationOnScreen, progress.size) })
-                click(dialogButton(progress, "Cancel"))
+                click(cancelButton)
                 await("native preparation progress closes after Cancel", 30) { ui { !progress.isShowing } }
             } else edt { ProgramRunnerUtil.executeConfiguration(settings, executor) }
             await("native parent start decision after preparation", 180) { blocked.get() > 0 || started.get() > 0 }
@@ -5144,6 +5149,47 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         await("modal $title", seconds) {
             result = ui { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { it !in existing && it.isShowing && it.isModal && it.title == title && ready(it) } }
             result != null
+        }
+        return requireNotNull(result)
+    }
+
+    /** Observe the exact native progress window and its real, visible Cancel
+     * control. Native progress does not share the ordinary settings-dialog
+     * title/modality contract. Never select a Cancel from a preexisting window. */
+    private fun awaitPreparationProgress(existing: Set<Window>): Pair<Window, AbstractButton> {
+        val title = "Go Command Before Launch"
+        var result: Pair<Window, AbstractButton>? = null
+        try {
+            await("native $title progress and Cancel", 30) {
+                result = ui {
+                    Window.getWindows().filter { it !in existing && it.isShowing }.mapNotNull { window ->
+                        val titled = (window as? Dialog)?.title == title ||
+                            find<JLabel>(window) { it.text?.trim() == title }.isNotEmpty() ||
+                            find<JComponent>(window) { it.accessibleContext?.accessibleName?.trim() == title }.isNotEmpty()
+                        if (!titled) return@mapNotNull null
+                        val button = find<AbstractButton>(window) {
+                            it.isEnabled && it.text?.replace("&", "")?.trim() == "Cancel"
+                        }.singleOrNull() ?: return@mapNotNull null
+                        window to button
+                    }.singleOrNull()
+                }
+                result != null
+            }
+        } catch (e: Throwable) {
+            // Capture window structure before failure recovery destroys it.
+            // Restrict textual diagnostics to this fixture's title and Cancel.
+            runCatching {
+                val windows = ui { Window.getWindows().filter { it.isShowing }.map { window ->
+                    mapOf("type" to window.javaClass.name, "preexisting" to (window in existing),
+                        "dialogTitleMatches" to ((window as? Dialog)?.title == title),
+                        "dialogModal" to ((window as? Dialog)?.isModal),
+                        "titleLabels" to find<JLabel>(window) { it.text?.trim() == title }.size,
+                        "accessibleTitles" to find<JComponent>(window) { it.accessibleContext?.accessibleName?.trim() == title }.size,
+                        "cancelButtons" to find<AbstractButton>(window) { it.text?.replace("&", "")?.trim() == "Cancel" }.size)
+                } }
+                writeJson(traces.resolve("$activeCase-progress-discovery-failure.json"), mapOf("runId" to runId, "windows" to windows))
+            }
+            throw e
         }
         return requireNotNull(result)
     }
