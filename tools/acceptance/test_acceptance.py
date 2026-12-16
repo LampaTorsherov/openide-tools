@@ -27,6 +27,7 @@ import batch_fixtures as batch
 import h13_fixtures as h13
 import h14_fixtures as h14
 import h15_fixtures as h15
+import h16_fixtures as h16
 import cold_starts as cold
 
 
@@ -196,6 +197,8 @@ class ReportTests(unittest.TestCase):
                             for phase in ('secondary', 'goflags-conflict', 'rejections'):
                                 self.write(f'execution-traces/{id}-{phase}-isolation.json', dict(runId='fixture-run', configurationSame=True,
                                     graphSame=True, snapshotIdentitySame=False, clientSame=True, events=[]))
+                    elif path.endswith('-h16.json'):
+                        self.write(path, dict(h16.fixture(id), runId='fixture-run'))
                     elif path.endswith('-h15.json'):
                         self.write(path, dict(h15.fixture(id), runId='fixture-run'))
                         for suffix, trace in h15.traces(id, 'fixture-run').items():
@@ -273,6 +276,27 @@ class ReportTests(unittest.TestCase):
                 (self.root/path/'cold-serve.log').write_text(''.join(f'{n}\n' for n in serve))
                 shot=self.root/path/'screenshots'/f'cold-{topology}-{phase}-observed.png'
                 shot.parent.mkdir(exist_ok=True); shot.write_bytes(b'test-only')
+
+    def test_h16_evidence_contracts(self):
+        for case in h16.SCREENSHOTS:
+            self.assertTrue(h16.valid_evidence(case, h16.fixture(case)), case)
+        for case, mutate in (
+                (h16.USAGES, lambda p: p['rows'][1].update(caret=p['rows'][0]['caret'])),
+                (h16.USAGES, lambda p: p['rows'][1].update(selected=0)),
+                (h16.USAGES, lambda p: p['rows'][0].update(labels=['same', 'same'])),
+                (h16.SCHEME, lambda p: p['phases'][1].update(font=0)),
+                (h16.SCHEME, lambda p: p['phases'][2].update(rgb=-456)),
+                (h16.SDK, lambda p: p.update(treePath=['Project', 'src', 'print.go'])),
+                (h16.SDK, lambda p: p.update(projectContent=True)),
+                (h16.SDK, lambda p: p.update(lexerScopes=['source.go'])),
+                (h16.SDK, lambda p: p.update(unchanged=False)),
+                (h16.THEME, lambda p: p['phases'][1].update(dark=False)),
+                (h16.THEME, lambda p: p['phases'][2].update(id='wrong')),
+                (h16.THEME, lambda p: p['phases'][1].update(editorBackground=p['phases'][0]['editorBackground'])),
+                (h16.THEME, lambda p: p['phases'][0].update(iconInk=0))):
+            proof = h16.fixture(case)
+            mutate(proof)
+            self.assertFalse(h16.valid_evidence(case, proof), case)
 
     def test_h15_evidence_contracts(self):
         for case in h15.SCREENSHOTS:

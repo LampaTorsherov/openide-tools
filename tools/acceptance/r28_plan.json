@@ -267,7 +267,10 @@
         "I18-editor-import-completion",
         "I19-editor-inlay-lifecycle",
         "I20-editor-relation-navigation",
-        "I51-cold-single-module"
+        "I51-cold-single-module",
+        "I58-same-line-usages",
+        "I59-custom-semantic-scheme",
+        "I60-sdk-library-editor"
       ],
       "otherChecks": [
         "GoEditorParityChecks",
@@ -276,7 +279,7 @@
         "GoExecutionChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Core editor/execution actions and accepted Undo tested. Missing reopen/restored tabs, method variants, duplicate-action inventory and complete inlay representation matrix. H.12 candidate (CI_PENDING): installed declaration and reference attributes. H.14 adds observed native restored editor/no-editor state, without rerunning all editor operations in that JVM. CI_PENDING."
+      "assessment": "Core editor/execution actions and accepted Undo tested. Missing reopen/restored tabs, method variants, duplicate-action inventory and complete inlay representation matrix. H.12 candidate (CI_PENDING): installed declaration and reference attributes. H.14 adds observed native restored editor/no-editor state, without rerunning all editor operations in that JVM. CI_PENDING. H.16 candidate adds exact usage selection, live scheme and SDK editor observations. CI_PENDING."
     },
     {
       "id": "P15-01",
@@ -674,14 +677,15 @@
         "U06-run-tool",
         "U20-project-keyboard",
         "U21-global-keyboard",
-        "U22-run-keyboard"
+        "U22-run-keyboard",
+        "U38-live-theme-switch"
       ],
       "otherChecks": [
         "testAdaptiveNativeFieldLayout",
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Six profile geometry and selected focus/contrast gates. Missing 125%, live scheme/theme switch, all selected rows and approval."
+      "assessment": "Six profile geometry and selected focus/contrast gates. Missing 125%, live scheme/theme switch, all selected rows and approval. H.16 candidate switches native Light/Dark in one JVM and restores original; full visual approval remains open. CI_PENDING."
     },
     {
       "id": "P17-03",
@@ -690,14 +694,15 @@
       "scenario": "constants and vars declaration/reference/imported readonly, numeric/predeclared, reopen/restored tabs/LSP restart, scheme switch",
       "expected": "default plain constants/vars, no conflicting markup styles, existing editor follows scheme; explicit user italic works; no global side effects",
       "ideCases": [
-        "I16-editor-semantic-colors"
+        "I16-editor-semantic-colors",
+        "I59-custom-semantic-scheme"
       ],
       "otherChecks": [
         "GoVisualChecks",
         "testDocumentLexicalInvalidation"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual installed default constant/variable and literal attributes. Missing imported/read-only refs, reopen, restart, live scheme changes and explicit italic approval. H.12 candidate (CI_PENDING): actual constant/variable reference spans; imported tokens, explicit user scheme and theme-switch still open."
+      "assessment": "Actual installed default constant/variable and literal attributes. Missing imported/read-only refs, reopen, restart, live scheme changes and explicit italic approval. H.12 candidate (CI_PENDING): actual constant/variable reference spans; imported tokens, explicit user scheme and theme-switch still open. H.16 candidate verifies a custom italic constant scheme in the existing editor and restoration; other symbol and restart combinations remain. CI_PENDING."
     },
     {
       "id": "P17-04",
@@ -730,13 +735,14 @@
       "scenario": "usages/implementations/interface gutter same basename and same line/col",
       "expected": "distinct relative labels, correct selection/filter/target, no new semantic requests",
       "ideCases": [
-        "I20-editor-relation-navigation"
+        "I20-editor-relation-navigation",
+        "I58-same-line-usages"
       ],
       "otherChecks": [
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Real chooser cardinality/target and pure same-name collisions. Missing actual same basename/same coordinates fixture and request-count/filter test."
+      "assessment": "Real chooser cardinality/target and pure same-name collisions. Missing actual same basename/same coordinates fixture and request-count/filter test. H.16 candidate validates rendered relative labels and exact selection of both same-line columns; cross-file collisions and filter/request counts remain. CI_PENDING."
     },
     {
       "id": "D25-02",
@@ -745,14 +751,15 @@
       "scenario": "same file multiple locations, stale session/stamp while popup open",
       "expected": "distinct positions; reject stale, direct jump unchanged",
       "ideCases": [
-        "I20-editor-relation-navigation"
+        "I20-editor-relation-navigation",
+        "I58-same-line-usages"
       ],
       "otherChecks": [
         "GoVisualChecks",
         "GoTargetAndFileChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual two usage locations, pure path/range logic. Missing stale session/stamp during popup and same-file exact distinct selection matrix."
+      "assessment": "Actual two usage locations, pure path/range logic. Missing stale session/stamp during popup and same-file exact distinct selection matrix. H.16 candidate selects both same-line locations independently; stale popup rejection remains. CI_PENDING."
     },
     {
       "id": "D25-03",
@@ -777,14 +784,15 @@
       "ideCases": [
         "U08-populated-project",
         "U10-workspace-replace-undo",
-        "I48-effective-stdlib-navigation"
+        "I48-effective-stdlib-navigation",
+        "I60-sdk-library-editor"
       ],
       "otherChecks": [
         "GoVisualChecks",
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual outside/local dependency observations and pure external labels/effective SDK. Missing actual cache/GOROOT chooser anchor/full detail cases. H.13 adds an exact physical stdlib declaration and native library-source observation. H.13 runtime CI_PENDING."
+      "assessment": "Actual outside/local dependency observations and pure external labels/effective SDK. Missing actual cache/GOROOT chooser anchor/full detail cases. H.13 adds an exact physical stdlib declaration and native library-source observation. H.13 runtime CI_PENDING. H.16 candidate adds native External Libraries selection and SDK editor observation; external chooser labels and full details remain. CI_PENDING."
     },
     {
       "id": "D25-05",

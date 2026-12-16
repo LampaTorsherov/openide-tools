@@ -54,7 +54,10 @@
     "I54-active-workspace-outside-use",
     "I55-slow-proxy-cancellation",
     "I56-native-goenv-build-test-flags",
-    "I57-before-launch-cancel"
+    "I57-before-launch-cancel",
+    "I58-same-line-usages",
+    "I59-custom-semantic-scheme",
+    "I60-sdk-library-editor"
   ],
   "ui": [
     "U01-environment",
@@ -93,6 +96,7 @@
     "U34-advanced-owned-settings",
     "U35-sdk-disk-chooser",
     "U36-project-semantic-and-local-environment",
-    "U37-before-launch-task-editor"
+    "U37-before-launch-task-editor",
+    "U38-live-theme-switch"
   ]
 }

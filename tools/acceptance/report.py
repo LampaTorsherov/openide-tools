@@ -20,6 +20,7 @@ import batch_fixtures as batch
 import h13_fixtures as h13
 import h14_fixtures as h14
 import h15_fixtures as h15
+import h16_fixtures as h16
 import cold_starts as cold
 from h_fixtures import SCREENSHOTS as H_SCREENSHOTS, valid_evidence as valid_h_evidence, valid_execution_traces as valid_h_execution_traces
 
@@ -33,6 +34,10 @@ NATIVE_CASES = ['testDocumentLexicalInvalidation', 'testAdaptiveNativeFieldLayou
 # Feature coverage is intentionally narrower than product capability or the 92-case R28 plan.
 # A feature outside this registry has no PASS inferred from a related scenario.
 FEATURE_CASES = {
+    "native-same-line-usage-selection": [h16.USAGES],
+    "live-custom-semantic-color-scheme": [h16.SCHEME],
+    "native-sdk-editor-external-libraries": [h16.SDK],
+    "live-native-theme-switch": [h16.THEME],
     'native-goenv-build-test-flags': [h15.FLAGS],
     'before-launch-native-cancellation': [h15.CANCEL],
     'native-sdk-disk-chooser': [h15.SDK],
@@ -205,6 +210,10 @@ REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-h14.json',
 REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-h15.json',
     *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
     for case, screenshots in h15.SCREENSHOTS.items()})
+
+REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-h16.json',
+    *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
+    for case, screenshots in h16.SCREENSHOTS.items()})
 
 def feature_coverage(records, evidence_errors=()):
     statuses = {r['id']: r['status'] for r in records}
@@ -382,6 +391,8 @@ def read_ide(report, suite):
                     valid = valid and h13.valid_evidence(id, data) and h13.valid_traces(id, data, evidence.parent, run_id)
                 elif id in h14.SCREENSHOTS:
                     valid = valid and h14.valid_evidence(id, data) and h14.valid_traces(data, evidence.parent, run_id, id)
+                elif id in h16.SCREENSHOTS:
+                    valid = valid and h16.valid_evidence(id, data)
                 elif id in h15.SCREENSHOTS:
                     valid = valid and h15.valid_evidence(id, data) and h15.valid_traces(id, evidence.parent, run_id)
                 elif id == 'U08-populated-project':

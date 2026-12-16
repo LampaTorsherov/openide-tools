@@ -194,6 +194,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("I55-slow-proxy-cancellation", ::slowProxyCancellation)
                     case("I56-native-goenv-build-test-flags", ::nativeGoenvBuildTestFlags)
                     case("I57-before-launch-cancel", ::beforeLaunchCancelGatesParent)
+                    case("I58-same-line-usages", ::sameLineUsages)
+                    case("I59-custom-semantic-scheme", ::customSemanticScheme)
+                    case("I60-sdk-library-editor", ::sdkLibraryEditor)
                 }
             }
             if (suite == "all" || suite == "ui") {
@@ -234,6 +237,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("U35-sdk-disk-chooser", ::sdkDiskChooser)
                     case("U36-project-semantic-and-local-environment", ::projectSemanticAndLocalEnvironment)
                     case("U37-before-launch-task-editor", ::beforeLaunchTaskEditor)
+                    case("U38-live-theme-switch", ::liveThemeSwitch)
                 }
             }
         } catch (e: Throwable) {
@@ -1700,6 +1704,223 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         navigate("reverse", "type R28Implementation", "Implemented Go interfaces (1)",
             listOf(text.indexOf("type R28Contract") + "type ".length), "R28Contract".length, false)
         writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId, "observations" to observed))
+    }
+
+    /** Both references share a line; selecting each native row must navigate to its own column. */
+    private fun sameLineUsages() = withEditorFixture("r28_relations.go") { file, editor, text ->
+        val declaration = text.indexOf("func r28Used") + 5
+        val first = text.indexOf("return r28Used()") + 7
+        val targets = listOf(first, text.lastIndexOf("r28Used()"))
+        val rows = mutableListOf<Map<String, Any>>()
+        for (target in targets) {
+            val line = edt {
+                editor.caretModel.moveToOffset(declaration)
+                editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+                editor.contentComponent.requestFocusInWindow()
+                editor.document.getLineNumber(declaration)
+            }
+            await("usage source focus", 10) { edt { editor.contentComponent.isFocusOwner } }
+            val existing = edt { editorPopups(editor).toSet() }
+            try {
+                await("installed two-usages lens", 60) { edt {
+                    val entry = (editor.inlayModel.getBlockElementsInRange(0, editor.document.textLength) +
+                        editor.inlayModel.getAfterLineEndElementsInRange(0, editor.document.textLength))
+                        .asSequence().filter { it.isValid && editor.document.getLineNumber(it.offset) == line &&
+                            it.bounds?.intersects(editor.scrollingModel.visibleArea) == true }
+                        .mapNotNull { it.getUserData(CodeVisionListData.KEY) }.flatMap { it.visibleLens.asSequence() }
+                        .filterIsInstance<ClickableTextCodeVisionEntry>()
+                        .firstOrNull { it.providerId == "openide.go.usages" && it.text == "2 usages" } ?: return@edt false
+                    entry.onClick(editor); true
+                } }
+                var chooser: JList<*>? = null
+                await("native two-row usage chooser", 15) { edt {
+                    chooser = editorPopups(editor).filter { it !in existing }.flatMap { find<JList<*>>(it.content) { l -> l.model.size == 2 } }.singleOrNull()
+                    chooser != null
+                } }
+                val list = requireNotNull(chooser)
+                val expected = edt { targets.map { pos ->
+                    val row = editor.document.getLineNumber(pos)
+                    "r28_relations.go:${row + 1}:${pos - editor.document.getLineStartOffset(row) + 1}"
+                } }
+                val labels = edt {
+                    @Suppress("UNCHECKED_CAST")
+                    val typed = list as JList<Any>
+                    (0 until typed.model.size).map { i ->
+                        val component = typed.cellRenderer.getListCellRendererComponent(typed, typed.model.getElementAt(i), i, false, false)
+                        check(component is com.intellij.ui.SimpleColoredComponent)
+                        component.getCharSequence(true).toString()
+                    }
+                }
+                check(labels.distinct().size == 2 && expected.all { label -> labels.count { it.contains(label) } == 1 }) { "Wrong rendered usage labels: $labels" }
+                val selected = labels.indexOfFirst { it.contains(expected[targets.indexOf(target)]) }
+                edt { list.selectedIndex = selected; list.requestFocusInWindow() }
+                await("selected native usage row", 10) { edt { list.isShowing && list.isFocusOwner && list.selectedIndex == selected } }
+                val phase = "row-${targets.indexOf(target)}"
+                screenshot("$activeCase-$phase-chooser", null)
+                try { robot.keyPress(java.awt.event.KeyEvent.VK_ENTER) }
+                finally { robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER) }
+                await("exact usage column", 30) { edt {
+                    !list.isShowing && FileEditorManager.getInstance(project).selectedTextEditor === editor &&
+                        FileDocumentManager.getInstance().getFile(editor.document) == file && editor.caretModel.offset == target
+                } }
+                rows.add(mapOf("labels" to labels, "selected" to selected, "caret" to edt { editor.caretModel.offset }))
+                screenshot("$activeCase-$phase-target", null)
+            } finally {
+                edt { editorPopups(editor).filter { it !in existing }.forEach { it.cancel() } }
+                await("usage chooser closed", 10) { edt { editorPopups(editor).all { it in existing } } }
+            }
+        }
+        writeJson(traces.resolve("$activeCase-h16.json"), mapOf("runId" to runId, "rows" to rows))
+    }
+
+    /** Change the native global scheme, not individual editor markup. The same open editor must follow it. */
+    private fun customSemanticScheme() = withEditorFixture("r28_colors.go") { file, editor, text ->
+        val manager = com.intellij.openapi.editor.colors.EditorColorsManager.getInstance()
+        val original = edt { manager.globalScheme }
+        val key = GoColors.semantic.getValue(GoSemanticKind.CONSTANT)
+        val offset = text.indexOf("r28ColorConstant")
+        val phases = mutableListOf<Map<String, Any>>()
+        val color = java.awt.Color(0x67, 0x92, 0xB7)
+        val baseline = edt { requireNotNull(editor.colorsScheme.getAttributes(key)).clone() }
+        val custom = edt {
+            (original.clone() as com.intellij.openapi.editor.colors.EditorColorsScheme).apply {
+                name = "R28 acceptance custom"
+                setAttributes(key, baseline.clone().apply { fontType = java.awt.Font.ITALIC; foregroundColor = color })
+            }
+        }
+        fun observe(phase: String, expected: com.intellij.openapi.editor.markup.TextAttributes) {
+            await("installed semantic scheme $phase", 60) { edt {
+                val markup = com.intellij.openapi.editor.impl.DocumentMarkupModel.forDocument(editor.document, project, false)
+                val installed = editor.markupModel.allHighlighters.toList() + markup?.allHighlighters.orEmpty().toList()
+                val attributes = installed.firstOrNull { it.isValid && it.startOffset == offset &&
+                    it.endOffset == offset + "r28ColorConstant".length && it.textAttributesKey == key }?.getTextAttributes(editor.colorsScheme)
+                    ?: return@edt false
+                val scheme = editor.colorsScheme.getAttributes(key) ?: return@edt false
+                if (attributes.fontType != expected.fontType || attributes.foregroundColor != expected.foregroundColor ||
+                    scheme.fontType != expected.fontType || scheme.foregroundColor != expected.foregroundColor) return@edt false
+                check(FileEditorManager.getInstance(project).selectedTextEditor === editor && FileDocumentManager.getInstance().getFile(editor.document) == file)
+                phases.add(mapOf("phase" to phase, "font" to attributes.fontType, "rgb" to requireNotNull(attributes.foregroundColor).rgb,
+                    "schemeFont" to scheme.fontType, "schemeRgb" to requireNotNull(scheme.foregroundColor).rgb))
+                true
+            } }
+            screenshot("$activeCase-$phase", null)
+        }
+        try {
+            check(baseline.fontType and java.awt.Font.ITALIC == 0)
+            edt { editor.caretModel.moveToOffset(offset); editor.scrollingModel.scrollToCaret(ScrollType.CENTER) }
+            observe("baseline", baseline)
+            edt { manager.setGlobalScheme(custom) }
+            observe("custom", baseline.clone().apply { fontType = java.awt.Font.ITALIC; foregroundColor = color })
+        } finally {
+            edt { manager.setGlobalScheme(original) }
+            observe("restored", baseline)
+        }
+        writeJson(traces.resolve("$activeCase-h16.json"), mapOf("runId" to runId, "phases" to phases))
+    }
+
+    /** Observe the real SDK editor opened by navigation and the native External Libraries tree. */
+    private fun sdkLibraryEditor() {
+        val source = openGoSource(); awaitEditorSession()
+        val manager = FileEditorManager.getInstance(project)
+        val opened = edt { manager.openFiles.toSet() }
+        val sdk = edt { requireNotNull(project.getService(GoLibrarySynchronizer::class.java).snapshot.contexts.getValue(root.resolve("project").toRealPath()).toolchain) }
+        val sdkRoot = requireNotNull(sdk.root).toRealPath()
+        val path = sdkRoot.resolve("src/fmt/print.go").toRealPath()
+        val bytes = Files.readAllBytes(path)
+        val posix = Files.getFileAttributeView(path, java.nio.file.attribute.PosixFileAttributeView::class.java)
+        val permissions = posix?.readAttributes()?.permissions()
+        val writable = Files.isWritable(path)
+        val target = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(path)) }
+        val window = edt { requireNotNull(com.intellij.openapi.wm.ToolWindowManager.getInstance(project).getToolWindow("Project")) }
+        val wasVisible = edt { window.isVisible }
+        try {
+            val editor = edt { requireNotNull(manager.selectedTextEditor).also {
+                val call = it.document.text.lastIndexOf("fmt.Println(value())"); check(call >= 0)
+                it.caretModel.moveToOffset(call + 5)
+                it.contentComponent.requestFocusInWindow()
+            } }
+            editorAction("GotoDeclaration", source, editor)
+            val declaration = Files.readString(path).indexOf("func Println(") + 5
+            check(declaration >= 5)
+            await("native SDK declaration editor", 30) { edt {
+                manager.selectedTextEditor?.let { FileDocumentManager.getInstance().getFile(it.document) == target &&
+                    it.caretModel.offset in declaration until declaration + "Println".length } == true
+            } }
+            val proof = edt {
+                val selected = requireNotNull(manager.selectedTextEditor)
+                val index = ProjectFileIndex.getInstance(project)
+                check(index.isInLibrarySource(target) && !index.isInContent(target))
+                val token = (selected as com.intellij.openapi.editor.ex.EditorEx).highlighter.createIterator(declaration - 5)
+                check(!token.atEnd() && token.start == declaration - 5 && token.end == declaration - 1)
+                val scope = (token.tokenType as? org.jetbrains.plugins.textmate.language.syntax.lexer.TextMateElementType)?.scope
+                    ?: error("SDK Go editor has no native TextMate token")
+                val scopes = generateSequence(scope) { it.parent }.mapNotNull { it.scopeName?.toString() }.toList()
+                check(scopes.contains("source.go") && scopes.any { it.startsWith("keyword.") || it.startsWith("storage.") })
+                mapOf("target" to sdkRoot.relativize(path).toString().replace('\\', '/'), "declaration" to declaration,
+                    "caret" to selected.caretModel.offset, "librarySource" to index.isInLibrarySource(target),
+                    "projectContent" to index.isInContent(target), "lexerScopes" to scopes)
+            }
+            screenshot("$activeCase-editor", null)
+            val view = com.intellij.ide.projectView.ProjectView.getInstance(project)
+            edt { window.show(); view.select(null, target, false) }
+            var treePath: List<String> = emptyList()
+            await("native External Libraries selected SDK file", 30) { edt {
+                val tree = view.currentProjectViewPane?.tree ?: return@edt false
+                val selected = tree.selectionPath ?: return@edt false
+                treePath = selected.path.map { it.toString() }
+                tree.isShowing && treePath.any { it.contains("External Libraries") } && treePath.last().contains("print.go")
+            } }
+            screenshot("$activeCase-library-tree", null)
+            check(Files.readAllBytes(path).contentEquals(bytes) && posix?.readAttributes()?.permissions() == permissions && Files.isWritable(path) == writable)
+            writeJson(traces.resolve("$activeCase-h16.json"), proof + mapOf("runId" to runId, "treePath" to treePath, "unchanged" to true))
+        } finally {
+            edt { if (!wasVisible) window.hide(); manager.openFiles.filter { it !in opened }.forEach { manager.closeFile(it) } }
+            openGoSource(); awaitEditorSession()
+        }
+    }
+
+    /** Exercise both native themes in the existing JVM, including the actual open editor and icon renderer. */
+    private fun liveThemeSwitch() = withEditorFixture("r28_colors.go") { file, editor, _ ->
+        val laf = com.intellij.ide.ui.LafManager.getInstance()
+        val colors = com.intellij.openapi.editor.colors.EditorColorsManager.getInstance()
+        val original = edt { requireNotNull(laf.currentUIThemeLookAndFeel) }
+        val originalScheme = edt { colors.globalScheme }
+        val phases = mutableListOf<Map<String, Any>>()
+        fun observe(phase: String, dark: Boolean) {
+            robot.waitForIdle()
+            val row = edt {
+                val actual = requireNotNull(laf.currentUIThemeLookAndFeel)
+                check(actual.isDark == dark && FileEditorManager.getInstance(project).selectedTextEditor === editor &&
+                    FileDocumentManager.getInstance().getFile(editor.document) == file)
+                val icon = GoIcons.FILE
+                val image = java.awt.image.BufferedImage(icon.iconWidth, icon.iconHeight, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+                val g = image.createGraphics()
+                try { icon.paintIcon(editor.contentComponent, g, 0, 0) } finally { g.dispose() }
+                val ink = (0 until image.height).sumOf { y -> (0 until image.width).count { x -> image.getRGB(x, y) ushr 24 != 0 } }
+                check(ink > 0)
+                mapOf("phase" to phase, "dark" to actual.isDark, "id" to actual.id,
+                    "background" to requireNotNull(UIManager.getColor("Panel.background")).rgb,
+                    "editorBackground" to editor.colorsScheme.defaultBackground.rgb, "iconInk" to ink)
+            }
+            phases.add(row)
+            screenshot("$activeCase-$phase", null)
+        }
+        try {
+            for (dark in listOf(false, true)) {
+                edt {
+                    val target = requireNotNull(if (dark) laf.defaultDarkLaf else laf.defaultLightLaf)
+                    laf.setCurrentUIThemeLookAndFeel(target); laf.updateUI()
+                }
+                observe(if (dark) "dark" else "light", dark)
+            }
+            check(phases[0]["id"] != phases[1]["id"] && phases[0]["background"] != phases[1]["background"] &&
+                phases[0]["editorBackground"] != phases[1]["editorBackground"])
+        } finally {
+            edt { laf.setCurrentUIThemeLookAndFeel(original); laf.updateUI(); colors.setGlobalScheme(originalScheme) }
+            observe("restored", original.isDark)
+            check(edt { colors.globalScheme === originalScheme })
+        }
+        writeJson(traces.resolve("$activeCase-h16.json"), mapOf("runId" to runId, "phases" to phases, "originalDark" to original.isDark))
     }
 
     private fun factory(kind: GoExecutionKind): ConfigurationFactory = when (kind) {

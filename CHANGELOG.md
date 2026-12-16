@@ -1,3 +1,7 @@
+## Go Tools — R28-H.16 (CI_PENDING)
+
+- H.15.4 accepted at efa11fc (101/101). Add I58–I60 and U38 for exact same-line usage selection, custom semantic scheme, native GOROOT editor/External Libraries, and same-JVM theme switching. Require independent trace validation and screenshots; retain previous cases. 105 executable cases; local Python harness/desktop 104/104, target CI pending. No product changes; final matrix and visual acceptance remain open.
+
 ## Go Tools — R28-H.15.4 (CI_PENDING)
 
 - H.15.3 observed 100/101 at f3eb8d6; I57 and both cold cases passed. U35 now reads real NIO and VFS chooser selection, preserving exact-path and native click requirements; record and independently validate per-phase readiness. Target CI pending. No product changes.
