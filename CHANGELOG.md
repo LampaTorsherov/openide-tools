@@ -1,3 +1,7 @@
+## Go Tools — R28-H.17 (CI_PENDING)
+
+- H.16 accepted at c63e006 (105/105). Enable full Linux Dark/Light × 100/150/200% matrix with bounded parallelism, raw artifact aggregation and same-SHA three-workflow final evidence check. 595 executions; preserve all 105 cases and original 92-case mapping. No product changes or release approval; target matrix pending.
+
 ## Go Tools — R28-H.16 (CI_PENDING)
 
 - H.15.4 accepted at efa11fc (101/101). Add I58–I60 and U38 for exact same-line usage selection, custom semantic scheme, native GOROOT editor/External Libraries, and same-JVM theme switching. Require independent trace validation and screenshots; retain previous cases. 105 executable cases; local Python harness/desktop 104/104, target CI pending. No product changes; final matrix and visual acceptance remain open.

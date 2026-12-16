@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 import report
 import run_ide
 import matrix
+import final_r28
 import editor_fixtures as ef
 import project_fixtures as pf
 import run_fixtures as rf
@@ -1538,6 +1539,79 @@ class ReportTests(unittest.TestCase):
         result = matrix.aggregate(self.root, revision)
         self.assertFalse(result['success'])
         self.assertTrue(result['infrastructureErrors'])
+
+    def test_h17_final_gate_same_revision_and_raw_evidence(self):
+        import shutil
+        revision = self.fill_matrix()
+        root = self.root
+
+        def run(workflow, number, names):
+            directory = root / workflow / f'run-{number}'
+            directory.mkdir(parents=True)
+            self.write(directory / 'run.json', dict(databaseId=number, headSha=revision,
+                status='completed', conclusion='success', jobs=[dict(name=name, status='completed',
+                conclusion='success') for name in sorted(names)]))
+            return directory
+
+        build = run('build', 1, final_r28.BUILD_JOBS)
+        for name in ('plugin-build-reports/build-gradle.log',
+                     'host-reports-ubuntu-latest-go1.27.5/host-gradle.log',
+                     'host-reports-windows-latest-go1.27.5/host-gradle.log'):
+            path = build / name
+            path.parent.mkdir()
+            path.write_text('fixture build log')
+        native = run('native-tests', 2, {'native'}) / 'go-native-report'
+        (native / 'native-xml').mkdir(parents=True)
+        suite = ET.Element('testsuite')
+        for id in report.NATIVE_CASES:
+            classname = 'fixture.GoMixedNativeAuditTest' if id == 'testMixedProjectGuardLeavesNativeModuleModel' else 'fixture.GoNativeAuditTest'
+            ET.SubElement(suite, 'testcase', name=id, classname=classname, time='0.1')
+        ET.ElementTree(suite).write(native / 'native-xml/TEST-fixture.xml')
+        self.write(native / 'native-runner.json', {'exitCode': 0})
+        records, errors = report.read_native(native)
+        report.write_report(native, 'native', records, errors, revision)
+        gui = run('integration-tests', 3, final_r28.PROFILE_JOBS | {final_r28.MATRIX_JOB})
+        for theme, scale in matrix.PROFILES:
+            shutil.move(root / f'{theme}-{scale}', gui / f'go-integration-report-all-scale-{scale}-{theme}')
+        result = matrix.aggregate(gui, revision, jobs_result='success')
+        self.assertTrue(result['success'])
+        self.assertFalse(matrix.aggregate(gui, revision, jobs_result='failure')['success'])
+        (gui / 'go-matrix-report').mkdir()
+        summary = gui / 'go-matrix-report/matrix-summary.json'
+        self.write(summary, result)
+        with patch.object(final_r28, 'check_log') as checked:
+            final = final_r28.reconcile(root, revision)
+            self.assertTrue(final['success'], final['errors'])
+            self.assertEqual(595, final['validatedPass'])
+            self.assertEqual(3, checked.call_count)
+            self.assertFalse(final['r28ReleaseAccepted'])
+            self.assertEqual(0, final['r28OriginalPass'])
+            self.assertEqual(92, len(final['r28']['cases']))
+            self.assertTrue(any('PASS' in row['linkedOtherResults'].values() for row in final['r28']['cases']))
+            self.assertTrue(all(len(row['profileResults']) == 6 for row in final['r28']['cases']))
+            self.write(summary, dict(result, **{'pass': 589}))
+            self.assertFalse(final_r28.reconcile(root, revision)['success'])
+            self.write(summary, result)
+            metadata = report.json_file(gui / 'run.json')
+            self.write(gui / 'run.json', dict(metadata, headSha='b' * 40))
+            self.assertFalse(final_r28.reconcile(root, revision)['success'])
+            self.write(gui / 'run.json', metadata)
+            ET.SubElement(suite[0], 'skipped')
+            ET.ElementTree(suite).write(native / 'native-xml/TEST-fixture.xml')
+            self.assertFalse(final_r28.reconcile(root, revision)['success'])
+            ET.SubElement(suite[1], 'failure')
+            ET.ElementTree(suite).write(native / 'native-xml/TEST-fixture.xml')
+            self.assertFalse(final_r28.reconcile(root, revision)['success'])
+
+    def test_h17_matrix_rejects_tampered_feature_summary(self):
+        revision = self.fill_matrix()
+        path = self.root / 'light-1.5/summary.json'
+        data = report.json_file(path)
+        data['coverage']['live-native-theme-switch']['status'] = 'FAIL'
+        self.write(path, data)
+        result = matrix.aggregate(self.root, revision)
+        self.assertFalse(result['success'])
+        self.assertTrue(any('summary disagrees' in error for error in result['infrastructureErrors']))
 
     def test_matrix_rejects_mixed_native_os(self):
         revision = self.fill_matrix()
