@@ -262,7 +262,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val launchLog = root.resolve("cold-serve.log")
         fun starts(): List<Long> = Files.readAllLines(launchLog).map { it.toLong() }
         fun relative(path: Path): String = base.relativize(path.toRealPath()).toString().ifEmpty { "." }
-        fun tabs(): List<String> = manager.openFiles.map { relative(it.toNioPath()) }.sorted()
+        // OpenIDE may restore a native Welcome editor (LightVirtualFile), which
+        // is not a physical file and cannot be converted to a NIO path.
+        // Keep the exact set of all physical tabs, not only Go or expected files.
+        fun localEditors(): List<VirtualFile> = manager.openFiles.filter { it.isInLocalFileSystem }
+        fun tabs(): List<String> = localEditors().map { relative(it.toNioPath()) }.sorted()
         val expectedTabs = expected.map { relative(it.resolve("main.go")) }.sorted()
         try {
             environment()
@@ -306,7 +310,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val folders = edt {
                 val descriptor = client?.descriptor as? GoLspDescriptor
                 if (descriptor != null) {
-                    check(manager.openFiles.all { descriptor.isSupportedFile(it) })
+                    // Physical tabs must be supported; native non-local editors
+                    // must not be routed into the Go LSP session.
+                    check(manager.openFiles.all { descriptor.isSupportedFile(it) == it.isInLocalFileSystem })
                     check(descriptor.intent.workspace.map { it.toNioPath().toRealPath() }.toSet() == expected)
                 }
                 descriptor?.intent?.workspace?.map { relative(it.toNioPath()) }?.sorted().orEmpty()
@@ -326,8 +332,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             screenshot("$activeCase-observed", null)
             edt {
                 if (phase == "tabs") {
-                    manager.openFiles.forEach { manager.closeFile(it) }
-                    check(manager.openFiles.isEmpty())
+                    localEditors().forEach { manager.closeFile(it) }
+                    check(tabs().isEmpty())
                 }
                 project.save()
                 check(com.intellij.openapi.project.ProjectManager.getInstance().closeAndDispose(project))

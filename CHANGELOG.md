@@ -1,4 +1,8 @@
-## Go Tools — R28-H.14 (CI_PENDING)
+## Go Tools — R28-H.14.1 (CI_PENDING)
+
+- H.14 observed 95/96 at 438eea3. I51 restored-tabs observation failed when mapping the native Welcome LightVirtualFile to NIO. Restrict exact tab observations and cleanup to physical editors, reject non-local editors in Go descriptor routing, retain real restored state and process evidence. No product changes; target CI pending.
+
+## Go Tools — R28-H.14 (OBSERVED 95/96)
 
 - H.13.1 accepted 91/91 on 3e2e517. Consolidate runtime/workspace acceptance: I51/I52 real separate IDE JVMs with restored/no tabs and actual process ownership/cleanup; I53 configured vs effective cached and PATH toolchains; I54 outside-use workspace isolation; I55 held real loopback request, useful editor demand, cancellation and explicit refresh. Independent run-bound evidence and CI-only Go cache fixture; no product changes. 96 unique cases; full original acceptance remains open. See STATUS for unverified and residual cases.
 

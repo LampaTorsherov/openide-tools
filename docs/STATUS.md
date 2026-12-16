@@ -1,4 +1,10 @@
-## R28-H.14 — Runtime & Workspace (CI_PENDING)
+## R28-H.14.1 — native non-file editor isolation (CI_PENDING)
+
+Observed H.14 at `438eea3dc46a9863d668122458b12993375201bd`: Build 49692276220 (both hosts), Native 49692276189 (7/7), Integration/UI 49692276183 (54/55 + 34/34). Total 95/96, no NOT_RUN or infrastructure errors. I52, I53, I54 and I55 pass on Linux Dark 100%; I51 seed succeeds, restored-tabs phase fails before the editor-set observation, and empty phase is not reached. The actual exception at `GoAcceptanceStartup.kt:265` is `UnsupportedOperationException` converting the OpenIDE Welcome editor (`LightVirtualFile`, `WelcomeScreenFileSystem`) to NIO Path; the runner terminates this failed JVM. This is a demonstrated harness error, not evidence that Go editor restoration or LSP failed.
+
+H.14.1 uses `isInLocalFileSystem` before NIO conversion; the exact set of all physical tabs remains required, including unexpected non-Go files. During descriptor verification, all physical tabs must be supported and every non-local editor must be rejected. Close physical editors in the tabs phase without manipulating native Welcome state; the following JVM must still have no physical editor tabs and zero gopls starts. No product edits, retries, timeout changes or bypass of native editor restoration. Independent validator still requires the exact physical tab set and process/disposal evidence; negative tests explicitly reject missing, extra and unexpectedly restored physical tabs. Local Python tests: 100/100. Target compilation and runtime CI_PENDING for H.14.1; H.14 residual requirements and the original 92-case plan remain unchanged. The full matrix remains 541 executions.
+
+## R28-H.14 — Runtime & Workspace (OBSERVED 95/96)
 
 Accepted H.13.1 at `3e2e517ac8a253ba3338440e27ca7fce0a602ebb`: Build 49686985838 (Linux/Windows), Native 49686985891 (7/7), Integration/UI 49686985976 (50/50 + 34/34). Total 91/91; U33 4.98s and restored settings/graph/manifest fingerprints, no infrastructure errors. H.14 is a single consolidated candidate against that accepted tree.
 

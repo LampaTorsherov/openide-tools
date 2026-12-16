@@ -330,6 +330,9 @@ class ReportTests(unittest.TestCase):
         for name,change in (('tabs/cold-observation.json',{'idePid':100}),
                             ('tabs/cold-runner.json',{'exitCode':1}),
                             ('tabs/cold-runner.json',{'serveAfterExit':[111]}),
+                            ('tabs/cold-observation.json',{'tabs':[]}),
+                            ('tabs/cold-observation.json',{'tabs':['main.go','unexpected.txt']}),
+                            ('empty/cold-observation.json',{'tabs':['main.go']}),
                             ('empty/cold-observation.json',{'clients':1}),
                             ('tabs/ide-environment.json',{'uiScaleRequested':'2.0'})):
             file=path/name; original=file.read_text();data=json.loads(original);data.update(change);file.write_text(json.dumps(data))
