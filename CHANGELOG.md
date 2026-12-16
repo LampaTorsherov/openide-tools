@@ -1,3 +1,8 @@
+## Go Tools — R29.1b.1 (CI_PENDING)
+
+- Correct compact HiDPI Project Structure layout by keeping page actions in the scroll document, preserve unified settings/observations, restore compact header. Read-only observation table/detail follow form traversal keys; restore state-based optional Run fragment visibility. Open native RunManager acceptance only after smart mode, without weakening existing checks.
+- R29.1b at `a705054`: Build, host checks, Native and all 60 Integration cases passed; three UI profiles failed. Prior descriptor and disposable warnings absent. See R29 checkpoint for exact evidence and remaining issues.
+
 ## Go Tools — R29.1b (CI_PENDING)
 
 - Use a transient RunProfile through the native execution lifecycle for Go Command Before Launch; retain ordered execution, inherited context, native console and cancellable failure gating. No manual descriptor publication.

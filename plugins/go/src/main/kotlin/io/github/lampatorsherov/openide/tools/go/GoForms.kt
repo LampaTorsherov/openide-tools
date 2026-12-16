@@ -386,6 +386,9 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
         fun changed() = fireTableDataChanged()
     }
     private val table = com.intellij.ui.table.JBTable(model).apply {
+        // These are read-only observations, not a spreadsheet editor. Tab
+        // moves between form controls; arrow keys still navigate table cells.
+        goObservationTraversalKeys(this)
         setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
         columnSelectionAllowed = true
         columnModel.selectionModel.selectionMode = ListSelectionModel.SINGLE_SELECTION
@@ -422,6 +425,7 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
         override fun scrollRectToVisible(aRect: Rectangle) { if (isFocusOwner) super.scrollRectToVisible(aRect) }
     }.apply {
         isEditable = false; lineWrap = true; wrapStyleWord = true
+        goObservationTraversalKeys(this)
         accessibleContext.accessibleName = "Selected observation details"
         text = "Select a row to see details."
     }

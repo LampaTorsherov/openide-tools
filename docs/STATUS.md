@@ -1,6 +1,6 @@
 # Current status — Go Tools
 
-Updated 2026-12-16. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a acceptance reported PASS by owner; R29.1b lifecycle/UI candidate implemented, target CI_PENDING. Historical candidate notes and superseded instructions: [history](history/README.md).
+Updated 2026-12-16. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a acceptance reported PASS by owner; R29.1b Build/Native/Integration passed at `a705054`, UI regressions found; R29.1b.1 candidate pending. Historical candidate notes and superseded instructions: [history](history/README.md).
 
 ## R28 baseline
 
@@ -36,7 +36,7 @@ H17 at `49b7be3` found U15 (SDK pointer target moved between press/release at 20
 
 ## Next
 
-1. R29.1 — verify R29.1b native child lifecycle and UI on target SDK; resolve remaining open audit items.
+1. R29.1 — verify R29.1b.1 UI corrections on target SDK; resolve remaining open audit items. Native child lifecycle verified on `a705054` (I09/I36/I57 PASS, W07/W08 absent).
 2. R29.2 — execution/test and editor/module parity, targeted regression and one final full matrix; update status and move to new features.
 
 No new acceptance framework, speculative API substitutions or unapproved release. Follow [R29](R29_CORRECTION_PLAN.md) for item IDs, priorities and completion criteria.

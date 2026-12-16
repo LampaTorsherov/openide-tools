@@ -109,12 +109,14 @@ internal class GoProjectNavigationLayout(private val navigation: JList<String>, 
     }
 }
 
-/** One page owns the draft and its saved observations. Both stay visible;
- * the optional jump is navigation, not a second editing mode. */
-internal class GoProjectStructurePage(form: JComponent, private val observed: JComponent, caption: String) : JPanel(BorderLayout()) {
+/** One scroll document owns both the draft and observations. Keep actions
+ * inside the same viewport: fixed toolbars can consume the whole content area
+ * in a narrow HiDPI Settings dialog. The jump does not hide either section. */
+internal class GoProjectStructurePage(form: JComponent, private val observed: JComponent, refresh: JButton, caption: String) : JPanel(BorderLayout()) {
     private val toggle = JToggleButton("Go to observations").apply { toolTipText = caption }
     private val body = GoForm().apply {
         border = JBUI.Borders.empty(8)
+        full(GoActionPanel().apply { add(toggle); add(refresh) })
         full(form)
         heading(caption)
         full(observed)
@@ -122,7 +124,6 @@ internal class GoProjectStructurePage(form: JComponent, private val observed: JC
     }
     private val scroll = goFormScroll(body)
     init {
-        add(GoActionPanel().apply { add(toggle) }, BorderLayout.NORTH)
         add(scroll, BorderLayout.CENTER)
         toggle.addActionListener {
             toggle.text = if (toggle.isSelected) "Go to settings" else "Go to observations"
@@ -185,7 +186,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
         addActionListener { if (!project.isDisposed) project.getService(GoLibrarySynchronizer::class.java).request(explicit = true) }
     }
     private fun longPage(form: JComponent, observed: JComponent, caption: String): JComponent =
-        GoProjectStructurePage(form, observed, caption)
+        GoProjectStructurePage(form, observed, refreshButton(), caption)
     override fun createComponent(): JComponent {
         if (!goProjectStructureAvailable(project)) return GoComment("Go Project Structure is available in local Go projects.")
         val root = GoSettingsHost { JBUI.size(850, 560) }.also { settingsRoot = it }
@@ -208,7 +209,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
                 }); finish()
             }, modules, "Discovered modules"),
             "Workspace" to goFormScroll(GoForm().apply {
-                full(fields.workspacePage()); full(workspaceEditor); heading("Workspace observations"); full(workspace); finish()
+                full(fields.workspacePage()); full(workspaceEditor); heading("Workspace observations"); action(refreshButton()); full(workspace); finish()
             }),
             "Dependencies" to longPage(fields.dependenciesPage(), dependencies, "Observations"),
             "Build" to longPage(fields.buildPage(), effectiveBuild, "Effective build environment"),
@@ -263,7 +264,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
             add(GoProjectNavigationLayout(navigation, JPanel(BorderLayout()).apply {
                 add(JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
                     border = JBUI.Borders.empty(10, 12, 4, 12)
-                    add(GoActionPanel().apply { add(heading); add(refreshButton()) }, BorderLayout.NORTH); add(status, BorderLayout.CENTER)
+                    add(heading, BorderLayout.NORTH); add(status, BorderLayout.CENTER)
                 }, BorderLayout.NORTH)
                 add(cards, BorderLayout.CENTER)
             }), BorderLayout.CENTER)

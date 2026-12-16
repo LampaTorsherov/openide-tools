@@ -19,7 +19,7 @@ Go Tools supports a dedicated Go project/module/workspace model, SDK and depende
 ## Development
 
 - [AGENTS.md](AGENTS.md) — binding development rules and patch delivery.
-- [R29 corrective plan](docs/R29_CORRECTION_PLAN.md) — current work; R29.1b lifecycle/UI candidate, target CI pending.
+- [R29 corrective plan](docs/R29_CORRECTION_PLAN.md) — current work; R29.1b lifecycle verified, R29.1b.1 UI corrections pending.
 - [Status](docs/STATUS.md) and [handoff](docs/HANDOFF.md) — current baseline and next work.
 - [Smoke and CI instructions](docs/SMOKE_TEST.md) and [acceptance runner](tools/acceptance/README.md) — manual/partial/full acceptance.
 - [API contracts](docs/API.md), [API audit](docs/API_AUDIT.md), [changelog](CHANGELOG.md) and [history](docs/history/README.md) — implementation and evidence history.

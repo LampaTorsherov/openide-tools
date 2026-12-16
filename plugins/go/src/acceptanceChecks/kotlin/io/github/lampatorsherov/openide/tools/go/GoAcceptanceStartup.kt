@@ -8588,13 +8588,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
         }
         val existing = visibleWindows()
-        val action = edt { checkNotNull(ActionManager.getInstance().getAction("editRunConfigurations")) }
-        val task = postModal {
-            val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
-            action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
-        }
         var shell: Dialog? = null
         try {
+            // Native RunManager disables its configuration editor during indexing.
+            // Wait outside modality, just as withR28RunShell does.
+            await("smart project before native RunManager $kind $profile", 45) { edt { !com.intellij.openapi.project.DumbService.isDumb(project) } }
+            val action = edt { checkNotNull(ActionManager.getInstance().getAction("editRunConfigurations")) }
+            val task = postModal {
+                val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
+                action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+            }
             await("native RunManager $kind $profile", 45) {
                 shell = ui { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { window ->
                     window !in existing && window.isShowing && window.isModal && find<JTextField>(window) {

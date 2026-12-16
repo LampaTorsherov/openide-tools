@@ -695,7 +695,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
                     full(run); field("Program arguments", args, "Double quotes preserve spaces and empty arguments")
                 }
             }
-            fragment("go.build", "Build options") {
+            fragment("go.build", "Build options", selected = { it.flags.isNotBlank() || it.output.isNotBlank() || it.outputKind != GoOutputKind.FILE || it.replaceOutput }) {
                 field("Go flags", flags, "Use -name=value. Set resolution flags in Go Project Structure.")
                 field("Output", GoAdaptivePair(outputKind, output, gap = { com.intellij.util.ui.JBUI.scale(6) },
                     minimumSecond = { com.intellij.util.ui.JBUI.scale(140) }, naturalFirst = true),
@@ -712,7 +712,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
             field("SDK override", sdk, "Empty inherits the project SDK")
             field("Toolchain policy", policy, GO_TOOLCHAIN_HELP)
         }
-        fragment("go.environment", "Environment variables") {
+        fragment("go.environment", "Environment variables", selected = { it.local.environment.isNotEmpty() }) {
             field("Compile / tool environment", environment, "Absent = inherit; Value may be empty; Unset removes the variable. Local only.")
         }
         fragment("go.debugger", "Debugger / Delve", selected = { it.local.delveSelection.isNotBlank() }) { full(delve) }
