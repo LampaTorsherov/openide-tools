@@ -1,3 +1,7 @@
+## Go Tools — R28-H.15.3 (CI_PENDING)
+
+- H.15.2 observed 99/101 at 832be9d. I52 passed; I57 progress belongs to the existing IDE frame and U35 observed stale chooser readiness. Match the new titled progress component and await the exact resolved SDK tree selection. Preserve native clicks and all functional assertions; target CI pending.
+
 ## Go Tools — R28-H.15.2 (CI_PENDING)
 
 - H.15.1 observed 99/101 at f37933a. I57 reached a real child but failed native progress discovery; I52 encountered WelcomeScreenFileSystem despite the advisory local flag. Match actual local VFS identity and visible native progress title/Cancel, preserve all original assertions and capture discovery diagnostics. No product changes; target CI pending.

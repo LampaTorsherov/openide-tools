@@ -4445,6 +4445,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val parentHandler = AtomicReference<ProcessHandler?>()
         var toolChild: ProcessHandle? = null
         val existingWindows = visibleWindows()
+        val existingCancel = if (cancel) ui { Window.getWindows().flatMap { preparationCancelButtons(it) }.toSet() } else emptySet()
         check(!Files.exists(fixture))
         val connection = project.messageBus.connect()
         val notices = java.util.concurrent.ConcurrentLinkedQueue<com.intellij.notification.Notification>()
@@ -4506,8 +4507,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 }
             })
             check(!Files.exists(marker) && !Files.exists(parentMarker)) { "Preparation ran while editing configuration" }
-            // The cancellable native preparation opens a modal progress window;
-            // queue execution without blocking the suite on its own dialog.
+            // Native preparation may show a lightweight modal progress overlay;
+            // queue execution without blocking the suite on its own progress UI.
             if (cancel) {
                 postModal { ProgramRunnerUtil.executeConfiguration(settings, executor) }
                 await("real Before Launch child reached cancellation barrier", 120) { Files.isRegularFile(marker) }
@@ -4518,13 +4519,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     name == "r28-before-cancel" || name == "r28-before-cancel.exe"
                 } && !Files.exists(parentMarker))
                 toolChild = child
-                // Native progress can use a decorated lightweight window: its
-                // visible title is not necessarily the AWT Dialog.title and
-                // its modality is not necessarily represented by Dialog.isModal.
-                val (progress, cancelButton) = awaitPreparationProgress(existingWindows)
+                // H.15.2 proved the progress UI can live inside the existing
+                // IDE frame. Observe the actual titled component and Cancel.
+                val (progress, cancelButton) = awaitPreparationProgress(existingWindows, existingCancel)
                 screenshot("$activeCase-running", ui { Rectangle(progress.locationOnScreen, progress.size) })
-                click(cancelButton)
-                await("native preparation progress closes after Cancel", 30) { ui { !progress.isShowing } }
+                click(cancelButton, allowGlassTarget = true)
+                await("native preparation progress closes after Cancel", 30) { ui { !progress.isShowing && !cancelButton.isShowing } }
             } else edt { ProgramRunnerUtil.executeConfiguration(settings, executor) }
             await("native parent start decision after preparation", 180) { blocked.get() > 0 || started.get() > 0 }
             awaitNonModal()
@@ -5153,24 +5153,27 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         return requireNotNull(result)
     }
 
-    /** Observe the exact native progress window and its real, visible Cancel
-     * control. Native progress does not share the ordinary settings-dialog
-     * title/modality contract. Never select a Cancel from a preexisting window. */
-    private fun awaitPreparationProgress(existing: Set<Window>): Pair<Window, AbstractButton> {
+    private fun preparationCancelButtons(root: Component): List<AbstractButton> =
+        find<AbstractButton>(root) { it.text?.replace("&", "")?.trim() == "Cancel" }
+
+    /** Native progress can be a lightweight overlay inside an existing IDE frame.
+     * Identify the new Cancel by component identity and its smallest titled
+     * ancestor, not the creation or modality of an AWT Window. */
+    private fun awaitPreparationProgress(existing: Set<Window>, existingCancel: Set<AbstractButton>): Pair<Component, AbstractButton> {
         val title = "Go Command Before Launch"
-        var result: Pair<Window, AbstractButton>? = null
+        var result: Pair<Component, AbstractButton>? = null
         try {
             await("native $title progress and Cancel", 30) {
                 result = ui {
-                    Window.getWindows().filter { it !in existing && it.isShowing }.mapNotNull { window ->
-                        val titled = (window as? Dialog)?.title == title ||
-                            find<JLabel>(window) { it.text?.trim() == title }.isNotEmpty() ||
-                            find<JComponent>(window) { it.accessibleContext?.accessibleName?.trim() == title }.isNotEmpty()
-                        if (!titled) return@mapNotNull null
-                        val button = find<AbstractButton>(window) {
-                            it.isEnabled && it.text?.replace("&", "")?.trim() == "Cancel"
-                        }.singleOrNull() ?: return@mapNotNull null
-                        window to button
+                    Window.getWindows().filter { it.isShowing }.flatMap { window ->
+                        preparationCancelButtons(window).filter { it !in existingCancel && it.isEnabled }.mapNotNull { button ->
+                            val scope = generateSequence(button.parent) { it.parent }.firstOrNull { ancestor ->
+                                ancestor !== window && find<JLabel>(ancestor) { it.text?.trim() == title }.isNotEmpty() &&
+                                    preparationCancelButtons(ancestor).singleOrNull() === button
+                            } ?: window.takeIf { it !in existing && (it as? Dialog)?.title == title &&
+                                preparationCancelButtons(it).singleOrNull() === button }
+                            scope?.let { it to button }
+                        }
                     }.singleOrNull()
                 }
                 result != null
@@ -5185,7 +5188,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         "dialogModal" to ((window as? Dialog)?.isModal),
                         "titleLabels" to find<JLabel>(window) { it.text?.trim() == title }.size,
                         "accessibleTitles" to find<JComponent>(window) { it.accessibleContext?.accessibleName?.trim() == title }.size,
-                        "cancelButtons" to find<AbstractButton>(window) { it.text?.replace("&", "")?.trim() == "Cancel" }.size)
+                        "cancelButtons" to preparationCancelButtons(window).size,
+                        "newCancelAncestors" to preparationCancelButtons(window).filter { it !in existingCancel }.map { button ->
+                            generateSequence(button.parent) { it.parent }.map { it.javaClass.name }.toList()
+                        })
                 } }
                 writeJson(traces.resolve("$activeCase-progress-discovery-failure.json"), mapOf("runId" to runId, "windows" to windows))
             }
@@ -7916,8 +7922,18 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             // then its real OK action. No chooser callback or registry injection.
             val field = ui { find<JTextField>(child) { it.isEditable && it.isEnabled && (it.text.startsWith("/") || goAbsoluteHostPath(it.text) != null) }.singleOrNull() }
                 ?: error("Native SDK chooser has no visible absolute location field")
-            ui { field.text = secondary.toString(); field.requestFocusInWindow() }
-            await("SDK chooser path entered", 10) { ui { field.text == secondary.toString() && dialogButtonOnEdt(child, "OK")?.isEnabled == true } }
+            val tree = ui { find<JTree>(child) { true }.single() }
+            // FileChooser updates its tree asynchronously after the path editor
+            // changes. An enabled OK for the old selection is not readiness.
+            // Test-only platform implementation helper, verified on idea/263.7307.200.
+            fun selectedPath(): Path? = tree.selectionPath?.let {
+                com.intellij.openapi.fileChooser.ex.FileSystemTreeImpl.getVirtualFile(it)
+            }?.let { goAbsoluteHostPath(it.path) }
+            ui { field.requestFocusInWindow(); field.text = secondary.toString() }
+            await("SDK chooser resolved exact directory and enabled OK", 10) { ui {
+                field.text == secondary.toString() && selectedPath() == secondary &&
+                    dialogButtonOnEdt(child, "OK")?.let { it.isEnabled && GoAcceptanceGeometry.hitTarget(child, it) } == true
+            } }
             screenshot("$activeCase-$phase-chooser", ui { Rectangle(child.locationOnScreen, child.size) })
             click(dialogButton(child, "OK"))
             await("staged real SDK directory", 45) { rows(list).let { it.size == before.size + 1 && it.dropLast(1) == before && it.last().contains(secondary.toString()) && it.last().endsWith("(pending Add)") } }
@@ -8512,14 +8528,18 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         } }
     }
 
-    private fun click(button: AbstractButton) {
+    private fun click(button: AbstractButton, allowGlassTarget: Boolean = false) {
         awaitUnobstructed(button, button.text ?: "button")
         ui { GoAcceptanceGeometry.reveal(button) }
         robot.waitForIdle()
         val point = ui {
             check(button.isShowing && button.isEnabled) { "Button not available: ${button.text}" }
             val window = requireNotNull(SwingUtilities.getWindowAncestor(button))
-            check(GoAcceptanceGeometry.hitTarget(window, button)) { "Button hit target is obstructed: ${button.text}" }
+            // An intentional lightweight progress overlay can itself live on
+            // the glass pane; ordinary form controls must still reject it.
+            val glass = (window as? RootPaneContainer)?.glassPane
+            val hitRoot = if (allowGlassTarget && glass != null && SwingUtilities.isDescendingFrom(button, glass)) glass else window
+            check(GoAcceptanceGeometry.hitTarget(hitRoot, button)) { "Button hit target is obstructed: ${button.text}" }
             val rect = button.visibleRect
             check(rect.width > 0 && rect.height > 0) { "Button not visible: ${button.text}" }
             val origin = button.locationOnScreen
