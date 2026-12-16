@@ -1,4 +1,8 @@
-## R28-H.13 — consolidated cross-domain acceptance (CI_PENDING)
+## R28-H.13.1 — isolate native manifest actions from the populated UI workspace (CI_PENDING)
+
+Observed H.13 `e11700f`: Build 49678423466 and Native 49678423603 pass; Integration/UI 49678423520 = 83/84, only U33 failed before action dispatch at its absent-root-go.work precondition. U08 leaves a populated workspace and U10 restores it. Preserve its bytes and use temporary project-local GOWORK=off / READONLY rather than delete existing manifests or add membership. U33 requires observed independent Go contexts, all original physical prompt and exact creation/cancellation checks, matching SHA-256/absence records for the four root manifests, a same-run pre-action baseline trace, original native modules, restored settings/context membership/reconciled session and removed owned fixture directories. The report supports both absent and populated root workspaces but rejects mismatches, missing baseline evidence and missing cleanup. No production changes. 96 local Python tests pass; Go 1.23.2 local CLI confirmed independent readonly resolution with the populated workspace/vendor fixture. Target CI still pending; 91 unique cases, full matrix deferred.
+
+## R28-H.13 — consolidated cross-domain acceptance (OBSERVED 90/91)
 
 Accepted H.12.3 at `0920bf8a74ae9e9a25e09d77378d26f3cde3a4cf`: Build 49673966537 (Windows/Linux), Native 49673966261 (7/7), Integration/UI 49673966388 (47/47 + 30/30); 84/84, no infrastructure errors. All H.12.1 product fixes and physical modal event observations pass on this profile.
 

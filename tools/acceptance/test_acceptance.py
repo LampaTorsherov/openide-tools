@@ -253,6 +253,32 @@ class ReportTests(unittest.TestCase):
             proof=h13.fixture(case); mutate(proof)
             self.assertFalse(h13.valid_evidence(case,proof),case)
 
+    def test_h13_manifest_isolation_preserves_populated_or_absent_workspace(self):
+        for has_workspace in (True, False):
+            proof = h13.fixture(h13.MANIFEST)
+            if not has_workspace:
+                proof['rootManifestsBefore']['go.work'] = 'absent'
+                proof['rootManifestsAfter']['go.work'] = 'absent'
+            self.assertTrue(h13.valid_evidence(h13.MANIFEST, proof))
+            directory = self.root / 'execution-traces'
+            directory.mkdir(exist_ok=True)
+            for suffix, trace in h13.trace_fixtures(h13.MANIFEST, proof, 'fixture-run').items():
+                (directory / f'{h13.MANIFEST}-{suffix}').write_text(json.dumps(trace))
+            self.assertTrue(h13.valid_traces(h13.MANIFEST, proof, directory, 'fixture-run'))
+            path = directory / f'{h13.MANIFEST}-baseline.json'
+            trace = json.loads(path.read_text())
+            trace['rootManifests']['go.work'] = 'c'*64
+            path.write_text(json.dumps(trace))
+            self.assertFalse(h13.valid_traces(h13.MANIFEST, proof, directory, 'fixture-run'))
+            for field, value in (('effectiveGowork', 'auto'), ('dependencyMode', 'AUTO'),
+                                 ('settingsRestored', False), ('graphRestored', False), ('fixtureRemoved', False)):
+                self.assertFalse(h13.valid_evidence(h13.MANIFEST, dict(proof, **{field:value})), field)
+            changed = dict(proof, rootManifestsAfter=dict(proof['rootManifestsAfter']))
+            changed['rootManifestsAfter']['go.work'] = 'c'*64
+            self.assertFalse(h13.valid_evidence(h13.MANIFEST, changed))
+            incomplete = dict(proof, rootManifestsBefore={'go.mod':'a'*64}, rootManifestsAfter={'go.mod':'a'*64})
+            self.assertFalse(h13.valid_evidence(h13.MANIFEST, incomplete))
+
     def test_h13_trace_binding_and_missing_events(self):
         self.fill_ide('all')
         directory=self.root/'execution-traces'

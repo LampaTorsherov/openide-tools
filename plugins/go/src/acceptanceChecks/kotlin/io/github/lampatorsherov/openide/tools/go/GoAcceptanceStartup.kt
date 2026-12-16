@@ -6897,8 +6897,6 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val base = root.resolve("project").toRealPath()
         val moduleDir = base.resolve("r28-new-manifest-module")
         val workDir = base.resolve("r28-new-manifest-work")
-        val rootManifest = Files.readAllBytes(base.resolve("go.mod"))
-        val nativeModules = edt { com.intellij.openapi.module.ModuleManager.getInstance(project).modules.toSet() }
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val selected = java.util.concurrent.ConcurrentLinkedQueue<String>()
         val phases = mutableListOf<Map<String, Any>>()
@@ -6948,19 +6946,57 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 throw failure
             } finally { activeDialog = null }
         }
+        fun rootManifests(): Map<String, String> = listOf("go.mod", "go.sum", "go.work", "go.work.sum").associateWith { name ->
+            val path = base.resolve(name)
+            if (!Files.exists(path)) "absent" else java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path)))
+        }
+        fun nativeModules() = edt { com.intellij.openapi.module.ModuleManager.getInstance(project).modules.toSet() }
         openGoSource(); awaitEditorSession()
-        check(!Files.exists(moduleDir) && !Files.exists(workDir) && !Files.exists(base.resolve("go.work")))
+        // U08 intentionally leaves the populated workspace for later UI cases.
+        // Do not delete it or add the new test module to its membership. Resolve
+        // the new module independently, without using the workspace vendor tree.
+        val baseline = edt { ProbeSettings.coreDraft(project) }
+        val originalManifests = rootManifests()
+        val originalModules = nativeModules()
+        val originalGraph = edt { sync.snapshot.contexts.mapValues { (_, c) -> c.workspace to c.members } }
+        val independent = baseline.copy(local = baseline.local.copy(dependencyMode = GoDependencyMode.READONLY,
+            environment = baseline.local.environment + ("GOWORK" to "off")))
+        check(!Files.exists(moduleDir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "Unexpected existing U33 module directory: $moduleDir" }
+        check(!Files.exists(workDir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "Unexpected existing U33 workspace directory: $workDir" }
+        writeJson(traces.resolve("$activeCase-baseline.json"), mapOf("runId" to runId, "rootManifests" to originalManifests))
+        var moduleOwned = false
+        var workOwned = false
+        var effectiveWork = ""
+        var effectiveMode = ""
         editorFixtureRestorationFailed = true
         try {
-            Files.createDirectory(moduleDir); Files.createDirectory(workDir); refresh()
+            edt { if (independent != baseline) ProbeSettings.applyProjectCore(project, independent, baseline) }
+            awaitEditorSession()
+            await("manifest action independent context", 180) { edt {
+                val context = sync.snapshot.contexts[base]
+                !sync.packageRefreshPending() && sync.packagesCurrent() && context?.status == GoResolutionStatus.RESOLVED &&
+                    context.workspace == null && context.effectiveEnvironment["GOWORK"] == "off" &&
+                    ProbeSettings.projectConfiguration(project).dependencyMode == GoDependencyMode.READONLY
+            } }
+            effectiveWork = edt { sync.snapshot.contexts.getValue(base).effectiveEnvironment.getValue("GOWORK") }
+            effectiveMode = edt { ProbeSettings.projectConfiguration(project).dependencyMode.name }
+            check(rootManifests() == originalManifests) { "Independent fixture setup changed root manifests" }
+            Files.createDirectory(moduleDir); moduleOwned = true
+            Files.createDirectory(workDir); workOwned = true
+            refresh()
             val module = moduleDir.resolve("go.mod"); val work = workDir.resolve("go.work")
             invoke(moduleId, moduleDir, listOf("example.invalid/r28-created-action", null), "cancel-module")
             check(!Files.exists(module) && selected.isEmpty()); phases.add(mapOf("phase" to "cancel-module", "exists" to false, "selected" to ""))
             invoke(moduleId, moduleDir, listOf("example.invalid/r28-created-action", "1.23.0"), "create-module")
             await("native module creation and selection", 45) { Files.isRegularFile(module) && selected.toList() == listOf("go.mod") }
             val moduleText = Files.readString(module); check(moduleText == "module example.invalid/r28-created-action\n\ngo 1.23.0\n")
-            await("created manifest resolved", 180) { edt { !sync.packageRefreshPending() && sync.packagesCurrent() && sync.snapshot.contexts[moduleDir]?.status == GoResolutionStatus.RESOLVED } }
-            check(!available(moduleId, moduleDir) && Files.readString(module) == moduleText && !Files.exists(base.resolve("go.work")))
+            await("created manifest resolved", 180) { edt {
+                val context = sync.snapshot.contexts[moduleDir]
+                !sync.packageRefreshPending() && sync.packagesCurrent() && context?.status == GoResolutionStatus.RESOLVED &&
+                    context.workspace == null && context.members == setOf(moduleDir) && context.effectiveEnvironment["GOWORK"] == "off"
+            } }
+            check(!available(moduleId, moduleDir) && Files.readString(module) == moduleText && rootManifests() == originalManifests)
             phases.add(mapOf("phase" to "create-module", "text" to moduleText, "selected" to selected.last(), "duplicateEnabled" to false,
                 "resolved" to sync.snapshot.contexts.getValue(moduleDir).status.name))
             invoke(workId, workDir, listOf(null), "cancel-workspace")
@@ -6970,14 +7006,35 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val workText = Files.readString(work)
             check(workText == "go 1.23.0\n" && !available(workId, workDir) && !Files.exists(workDir.resolve("go.mod")))
             phases.add(mapOf("phase" to "create-workspace", "text" to workText, "selected" to selected.last(), "duplicateEnabled" to false))
-            check(Files.readAllBytes(base.resolve("go.mod")).contentEquals(rootManifest) && !Files.exists(base.resolve("go.work")))
-            check(edt { com.intellij.openapi.module.ModuleManager.getInstance(project).modules.toSet() == nativeModules })
-            writeJson(traces.resolve("$activeCase-h13.json"), mapOf("runId" to runId, "phases" to phases, "rootPreserved" to true, "nativeModulesPreserved" to true))
+            check(rootManifests() == originalManifests) { "Manifest actions changed existing root manifests" }
+            check(nativeModules() == originalModules)
             screenshot("$activeCase-completed", null)
         } finally {
-            check(moduleDir.toFile().deleteRecursively() && workDir.toFile().deleteRecursively()); refresh()
-            openGoSource(); awaitEditorSession(); editorFixtureRestorationFailed = false
+            // Restore both stores even if fixture removal fails. Never remove a
+            // pre-existing directory; ownership begins only after create succeeds.
+            try {
+                val moduleRemoved = !moduleOwned || moduleDir.toFile().deleteRecursively()
+                val workRemoved = !workOwned || workDir.toFile().deleteRecursively()
+                refresh()
+                check(moduleRemoved && workRemoved) { "Could not remove U33 fixture directories" }
+            } finally {
+                edt { val old = ProbeSettings.coreDraft(project); if (old != baseline) ProbeSettings.applyProjectCore(project, baseline, old) }
+            }
+            openGoSource(); awaitEditorSession()
+            await("manifest action baseline graph restored", 180) { edt {
+                sync.packagesCurrent() && !sync.packageRefreshPending() &&
+                    sync.snapshot.contexts.mapValues { (_, c) -> c.workspace to c.members } == originalGraph
+            } }
+            check(edt { ProbeSettings.coreDraft(project) == baseline }) { "U33 settings were not restored" }
+            check(rootManifests() == originalManifests) { "U33 changed original manifests" }
+            check(nativeModules() == originalModules)
+            check(!Files.exists(moduleDir) && !Files.exists(workDir))
+            editorFixtureRestorationFailed = false
         }
+        writeJson(traces.resolve("$activeCase-h13.json"), mapOf("runId" to runId, "phases" to phases,
+            "rootPreserved" to true, "nativeModulesPreserved" to true, "rootManifestsBefore" to originalManifests,
+            "rootManifestsAfter" to rootManifests(), "effectiveGowork" to effectiveWork, "dependencyMode" to effectiveMode,
+            "settingsRestored" to true, "graphRestored" to true, "fixtureRemoved" to true))
     }
 
     /** Exercise the production configurable's validation boundary from its real

@@ -1,5 +1,6 @@
 """Independent, run-bound contracts for H.13; no original-plan PASS inference."""
 import json
+import re
 from h_fixtures import same
 
 STD = 'I48-effective-stdlib-navigation'
@@ -18,6 +19,7 @@ RUNS = [('unique-root', 'PACKAGE', 'GO_ACCEPTANCE_RUN', 'project'),
         ('ambiguous', 'PACKAGE', '', ''),
         ('workspace-outside', 'PACKAGE', 'R28_CONTEXT_outside', 'r28-run-context-outside'),
         ('workspace-relative', 'DIRECTORY', 'R28_CONTEXT_nested', 'project/r28-run-context')]
+ROOT_MANIFESTS = ('go.mod', 'go.sum', 'go.work', 'go.work.sum')
 CLICKS = {'cancel-module-0': 'OK', 'cancel-module-1': 'Cancel', 'create-module-0': 'OK', 'create-module-1': 'OK',
           'cancel-workspace-0': 'Cancel', 'create-workspace-0': 'OK'}
 SCREENSHOTS = {
@@ -42,12 +44,15 @@ def fixture(case):
         return dict(action='OpenIDETools.ConfigureGopls', sections=SECTIONS.copy(), toolUnchanged=True,
                     projectUnchanged=True, clientUnchanged=True, events=[])
     if case == MANIFEST:
+        root = {'go.mod': 'a'*64, 'go.sum': 'absent', 'go.work': 'b'*64, 'go.work.sum': 'absent'}
         return dict(phases=[dict(phase='cancel-module', exists=False, selected=''),
                             dict(phase='create-module', text='module example.invalid/r28-created-action\n\ngo 1.23.0\n',
                                  selected='go.mod', duplicateEnabled=False, resolved='RESOLVED'),
                             dict(phase='cancel-workspace', exists=False, selected=''),
                             dict(phase='create-workspace', text='go 1.23.0\n', selected='go.work', duplicateEnabled=False)],
-                    rootPreserved=True, nativeModulesPreserved=True)
+                    rootPreserved=True, nativeModulesPreserved=True, rootManifestsBefore=root.copy(),
+                    rootManifestsAfter=root.copy(), effectiveGowork="off", dependencyMode="READONLY",
+                    settingsRestored=True, graphRestored=True, fixtureRemoved=True)
     if case == ADVANCED:
         return dict(rejected=[dict(key=k, message='Use the corresponding Go controls for owned gopls settings', persistedUnchanged=True)
                               for k in KEYS], cancelPreserved=True)
@@ -84,6 +89,11 @@ def valid_evidence(case, data):
                 r['exit'] = want['exit']
             normalized.append(r)
         observed['phases'] = normalized
+    elif case == MANIFEST:
+        before, after = observed.get('rootManifestsBefore'), observed.get('rootManifestsAfter')
+        if not isinstance(before, dict) or set(before) != set(ROOT_MANIFESTS) or not same(before, after): return False
+        if before['go.mod'] == 'absent' or not all(isinstance(v, str) and (v == 'absent' or re.fullmatch(r'[0-9a-f]{64}', v)) for v in before.values()): return False
+        observed.update(rootManifestsBefore=expected['rootManifestsBefore'], rootManifestsAfter=expected['rootManifestsAfter'])
     elif case == ADVANCED:
         rows = observed.get('rejected')
         if not isinstance(rows,list) or len(rows)!=len(KEYS): return False
@@ -109,6 +119,7 @@ def trace_fixtures(case, proof, run_id):
         for row in proof['phases']:
             execution(row['phase'],row['exit'],row['marker'] or 'no unique Go module context',row['phase']=='unique-root')
     if case == MANIFEST:
+        result['baseline.json'] = dict(runId=run_id, rootManifests=proof['rootManifestsBefore'])
         for phase,button in CLICKS.items():
             result[f'{phase}-preview-click.json'] = dict(runId=run_id, phase=phase, button=button, aimed=True, point=[12,34],
                 observation='AWT_PRE_DISPATCH', events=['press','release','action'], pressed=1,released=1,actions=1)
@@ -117,12 +128,12 @@ def trace_fixtures(case, proof, run_id):
 
 def valid_traces(case, proof, directory, run_id):
     expected = trace_fixtures(case, proof, run_id)
-    if case == MANIFEST and {p.name for p in directory.glob(case+'-*-click.json')} != {case+'-'+p for p in expected}: return False
+    if case == MANIFEST and {p.name for p in directory.glob(case+'-*-click.json')} != {case+'-'+p for p in expected if p.endswith('-click.json')}: return False
     for suffix,want in expected.items():
         try: row=json.loads((directory / f'{case}-{suffix}').read_text(encoding='utf-8'))
         except (OSError,ValueError): return False
         if not isinstance(row,dict): return False
-        if suffix.endswith('-observed.json'):
+        if suffix.endswith('-observed.json') or suffix == 'baseline.json':
             if not same(row,want): return False
         elif case == MANIFEST:
             point=row.get('point')

@@ -1,4 +1,8 @@
-## Go Tools — R28-H.13 (CI_PENDING)
+## Go Tools — R28-H.13.1 (CI_PENDING)
+
+- H.13 observed 90/91 at e11700f; only U33 failed at the pre-action fixture check. Preserve the existing populated UI workspace, isolate the independent module with temporary local GOWORK=off / READONLY, and require manifest fingerprints plus exact settings/graph restoration and cleanup. All prior U33 action and input assertions retained. No production changes; target CI pending.
+
+## Go Tools — R28-H.13 (OBSERVED 90/91)
 
 - H.12.3 accepted 84/84. Add seven acceptance scenarios covering native stdlib navigation, real local transport/checksum failures, native Run context selection, Git/no-sample wizard, Configure gopls, manifest creation/cancellation and owned advanced settings. 91 executable cases; original release acceptance remains open. No production changes.
 
