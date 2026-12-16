@@ -4492,9 +4492,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val phases = mutableListOf<Map<String, Any>>()
         val runs = mutableListOf<Map<String, Any>>()
         check(listOf(scratch, a, b).none { Files.exists(it) })
-        fun refresh() = edt {
+        fun refresh(previousLibraries: List<GoSyntheticLibrary> = emptyList()) = edt {
             requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(scratch)).refresh(false, true)
             requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true)
+            // Exercise the invalidation window before waiting for a settled graph.
+            // Even retained library handles must never advertise an invalid root.
+            check(previousLibraries.all { lib -> lib.getSourceRoots().all { it.isValid && it.isDirectory } })
+            check(project.getService(GoLibraryProjection::class.java).libraries.all { it.root.isValid })
+            check(GoAdditionalLibraries().getAdditionalProjectLibraries(project).all { lib -> lib.sourceRoots.all { it.isValid } })
         }
         fun source(marker: String) = "package dep\nfunc Value() string { return \"$marker\" }\n"
         fun observe(phase: String, previous: GoProjectSnapshot, marker: String?) {
@@ -4554,8 +4559,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
             refresh(); observe("aliased", before, "R28_LOCAL_FIRST")
             val first = sync.snapshot
+            val retained = edt { project.getService(GoLibraryProjection::class.java).libraries.filter { lib ->
+                lib.presentation.bindings.any { it.module?.path == module }
+            } }
+            check(retained.size == 1)
             // Move the real replacement away, leaving both the relative and alias routes broken.
-            Files.move(dep, held); refresh(); observe("missing", first, null)
+            Files.move(dep, held); refresh(retained); observe("missing", first, null)
             val missing = sync.snapshot
             Files.writeString(held.resolve("dep.go"), source("R28_LOCAL_CHANGED"))
             Files.move(held, dep); refresh(); observe("restored", missing, "R28_LOCAL_CHANGED")
@@ -5720,6 +5729,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }.toList().associate { file -> target.relativize(file).toString().replace('\\', '/') to Files.readString(file) }
         }
         var proof: Map<String, Any?>? = null
+        // The native editor/workspace state is saved by the platform. Do not
+        // close a newly opened project while its startup activities are still
+        // running; a visible editor and a ready gopls are not that barrier.
+        fun awaitProjectStartup(p: Project) {
+            await("native startup and smart mode for ${p.name}", 60) { edt {
+                p.isInitialized && com.intellij.openapi.startup.StartupManager.getInstance(p).postStartupActivityPassed() &&
+                    !com.intellij.openapi.project.DumbService.isDumb(p)
+            } }
+        }
         try {
             edt { settings.confirmOpenNewProject = com.intellij.ide.GeneralSettings.OPEN_PROJECT_NEW_WINDOW }
             withNativeWizard { dialog, combo ->
@@ -5868,6 +5886,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     "diagnostics" to graph.diagnosticReport.groups.size, "status" to graph.status.name))
             }
             if (configuredGit) {
+                awaitProjectStartup(opened)
                 val beforeDraft = edt { GoSettings.coreDraft(opened) }
                 val runName = "R28 persisted run"
                 val toolName = "R28 persisted tool"
@@ -5876,6 +5895,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 var savedToolId = ""
                 val originalClient = edt { LspClientManager.getInstance(opened).getClients(GoLspIntegrationProvider::class.java).single() }
                 edt {
+                    check(FileEditorManager.getInstance(opened).selectedFiles.any {
+                        it.path == target.resolve("main.go").toString().replace('\\', '/')
+                    }) { "Sample editor disappeared before native save and close" }
                     val runs = RunManager.getInstance(opened)
                     runs.createConfiguration(toolName, factory(GoExecutionKind.TOOL)).also { setting ->
                         val cfg = setting.configuration as GoExecutionConfiguration
@@ -5891,7 +5913,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         cfg.beforeRunTasks = listOf(GoBeforeRunTask().apply { toolId = savedToolId; inheritParent = true; isEnabled = true })
                         runs.addConfiguration(setting); runs.selectedConfiguration = setting
                     }
-                    opened.save()
+                    // closeAndDispose performs the native save-and-close sequence.
+                    // Do not issue a redundant explicit save immediately ahead of it.
                     check(manager.closeAndDispose(opened))
                 }
                 check(opened.isDisposed && edt { manager.openProjects.toSet() == knownProjects })
@@ -5920,12 +5943,38 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         task.toolId == savedToolId && task.inheritParent && task.isEnabled && GoBeforeRunTaskProvider().canExecuteTask(cfg, task)
                 }
                 val withTabs = reopen()
-                await("reopened configured project with restored editor and native session", 180) { edt {
-                    val editors = FileEditorManager.getInstance(withTabs)
-                    val client = LspClientManager.getInstance(withTabs).getClients(GoLspIntegrationProvider::class.java).singleOrNull()
-                    settled(withTabs) && settingsRetained(withTabs) && editors.selectedFiles.any { it.path == target.resolve("main.go").toString().replace('\\', '/') } &&
-                        client != null && client !== originalClient && client.initializeResult != null && withTabs.getService(GoLifecycleCoordinator::class.java).isReconciled(client)
-                } }
+                try {
+                    await("reopened configured project with restored editor and native session", 180) { edt {
+                        val editors = FileEditorManager.getInstance(withTabs)
+                        val client = LspClientManager.getInstance(withTabs).getClients(GoLspIntegrationProvider::class.java).singleOrNull()
+                        settled(withTabs) && settingsRetained(withTabs) && editors.selectedFiles.any { it.path == target.resolve("main.go").toString().replace('\\', '/') } &&
+                            client != null && client !== originalClient && client.initializeResult != null && withTabs.getService(GoLifecycleCoordinator::class.java).isReconciled(client)
+                    } }
+                } catch (failure: Throwable) {
+                    // Diagnose the actual reopened project before finally closes it.
+                    runCatching {
+                        val evidence = edt {
+                            val editors = FileEditorManager.getInstance(withTabs)
+                            val clients = LspClientManager.getInstance(withTabs).getClients(GoLspIntegrationProvider::class.java)
+                            val client = clients.singleOrNull()
+                            mapOf("initialized" to withTabs.isInitialized,
+                                "startupPassed" to com.intellij.openapi.startup.StartupManager.getInstance(withTabs).postStartupActivityPassed(),
+                                "dumb" to com.intellij.openapi.project.DumbService.isDumb(withTabs),
+                                "settled" to settled(withTabs), "settingsRetained" to settingsRetained(withTabs),
+                                "openFiles" to editors.openFiles.map { it.name }, "selectedFiles" to editors.selectedFiles.map { it.name },
+                                "clientCount" to clients.size, "newClient" to (client != null && client !== originalClient),
+                                "clientInitialized" to (client?.initializeResult != null), "reconciled" to (client != null &&
+                                    withTabs.getService(GoLifecycleCoordinator::class.java).isReconciled(client)))
+                        }
+                        writeJson(traces.resolve("$activeCase-reopen-failure.json"), mapOf("runId" to runId, "state" to evidence))
+                    }.exceptionOrNull()?.let(failure::addSuppressed)
+                    runCatching {
+                        val bounds = edt { requireNotNull(com.intellij.openapi.wm.WindowManager.getInstance().getFrame(withTabs)).let { Rectangle(it.locationOnScreen, it.size) } }
+                        screenshot("$activeCase-reopened-project-failure", bounds)
+                    }.exceptionOrNull()?.let(failure::addSuppressed)
+                    throw failure
+                }
+                awaitProjectStartup(withTabs)
                 val tabs = edt { FileEditorManager.getInstance(withTabs).openFiles.map { it.name }.sorted() }
                 val taskRetainedWithTabs = edt { settingsRetained(withTabs) }
                 check(tabs == listOf("main.go") && taskRetainedWithTabs)
@@ -5934,10 +5983,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     val editors = FileEditorManager.getInstance(withTabs)
                     editors.openFiles.forEach { editors.closeFile(it) }
                     check(editors.openFiles.isEmpty())
-                    withTabs.save(); check(manager.closeAndDispose(withTabs))
+                    check(manager.closeAndDispose(withTabs))
                 }
                 check(withTabs.isDisposed)
                 val withoutTabs = reopen()
+                awaitProjectStartup(withoutTabs)
                 await("reopened configured project without restored editor demand", 180) { edt {
                     settled(withoutTabs) && settingsRetained(withoutTabs) && FileEditorManager.getInstance(withoutTabs).openFiles.isEmpty()
                 } }
@@ -7863,7 +7913,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             writeJson(traces.resolve("$activeCase-h13.json"), mapOf("runId" to runId, "phases" to rows))
             screenshot("$activeCase-completed", null)
         } finally {
+            val retained = edt { project.getService(GoLibraryProjection::class.java).libraries }
             Files.deleteIfExists(work); Files.deleteIfExists(workSum); check(nested.toFile().deleteRecursively() && outside.toFile().deleteRecursively()); refresh()
+            edt {
+                // The external workspace root is outside the project refresh.
+                requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(root)).refresh(false, false)
+                check(retained.all { lib -> lib.getSourceRoots().all { it.isValid && it.isDirectory } })
+                check(GoAdditionalLibraries().getAdditionalProjectLibraries(project).all { lib -> lib.sourceRoots.all { it.isValid } })
+            }
             edt { val old = GoSettings.coreDraft(project); if (old != baseline) GoSettings.applyProjectCore(project, baseline, old) }
             openGoSource(); awaitEditorSession(); editorFixtureRestorationFailed = false
         }

@@ -1,6 +1,6 @@
 # Current status — Go Tools
 
-Updated 2026-12-16. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a acceptance reported PASS by owner; R29.1b Build/Native/Integration passed at `a705054`, UI regressions found; R29.1b.1 candidate pending. Historical candidate notes and superseded instructions: [history](history/README.md).
+Updated 2026-12-16. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a acceptance reported PASS by owner; R29.1b Build/Native/Integration passed at `a705054`, UI regressions found; R29.1b.1 UI 113/114 at `644e287`; R29.1b.2 candidate pending. Historical candidate notes and superseded instructions: [history](history/README.md).
 
 ## R28 baseline
 
@@ -36,7 +36,7 @@ H17 at `49b7be3` found U15 (SDK pointer target moved between press/release at 20
 
 ## Next
 
-1. R29.1 — verify R29.1b.1 UI corrections on target SDK; resolve remaining open audit items. Native child lifecycle verified on `a705054` (I09/I36/I57 PASS, W07/W08 absent). T11 (P1): invalid synthetic library roots after local replace/workspace removal, also present in R28. W12 (P2): investigate NativeFileWatcher invalid root `|` separately; W09/T05 (LSP metadata) and W11 (Configurable disposal) remain investigations, not proven plugin bugs. Evidence and closure criteria in R29 block B and the runtime-log checkpoint.
+1. R29.1 — verify R29.1b.2 on target SDK (T11 root validity and U28 reopen); R29.1b.1 corrected all six original UI failures; Light 200% U28 failed on reopen. Resolve remaining open audit items. Native child lifecycle verified on `a705054` (I09/I36/I57 PASS, W07/W08 absent). T11 (P1): invalid synthetic library roots after local replace/workspace removal, also present in R28. W12 (P2): investigate NativeFileWatcher invalid root `|` separately; W09/T05 (LSP metadata) and W11 (Configurable disposal) remain investigations, not proven plugin bugs. Evidence and closure criteria in R29 block B and the runtime-log checkpoint.
 2. R29.2 — execution/test and editor/module parity, targeted regression and one final full matrix; update status and move to new features.
 
 No new acceptance framework, speculative API substitutions or unapproved release. Follow [R29](R29_CORRECTION_PLAN.md) for item IDs, priorities and completion criteria.

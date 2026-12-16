@@ -18,7 +18,10 @@ import javax.swing.Icon
 /** An in-memory project projection, not persisted module entries containing machine-specific cache paths. */
 internal data class GoSyntheticLibrary(val presentation: GoLibraryPresentation, val root: VirtualFile) :
     SyntheticLibrary(root.url, null), ItemPresentation {
-    override fun getSourceRoots(): Collection<VirtualFile> = listOf(root)
+    // VFS may invalidate a root before the asynchronous resolver publishes its
+    // next graph. Platform consumers can also retain an earlier library object.
+    override fun getSourceRoots(): Collection<VirtualFile> =
+        if (root.isValid && root.isDirectory) listOf(root) else emptyList()
     override fun getPresentableText(): String = presentation.label
     override fun getLocationString(): String = goDisplayNativePath(presentation.root.directory)
     override fun getIcon(unused: Boolean): Icon = when (presentation.source) {
@@ -32,8 +35,16 @@ internal data class GoSyntheticLibrary(val presentation: GoLibraryPresentation, 
 
 @Service(Service.Level.PROJECT)
 internal class GoLibraryProjection(private val project: Project) {
-    @Volatile var libraries: List<GoSyntheticLibrary> = emptyList()
-        private set
+    @Volatile private var publishedLibraries: List<GoSyntheticLibrary> = emptyList()
+
+    // Filter at read time as well as publication: a VFS deletion listener may
+    // query libraries before our resolver receives the invalidation event.
+    val libraries: List<GoSyntheticLibrary>
+        get() {
+            val current = publishedLibraries
+            return if (current.all { it.root.isValid && it.root.isDirectory }) current
+            else current.filter { it.root.isValid && it.root.isDirectory }
+        }
 
     /** EDT/write access; all actual filesystem discovery/refresh happened before publication. */
     fun publish(roots: List<GoLibraryPresentation>): Boolean {
@@ -51,11 +62,13 @@ internal class GoLibraryProjection(private val project: Project) {
             if (aliases.size == 1) primary else primary.copy(presentation = primary.presentation.copy(
                 bindings = aliases.flatMap { it.presentation.bindings }.toSet()))
         }
-        val old = libraries
+        // Preserve the full previously published set for removal notifications,
+        // even if its roots have already disappeared from the live view.
+        val old = publishedLibraries
         val change = goProjectionChange(old.associate { it.root to it.presentation },
             next.associate { it.root to it.presentation })
         if (change == GoProjectionChange.NONE) return false
-        libraries = next
+        publishedLibraries = next
         if (change == GoProjectionChange.PRESENTATION) {
             // No indexing event for a label/order change. Redraw after the write action.
             ApplicationManager.getApplication().invokeLater {
