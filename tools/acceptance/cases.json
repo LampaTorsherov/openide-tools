@@ -49,7 +49,10 @@
     "I47-before-launch-order",
     "I48-effective-stdlib-navigation",
     "I49-transport-checksum-diagnostics",
-    "I50-native-run-context-selection"
+    "I50-native-run-context-selection",
+    "I53-configured-effective-toolchain",
+    "I54-active-workspace-outside-use",
+    "I55-slow-proxy-cancellation"
   ],
   "ui": [
     "U01-environment",

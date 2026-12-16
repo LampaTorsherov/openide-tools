@@ -159,7 +159,7 @@ func main() {
     return project
 
 
-def prepare(root, sdk, plugin, companion, suite, scale, theme="dark"):
+def prepare(root, sdk, plugin, companion, suite, scale, theme="dark", with_toolchain_fixture=True):
     launcher, vendor_vm, java = select_launcher(sdk)
     for name in ('config', 'system', 'plugins', 'logs', 'report', 'home', 'tmp', 'cache', 'go-path'):
         (root / name).mkdir()
@@ -224,6 +224,19 @@ def prepare(root, sdk, plugin, companion, suite, scale, theme="dark"):
                GOPROXY='off', GOSUMDB='off', GOTOOLCHAIN='local', GOENV=str(root / 'go-env'), GOWORK='off', GOFLAGS='',
                GO_R28_DROP='parent-drop', GO_R28_EMPTY='parent-empty', GO_R28_RUNTIME='parent-runtime',
                GOPATH=str(root / 'go-path'), GOCACHE=str(root / 'cache'), GOMODCACHE=str(root / 'go-path/pkg/mod'))
+    # The Go-managed cache is a CI input, not a plugin download. Work only
+    # on a disposable copy, including the authenticated sumdb cache/state.
+    fixture = os.environ.get('GO_ACCEPTANCE_TOOLCHAIN_FIXTURE')
+    if fixture and with_toolchain_fixture and suite in ('integration', 'all'):
+        source = Path(fixture).resolve(strict=True) / 'gopath'
+        target = root / 'toolchain-fixture/gopath'
+        shutil.copytree(source, target)
+        # The source module cache is read-only. Make the private copy removable
+        # (also on Windows), preserving executable bits and original contents.
+        for path in [target, *target.rglob('*')]:
+            if not path.is_symlink():
+                path.chmod(path.stat().st_mode | stat.S_IWUSR)
+        env['GO_ACCEPTANCE_TOOLCHAIN_FIXTURE'] = str(target.parent)
     if platform.system() == 'Linux' and not env.get('DISPLAY'):
         raise ValueError('DISPLAY is not set; launch under xvfb-run')
     if platform.system() == 'Windows':

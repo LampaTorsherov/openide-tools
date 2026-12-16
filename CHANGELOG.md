@@ -1,4 +1,8 @@
-## Go Tools — R28-H.13.1 (CI_PENDING)
+## Go Tools — R28-H.14 (CI_PENDING)
+
+- H.13.1 accepted 91/91 on 3e2e517. Consolidate runtime/workspace acceptance: I51/I52 real separate IDE JVMs with restored/no tabs and actual process ownership/cleanup; I53 configured vs effective cached and PATH toolchains; I54 outside-use workspace isolation; I55 held real loopback request, useful editor demand, cancellation and explicit refresh. Independent run-bound evidence and CI-only Go cache fixture; no product changes. 96 unique cases; full original acceptance remains open. See STATUS for unverified and residual cases.
+
+## Go Tools — R28-H.13.1 (OBSERVED 91/91)
 
 - H.13 observed 90/91 at e11700f; only U33 failed at the pre-action fixture check. Preserve the existing populated UI workspace, isolate the independent module with temporary local GOWORK=off / READONLY, and require manifest fingerprints plus exact settings/graph restoration and cleanup. All prior U33 action and input assertions retained. No production changes; target CI pending.
 

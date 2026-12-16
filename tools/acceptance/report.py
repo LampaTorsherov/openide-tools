@@ -18,6 +18,8 @@ from f2_fixtures import SCREENSHOTS as F2_SCREENSHOTS, valid_evidence as valid_f
 import r28_coverage
 import batch_fixtures as batch
 import h13_fixtures as h13
+import h14_fixtures as h14
+import cold_starts as cold
 from h_fixtures import SCREENSHOTS as H_SCREENSHOTS, valid_evidence as valid_h_evidence, valid_execution_traces as valid_h_execution_traces
 
 HERE = Path(__file__).resolve().parent
@@ -30,6 +32,11 @@ NATIVE_CASES = ['testDocumentLexicalInvalidation', 'testAdaptiveNativeFieldLayou
 # Feature coverage is intentionally narrower than product capability or the 92-case R28 plan.
 # A feature outside this registry has no PASS inferred from a related scenario.
 FEATURE_CASES = {
+    'configured-effective-real-toolchain': [h14.TOOLCHAIN],
+    'active-workspace-outside-use': [h14.WORKSPACE],
+    'slow-proxy-native-demand-and-cancellation': [h14.SLOW],
+    "cold-single-module-restored-and-empty": ["I51-cold-single-module"],
+    "cold-independent-modules-restored-and-empty": ["I52-cold-independent-modules"],
     'native-navigation-effective-stdlib': [h13.STD],
     'actual-checksum-tls-refused-diagnostics': [h13.TRANSPORT],
     'native-run-context-selection-ambiguity': [h13.CONTEXT],
@@ -185,6 +192,10 @@ REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-h13.json',
     *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
     for case, screenshots in h13.SCREENSHOTS.items()})
 
+REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-h14.json',
+    *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
+    for case, screenshots in h14.SCREENSHOTS.items()})
+
 def feature_coverage(records, evidence_errors=()):
     statuses = {r['id']: r['status'] for r in records}
     coverage = {}
@@ -197,11 +208,12 @@ def feature_coverage(records, evidence_errors=()):
     return coverage
 
 
-def expected_cases(suite):
+def expected_cases(suite, include_cold=True):
     if suite == 'native':
         return NATIVE_CASES.copy()
     data = json.loads((HERE / 'cases.json').read_text())
-    return data['integration'] + data['ui'] if suite == 'all' else data[suite]
+    main = data['integration'] + data['ui'] if suite == 'all' else data[suite]
+    return main + (list(cold.TOPOLOGIES) if include_cold and suite in ('integration', 'all') else [])
 
 
 def json_file(path):
@@ -219,7 +231,7 @@ def result(id, status, seconds=0, error=None):
 
 
 def read_ide(report, suite):
-    expected = expected_cases(suite)
+    expected = expected_cases(suite, include_cold=False)
     records, errors = {}, []
     system = None
     try:
@@ -358,6 +370,8 @@ def read_ide(report, suite):
                     valid = valid and batch.valid_evidence(id, data) and batch.valid_execution_traces(id, data, evidence.parent, run_id)
                 elif id in h13.SCREENSHOTS:
                     valid = valid and h13.valid_evidence(id, data) and h13.valid_traces(id, data, evidence.parent, run_id)
+                elif id in h14.SCREENSHOTS:
+                    valid = valid and h14.valid_evidence(id, data) and h14.valid_traces(data, evidence.parent, run_id, id)
                 elif id == 'U08-populated-project':
                     valid = valid and data.get('modules') == ['example.invalid/acceptance', 'example.invalid/member'] and bool(data.get('registeredSdk')) and all(data.get(key) is True for key in ('vendorTransition', 'cancel', 'conflict', 'addAndRemoveUse'))
                 if not valid:
@@ -435,6 +449,27 @@ def read_ide(report, suite):
                 errors.append(f'{path.name}: {error}')
         if paths and total_targets == 0:
             errors.append(f'{id}: no active product controls measured')
+    # Cold cases belong to separate JVMs and have their own completion and
+    # process evidence. Never fold their results into the primary JVM's marker.
+    if system == 'Linux' and suite in ('integration', 'all'):
+        expected = expected_cases(suite)
+        runner = json_file(report / 'runner.json')
+        fixture_ids = set()
+        for id in cold.TOPOLOGIES:
+            directory = report / 'cold-starts' / id
+            if not (directory / 'case.json').is_file():
+                continue  # explicit NOT_RUN below
+            try:
+                case = cold.validate_case(directory, id, run_id, runner.get('theme'), runner.get('scale'))
+                if case['fixtureId'] in fixture_ids:
+                    raise ValueError('reused cold fixture')
+                fixture_ids.add(case['fixtureId'])
+                records[id] = result(id, case['status'], case['seconds'], case['error'])
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                errors.append(f'{id}: {error}')
+    elif suite in ('integration', 'all') and system not in ('Windows', 'Darwin'):
+        # Missing/malformed native environment is not permission to omit cases.
+        expected = expected_cases(suite)
     return [records.get(id, result(id, 'NOT_RUN', error='No completed case record')) for id in expected], errors
 
 

@@ -95,6 +95,15 @@ jobs:
           version: '1.27.5'
       - name: Verify fixture SDKs
         run: python tools/acceptance/native_ci.py tools
+      - name: Prepare checksum-verified Go-managed toolchain cache (CI only)
+        if: inputs.suite != 'ui'
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'go-acceptance-toolchain'
+          python -B tools/acceptance/toolchain_fixture.py --root $fixture --secondary-home $env:GO_ACCEPTANCE_SECONDARY_HOME
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "GO_ACCEPTANCE_TOOLCHAIN_FIXTURE=$fixture" >> $env:GITHUB_ENV
       - name: Install pinned gopls fixture
         timeout-minutes: 8
         uses: ./.github/actions/gopls-fixture

@@ -24,7 +24,7 @@ def aggregate(root, revision, system="Linux"):
     profiles = {}
     seen_runs = set()
     architecture = None
-    expected = report.expected_cases('all')
+    expected = report.expected_cases('all', include_cold=(system == 'Linux'))
     for path in sorted(root.rglob('summary.json')):
         try:
             summary = report.json_file(path)
@@ -51,7 +51,7 @@ def aggregate(root, revision, system="Linux"):
             success = not lane_errors and bool(records) and counts['pass'] == len(expected)
             if (summary.get('environment') != env or summary.get('cases') != records
                     or summary.get('infrastructureErrors') != lane_errors
-                    or summary.get('r28') != r28_coverage.coverage(records, expected, lane_errors)
+                    or summary.get('r28') != r28_coverage.coverage(records, report.expected_cases('all'), lane_errors)
                     or summary.get('success') is not success
                     or any(summary.get(key) != value for key, value in counts.items())):
                 raise ValueError('summary disagrees with raw report evidence')
@@ -70,7 +70,7 @@ def aggregate(root, revision, system="Linux"):
                                                        infrastructureErrors=[])))
     success = not errors and all(lane['status'] == 'PASS' for lane in lanes)
     totals = {key: sum(lane[key] for lane in lanes) for key in ('pass', 'fail', 'notRun')}
-    r28 = r28_coverage.coverage([], expected)
+    r28 = r28_coverage.coverage([], report.expected_cases('all'))
     return dict(r28PlanCounts=r28['counts'], r28OriginalPass=0, r28ReleaseAccepted=False,
                 revision=revision, suite='all', platform=system, architecture=architecture, expectedProfiles=len(PROFILES), casesPerProfile=len(expected),
                 success=success, status='PASS' if success else 'FAIL' if errors or any(lane['status'] == 'FAIL' for lane in lanes) else 'NOT_RUN',

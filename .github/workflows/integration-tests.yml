@@ -33,7 +33,7 @@ permissions:
 jobs:
   acceptance:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -67,6 +67,25 @@ jobs:
           test "$(GOTOOLCHAIN=local "$GO_ACCEPTANCE_SECONDARY_HOME/bin/go" env GOVERSION)" = go1.26.0
       - name: Prepare diagnostics directory
         run: mkdir -p build/acceptance-report
+      - uses: actions/cache/restore@v5
+        if: ${{ (inputs.suite || 'all') != 'ui' }}
+        id: toolchain-fixture-cache
+        with:
+          path: ${{ runner.temp }}/go-acceptance-toolchain/gopath
+          key: go-acceptance-toolchain-v1-${{ runner.os }}-${{ runner.arch }}-go1.27.5
+      - name: Prepare checksum-verified Go-managed toolchain cache (CI only)
+        if: ${{ (inputs.suite || 'all') != 'ui' }}
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tools/acceptance/toolchain_fixture.py --root "$RUNNER_TEMP/go-acceptance-toolchain" --secondary-home "$GO_ACCEPTANCE_SECONDARY_HOME"
+          echo "GO_ACCEPTANCE_TOOLCHAIN_FIXTURE=$RUNNER_TEMP/go-acceptance-toolchain" >> "$GITHUB_ENV"
+      - uses: actions/cache/save@v5
+        if: ${{ (inputs.suite || 'all') != 'ui' && steps.toolchain-fixture-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && (github.ref_name == 'dev' || github.ref_name == github.event.repository.default_branch) }}
+        with:
+          path: ${{ runner.temp }}/go-acceptance-toolchain/gopath
+          key: ${{ steps.toolchain-fixture-cache.outputs.cache-primary-key }}
       - name: Validate launcher and report contracts
         run: python3 -B -m unittest discover -s tools/acceptance -p 'test_*.py' -v
       - name: Install pinned gopls for CI fixtures only
@@ -166,6 +185,31 @@ jobs:
             python3 tools/acceptance/run_ide.py --sdk "$OPENIDE_HOME" \
               --plugin "$ACCEPTANCE_PLUGIN" --companion plugins/go/build/acceptance/go-acceptance.zip \
               --suite "$ACCEPTANCE_SUITE" --scale "$ACCEPTANCE_SCALE" --theme "$ACCEPTANCE_THEME" --report build/acceptance-report --timeout 1500 \
+              --agreement-agent "$RUNNER_TEMP/go-acceptance-agreement.jar" --agreement-build "$ACCEPTANCE_AGREEMENT_BUILD"
+          '
+      - name: Run cold single and independent module JVMs
+        if: ${{ (success() || failure()) && (inputs.suite || 'all') != 'ui' && !cancelled() }}
+        timeout-minutes: 45
+        env:
+          ACCEPTANCE_SCALE: ${{ inputs.scale || '1.0' }}
+          ACCEPTANCE_THEME: ${{ inputs.theme || 'dark' }}
+          ACCEPTANCE_AGREEMENT_BUILD: ${{ vars.GO_ACCEPTANCE_AGREEMENT_BUILD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f build/acceptance-report/runner.json
+          shopt -s nullglob
+          products=(plugins/go/build/distributions/*.zip)
+          test "${#products[@]}" = 1
+          export ACCEPTANCE_PLUGIN="${products[0]}"
+          xvfb-run -a -s '-screen 0 1920x1200x24 -nolisten tcp' bash -c '
+            set -euo pipefail
+            openbox --sm-disable > build/acceptance-report/cold-window-manager.log 2>&1 &
+            wm=$!
+            trap "kill $wm 2>/dev/null || true" EXIT
+            python3 -B tools/acceptance/cold_starts.py --sdk "$OPENIDE_HOME" \
+              --plugin "$ACCEPTANCE_PLUGIN" --companion plugins/go/build/acceptance/go-acceptance.zip \
+              --scale "$ACCEPTANCE_SCALE" --theme "$ACCEPTANCE_THEME" --report build/acceptance-report \
               --agreement-agent "$RUNNER_TEMP/go-acceptance-agreement.jar" --agreement-build "$ACCEPTANCE_AGREEMENT_BUILD"
           '
       - name: Validate scenario completion and generate report

@@ -25,6 +25,8 @@ import f2_fixtures as f2
 import h_fixtures as hf
 import batch_fixtures as batch
 import h13_fixtures as h13
+import h14_fixtures as h14
+import cold_starts as cold
 
 
 class ReportTests(unittest.TestCase):
@@ -60,7 +62,7 @@ class ReportTests(unittest.TestCase):
                                   controlFormatUndo=undone, controlFormatRedo=restored, controlFinal=formatted))
 
     def fill_ide(self, suite='integration'):
-        for id in report.expected_cases(suite):
+        for id in report.expected_cases(suite, include_cold=False):
             self.write(f'cases/{id}.json', {'runId': 'fixture-run', 'id': id, 'status': 'PASS', 'seconds': 1})
         self.write('runner.json', {'runId': 'fixture-run', 'suite': suite, 'startupSeen': True, 'error': None, 'theme': 'dark', 'scale': '1.0', 'platform': 'Linux', 'arch': 'x86_64'})
         self.write('started.json', {'runId': 'fixture-run', 'suite': suite, 'phase': 'project-activity'})
@@ -191,6 +193,11 @@ class ReportTests(unittest.TestCase):
                             for phase in ('secondary', 'goflags-conflict', 'rejections'):
                                 self.write(f'execution-traces/{id}-{phase}-isolation.json', dict(runId='fixture-run', configurationSame=True,
                                     graphSame=True, snapshotIdentitySame=False, clientSame=True, events=[]))
+                    elif path.endswith('-h14.json'):
+                        proof = dict(h14.fixture(id), runId='fixture-run')
+                        self.write(path, proof)
+                        for suffix, trace in h14.traces(proof, 'fixture-run', id).items():
+                            self.write(f'execution-traces/{id}-{suffix}', trace)
                     elif path.endswith('-h13.json'):
                         proof = dict(h13.fixture(id), runId='fixture-run')
                         self.write(path, proof)
@@ -236,6 +243,100 @@ class ReportTests(unittest.TestCase):
         for id in report.MINIMUM_GEOMETRY:
             if id in report.expected_cases(suite):
                 self.write(f'execution-traces/{id}-fixture-reachability.json', {'runId': 'fixture-run', 'targets': 1, 'reached': 1})
+
+        if suite in ('integration','all'):
+            self.fill_cold()
+
+    def fill_cold(self):
+        for i,(case,topology) in enumerate(cold.TOPOLOGIES.items()):
+            base = f'cold-starts/{case}'
+            (self.root/base).mkdir(parents=True,exist_ok=True)
+            rid = 'go-cold-fixture-' + topology
+            pids = [100+i*100+j*10 for j in range(3)]
+            self.write(base+'/case.json',dict(runId='fixture-run', id=case, fixtureId=rid,status='PASS',error=None,seconds=3,idePids=pids))
+            for phase,pid in zip(cold.PHASES,pids):
+                path=base+'/'+phase
+                (self.root/path).mkdir(exist_ok=True)
+                serve=[] if phase=='empty' else [pid+1]
+                self.write(path+'/cold-observation.json',cold.fixture_phase(rid,topology,phase,pid,serve))
+                self.write(path+'/cold-runner.json',dict(runId=rid,phase=phase,topology=topology,theme='dark',scale='1.0',
+                    error=None,normalExit=True,exitCode=0,serveAfterExit=[],ideAliveAfterExit=False))
+                self.write(path+'/ide-environment.json',dict(runId=rid,build=run_ide.BUILD,os='Linux',java='25.0.1',
+                    themeRequested='dark',themeDark=True,uiScaleRequested='1.0',actualUiScale=1.0))
+                (self.root/path/'cold-serve.log').write_text(''.join(f'{n}\n' for n in serve))
+                shot=self.root/path/'screenshots'/f'cold-{topology}-{phase}-observed.png'
+                shot.parent.mkdir(exist_ok=True); shot.write_bytes(b'test-only')
+
+    def test_h14_toolchain_contract(self):
+        self.assertTrue(h14.valid_evidence(h14.fixture()))
+        for mutate in (lambda p:p['phases'][2].update(effectiveHome=p['configuredHome']),
+                       lambda p:p['phases'][2].update(cacheSelected=False),
+                       lambda p:p['phases'][2]['navigation'].update(target=p['configuredHome']+'/src/fmt/print.go'),
+                       lambda p:p['phases'][5].update(observedPolicy='auto'),
+                       lambda p:p.update(registryRestored=False),
+                       lambda p:p['executions'].pop()):
+            proof=h14.fixture(); mutate(proof)
+            self.assertFalse(h14.valid_evidence(proof))
+        self.fill_ide('integration')
+        directory=self.root/'execution-traces'
+        self.assertTrue(h14.valid_traces(h14.fixture(),directory,'fixture-run'))
+        path=directory/f'{h14.TOOLCHAIN}-auto-cache-run.json'
+        data=json.loads(path.read_text());data['consolePrefix']='R28_TOOLCHAIN_go1.26.0';path.write_text(json.dumps(data))
+        self.assertFalse(h14.valid_traces(h14.fixture(),directory,'fixture-run'))
+
+    def test_h14_workspace_and_slow_proxy_contracts(self):
+        for case in (h14.WORKSPACE,h14.SLOW):
+            self.assertTrue(h14.valid_evidence(case,h14.fixture(case)))
+        for case,mutate in ((h14.WORKSPACE,lambda p:p['phases'][0].update(outsideInWorkspace=True)),
+                           (h14.WORKSPACE,lambda p:p['phases'][3].update(outsideDiagnostic=True)),
+                           (h14.SLOW,lambda p:p.update(socketClosedWithoutReply=False)),
+                           (h14.SLOW,lambda p:p.update(earlyCaret=400)),
+                           (h14.SLOW,lambda p:p.update(explicitExits=[0])),
+                           (h14.SLOW,lambda p:p.update(serverStopped=False))):
+            proof=h14.fixture(case);mutate(proof)
+            self.assertFalse(h14.valid_evidence(case,proof))
+        self.fill_ide('integration')
+        directory=self.root/'execution-traces'
+        for case in (h14.WORKSPACE,h14.SLOW):
+            self.assertTrue(h14.valid_traces(h14.fixture(case),directory,'fixture-run',case))
+        path=directory/f'{h14.SLOW}-cancelled-observed.json'
+        proof=json.loads(path.read_text());proof['transitionsAfter']+=1;path.write_text(json.dumps(proof))
+        self.assertFalse(h14.valid_traces(h14.fixture(h14.SLOW),directory,'fixture-run',h14.SLOW))
+
+    @unittest.skipUnless(platform.system()=='Linux','POSIX cold fixture wrapper')
+    def test_cold_wrapper_counts_only_actual_serve_exec(self):
+        import subprocess
+        executable=self.root/'actual'
+        executable.write_text('#!/bin/sh\nprintf "%s\\n" "$1"\n')
+        executable.chmod(0o700)
+        log=self.root/'serve.log'; log.write_text('')
+        wrapper=self.root/'cold-bin'/'gopls'
+        cold.serve_wrapper(wrapper,executable,log)
+        subprocess.run([str(wrapper),'version'],capture_output=True,check=True)
+        self.assertEqual([],cold.pids(log))
+        process=subprocess.Popen([str(wrapper),'serve','private-canary'],stdout=subprocess.PIPE)
+        output,_=process.communicate(timeout=10)
+        self.assertEqual(0,process.returncode)
+        self.assertEqual(b'serve\n',output)
+        self.assertEqual([process.pid],cold.pids(log))
+        self.assertNotIn('private-canary',log.read_text())
+
+    def test_cold_contract_requires_real_separate_phase_evidence(self):
+        self.fill_cold()
+        for case in cold.TOPOLOGIES:
+            path=self.root/'cold-starts'/case
+            self.assertEqual('PASS',cold.validate_case(path,case,'fixture-run','dark','1.0')['status'])
+        case=next(iter(cold.TOPOLOGIES)); path=self.root/'cold-starts'/case
+        for name,change in (('tabs/cold-observation.json',{'idePid':100}),
+                            ('tabs/cold-runner.json',{'exitCode':1}),
+                            ('tabs/cold-runner.json',{'serveAfterExit':[111]}),
+                            ('empty/cold-observation.json',{'clients':1}),
+                            ('tabs/ide-environment.json',{'uiScaleRequested':'2.0'})):
+            file=path/name; original=file.read_text();data=json.loads(original);data.update(change);file.write_text(json.dumps(data))
+            with self.assertRaises(ValueError):cold.validate_case(path,case,'fixture-run','dark','1.0')
+            file.write_text(original)
+        log=path/'tabs/cold-serve.log';log.write_text('111\n112\n')
+        with self.assertRaises(ValueError):cold.validate_case(path,case,'fixture-run','dark','1.0')
 
     def test_h13_evidence_fail_closed(self):
         for case in h13.SCREENSHOTS:
@@ -1330,7 +1431,7 @@ class ReportTests(unittest.TestCase):
                     data = json.loads(path.read_text())
                     if data.get('runId') == 'fixture-run':
                         data['runId'] = f'fixture-{theme}-{scale}'
-                    if path.name == 'runner.json':
+                    if path.name in ('runner.json','cold-runner.json'):
                         data.update(theme=theme, scale=scale)
                     elif path.name == 'ide-environment.json':
                         data.update(themeRequested=theme, themeDark=theme == 'dark', themeId='fixture-' + theme,

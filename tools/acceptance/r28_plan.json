@@ -34,13 +34,14 @@
       "ideCases": [
         "I23-empty-module-transition",
         "I29-independent-module-isolation",
-        "I42-native-content-root-transitions"
+        "I42-native-content-root-transitions",
+        "I52-cold-independent-modules"
       ],
       "otherChecks": [
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Nested independent contexts added, broken sibling isolation, native primary build during partial resolution, recovery/move/remove (H.2, observed PASS on 5a589c1). Remaining: differing dependency versions, adjacent external roots and failed-context editor isolation. H.12 candidate (CI_PENDING): actual native attach/exclude/include/detach of independent roots."
+      "assessment": "Nested independent contexts added, broken sibling isolation, native primary build during partial resolution, recovery/move/remove (H.2, observed PASS on 5a589c1). Remaining: differing dependency versions, adjacent external roots and failed-context editor isolation. H.12 candidate (CI_PENDING): actual native attach/exclude/include/detach of independent roots. H.14 adds cold independent context/folder evidence in separate JVMs. CI_PENDING."
     },
     {
       "id": "G03",
@@ -51,14 +52,15 @@
       "ideCases": [
         "U08-populated-project",
         "U10-workspace-replace-undo",
-        "I32-above-root-workspace"
+        "I32-above-root-workspace",
+        "I54-active-workspace-outside-use"
       ],
       "otherChecks": [
         "GoWorkspaceChecks",
         "GoNewProjectChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Above-root workspace off/auto/explicit, delete/restore and external member graph passed on 5a589c1. Remaining: independent module outside use in active workspace and actual build list/replace variants."
+      "assessment": "Above-root workspace off/auto/explicit, delete/restore and external member graph passed on 5a589c1. Remaining: independent module outside use in active workspace and actual build list/replace variants. H.14 adds active work membership exclusion, typed failed context, include/remove/off and native runs. CI_PENDING."
     },
     {
       "id": "G04",
@@ -161,14 +163,16 @@
         "I28-root-manifest-recovery",
         "I29-independent-module-isolation",
         "I32-above-root-workspace",
-        "I41-native-trust-lifecycle"
+        "I41-native-trust-lifecycle",
+        "I55-slow-proxy-cancellation",
+        "I51-cold-single-module"
       ],
       "otherChecks": [
         "GoLibrarySyncChecks",
         "GoLifecycleChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Root manifest, sibling add/move/remove and ancestor workspace VFS events added (H.2, observed PASS on 5a589c1). Remaining: rapid edits/cancel/dispose/trust/listener lifecycle in IDE. H.12 candidate (CI_PENDING): native trust revocation and restoration."
+      "assessment": "Root manifest, sibling add/move/remove and ancestor workspace VFS events added (H.2, observed PASS on 5a589c1). Remaining: rapid edits/cancel/dispose/trust/listener lifecycle in IDE. H.12 candidate (CI_PENDING): native trust revocation and restoration. H.14 adds actual slow loopback Go query cancellation, no stale publication and explicit recovery. CI_PENDING. H.14 adds native disposal and process exit. CI_PENDING."
     },
     {
       "id": "G10",
@@ -194,13 +198,15 @@
       "mode": "A+I",
       "scenario": "configured != effective cached toolchain, changed manifest",
       "expected": "correct observed toolchain, no automatic registry pollution, navigation to effective stdlib",
-      "ideCases": [],
+      "ideCases": [
+        "I53-configured-effective-toolchain"
+      ],
       "otherChecks": [
         "GoWorkspaceChecks",
         "GoLifecycleChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure projected effective GOROOT rather than configured root. Missing actual cached toolchain mismatch and stdlib navigation/registration test."
+      "assessment": "Pure projected effective GOROOT rather than configured root. Missing actual cached toolchain mismatch and stdlib navigation/registration test. H.14 adds actual cached and PATH effective toolchain, unchanged native configured SDK, exact native declaration and runtime marker. CI_PENDING."
     },
     {
       "id": "G12",
@@ -210,14 +216,15 @@
       "expected": "actual Go precedence, no hidden downloads; cached local fixtures, report unavailable cases",
       "ideCases": [
         "I24-incompatible-manifest-recovery",
-        "U15-sdk-registry-switch"
+        "U15-sdk-registry-switch",
+        "I53-configured-effective-toolchain"
       ],
       "otherChecks": [
         "GoFoundationChecks",
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Policy grammar and actual local incompatible manifest diagnostic/recovery. Missing effective cached auto/path and suffix combinations."
+      "assessment": "Policy grammar and actual local incompatible manifest diagnostic/recovery. Missing effective cached auto/path and suffix combinations. H.14 adds inherit/local/auto/path, explicit cached version and +path, manifest-only return to local. CI_PENDING."
     },
     {
       "id": "G13",
@@ -229,14 +236,15 @@
         "I24-incompatible-manifest-recovery",
         "I38-local-proxy-vendor-modes",
         "I43-local-http-diagnostics",
-        "I49-transport-checksum-diagnostics"
+        "I49-transport-checksum-diagnostics",
+        "I55-slow-proxy-cancellation"
       ],
       "otherChecks": [
         "GoWorkspaceChecks",
         "GoVisualChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Offline incompatible toolchain and CLI vendor cases; pure proxy/transport diagnostics. H.7 adds actual local file proxy with cold cache, GOPROXY=off with populated cache versus vendor in an empty cache, typed readonly offline failure and recovery, real execution and settings restoration (observed PASS on f224c76). Remaining: native auth/TLS/DNS/checksum/timeouts and other configuration variants. H.12 candidate (CI_PENDING): real loopback HTTP 401/503, per-context groups and recovery; TLS/DNS/checksum/timeout remain. H.13 adds real checksum mismatch, unknown-CA TLS and connection refused, with local-only fixtures and successful recovery. DNS/timeouts and other variants remain. H.13 runtime CI_PENDING."
+      "assessment": "Offline incompatible toolchain and CLI vendor cases; pure proxy/transport diagnostics. H.7 adds actual local file proxy with cold cache, GOPROXY=off with populated cache versus vendor in an empty cache, typed readonly offline failure and recovery, real execution and settings restoration (observed PASS on f224c76). Remaining: native auth/TLS/DNS/checksum/timeouts and other configuration variants. H.12 candidate (CI_PENDING): real loopback HTTP 401/503, per-context groups and recovery; TLS/DNS/checksum/timeout remain. H.13 adds real checksum mismatch, unknown-CA TLS and connection refused, with local-only fixtures and successful recovery. DNS/timeouts and other variants remain. H.13 runtime CI_PENDING. H.14 adds real held HTTP request and cancellation before explicit HTTP 503; not a natural DNS/transport timeout. CI_PENDING."
     },
     {
       "id": "G14",
@@ -258,7 +266,8 @@
         "I17-editor-hover",
         "I18-editor-import-completion",
         "I19-editor-inlay-lifecycle",
-        "I20-editor-relation-navigation"
+        "I20-editor-relation-navigation",
+        "I51-cold-single-module"
       ],
       "otherChecks": [
         "GoEditorParityChecks",
@@ -267,7 +276,7 @@
         "GoExecutionChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Core editor/execution actions and accepted Undo tested. Missing reopen/restored tabs, method variants, duplicate-action inventory and complete inlay representation matrix. H.12 candidate (CI_PENDING): installed declaration and reference attributes."
+      "assessment": "Core editor/execution actions and accepted Undo tested. Missing reopen/restored tabs, method variants, duplicate-action inventory and complete inlay representation matrix. H.12 candidate (CI_PENDING): installed declaration and reference attributes. H.14 adds observed native restored editor/no-editor state, without rerunning all editor operations in that JVM. CI_PENDING."
     },
     {
       "id": "P15-01",
@@ -1240,13 +1249,14 @@
       "scenario": "cold single-module restored editor vs no tabs; stable local model",
       "expected": "actual start once where no real context change, no provisional_sdk restart solely for metadata; trace reasons if genuine correction",
       "ideCases": [
-        "U28-wizard-configured-git-module"
+        "U28-wizard-configured-git-module",
+        "I51-cold-single-module"
       ],
       "otherChecks": [
         "GoLifecycleChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure seed/initial routing and state machine. Missing actual cold restored/no-tab starts and reason count. H.12 candidate (CI_PENDING): project-level reopen with restored editor/no tabs, not a cold new IDE JVM."
+      "assessment": "Pure seed/initial routing and state machine. Missing actual cold restored/no-tab starts and reason count. H.12 candidate (CI_PENDING): project-level reopen with restored editor/no tabs, not a cold new IDE JVM. H.14 adds separate seed/restored/no-tabs JVMs with actual serve exec count and clean disposal. CI_PENDING."
     },
     {
       "id": "L19-02",
@@ -1254,13 +1264,15 @@
       "mode": "A+I",
       "scenario": "cold multi-module restored editors/no tabs",
       "expected": "correct independent contexts, no duplicate process/avoidable starts, count requests separately",
-      "ideCases": [],
+      "ideCases": [
+        "I52-cold-independent-modules"
+      ],
       "otherChecks": [
         "GoLifecycleChecks",
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure independent folders/contexts. Missing cold multi-module IDE starts and counts."
+      "assessment": "Pure independent folders/contexts. Missing cold multi-module IDE starts and counts. H.14 adds the same independent multi-module topology and actual descriptor folders. CI_PENDING."
     },
     {
       "id": "L19-03",
@@ -1269,14 +1281,15 @@
       "scenario": "slow/failing local proxy, empty/failed resolver, auto-sync off, open editor immediately",
       "expected": "early useful LSP demand not blocked on network, bounded cancellation, reconcile only actual changed context",
       "ideCases": [
-        "I08-tool"
+        "I08-tool",
+        "I55-slow-proxy-cancellation"
       ],
       "otherChecks": [
         "GoLibrarySyncChecks",
         "GoLifecycleChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Actual auto-sync off invalidation and pure defer/cancel. Missing slow proxy, initial demand versus resolution timing and reconciliation in target IDE."
+      "assessment": "Actual auto-sync off invalidation and pure defer/cancel. Missing slow proxy, initial demand versus resolution timing and reconciliation in target IDE. H.14 adds held real Go query, new editor demand and useful navigation before reply, auto-off cancellation and explicit refresh. CI_PENDING."
     },
     {
       "id": "L19-04",
@@ -1340,14 +1353,16 @@
         "I04-gopls",
         "U08-populated-project",
         "U10-workspace-replace-undo",
-        "I32-above-root-workspace"
+        "I32-above-root-workspace",
+        "I54-active-workspace-outside-use",
+        "I52-cold-independent-modules"
       ],
       "otherChecks": [
         "GoLifecycleChecks",
         "GoWorkspaceChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Ancestor workspace resolution and external member passed on 5a589c1. Remaining: actual initialize folder payload matrix and independent contexts outside use."
+      "assessment": "Ancestor workspace resolution and external member passed on 5a589c1. Remaining: actual initialize folder payload matrix and independent contexts outside use. H.14 adds excluded nested module and membership changes. CI_PENDING. H.14 adds native descriptor folders for independent modules. CI_PENDING."
     },
     {
       "id": "L19-08",
@@ -1390,14 +1405,16 @@
       "ideCases": [
         "I27-external-editor-workspace-change",
         "I37-native-lifecycle-restart",
-        "I41-native-trust-lifecycle"
+        "I41-native-trust-lifecycle",
+        "I51-cold-single-module",
+        "I55-slow-proxy-cancellation"
       ],
       "otherChecks": [
         "GoLifecycleChecks",
         "GoLibrarySyncChecks"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Pure pending/superseded/cancel state; actual eight-request resolver/lifecycle burst and explicit native provider restart with registration/removal counts and subsequent navigation passed on e80b71a (I37); native external widget Restart also passed (I27). Trust/close and pending-start disposal remain open. H.12 candidate (CI_PENDING): real trust revocation and restoration without synthetic demand."
+      "assessment": "Pure pending/superseded/cancel state; actual eight-request resolver/lifecycle burst and explicit native provider restart with registration/removal counts and subsequent navigation passed on e80b71a (I37); native external widget Restart also passed (I27). Trust/close and pending-start disposal remain open. H.12 candidate (CI_PENDING): real trust revocation and restoration without synthetic demand. H.14 adds actual project close and gopls release. CI_PENDING. H.14 adds cancellation of active automatic resolution. CI_PENDING."
     },
     {
       "id": "CP01-T",
@@ -1570,7 +1587,10 @@
         "I08-tool",
         "I22-runtime-arguments-exit",
         "U19-run-local-bindings",
-        "I45-native-lsp-process-identity"
+        "I45-native-lsp-process-identity",
+        "I51-cold-single-module",
+        "I52-cold-independent-modules",
+        "I55-slow-proxy-cancellation"
       ],
       "otherChecks": [
         "GoSdkHomeChecks",
@@ -1579,7 +1599,7 @@
         "build.yml"
       ],
       "coverage": "PARTIAL",
-      "assessment": "Bounded process checks, canary redaction/local binding and offline operations. Missing full native resource/network audit and same-revision scope/release package review. H.12 candidate (CI_PENDING): old gopls PID exited after restart, one replacement observed; full leak/network audit remains."
+      "assessment": "Bounded process checks, canary redaction/local binding and offline operations. Missing full native resource/network audit and same-revision scope/release package review. H.12 candidate (CI_PENDING): old gopls PID exited after restart, one replacement observed; full leak/network audit remains. H.14 adds gopls exit after project disposal and clean JVM exit. CI_PENDING. H.14 adds equivalent multi-module process evidence. CI_PENDING. H.14 adds held socket closure and server/worker cleanup. CI_PENDING."
     }
   ]
 }
