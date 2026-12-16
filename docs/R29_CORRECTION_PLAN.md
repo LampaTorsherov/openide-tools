@@ -36,11 +36,13 @@
 |---|---|---|
 | W01–W04 | P2 | В `GoAcceptanceStartup.kt`: 3 deprecated `Diagnostic.message`, 5 unnecessary safe calls, 1 deprecated `OpenProjectTask` constructor, 1 deprecated copy. Мигрировать на проверенный SDK API без изменения смысла проверок; не добавлять suppression. |
 | W05–W06 | исключение | 3 `INVISIBLE_REFERENCE` (`GoLifecycleCoordinator` ×2, `GoNewProjectWizard` ×1) и 1 production `OpenProjectTask.copy` (`GoProjectModel`). Оставить видимыми, если точный SDK не предоставляет эквивалент. Не заменять на рефлексию ради тишины. |
-| W07, T01 | P1 | 8 `ContentDescriptorId was not assigned`: проверить/исправить lifecycle Before Launch в `GoBeforeRunTask`, регистрацию `RunContentDescriptor`, stop/cancel/error/ownership. Нативная консоль и задачи остаются. |
-| W08, T06 | P2 | 4 `use project as a parent disposable`: проследить место создания Run editors, обеспечить корректную иерархию disposable, повторное открытие и освобождение ресурсов. |
-| W09, T05 | P2 | `no package metadata` и LSP highlight errors: различить intentional invalid fixtures/временные состояния и лишние запросы при смене графа. Исправить только подтверждённое; без глушения настоящих ошибок. |
+| W07, T01 | P1 | **FIXED** на `a705054`: 8 → 0 `ContentDescriptorId was not assigned`, штатный execution lifecycle Before Launch; I09/I36/I57 PASS. Сохранить native console, failure/cancel/gating и ownership. |
+| W08, T06 | P2 | **FIXED** для наблюдаемого warning на `a705054`: 4 → 0 `use project as a parent disposable` после привязки directory chooser к disposable редактора. Не считать исчезновение сообщения доказательством отсутствия любых утечек; сохранить корректное освобождение ресурсов. |
+| W09, T05 | P2 | **OPEN, вероятна штатная деградация.** `no package metadata` и LSP highlight errors: сопоставить запросы с revision графа, readiness gopls, открытыми файлами и намеренно невалидными fixtures (например, `go 1.99.0` при Go 1.27.5). Проверить прекращение повторных запросов/восстановление подсветки после исправления манифеста. Исправить только подтверждённые лишние запросы, stale results или отсутствие recovery; если источник в платформе/gopls и поведение штатное, обоснованно закрыть без подавления ошибок. |
 | W10, G12 | P2 | 167 `Go resolution timing`: убрать временные замеры или перенести полезный агрегат на DEBUG без расходов на горячем пути. INFO — значимые события; WARN — деградация; ERROR — реальные ошибки. |
-| W11 | P3 | Проверить `auto-dispose` Settings/Project Structure; исправить только собственный lifecycle, а не нормальный платформенный механизм. |
+| W11 | P3 | **OPEN, дефект не доказан.** `ConfigurableCardPanel - auto-dispose` для Go / Go Project Structure: проверить точный контракт платформы, ownership, create/reset/apply/disposeUIResources, повторные открытия/закрытия Settings, listeners, jobs и освобождение UI. Исправить только нарушение собственного lifecycle; при штатном disposal документировать причину и закрыть без suppression. Подтверждённая утечка или use-after-dispose повышает приоритет. |
+| W12 | P2 | **OPEN, источник не установлен.** `NativeFileWatcherImpl - invalid root: &#124;` (в логе символ вертикальной черты): проверить передаваемые в watcher/VFS root paths и протокол нативного watcher точного SDK, отдельно от T11. Если Go Tools передаёт некорректный путь — исправить и проверить Linux/Windows host contracts; если это платформенное сообщение, подтвердить происхождение и зафиксировать в API_AUDIT. Не изменять корректные root paths и не подавлять лог ради тишины. |
+| T11 | P1 | **OPEN, подтверждённый дефект.** `PluginException: Invalid root` для `GoSyntheticLibrary`/`GoAdditionalLibraries` после удаления local replace и внешнего workspace module. Проверить `GoLibraryProjection.kt` (включая `getSourceRoots()`), публикацию snapshots, VFS invalidation и уведомление индексатора. Не возвращать invalid `VirtualFile` из опубликованных библиотек; корректно отзывать удалённые корни и восстанавливать заново созданные, без поломки identity/alias/dedup и без блокирующего EDT I/O. Проверить удаление/повторное создание local replace и workspace root, асинхронную резолюцию и отсутствие исключения в соответствующих I-сценариях и idea.log. Один фильтр на момент построения snapshot недостаточен, если корень инвалидируется позже. |
 | T07 | P2 | Проверить совместное использование с другими языками: глобальный GotoDeclaration и TextMate delegate не перехватывают чужие файлы, не меняют глобальные настройки, корректно делегируют. |
 
 Не подавлять platform/Vulkan/AppArmor/AT-SPI/Kotlin/WM warnings. Ожидаемые checksum SECURITY ERROR в негативном fixture — не дефект Go Tools. Зафиксировать исключения в API_AUDIT и не расширять warning allowlist без доказательств.
@@ -92,6 +94,23 @@
 - Фактический CI `a705054243dfded2d677a31afa4a21b25f24fe3b`: Build и оба host checks PASS; Native 7/7; Dark 100% 94/98 (60/60 Integration, 34/38 UI); Dark и Light 200% по 32/38 UI. Все три graphical reports без infrastructureErrors. I09/I36/I57 PASS; W07/T01 и W08/T06: прежние сообщения отсутствуют во всех трёх основных idea.log, штатный lifecycle сохраняем. Build log содержит ровно четыре известных compiler warnings. W09/T05 и W11 остаются открытыми; также наблюдаются два Invalid root в fixtures с удаляемыми локальными зависимостями (проверить lifecycle VFS/library projection, не подавлять).
 - U02: при узком диалоге 200% панель высотой 22 px, внутренний viewport отрицательной высоты из-за фиксированных действий. Вернуть прокручиваемые действия внутрь единого документа и компактный заголовок; настройки и наблюдения не скрываются, одна Refresh на текущей странице. U20: read-only observation table/detail используют стандартные Tab/Shift+Tab для обхода формы; стрелки таблицы сохраняются. U16–U18: вернуть условную видимость Build options и Environment variables, чтобы удаление фрагмента с Apply сохранялось при reopen; не менять тесты. U04: native RunManager показывает заглушку indexing; дождаться smart mode до открытия модального окна, как в существующем withR28RunShell; не увеличивать таймаут ожидания формы.
 - Следующий прогон: UI 100% Dark и UI 200% обе темы; затем обычный полный профиль перед закрытием R29.1. Остальные обязательства R29.1 не объявляются закрытыми. Локальная полная GUI/SDK-проверка недоступна.
+
+### Дополнение к B — результаты разбора runtime-логов R29.1b
+
+Источник: `r29-1b-a705054.zip`, основные `logs/idea.log` трёх профилей, и baseline R28 `go-integration-report-all-scale-1.0-dark.zip` на `52bc406`. Счётчики — вхождения текста, не число уникальных событий или сценариев; cold-start logs сюда не включены. UI-only профили не эквивалентны all-профилю по набору сценариев.
+
+| Сообщение | R28 Dark 100% all | R29 Dark 100% all | R29 Dark 200% UI | R29 Light 200% UI |
+|---|---:|---:|---:|---:|
+| `PluginException: Invalid root` (T11) | 1 | 2 | 0 | 0 |
+| `NativeFileWatcherImpl - invalid root: &#124;` (W12) | 31 | 31 | 12 | 13 |
+| `no package metadata` (W09/T05) | 20 | 20 | 7 | 4 |
+| `auto-dispose` (W11) | 18 | 18 | 17 | 17 |
+| `ContentDescriptorId was not assigned` (W07/T01) | 8 | 0 | 0 | 0 |
+| `use project as a parent disposable` (W08/T06) | 4 | 0 | 0 | 0 |
+
+- T11: в R28 инвалидированный `r28-local-alias/dep`; в R29 — тот же local replace и `r28-run-context-outside` (workspace). Это ранее существовавший дефект, не новая R29-регрессия. Предполагаемая гонка между VFS invalidation и обновлением library projection требует проверки; механизм не объявлен доказанным только по логам.
+- W12 — отдельный источник предупреждений, не объединять с T11 без доказательства связи. W09/T05 и W11 сохраняют исходные ID, дублирующих задач нет. T07 и остальные незакрытые UI-пункты также остаются в R29.1.
+- Порядок: после текущего UI-прогона исправить T11 независимо от его результата; параллельно локализовать W12, W09/T05 и W11 по точному SDK и действующим fixtures. Проверить существующими Native/Integration/UI сценариями и первичными логами; добавить только необходимую регрессию актуального поведения, если существующие assertions не ловят дефект. Не расширять инфраструктуру приёмки. Не переходить к R29.2 с открытым T11; W12/W09/W11 закрывать по фактической причине, а не по исчезновению строки из лога. Результат R29.1b.1 ещё не предоставлен.
 
 ## Шаг 2 — R29.2: Functional parity и завершение цикла
 
