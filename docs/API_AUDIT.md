@@ -1,3 +1,7 @@
+# API audit — evidence and compatibility history
+
+Current baseline: see [STATUS](STATUS.md) and [API](API.md). R29 API work is listed in [R29](R29_CORRECTION_PLAN.md). Four known production compiler warnings remain pinned to the exact SDK; the ten companion warnings are cleanup targets. Old entries below preserve their original source/compile/runtime status, including CI_PENDING; they do not indicate that R28 graphical acceptance is still pending. Recheck exact target signatures before changing an API. No new suppression or reflection solely to silence warnings.
+
 ## R28-H.17.1 — bounded focus reveal (CI_PENDING)
 
 Production uses standard JDK AWT `FocusEvent.getCause`, Toolkit scoped `AWTEventListener` registration, Swing coordinate conversion, JViewport reveal, list/table selection and text caret geometry. No new IntelliJ API or dependency. Listener lifetime follows `GoForm.addNotify/removeNotify`; explicit validation navigation reuses the bounded reveal. Companion reuses the existing pre-dispatch button observer for U36, with no synthetic action. Standalone Swing regression passed on JDK 21; target SDK linkage/native runtime pending.

@@ -1,6 +1,6 @@
 # Requirements — approved scope v2
 
-Target: open-source OpenIDE 2026.3 IC-263.7307.200.5, source a827d8b3eb8f5, Java 25. Windows amd64 client, Linux amd64 SSH target; WSL is an additional environment, never required for SSH. Two independently installable plugins. GoLand 2026.3 is the functional/DX reference, not a closed implementation dependency. Historical HANDOFF is superseded by this document wherever decisions changed. User approved the full v2 scope with corrections on 2026-12-10.
+Target: open-source OpenIDE 2026.3 IC-263.7307.200.5, source a827d8b3eb8f5, Java 25. Windows amd64 client, Linux amd64 SSH target; WSL is an additional environment, never required for SSH. Two independently installable plugins. GoLand 2026.3 is the functional/DX reference, not a closed implementation dependency. Historical design proposals are superseded by this document wherever decisions changed. The current corrective scope is [R29](R29_CORRECTION_PLAN.md); target scope is not an implementation claim. User approved the full v2 scope with corrections on 2026-12-10.
 
 ## Go Tools: required product behavior
 
@@ -71,8 +71,8 @@ Usages and implementation counts must be separately configurable in native Inlay
 - Build hammer defect closed by user on dev.14; preserve accepted placement, Tools action, Ctrl+F9 and build-only. No extra hammer in Run/Debug Configurations. No global user toolbar reset.
 
 
-Pre-release compatibility decision: user explicitly permits breaking persisted configuration, settings, IDs and internal API compatibility before production adoption. No migration obligation for experimental dev builds; document any required reset. Accepted functional behavior must not regress. This does not relax the exact SDK target or offline/security constraints.
+Pre-release compatibility decision (reaffirmed 2026-12-16): **backward compatibility is not considered until the owner explicitly says «да, учитывай бэк компат».** No migration, legacy key/ID/format, alias or deprecated API obligation. Remove historical scaffolding that exists solely for compatibility. Accepted functional behavior must not regress; this does not relax the exact SDK target, supported environments or offline/security constraints.
 
 ### dev.36.2 integration clarification (user decision)
 
-Optional Delve remains configured in application/project/wizard/run structures and can be manually selected, detected and explicitly checked. Missing/unusable Delve never blocks ordinary Run or LSP. Installation help suggests the user-run command; no auto-install. Debug/XDebugger implementation remains later scope; future Debug availability depends on usable Delve. Integration candidate is not accepted until W21 gate is met.
+Optional Delve remains configured in application/project/wizard/run structures and can be manually selected, detected and explicitly checked. Missing/unusable Delve never blocks ordinary Run or LSP. Installation help suggests the user-run command; no auto-install. Debug/XDebugger implementation remains later scope; future Debug availability depends on usable Delve. The graphical R28 campaign passed at 52bc406; see STATUS for actual evidence limits. W21 and the original R28 plan are historical target contracts, not claims of complete coverage or release acceptance.

@@ -1,0 +1,114 @@
+# R29 — финальная корректировка Go Tools
+
+**Статус:** OPEN, план реализации после закрытия графической матрицы R28. База аудита — `52bc406b8df68635f312b8c6c803fdd0cfeea8a1`. Цель — закончить корректировки уже существующих подсистем и перейти к новым функциям. Не release gate и не новый проект разработки автоприёмки.
+
+## 0. Основания и правила
+
+- R28: 6/6 Linux-профилей, 588/588 Integration/UI, Build зелёный по сообщению владельца. Отдельный свежий Native-отчёт не предоставлен; нельзя объявлять 595/595 на этом SHA без него. Исходная карта R28 (92 требования) имеет 89 PARTIAL, 3 COMPLETE_DESIGN, 0 NOT_COVERED; это не 92 принятых требований. См. [STATUS](STATUS.md).
+- Аудит: исходники H17.2, свежий Dark 100% (550 скриншотов, выборка визуально проверена), предыдущие 200% артефакты, сводка матрицы и официальная документация GoLand. Не проводилось сравнение с запущенным GoLand; отсутствие собственного кода не доказывает отсутствие платформенной функции. Наблюдаемые дефекты, статические кандидаты и гипотезы различаются ниже.
+- Back compat **не учитывается**, пока владелец явно не скажет «да, учитывай бэк компат». Нет миграций старых настроек, XML/JSON, ключей, ID, API, alias или deprecated-обёрток исключительно ради совместимости. Не путать с поддержкой точного SDK, Windows/Linux, безопасностью и корректностью пользовательских сценариев. Сохранять текущие функциональные контракты, если не заменяем их лучшими осознанно.
+- gopls — единственный источник Go-семантики; Go CLI — источник модели модулей, зависимостей и исполнения. Нативные интерфейсы платформы прежде собственных виджетов. Не добавлять второй LSP/индекс, фальшивую семантику, независимые сетевые сервисы, автоматическую установку инструментов, таймеры для маскировки гонок, блокирующий EDT I/O или ослабление trust/secret handling. Платформа IC-263.7307.200.5, Java 25.
+- Два шага с внутренними блоками, не отдельные релизные циклы. P1 — обязательный дефект/пробел; P2 — исправить или аргументированно закрыть проверкой; P3 — не блокирует переход, если не подтверждён или несоразмерен. Для каждого ID фиксируем исход: FIXED (и evidence), ALREADY_SUPPORTED, NOT_REPRODUCED (с проверкой), BLOCKED (точный API/tool и причина), либо DEFERRED (согласованное ограничение). Не удалять пункты из плана для видимости прогресса. Все строки ниже OPEN до исполнения.
+
+## Шаг 1 — R29.1: Production cleanup, platform hygiene и UI/UX
+
+### A. Очистка поставки и технического долга (сначала)
+
+| ID | Приоритет | Работа и критерий |
+|---|---|---|
+| G01–G05 | P1 | Удалить `GoBuildUiProbe`, `GoPlatformProbe`, `GoEngineeringProbe`, `GoRelationsProbe`, незарегистрированный `GoRunProbe` вместе с их исключительно инженерными потребителями. Не оставлять fixture-specific `probe.go`, `ProbeGreeter`, `ProbeSay` в production. |
+| G06 | P1 | Убрать `LocalToolProbe` из production: если полезен будущей интеграции Delve, переместить в независимый инженерный/test source set либо сохранить в истории Git. Не поставлять экспериментальный DAP, временные Go fixtures и loopback-клиент. Реальные discovery/validation/configuration Delve оставить. |
+| G07–G10, D08 | P1 | Удалить четыре action-регистрации, группу Tools → Go Tools Engineering Diagnostics, устаревшие probe-отчёты и пользовательские инструкции. Не удалять штатные действия/диагностику. |
+| G11 | P1 | Удалить `GoBuildAction.toolbarContext`/`menuContext` и вычисление инженерных строк. Перенести проверки на реальную Action Presentation и исполнение; сохранять силу утверждений. |
+| G12–G16 | P2 | Пересмотреть `GoLibraries`, `GoLspIntegration`, `GoAutoImports`, `GoTargets`, `GoLifecycleCoordinator`: временные замеры, diagnostic range/UTF-16 dumps, URI и трассировку стадий убрать, полезную диагностику оставить по уровню. Не журналировать секреты, исходники/окружение без необходимости. |
+| G17–G23 | P2 | Проверить кандидатов `GoLibraryResolution<T>`, `selectGoDependencyRoots`, `goQueryFailureDetail`, `goDefinitionHtml`, `goNewModuleManifest`, `goReplacementConsent`, `goRootUrl`. Проверить вызовы, EP/ресурсы и отражённое использование; мёртвое удалить, test helpers перенести, тесты привязать к действующим реализациям. |
+| G24–G27 | P1 | `ProbeSettings` → `GoSettings`, `GoProbeConfigurable` → `GoSettingsConfigurable`, файл `GoProbeSettings.kt` → `GoSettings.kt`, `probeConfiguration` → `serverConfiguration`; очистить префикс `openide.tools.go.probe.` и остальные исторические probe-идентификаторы. Без migration/alias. Проверить XML, поиск Settings, сериализацию нового состояния. |
+| G28–G30 | P2 | Ревизия временных адаптеров, неиспользуемых ресурсов/иконок/EP и старых internal API/overloads. Удалять по фактическим ссылкам и необходимости для pinned SDK, не по названию. |
+| G31 | P1 | Проверить реальный production plugin ZIP/JAR: нет companion/productChecks, probes, fixtures, экспериментального DAP, лишних registrations. Remote Tools — отдельная поставка, вне этого цикла. |
+
+Не удалять `GoDiagnostics`, эффективное окружение, проверки toolchain, recovery, маскирование, необходимые API-адаптеры, действительные preview-ресурсы и полезные read-only контракты рабочих сервисов. Измерять реальное поведение, а не поддерживать тестовый API в production без необходимости. Не делать из удаления мусора переписывание архитектуры.
+
+### B. Варнинги и lifecycle
+
+Свежий Dark 100% `gradle.log`: 14 предупреждений Kotlin, 10 в companion, 4 известные production-границы. Runtime-счётчики относятся к одному профилю, не к полной матрице.
+
+| ID | Приоритет | Работа и критерий |
+|---|---|---|
+| W01–W04 | P2 | В `GoAcceptanceStartup.kt`: 3 deprecated `Diagnostic.message`, 5 unnecessary safe calls, 1 deprecated `OpenProjectTask` constructor, 1 deprecated copy. Мигрировать на проверенный SDK API без изменения смысла проверок; не добавлять suppression. |
+| W05–W06 | исключение | 3 `INVISIBLE_REFERENCE` (`GoLifecycleCoordinator` ×2, `GoNewProjectWizard` ×1) и 1 production `OpenProjectTask.copy` (`GoProjectModel`). Оставить видимыми, если точный SDK не предоставляет эквивалент. Не заменять на рефлексию ради тишины. |
+| W07, T01 | P1 | 8 `ContentDescriptorId was not assigned`: проверить/исправить lifecycle Before Launch в `GoBeforeRunTask`, регистрацию `RunContentDescriptor`, stop/cancel/error/ownership. Нативная консоль и задачи остаются. |
+| W08, T06 | P2 | 4 `use project as a parent disposable`: проследить место создания Run editors, обеспечить корректную иерархию disposable, повторное открытие и освобождение ресурсов. |
+| W09, T05 | P2 | `no package metadata` и LSP highlight errors: различить intentional invalid fixtures/временные состояния и лишние запросы при смене графа. Исправить только подтверждённое; без глушения настоящих ошибок. |
+| W10, G12 | P2 | 167 `Go resolution timing`: убрать временные замеры или перенести полезный агрегат на DEBUG без расходов на горячем пути. INFO — значимые события; WARN — деградация; ERROR — реальные ошибки. |
+| W11 | P3 | Проверить `auto-dispose` Settings/Project Structure; исправить только собственный lifecycle, а не нормальный платформенный механизм. |
+| T07 | P2 | Проверить совместное использование с другими языками: глобальный GotoDeclaration и TextMate delegate не перехватывают чужие файлы, не меняют глобальные настройки, корректно делегируют. |
+
+Не подавлять platform/Vulkan/AppArmor/AT-SPI/Kotlin/WM warnings. Ожидаемые checksum SECURITY ERROR в негативном fixture — не дефект Go Tools. Зафиксировать исключения в API_AUDIT и не расширять warning allowlist без доказательств.
+
+### C. UI/UX: компактный нативный интерфейс
+
+Визуальный референс — GoLand/JetBrains, без копирования proprietary ресурсов. Ни инженерных панелей из 90-х, ни воздушных карточек, длинных описаний и лишних жестов. Основные действия доступны в один очевидный шаг, вторичные — рядом с объектом. Нормальная плотность, native toolbar/list/table/chooser/fragments, клавиатура и DPI. Не заменять согласованные рабочие модели настроек ради визуальной косметики.
+
+| ID | Приоритет | Работа и критерий |
+|---|---|---|
+| U01, U03, U05, D01–D02 | P1 | Project Structure: убрать двойную/избыточную навигацию и взаимоисключающие Settings/Details там, где мешают сопоставлению. Сохранить семь функциональных разделов и транзакцию Apply/Cancel. Наблюдения рядом с относящимися настройками; таблицы используют свободную высоту, а не маленькие вложенные scroll panes. |
+| U02, U04, U06–U08, D04–D05 | P2 | Различимые нативные иконки, не дублировать Refresh observations, скрыть пустой detail-блок, разумная ширина подписей, иерархия основных/вторичных действий, placeholder поиска, меньше дополнительных окон. |
+| U09–U13, T03 | P2 | Global Go Settings: упростить сочетание tabs и дочерних страниц; убрать пустую Advanced-оболочку и инженерные формулировки; использовать штатные Editor/Inlay/formatting разделы там, где поддержаны. Имеющиеся typed gopls настройки и Advanced JSON доступны, корректно валидируются и не теряются при Apply/Cancel. Не разворачивать новый всеобъемлющий version-aware gopls UI в этом цикле. |
+| U14 | P1 | Run Configurations: устранить семантическую путаницу `Store as project file` vs `Share portable run settings`. Использовать очевидную нативную модель sharing, сохранять границу local/portable и не раскрывать локальные env/пути/секреты. Старое хранилище совместимым делать не требуется. |
+| U15–U18, D06, T02 | P2 | Компактный Effective Go SDK, доступные частые env/build options, эластичные поля и осмысленное сокращение путей с полным значением по требованию. SDK Preview использует правильный текущий draft и явно отличает наблюдаемое/сохранённое от чернового, не запускает лишние Go queries. |
+| U19–U22, D03 | P1/P2 | `GoPackagePicker`: читаемое имя/import path, компактный относительный контекст, различие одинаковых import paths и workspace/module видно сразу; абсолютные пути в tooltip/деталях. Никакой обязательной горизонтальной прокрутки; разумный размер chooser при малом/большом числе результатов. U19–20 и D03 — P1. |
+| U23–U27, T04 | P1/P2/P3 | Workspace/Environment/SDK Registry: убрать вложенные скроллы и крошечные таблицы (U24 P1), согласовать нативные toolbar actions, имя SDK не конкурирует с длинным путём, понятные списки при большом числе контекстов. Не ломать Inherit/Set/Unset, masking, native chooser, diff confirmation, SDK selection и workspace editing. Delve в логически отдельном блоке, если это улучшает UX (U27 P3). |
+| D07 | P2 | Проверить `GoObservationTable` и другие read-only `JBTextArea` с `text`/`caretPosition` на фоновый scroll. H17.1/H17.2 исправления фокуса и каретки сохранить. Точечный фикс подтверждённой гонки, не общий rewrite. |
+
+Источники UI: свежие `U02-project-structure-registered-*`, `U08-populated-project-*`, `U03-global-settings-registered-*`, `U04-run-build-native-*`, `I44-native-test-result-tree-*`; старые 200% U15/U36 для регрессий. Тестовые размеры окон сами по себе не доказательство визуального дефекта. Проверить реальный UI в native shells, 100/200%, Dark/Light, narrow/wide; читаемость без горизонтального скролла там, где это не таблица с естественно широкими данными; кнопки с естественной шириной; фокус, Tab/Shift+Tab и физический click не сдвигают цель; динамический layout не теряет controls.
+
+### Контрольная точка шага 1
+
+- Один или несколько логически разделённых коммитов/патчей по A+B и C, без обязательных отдельных этапов приёмки каждого косметического ID. Build/host на каждый кандидат. Native + затронутая Integration после A+B; UI на 100%/200% обе темы после C; для изменённых lifecycle/configuration контрактов — также Integration. При необходимости начать с одного проблемного профиля.
+- Нет лишних Kotlin warnings, кроме доказанных W05–W06; runtime-источники разобраны. Реальный plugin ZIP чист. Нет инженерных меню/прототипов. Все ключевые UI-проблемы P1 исправлены; P2/P3 имеют конкретный результат/обоснование. Принятые H17.1/H17.2 не регрессировали.
+
+## Шаг 2 — R29.2: Functional parity и завершение цикла
+
+### D. Execution / Test DX
+
+Использовать существующий engine, платформенные Run/SM Test contracts и gopls, не создавать второй runner/анализатор. Проверить реально доступные SDK hooks до реализации.
+
+| ID | Приоритет | Работа и критерий |
+|---|---|---|
+| F01 | P1 | Нативные Run gutter actions для main/test/benchmark, только корректные Go contexts и поддерживаемые данные gopls. Не обещать Debug до реализации Delve/XDebugger. |
+| F02 | P1 | Контекстный Run из editor/Project View, временная configuration выбирает правильный module/workspace/package/test; переиспользует штатный RunManager и existing execution engine. |
+| F03 | P1 | Rerun Failed Tests через native test UI; только упавшие тесты с корректными package/subtest идентификаторами, контекстом, отменой, без повторного запуска всего проекта под видом failed rerun. |
+| F04 | P1 | `GoTestEvents` → корректные location hints/`SMTestLocator` или эквивалент pinned SDK; переход из дерева к реальному исходнику, в том числе subtests где источник доступен. |
+| F05 | P1 | Повторный запуск отдельного test/subtest из дерева; корректное экранирование regexp, slash-containing names и сохранение контекста. |
+| F06 | P2 | Навигация из compiler errors/stack traces, нативные console filters, правильные cwd/paths; не превращать arbitrary output в ложные ссылки. |
+| F07–F08 | P2 | Выбор тестовых функций вместо обязательного regexp (оставить ручной advanced ввод), распространённые `-race`, `-count`, `-timeout` без дублирующих/конфликтующих флагов; сохранить корректную передачу raw arguments. |
+
+Проверить I44/I50 и действующие Build/Run/Test/Tool/Before Launch сценарии. Добавить только целевые проверки нового поведения: контекстный запуск, failed rerun, тестовая навигация, вложенные имена/контексты. GoLand references: [running tests](https://www.jetbrains.com/help/go/performing-tests.html), [run/debug configurations](https://www.jetbrains.com/help/go/run-debug-configuration.html).
+
+### E. Editor / Module parity
+
+| ID | Приоритет | Работа и критерий |
+|---|---|---|
+| F09–F10 | P1/P2 | Штатный Show Usages / Find Usages, Find Tool Window, поддерживаемая группировка/фильтрация/re-run на основе existing gopls references. Сохранить точные same-line offsets, native navigation, cancellation и Code Vision; не строить второй индекс. |
+| F11–F12 | P2 | Quick Documentation и Parameter Info (signature/active argument). Сначала проверить уже работающий native LSP frontend; дополнить только реальные пробелы, без второго hover/signature engine и самописной семантики. |
+| F13 | P2 | Проверить отмену stale navigation при смене вкладки/редактора/проекта и изменении документа; не применять устаревшие результаты. |
+| F14 | P1 | Нативные контекстные действия Download/Tidy/Verify/Vendor/Workspace Sync с правильным target и понятными результатами; переиспользовать server command/Go Tool pipeline. Tidy/vendor/upgrade только по явному действию. |
+| F15–F16 | P2 | Версии и обновление зависимости через configured Go toolchain; переход из dependency list к manifest/source. Действия respect effective env, trust, cancellation, local replace/vendor/workspace. |
+| F17 | P3 | Граф уже наблюдаемых зависимостей только если есть пригодное платформенное представление и данные Go. Не писать отдельный graph UI/резолвер ради полного паритета; иначе явно отложить. |
+
+Сверять GoLand по официальным feature docs, например [find usages](https://www.jetbrains.com/help/go/find-usages.html), [Go modules](https://www.jetbrains.com/help/go/go-modules.html). Сначала проверять native LSP/SDK поведение, затем фиксировать конкретный gap; невозможность API — документированный BLOCKED, а не суррогат функции. Сохранять общую архитектуру, сетевую политику и ограничения точного SDK.
+
+### F. Завершение документации и приёмки
+
+| ID | Приоритет | Работа |
+|---|---|---|
+| T08–T10 | P2/P3 | README — действующее состояние; STATUS — актуальный SHA, результаты и оставшиеся ограничения; старые checkpoints в history, API/API_AUDIT/ARCHITECTURE — только актуальные решения и чётко исторические сведения; CHANGELOG — изменения и результаты. Начальная уборка выполнена при создании плана; закрытие — после реализации и фактического CI. |
+
+1. После D — Build/host, Native и необходимые Integration/UI; после E — targeted проверки и один финальный полный прогон на том же SHA. Запуски — [SMOKE_TEST](SMOKE_TEST.md). Сохранять manual acceptance, partial/matrix и существующий evidence gate. Не увеличивать таймауты/ослаблять физические UI assertions для сокрытия дефекта. Не требовать новой матрицы на каждое мелкое изменение.
+2. Итог: все текущие уникальные сценарии плюс необходимые тесты реально добавленных функций; точные counts из registry (R28 baseline 105 unique / 595 executions). Все 6 профилей зелёные; Build/host и Native на том же SHA; итоговый валидатор — существующий, без нового мета-уровня. При добавлении случаев обновить registry/traceability согласованно, не переписывать исходный 92-case R28 план и не выдавать его partial coverage за полное.
+3. Все P1 закрыты; P2 либо исправлены, либо есть проверяемая причина, почему не являются дефектом/реализуемым пробелом; P3 явно разрешены/отложены. Нет новых actionable warnings, production engineering junk, известных незакрытых геометрических P1 или regressions. Состояние/ограничения отражены в STATUS. Оценка UX по репрезентативным скриншотам, при необходимости короткая пользовательская проверка спорного UI — без ручного повторения 595 случаев.
+4. Закрыть R29 и перейти к новым функциям. Не объявлять полную GoLand parity, завершение всех 92 исходных требований или release acceptance автоматически. Отдельное решение владельца для выпуска/merge. Не начинать R29.3/R30-acceptance ради совершенствования приёмки.
+
+## Вне R29
+
+Delve/XDebugger/xdbg (реализация отладки), golangci-lint, coverage/profiling/Go Trace, Remote Tools/SSH/WSL, комплексные templates/postfix/refactor и иные новые подсистемы. Сохраняем существующие Delve settings/discovery и graceful absence. Из архитектурных исключений: независимый анализ Go, mixed Go/JVM, автоматическая установка, публичные vulnerability services, forced network sandbox, unsupported semantic actions. Не считать согласованные исключения дефектами. После R29 владелец выбирает следующую новую функцию.

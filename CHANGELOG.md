@@ -1,3 +1,11 @@
+## Go Tools — R29 plan (documentation only)
+
+- Establish the final two-step corrective cycle: production cleanup/platform hygiene/UI, then execution/editor/module parity. Add R29 plan; replace stale current-state and acceptance instructions with actual baseline and archive prior checkpoint logs. Reaffirm no backward compatibility until explicitly reinstated. No implementation or release in this change.
+
+## Go Tools — R28-H.17.2 (graphical PASS at 52bc406)
+
+- Prevent unfocused comment/advanced JSON caret updates from scrolling unrelated controls. H17.1 corrected pointer-target movement; H17.2 resolves the remaining Light 200% U36 failure. Final graphical matrix 6/6, 588/588, no failed/NOT_RUN. Build green per owner; separate final Native evidence not supplied. R28 original plan coverage and release acceptance remain distinct.
+
 ## Go Tools — R28-H.17.1 (CI_PENDING)
 
 - Fix mouse-triggered form viewport movement; preserve keyboard focus reveal through nested scroll panes and explicit invalid-field navigation. Add real Swing regression and U36 Details click diagnostics. H.17 high-DPI U15/U36 failures remain pending target re-acceptance. Manual-only Native and graphical workflows; full matrix or selected suite/theme/scale, with the final gate reserved for full matrix. Build/host CI unchanged. Local Python 106/106 and Swing focus regression PASS.

@@ -1,6 +1,6 @@
 # Agent instructions — OpenIDE Tools
 
-Read `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/API_AUDIT.md`, `docs/STATUS.md` and `docs/SMOKE_TEST.md` before editing. For acceptance/CI work, also read the R28-G lessons and current scope in `tools/acceptance/README.md`. `docs/STATUS.md` distinguishes observed results from plans. Requirements override historical design proposals. Keep documentation and CHANGELOG current with code; do not create redundant process documents.
+Read `docs/STATUS.md`, `docs/R29_CORRECTION_PLAN.md`, `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md` and the relevant `docs/API_AUDIT.md` entries before editing. Use `docs/SMOKE_TEST.md` and `tools/acceptance/README.md` for current acceptance, and the linked historical R28-G lessons when changing CI. The R29 plan is the active corrective work. Historical logs are evidence, not current instructions. Requirements override historical design proposals. Keep documentation and CHANGELOG current with code; do not create redundant process documents.
 
 ## Constraints
 
@@ -14,7 +14,9 @@ Read `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/API_AU
 
 - No speculative timed retries, duplicate refresh timers, synthetic server file events or blanket invalidation to mask editor defects. Coalesce real events with one debounce; preserve cancellation, bounded RPC deadlines and finite work batches. Prefer a verified root-cause correction; document and independently remove temporary workarounds. An unaccepted narrow compatibility adapter must not be reported as a fixed upstream defect.
 
-- Full graphical acceptance: Linux Dark/Light × 100/150/200%; do not require duplicated OS UI matrices. Retain the independent Linux/Windows host lanes and distinguish actual platform evidence. The owner approved this scope after R28-G.14.
+- Full graphical acceptance: Linux Dark/Light × 100/150/200%; no duplicated OS UI matrices. Retain independent Linux/Windows host lanes. Build/host on push/PR; Native and GUI manual only, partial or full matrix. Default branch `dev`. During R29 use existing targeted regression checks and one final full matrix; no separate acceptance-framework development cycle.
+
+- **No backward compatibility until the owner explicitly says «да, учитывай бэк компат».** Do not retain obsolete keys, IDs, formats, internal APIs, alias or migration scaffolding solely for legacy compatibility. This does not relax the exact SDK, supported environments, safety, or accepted functional behavior.
 
 ## Workflow
 
@@ -22,6 +24,6 @@ Read `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/API_AU
 2. Implement a focused change on an experimental branch, with regression tests. Run formatter, compilation, tests, packaging and checks where available; use CI for real target SDK builds.
 3. Update STATUS, API/AUDIT as relevant, SMOKE_TEST and CHANGELOG. Do not fabricate verification. Report blockers plainly.
 4. Deliver binary ZIPs for runtime acceptance and complete sources or a binary-safe git patch. Check `git apply --check` against the actual baseline and replay before delivery. No patch against invented source. Use a plain `Скачать PATCH` download label; Termux apply commands in one `&&` chain, downloads at `~/home/Download`.
-5. User decides product UX and release/merge. Never publish or merge main without explicit approval. User decision (dev.35): backward compatibility is not required until explicitly reinstated; changes to identifiers or storage may reset with notice, without migrations. No unrelated refactors.
+5. User decides product UX and release/merge. Never publish or merge main without explicit approval. Do not preserve legacy state or APIs for backward compatibility unless explicitly reinstated as above. No unrelated refactors.
 
 Reference process: https://github.com/LampaTorsherov/lathe-tools/blob/main/AGENTS.md . Adapt the workflow, not the Lathe implementation.
