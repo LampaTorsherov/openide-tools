@@ -92,6 +92,11 @@ internal class GoComment(text: String = "") : com.intellij.ui.components.JBTextA
         updateCommentStyle()
         revalidate()
     }
+    // A wrapping comment is a label, not a caret-driven editor. Swing's
+    // DefaultCaret can enqueue scrollRectToVisible even on a non-focusable
+    // text area when an asynchronous status update replaces its text.
+    // Never let that background update move the enclosing form viewport.
+    override fun scrollRectToVisible(aRect: Rectangle) = Unit
     override fun getPreferredSize(): Dimension = preferredAtWidth(width.takeIf { it > 0 } ?: JBUI.scale(360))
     override fun preferredAtWidth(width: Int): Dimension {
         val available = width.coerceAtLeast(1)

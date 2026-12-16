@@ -46,6 +46,12 @@ internal class GoAdvancedJson : JBTextArea(6, 32) {
         open.addActionListener { body.isVisible = open.isSelected; body.parent?.revalidate() }
         body.isVisible = false
     }
+    // Restoring a saved draft must not scroll an unrelated focused control
+    // off screen. Keep normal caret scrolling for actual editor interaction;
+    // explicit validation navigation reveals the field through its viewports.
+    override fun scrollRectToVisible(aRect: java.awt.Rectangle) {
+        if (isFocusOwner) super.scrollRectToVisible(aRect)
+    }
     fun resetRaw(raw: String) {
         resetting = true
         try { text = raw; undo.discardAllEdits(); caretPosition = 0 } finally { resetting = false }
