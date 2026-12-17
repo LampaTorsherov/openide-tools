@@ -4,7 +4,7 @@
 
 - Target exact OpenIDE IC-263.7307.200.5 / Java 25; `dev` is default branch. Go Tools and Remote Tools are separate plugins; Remote Tools work is deferred.
 - Backward compatibility is **not considered** until owner explicitly says «да, учитывай бэк компат». Delete obsolete identifiers/formats/API instead of keeping migration scaffolding. Keep current functional, platform and security contracts.
-- Verify R29.1b.2 on the target (R29.1b.1 fixed all six earlier UI failures; `644e287` UI 113/114, U28 Light 200% timeout on project reopen; T11 fix candidate), finish explicitly open runtime and UI issues in the checkpoint (T11 invalid synthetic library roots is P1; investigate W12, W09/T05 and W11 separately; W07/W08 verified on `a705054`), then remaining current-feature parity. Do not start debugger, golangci-lint or remote development as part of R29.
+- R29.1b.2 at `4844798`: Build/host PASS, Dark 100% all 98/98, Light 200% UI 37/38; T11 and U28 verified, W07/W08 absent. Verify R29.1b.3 on Light 200% UI (U33 native prompt ownership hypothesis), finish open runtime W12/W09/T05/W11/T07 and UI obligations in R29, then current-feature parity. Do not start debugger, golangci-lint or remote development as part of R29.
 - Build is automatic; manual Native and graphical partial/full runs. Use existing acceptance, raw evidence and small regression changes; no new infrastructure project. [SMOKE_TEST](SMOKE_TEST.md) gives commands.
 - Deliver verified patches based on actual source, short Termux commands (`~/home/Download`), and distinguish source audit, compilation, packaging, native and GUI evidence. Do not claim release or merge without approval.
 

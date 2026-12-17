@@ -36,7 +36,7 @@ H17 at `49b7be3` found U15 (SDK pointer target moved between press/release at 20
 
 ## Next
 
-1. R29.1 — verify R29.1b.2 on target SDK (T11 root validity and U28 reopen); R29.1b.1 corrected all six original UI failures; Light 200% U28 failed on reopen. Resolve remaining open audit items. Native child lifecycle verified on `a705054` (I09/I36/I57 PASS, W07/W08 absent). T11 (P1): invalid synthetic library roots after local replace/workspace removal, also present in R28. W12 (P2): investigate NativeFileWatcher invalid root `|` separately; W09/T05 (LSP metadata) and W11 (Configurable disposal) remain investigations, not proven plugin bugs. Evidence and closure criteria in R29 block B and the runtime-log checkpoint.
+1. R29.1 — `4844798`: Build/host PASS, Dark 100% all 98/98, Light 200% UI 37/38. U28 and T11 validated (I46/I50 PASS, no Invalid root exceptions); W07/W08 still absent. R29.1b.3 targets U33 native input dialog ownership/readiness (hypothesis, CI_PENDING). W12, W09/T05, W11, T07 and remaining UI obligations remain open; see R29 checkpoints. Native not rerun at `4844798`.
 2. R29.2 — execution/test and editor/module parity, targeted regression and one final full matrix; update status and move to new features.
 
 No new acceptance framework, speculative API substitutions or unapproved release. Follow [R29](R29_CORRECTION_PLAN.md) for item IDs, priorities and completion criteria.

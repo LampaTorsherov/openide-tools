@@ -5318,12 +5318,32 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
      * readiness/delivery checks as the final preview. A visible dialog alone
      * does not establish that it has become the active input target. */
     private fun clickWorkspaceButton(preview: Dialog, button: AbstractButton, text: String, phase: String, role: String): Map<String, Any> {
+        // Failure evidence must be captured while the native dialog is still
+        // alive. Distinguish AWT readiness, clipping and Robot coordinates.
+        var lastRejection = "not inspected"
+        var lastTarget: java.awt.Point? = null
+        var lastPointer: java.awt.Point? = null
         fun target(): java.awt.Point? {
-            if (!preview.isShowing || !preview.isActive || settingsLoading(preview) ||
-                dialogButtonOnEdt(preview, text) !== button || !GoAcceptanceGeometry.hitTarget(preview, button)) return null
+            lastRejection = when {
+                !preview.isShowing -> "dialog not showing"
+                !preview.isActive -> "dialog not active"
+                settingsLoading(preview) -> "loading overlay"
+                dialogButtonOnEdt(preview, text) !== button -> "button replaced or missing"
+                !button.isEnabled -> "button disabled"
+                !GoAcceptanceGeometry.hitTarget(preview, button) -> "button hit target obstructed"
+                else -> ""
+            }
+            if (lastRejection.isNotEmpty()) return null
             val rect = button.visibleRect
             val origin = button.locationOnScreen
-            return java.awt.Point(origin.x + rect.x + rect.width / 2, origin.y + rect.y + rect.height / 2)
+            val point = java.awt.Point(origin.x + rect.x + rect.width / 2, origin.y + rect.y + rect.height / 2)
+            lastTarget = point
+            if (GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.none { device ->
+                    device.defaultConfiguration.bounds.contains(point) }) {
+                lastRejection = "target outside all screens"
+                return null
+            }
+            return point
         }
         var aimed: java.awt.Point? = null
         val input = ui { GoAcceptanceButtonInput(button) }
@@ -5335,21 +5355,38 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val point = ui { target() } ?: return@await false
                 robot.mouseMove(point.x, point.y)
                 robot.waitForIdle()
-                val stable = ui { target() == point && java.awt.MouseInfo.getPointerInfo()?.location == point }
+                val stable = ui {
+                    val current = target()
+                    lastPointer = java.awt.MouseInfo.getPointerInfo()?.location
+                    if (current != null && current != point) lastRejection = "target moved"
+                    else if (current == point && lastPointer != point) lastRejection = "pointer did not reach target"
+                    current == point && lastPointer == point
+                }
                 if (stable) aimed = point
                 stable
             }
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
             robot.waitForIdle()
             check(ui { input.complete }) { "Physical workspace $phase $role click did not activate $text" }
+        } catch (failure: Throwable) {
+            runCatching { capture("$activeCase-$phase-$role-dialog-failure", preview, false) }
+            runCatching { screenshot("$activeCase-$phase-$role-desktop-failure", null) }
+            throw failure
         } finally {
             val diagnostic = ui {
                 input.close()
+                fun rect(r: Rectangle) = listOf(r.x, r.y, r.width, r.height)
+                fun point(p: java.awt.Point?) = p?.let { listOf(it.x, it.y) }.orEmpty()
                 mapOf("runId" to runId, "phase" to phase, "button" to text,
                     "aimed" to (aimed != null), "point" to (aimed?.let { listOf(it.x, it.y) } ?: emptyList<Int>()),
                     "observation" to "AWT_PRE_DISPATCH", "events" to input.events,
                     "pressed" to input.pressed, "released" to input.released, "actions" to input.actions,
-                    "previewShowing" to preview.isShowing, "previewActive" to preview.isActive)
+                    "previewShowing" to preview.isShowing, "previewActive" to preview.isActive,
+                    "lastRejection" to lastRejection, "lastTarget" to point(lastTarget), "lastPointer" to point(lastPointer),
+                    "dialogBounds" to rect(preview.bounds), "ownerBounds" to (preview.owner?.bounds?.let(::rect).orEmpty()),
+                    "buttonBounds" to rect(button.bounds), "buttonVisibleRect" to rect(button.visibleRect),
+                    "buttonEnabled" to button.isEnabled, "ownerShowing" to (preview.owner?.isShowing == true),
+                    "screens" to GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.map { rect(it.defaultConfiguration.bounds) })
             }
             writeJson(traces.resolve("$activeCase-$phase-$role-click.json"), diagnostic)
         }
