@@ -7151,47 +7151,101 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                                label: String, expectedIcon: Icon? = null, launch: Boolean = true) {
         edt { OpenFileDescriptor(project, file).navigate(true) }
         await("$label selected editor", 30) { edt {
-            val editor = FileEditorManager.getInstance(project).selectedTextEditor ?: return@edt false
-            if (FileDocumentManager.getInstance().getFile(editor.document) != file) return@edt false
-            val start = editor.document.text.indexOf("func $declaration(")
-            if (start < 0) return@edt false
-            editor.caretModel.moveToOffset(start + 5)
-            editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
-            true
+            FileEditorManager.getInstance(project).selectedTextEditor?.let { FileDocumentManager.getInstance().getFile(it.document) == file } == true
         } }
-        var point: java.awt.Point? = null
-        await("$label visible gutter marker", 60) { edt {
-            val editor = FileEditorManager.getInstance(project).selectedTextEditor ?: return@edt false
-            if (FileDocumentManager.getInstance().getFile(editor.document) != file) return@edt false
-            val offset = editor.document.text.indexOf("func $declaration(") + 5
-            val renderer = editor.markupModel.allHighlighters.singleOrNull { it.isValid && it.startOffset == offset &&
-                it.gutterIconRenderer?.tooltipText == title }?.gutterIconRenderer ?: return@edt false
-            if (expectedIcon != null && renderer.icon != expectedIcon) return@edt false
+        val selected = edt {
+            requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor).also { editor ->
+                check(FileDocumentManager.getInstance().getFile(editor.document) == file)
+                val start = editor.document.text.indexOf("func $declaration(")
+                check(start >= 0)
+                editor.caretModel.moveToOffset(start + 5)
+                editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+                editor.contentComponent.requestFocusInWindow()
+            }
+        }
+        val gutter = edt { selected.gutter as com.intellij.openapi.editor.ex.EditorGutterComponentEx }
+        awaitUnobstructed(gutter, label)
+        // A preceding native process may have activated Run. Wait for the editor
+        // to actually own focus rather than just being the selected file tab.
+        await("$label editor focus", 15) { edt {
+            val focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner
+            FileEditorManager.getInstance(project).selectedTextEditor === selected &&
+                (focus === selected.contentComponent || focus != null && SwingUtilities.isDescendingFrom(focus, selected.contentComponent))
+        } }
+        fun hitPoint(): java.awt.Point? {
+            if (selected.isDisposed || FileEditorManager.getInstance(project).selectedTextEditor !== selected) return null
+            val offset = selected.document.text.indexOf("func $declaration(") + 5
+            val renderer = selected.markupModel.allHighlighters.singleOrNull { it.isValid && it.startOffset == offset &&
+                it.gutterIconRenderer?.tooltipText == title }?.gutterIconRenderer ?: return null
+            if (expectedIcon != null && renderer.icon != expectedIcon) return null
             check(renderer.clickAction == null && renderer.popupMenuActions != null)
-            val gutter = editor.gutter as? com.intellij.openapi.editor.ex.EditorGutterComponentEx ?: return@edt false
-            val center = gutter.getCenterPoint(renderer) ?: return@edt false
-            if (!gutter.isShowing || !gutter.visibleRect.contains(center)) return@edt false
-            val origin = gutter.locationOnScreen
-            point = java.awt.Point(origin.x + center.x, origin.y + center.y)
-            true
-        } }
+            if (!gutter.isShowing) return null
+            val center = gutter.getCenterPoint(renderer) ?: return null
+            val window = SwingUtilities.getWindowAncestor(gutter) ?: return null
+            // Use the same native hit test as the gutter, not just a highlighter
+            // center. Code Vision, scrolling and hover can change the layout.
+            if (gutter.getGutterRenderer(center) !== renderer || !GoAcceptanceGeometry.hitTarget(window, gutter, center)) return null
+            return java.awt.Point(center).also { SwingUtilities.convertPointToScreen(it, gutter) }
+        }
+        var point: java.awt.Point? = null
+        await("$label visible gutter marker", 60) { edt { hitPoint().also { point = it } != null } }
         screenshot("$activeCase-$label-gutter", null)
         if (!launch) return
         val prior = edt { Window.getWindows().filter { it.isShowing }.flatMap { find<JMenuItem>(it) { true } }.toSet() }
-        val target = requireNotNull(point)
-        robot.mouseMove(target.x, target.y)
-        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
-        robot.waitForIdle()
         fun items() = (Window.getWindows().filter { it.isShowing }.flatMap { find<JMenuItem>(it) { it.isShowing } } +
             MenuSelectionManager.defaultManager().selectedPath.filterIsInstance<JPopupMenu>().flatMap { find<JMenuItem>(it) { it.isShowing } })
             .distinct().filter { it !in prior }
-        await("$label native gutter popup", 15) { edt { items().any { it.text == title && it.isEnabled } } }
-        val item = edt {
-            check(items().none { it.text.orEmpty().startsWith("Debug") || it.text.orEmpty().contains("Coverage") })
-            items().single { it.text == title && it.isEnabled }
+        // Reacquire after the screenshot and after mouse motion. Only move the
+        // pointer while observing geometry; never retry the actual click.
+        await("$label current physical gutter hit", 15) {
+            val target = edt { hitPoint() } ?: return@await false
+            robot.mouseMove(target.x, target.y)
+            robot.waitForIdle()
+            val stable = edt { hitPoint() == target && java.awt.MouseInfo.getPointerInfo()?.location == target }
+            if (stable) point = target
+            stable
         }
-        screenshot("$activeCase-$label-popup", null)
-        clickComponent(item)
+        val target = requireNotNull(point)
+        val events = mutableListOf<Map<String, Any?>>()
+        val listener = java.awt.event.AWTEventListener { raw ->
+            val event = raw as? java.awt.event.MouseEvent ?: return@AWTEventListener
+            if (event.id != java.awt.event.MouseEvent.MOUSE_PRESSED && event.id != java.awt.event.MouseEvent.MOUSE_RELEASED) return@AWTEventListener
+            val component = event.component ?: return@AWTEventListener
+            val local = if (gutter.isShowing && component.isShowing) runCatching {
+                java.awt.Point(event.xOnScreen, event.yOnScreen).also { SwingUtilities.convertPointFromScreen(it, gutter) }
+            }.getOrNull() else null
+            events.add(mapOf("id" to event.id, "component" to component.javaClass.name, "button" to event.button,
+                "screen" to listOf(event.xOnScreen, event.yOnScreen), "local" to local?.let { listOf(it.x, it.y) },
+                "renderer" to local?.takeIf { gutter.visibleRect.contains(it) }?.let {
+                    runCatching { (gutter.getGutterRenderer(it) as? com.intellij.openapi.editor.markup.GutterIconRenderer)?.tooltipText }.getOrNull()
+                }))
+        }
+        val toolkit = java.awt.Toolkit.getDefaultToolkit()
+        ui { toolkit.addAWTEventListener(listener, java.awt.AWTEvent.MOUSE_EVENT_MASK) }
+        try {
+            check(edt { hitPoint() == target && java.awt.MouseInfo.getPointerInfo()?.location == target }) { "$label gutter moved before click" }
+            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+            robot.waitForIdle()
+            await("$label native gutter popup", 15) { edt { items().any { it.text == title && it.isEnabled } } }
+            val item = edt {
+                check(items().none { it.text.orEmpty().startsWith("Debug") || it.text.orEmpty().contains("Coverage") })
+                items().single { it.text == title && it.isEnabled }
+            }
+            screenshot("$activeCase-$label-popup", null)
+            clickComponent(item)
+        } catch (failure: Throwable) {
+            runCatching { screenshot("$activeCase-$label-click-failure", null) }
+            runCatching {
+                val evidence = edt {
+                    mapOf("runId" to runId, "target" to listOf(target.x, target.y), "events" to events.toList(),
+                        "currentPoint" to hitPoint()?.let { listOf(it.x, it.y) },
+                        "focus" to java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner?.javaClass?.name,
+                        "items" to items().map { mapOf("text" to it.text, "enabled" to it.isEnabled) })
+                }
+                writeJson(traces.resolve("$activeCase-$label-click-failure.json"), evidence)
+            }
+            throw failure
+        } finally { ui { toolkit.removeAWTEventListener(listener) } }
     }
 
     /** Test-only generic hit target for native ActionButton and DropDownLink,

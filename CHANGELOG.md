@@ -1,3 +1,7 @@
+## Go Tools — R29.Final.2 (CI_PENDING)
+
+- Final.1 Build/host and Native passed; I44/I50 popup timeouts remain. Await editor focus and current native gutter hit geometry before a single real click; retain scoped mouse and popup diagnostics on failure. No production changes or relaxed process assertions.
+
 ## Go Tools — R29.Final.1 (CI_PENDING)
 
 - Replace deprecated module-manifest editor navigation with `OpenFileDescriptor.navigate(true)`; retain four-warning policy.
