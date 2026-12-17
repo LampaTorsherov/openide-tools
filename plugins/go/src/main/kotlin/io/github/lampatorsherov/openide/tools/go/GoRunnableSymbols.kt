@@ -11,9 +11,11 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
 import org.eclipse.lsp4j.CodeLensParams
+import org.eclipse.lsp4j.DocumentSymbol
 import org.eclipse.lsp4j.DocumentSymbolParams
 import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.SymbolKind
+import org.eclipse.lsp4j.TextDocumentIdentifier
 
 internal data class GoRunnableSymbol(val name: String, val mode: GoTestMode?, val position: Position)
 internal data class GoRunMarkersSnapshot(val view: GoCodeVision.View, val client: LspClient, val file: VirtualFile,
@@ -22,13 +24,21 @@ internal data class GoRunMarkersSnapshot(val view: GoCodeVision.View, val client
 internal fun goRunningClient(project: Project): LspClient? = LspClientManager.getInstance(project)
     .getClients(GoLspIntegrationProvider::class.java).singleOrNull { it.state.toString().equals("Running", true) }
 
+/** Top-level declaration anchors, independent of package metadata in gopls.
+ * Flat SymbolInformation cannot supply the identifier selection range. */
+internal fun goDocumentFunctions(client: LspClient, identifier: TextDocumentIdentifier, timeout: Int): List<DocumentSymbol>? =
+    client.sendRequestSync(timeout) {
+        it.textDocumentService.documentSymbol(DocumentSymbolParams(identifier))
+    }?.let { symbols ->
+        if (symbols.any { !it.isRight }) null else symbols.map { it.right }.filter { it.kind == SymbolKind.Function }
+    }
+
 /** gopls 0.25 emits a typed run_tests command for actual testing.T/B entry points.
  * Do not interpret a function as a test merely because its name starts with Test. */
 internal fun goRunnableSymbols(client: LspClient, file: VirtualFile, tests: Boolean, timeout: Int = 500): List<GoRunnableSymbol> {
     val identifier = client.getDocumentIdentifier(file)
-    val symbols = client.sendRequestSync(timeout) {
-        it.textDocumentService.documentSymbol(DocumentSymbolParams(identifier))
-    }.orEmpty().filter { it.isRight }.map { it.right }.filter { it.kind == SymbolKind.Function }
+    val symbols = goDocumentFunctions(client, identifier, timeout) ?: return emptyList()
+    if (symbols.isEmpty()) return emptyList()
     if (!tests) return symbols.filter { it.name == "main" && it.detail == "func()" }
         .map { GoRunnableSymbol(it.name, null, it.selectionRange.start) }
     val lenses = client.sendRequestSync(timeout) { it.textDocumentService.codeLens(CodeLensParams(identifier)) }.orEmpty()

@@ -96,6 +96,9 @@ internal class GoNativeExecution(private val project: Project, private val prepa
         worker {
             attempt {
                 if (!allowed()) { finish(1); return@attempt }
+                // The CLI resolves its own actual environment on this run. Recheck
+                // external IDE graph inputs independently without blocking execution.
+                project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.checkExternalInputs()
                 val plan = prepare { if (!allowed()) throw java.util.concurrent.CancellationException("Go execution canceled") }
                 // Keep one stable relative source base for the entire console.
                 // Multi-package test and distinct runtime directories are ambiguous.

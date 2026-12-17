@@ -2301,10 +2301,20 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 writeJson(traces.resolve("$activeCase-$phase-failure.json"), state)
                 throw failure
             }
+            if (active && phase in setOf("auto", "restored")) {
+                awaitEditorSession()
+                edt {
+                    val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).single()
+                    val descriptor = client.descriptor as GoLspDescriptor
+                    check(descriptor.intent.workspace.map { it.toNioPath().toRealPath() }.toSet() == setOf(base, member))
+                    check(descriptor.intent.routing.none { it.toNioPath().normalize().let { path -> path == ancestor || path.parent == null } })
+                }
+            }
             phases.add(edt {
                 val graph = sync.snapshot
                 val context = graph.contexts.values.single()
                 check(Files.isRegularFile(work) == onDisk)
+                check(ancestor !in graph.watchedRoots && ancestor.root !in graph.watchedRoots)
                 mapOf("phase" to phase, "workspace" to (context.workspace == work), "members" to context.members.map { it.fileName.toString() }.sorted(),
                     "effective" to context.effectiveEnvironment["GOWORK"].orEmpty().let { if (it == work.toString()) "ANCESTOR" else it },
                     "manifestPresent" to Files.isRegularFile(work), "projection" to graph.nativeProjection.name,
@@ -2328,9 +2338,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val beforeAutoAgain = sync.snapshot
             policy(""); observe("auto-again", true, true, work.toString(), beforeAutoAgain)
             val beforeDelete = sync.snapshot
-            Files.delete(work); refresh(); observe("deleted", false, false, "", beforeDelete)
+            // Simulate the external-input check used on IDE activation. No
+            // recursive ancestor refresh or explicit Go refresh is requested.
+            Files.delete(work); edt { sync.checkExternalInputs() }; observe("deleted", false, false, "", beforeDelete)
             val beforeRestore = sync.snapshot
-            Files.writeString(work, manifest); refresh(); observe("restored", true, true, work.toString(), beforeRestore)
+            Files.writeString(work, manifest); edt { sync.checkExternalInputs() }; observe("restored", true, true, work.toString(), beforeRestore)
             val beforeOff = sync.snapshot
             policy("off"); observe("off-again", false, true, "off", beforeOff)
         } finally {
@@ -4389,6 +4401,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val observations = mutableListOf<Map<String, Any>>()
         check(!Files.exists(testFile))
         fun observe(label: String, pattern: String, expectedExit: Int, expectedName: String, childName: String) {
+            val expectedFile = if (expectedExit == 0) base.resolve("main_test.go") else testFile
+            val expectedLine = Files.readAllLines(expectedFile).indexOfFirst { it.startsWith("func $expectedName(") }
+            check(expectedLine >= 0)
             execute(GoExecutionKind.TEST, traceLabel = "$activeCase-$label", expectedExit = expectedExit, customize = { cfg ->
                 cfg.targetKind = GoTargetKind.PACKAGE; cfg.target = "."; cfg.pattern = pattern; cfg.flags = "-count=1"
                 cfg.captureIntent(cfg.local, resetMissingBinding = true)
@@ -4409,6 +4424,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     val handler = descriptor.processHandler as? GoNativeExecution ?: error("Expected native Go test handler")
                     check(handler.selectedTests(testIdentity) == listOf(testIdentity))
                     check(handler.selectedTests() == if (expectedExit == 0) emptyList() else listOf(testIdentity))
+                    val testSource = requireNotNull(handler.testSources[expectedName]) { "Missing declaration anchor for $expectedName" }
+                    check(testSource.source.current() && testSource.source.file.toNioPath() == expectedFile &&
+                        testSource.line == expectedLine && testSource.column == 5) { "Incorrect declaration anchor for $expectedName: $testSource" }
                     check(listOf(pkg, parent, child).all { it.isPassed == (expectedExit == 0) && it.isDefect == (expectedExit != 0) })
                     result = mapOf("phase" to label, "exit" to exit, "console" to console.javaClass.name,
                         "package" to pkg.name, "test" to parent.name, "subtest" to child.name,
@@ -4587,7 +4605,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             Files.move(dep, held); refresh(retained); observe("missing", first, null)
             val missing = sync.snapshot
             Files.writeString(held.resolve("dep.go"), source("R28_LOCAL_CHANGED"))
-            Files.move(held, dep); refresh(); observe("restored", missing, "R28_LOCAL_CHANGED")
+            Files.move(held, dep); edt { sync.checkExternalInputs() }; observe("restored", missing, "R28_LOCAL_CHANGED")
             writeJson(traces.resolve("$activeCase-batch.json"), mapOf("runId" to runId, "phases" to phases, "executions" to runs, "samePhysical" to Files.isSameFile(dep, alias)))
             screenshot("$activeCase-completed", null)
         } finally {

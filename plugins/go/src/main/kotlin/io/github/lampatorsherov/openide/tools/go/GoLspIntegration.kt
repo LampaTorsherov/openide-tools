@@ -142,7 +142,7 @@ class GoLspIntegrationProvider : LspIntegrationProvider {
 }
 
 internal enum class GoLspProblem { GO_UNAVAILABLE, GOPLS_UNAVAILABLE, CONFIGURATION, GOROOT_CONFLICT }
-internal const val GO_ROUTING_HINT_KEY = "routingHint.v1"
+internal const val GO_ROUTING_HINT_KEY = "routingHint.v2"
 internal data class GoDesiredSession(val descriptor: GoLspDescriptor?, val problem: GoLspProblem? = null,
                                      val routingHintUpdate: String? = null, val usedRoutingHint: Boolean = false)
 
@@ -182,8 +182,8 @@ internal fun desiredGoDescriptor(project: Project, captureBootstrap: Boolean = f
         }
     } else null
     // Refresh only known local topology, not a recursive project or dependency scan.
-    seed?.members?.forEach { path -> if (fs.findFileByNioFile(path)?.isValid != true) fs.refreshAndFindFileByNioFile(path) }
-    seed?.contexts?.mapNotNull { it.workspace?.parent }?.forEach { path -> if (fs.findFileByNioFile(path)?.isValid != true) fs.refreshAndFindFileByNioFile(path) }
+    seed?.members?.filter { it.parent != null }?.forEach { path -> if (fs.findFileByNioFile(path)?.isValid != true) fs.refreshAndFindFileByNioFile(path) }
+    seed?.contexts?.mapNotNull { it.workspace }?.distinct()?.forEach { path -> if (fs.findFileByNioFile(path)?.isValid != true) fs.refreshAndFindFileByNioFile(path) }
     val checkCanceled = {
         if (project.isDisposed || !TrustedProjects.isProjectTrusted(project)) throw com.intellij.openapi.progress.ProcessCanceledException()
     }
@@ -197,6 +197,7 @@ internal fun desiredGoDescriptor(project: Project, captureBootstrap: Boolean = f
         (fs.findFileByNioFile(path) ?: fs.refreshAndFindFileByNioFile(path))?.takeIf { it.isValid && it.isDirectory }
     }.takeIf { it.size == hinted.size }.orEmpty()
     val roots = goLspRoots(project, home, snapshot, seed, hintFiles)
+    if (roots.routing.isEmpty()) return GoDesiredSession(null, GoLspProblem.CONFIGURATION)
     val hintUpdate = if (captureHint && snapshot != null && snapshot.status == GoResolutionStatus.RESOLVED) {
         if (goInitialObservationConfirms(seed, seed, roots.contexts)) {
             val paths = roots.routing.mapNotNull { runCatching { goPath(it.toNioPath()) }.getOrNull() }.toSet()
@@ -208,9 +209,9 @@ internal fun desiredGoDescriptor(project: Project, captureBootstrap: Boolean = f
 
 /** IDE routing roots and actual Go workspace roots are distinct. Never add stdlib/deps to workspaceFolders. */
 internal data class GoLspRoots(val workspace: List<VirtualFile>, val routing: List<VirtualFile>,
-                              val contexts: Map<Path, GoLspContextState>)
+                              val contexts: Map<Path, GoLspContextState>, val manifests: Set<Path>)
 private fun goLspRoots(project: Project, configuredHome: Path?, snapshot: GoProjectSnapshot?, seed: GoLocalSessionSeed?, hinted: List<VirtualFile> = emptyList()): GoLspRoots = ReadAction.computeBlocking<GoLspRoots, RuntimeException> {
-    val base = project.getBaseDirectories().filter { it.isValid && it.isInLocalFileSystem }
+    val base = project.getBaseDirectories().filter { it.isValid && it.isInLocalFileSystem && it.parent != null }
     val dedicated = isDedicatedGoProject(project)
     val fs = LocalFileSystem.getInstance()
     val basePaths = base.mapNotNull { runCatching { it.toNioPath() }.getOrNull() }.toSet()
@@ -220,23 +221,27 @@ private fun goLspRoots(project: Project, configuredHome: Path?, snapshot: GoProj
         snapshot?.contexts.orEmpty().values.filter { it.status == GoResolutionStatus.FAILED && (it.key == it.workspace || basePaths.any { root -> it.key.startsWith(root) || root.startsWith(it.key) }) }
             .map { GoFolderContext(it.key, it.workspace, it.members) }
     val bootstrap = seed?.takeIf { snapshot?.contexts.orEmpty().isEmpty() }
-    val workspace = goWorkspaceFolders(basePaths, folders.ifEmpty { bootstrap?.contexts.orEmpty().toList() }).mapNotNull { fs.findFileByNioFile(it) }
+    val selectedFolders = folders.ifEmpty { bootstrap?.contexts.orEmpty().toList() }
+    val workspace = goWorkspaceFolders(basePaths, selectedFolders).mapNotNull { fs.findFileByNioFile(it) }
         .filter { it.isValid && it.isDirectory }.distinctBy { it.url }.sortedBy { it.url }.ifEmpty { base.sortedBy { it.url } }
     val libraries = if (dedicated) projectedRoots(snapshot ?: GoProjectSnapshot(), configuredHome)
         .mapNotNull { fs.findFileByNioFile(it.directory) } else emptyList()
     val candidates = (workspace + base + libraries + hinted + current.flatMap { it.editableRoots }.mapNotNull { fs.findFileByNioFile(it) } +
         bootstrap?.members.orEmpty().mapNotNull { fs.findFileByNioFile(it) })
-        .filter { it.isValid && it.isDirectory }.toSet()
+        .filter { it.isValid && it.isDirectory && it.parent != null }.toSet()
     // A contained member/library is already covered by its ancestor routing root.
     // Workspace folders remain independent of this coverage reduction.
     val routing = candidates.filter { root -> generateSequence(root.parent) { it.parent }.none { it in candidates } }.sortedBy { it.url }
-    return@computeBlocking GoLspRoots(workspace, routing, snapshot?.lspContextState().orEmpty())
+    val manifests = selectedFolders.mapNotNull { it.workspace }.flatMap { work ->
+        listOf(work, work.resolveSibling(work.fileName.toString() + ".sum"))
+    }.toSet()
+    return@computeBlocking GoLspRoots(workspace, routing, snapshot?.lspContextState().orEmpty(), manifests)
 }
 
 /** No build-only flags, labels, generation, or process id in this equality. */
 internal data class GoLspIntent(val executable: String, val workingDirectory: String, val goExecutable: String,
     val environment: Map<String, String>, val semantic: Map<String, Any>, val workspace: Set<VirtualFile>,
-    val routing: Set<VirtualFile>, val contexts: Map<Path, GoLspContextState>)
+    val routing: Set<VirtualFile>, val contexts: Map<Path, GoLspContextState>, val manifests: Set<Path>)
 
 internal class GoLspDescriptor(project: Project, private val executable: String, private val goRoots: GoLspRoots,
     private val invocation: GoInvocation, internal val serverConfiguration: Map<String, Any>,
@@ -244,7 +249,7 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
     LspClientDescriptor(project, "gopls", *goRoots.routing.toTypedArray()), Lsp4jServerWrapperCreator {
     private val workingDirectory = requireNotNull(project.basePath)
     internal val intent = GoLspIntent(executable, workingDirectory, invocation.executable, invocation.environment, serverConfiguration,
-        goRoots.workspace.toSet(), goRoots.routing.toSet(), goRoots.contexts)
+        goRoots.workspace.toSet(), goRoots.routing.toSet(), goRoots.contexts, goRoots.manifests)
 
     // Internal connector hook in the pinned SDK; isolate the temporary adapter.
     override fun wrapLsp4jServer(lsp4jServer: LanguageServer): LanguageServer = wrapGoInlayServer(lsp4jServer)
@@ -257,7 +262,8 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
     }
     @Suppress("UnstableApiUsage")
     override fun isSupportedFile(file: VirtualFile): Boolean = isGoFile(file) && TrustedFiles.isTrusted(file, project) &&
-        goRoots.routing.any { root -> root.isValid && com.intellij.openapi.vfs.VfsUtilCore.isAncestor(root, file, true) }
+        (goRoots.routing.any { root -> root.isValid && com.intellij.openapi.vfs.VfsUtilCore.isAncestor(root, file, true) } ||
+            goAbsoluteHostPath(file.path)?.normalize() in goRoots.manifests)
 
     override fun getLanguageId(file: VirtualFile): String = if (file.extension == "go") "go" else file.name
 

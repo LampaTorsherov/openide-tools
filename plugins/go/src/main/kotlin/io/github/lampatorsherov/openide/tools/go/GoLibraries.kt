@@ -14,6 +14,8 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ApplicationActivationListener
+import com.intellij.openapi.wm.IdeFrame
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.module.ModuleManager
@@ -72,7 +74,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     private val base = project.basePath?.let { Path.of(it).toAbsolutePath().normalize() }
     @Volatile private var closed = false
     @Volatile private var indicator: ProgressIndicator? = null
-    @Volatile private var watch = setOfNotNull(base)
+    @Volatile private var watch = setOfNotNull(base?.takeIf { it.parent != null })
     @Volatile private var currentTicket: GoLibrarySyncState.Ticket? = null
     private var settled = GoProjectSnapshot()
     private val packageRevision = java.util.concurrent.atomic.AtomicLong()
@@ -117,7 +119,9 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     fun observedPresentations(observation: GoProjectSnapshot) = goLibraryPresentations(goProjectionBindings(observation, configuredHome))
     private var requests = emptySet<LocalFileSystem.WatchRequest>()
     private var watchedExternal = emptySet<String>()
-    private var watchedFlat = emptySet<String>()
+    // EDT-owned immutable baseline for exact external inputs. No periodic task.
+    private var externalInputs = emptyMap<Path, GoInputStamp?>()
+    private var externalProbePending = false
     private var contentSignature = contentRoots()
     // Last resolver's configured/cache exclusions. Native excludes are read separately.
     @Volatile private var observationExcludes = emptySet<Path>()
@@ -193,6 +197,11 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     }.report()
 
     init {
+        app.messageBus.connect(this).subscribe(ApplicationActivationListener.TOPIC, object : ApplicationActivationListener {
+            override fun applicationActivated(ideFrame: IdeFrame) {
+                if (ideFrame.project === project) checkExternalInputs()
+            }
+        })
         // A fresh project can be opened in safe mode and trusted after startup.
         app.messageBus.connect(this).subscribe(TrustedProjectsListener.TOPIC, object : TrustedProjectsListener {
             override fun onProjectTrusted(project: Project) {
@@ -223,8 +232,11 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     }
     private fun changed(events: List<VFileEvent>) {
         if (closed || project.isDisposed) return
-        val contextRoots = contentSignature.first + snapshot.workspaceRoots + snapshot.contexts.values.mapNotNull { it.workspace?.parent }
-        val sourceRoots = contentSignature.first + snapshot.contexts.values.flatMap { it.editableRoots }
+        val contextRoots = (contentSignature.first + snapshot.workspaceRoots).filter { it.parent != null }
+        val sourceRoots = (contentSignature.first + snapshot.contexts.values.flatMap { it.editableRoots }).filter { it.parent != null }
+        val workspaceVendors = snapshot.contexts.values.mapNotNull { context ->
+            (context.workspace?.parent ?: context.key.takeIf { context.vendorActive })?.resolve("vendor")
+        }.toSet()
         val excludes = contentSignature.second + observationExcludes
         if (events.any { event -> event is VFileContentChangeEvent && event.fileSystem is LocalFileSystem &&
                 goAbsoluteHostPath(event.path)?.normalize()?.let { isGoSourceStructureEvent(it, sourceRoots, excludes) } == true }) {
@@ -245,22 +257,49 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
             // Exact manifest paths also cover custom GOWORK names. Directory removal/move may
             // remove a complete module without an individual manifest event.
             paths.any candidate@{ candidate ->
-                if (candidate in snapshot.manifests || isGoReplacementRecoveryEvent(candidate, directoryEvent, snapshot.recoveryRoots)) return@candidate true
+                if (candidate in snapshot.manifests || workspaceVendors.any { candidate == it.resolve("modules.txt") } || isGoReplacementRecoveryEvent(candidate, directoryEvent, snapshot.recoveryRoots) ||
+                    directoryEvent && snapshot.manifests.any { it.startsWith(candidate) }) return@candidate true
                 if (excludes.any { candidate.startsWith(it) }) return@candidate false
-                isGoLibrarySyncPath(candidate, watch) ||
+                (workspaceVendors.none { candidate.startsWith(it) } && isGoLibrarySyncPath(candidate, watch)) ||
                     (event is VFileCreateEvent || event is VFileCopyEvent || event is VFileDeleteEvent || renamedOrMoved) &&
                         (isGoVendorStructureEvent(candidate, contextRoots, directoryEvent) ||
+                            isGoWorkspaceVendorEvent(candidate, workspaceVendors, directoryEvent) ||
                             !directoryEvent && isGoSourceStructureEvent(candidate, sourceRoots, excludes)) || directoryEvent && (
                     isGoVendorDirectoryEvent(candidate, contextRoots) || watch.any { it.startsWith(candidate) } ||
                     (event is VFileCreateEvent || event is VFileCopyEvent || event is VFileDeleteEvent || renamedOrMoved) && contentSignature.first.any { root ->
-                        candidate.startsWith(root) && !goIgnoredRelativeDirectory(root.relativize(candidate))
+                        root.parent != null && candidate.startsWith(root) && !goIgnoredRelativeDirectory(root.relativize(candidate))
                     })
             }
         }.getOrDefault(false) }) {
-            packageRevision.incrementAndGet()
-            // Preserve the last settled graph during automatic refresh. With
-            // automatic refresh disabled, invalidate without spawning Go.
-            if (GoSettings.autoLibraries(project)) request(false) else settingsChanged()
+            externalOrManifestChanged()
+        }
+    }
+    private fun externalOrManifestChanged() {
+        packageRevision.incrementAndGet()
+        // Preserve the last settled graph during automatic refresh. With
+        // automatic refresh disabled, invalidate without spawning Go.
+        if (GoSettings.autoLibraries(project)) request(false) else settingsChanged()
+    }
+
+    /** Called on native IDE activation and at execution. Stat only exact external
+     * manifest/recovery paths, coalesced with the existing graph scheduler. */
+    fun checkExternalInputs() {
+        if (!app.isDispatchThread) { app.invokeLater { checkExternalInputs() }; return }
+        if (!eligible() || externalProbePending || externalInputs.isEmpty() || packageRefreshPending()) return
+        val baseline = externalInputs
+        val revision = state.revision
+        externalProbePending = true
+        app.executeOnPooledThread {
+            val observed = goInputStamps(baseline.keys)
+            app.invokeLater {
+                externalProbePending = false
+                if (!eligible() || externalInputs !== baseline || state.revision != revision || packageRefreshPending()) return@invokeLater
+                if (observed != baseline) {
+                    // Do not repeatedly invalidate the same change if auto-refresh is off.
+                    externalInputs = observed
+                    externalOrManifestChanged()
+                }
+            }
         }
     }
     private fun eligible() = !closed && !project.isDisposed && base != null && isLocalProject(project) &&
@@ -299,7 +338,10 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     fun settingsChanged(scheduleRefresh: Boolean = true, invalidateObservation: Boolean = true) {
         if (!app.isDispatchThread) { app.invokeLater { settingsChanged(scheduleRefresh, invalidateObservation) }; return }
         if (closed || project.isDisposed) return
-        if (!eligible()) { expireNotice(); noticePolicy.clear() }
+        if (!eligible()) {
+            expireNotice(); noticePolicy.clear()
+            updateWatchers(emptySet()); watch = emptySet(); externalInputs = emptyMap()
+        }
         if (!invalidateObservation && scheduleRefresh) {
             if (GoSettings.autoLibraries(project)) {
                 if (!state.hasExplicit) request(false)
@@ -351,12 +393,16 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         val (content, platformExcludes) = contentRoots()
         currentTicket = ticket
         val previous = settled
+        val previousExternalPaths = externalInputs.keys.toSet()
         val packageTicket = packageRevision.get()
         snapshot = previous.copy(status = GoResolutionStatus.RESOLVING)
         object : Task.Backgroundable(project, "Refresh Go External Libraries", true) {
             private var resolved: GoProjectSnapshot? = null
             private var resolvedExcludes = emptySet<Path>()
-            private var resolvedFlatWatch = emptySet<Path>()
+            private var resolvedRecursiveWatch = emptySet<Path>()
+            private var resolvedExternalWatch = emptySet<Path>()
+            private var resolvedExternalInputs = emptyMap<Path, GoInputStamp?>()
+            private var inputsChangedDuringQuery = false
             private var failure = "Go project resolution failed."
             private var failureReport = singleReport(dir, GoQueryCause.UNKNOWN)
             private var reported = false
@@ -373,6 +419,14 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                         env["GOPATH"].orEmpty().split(java.io.File.pathSeparator).filter(String::isNotBlank).mapNotNull { runCatching { Path.of(it).resolve("pkg/mod") }.getOrNull() }
                     resolvedExcludes = (configuredExcludes + cacheExcludes).toSet()
                     val seeds = discoverGoContexts(content, platformExcludes + resolvedExcludes, progress::checkCanceled)
+                    val contentWatch = goRecursiveWatchRoots(content)
+                    // Record known and potential input identities before Go runs,
+                    // to catch changes to those inputs during resolution.
+                    val lookupPaths = if (env["GOWORK"] == "off") emptySet() else seeds.flatMap(::goWorkspaceLookupManifests).toSet()
+                    val candidatePaths = previousExternalPaths + lookupPaths
+                    val explicitWork = env["GOWORK"]?.let(::goAbsoluteHostPath)?.normalize()?.takeIf { it.parent != null }
+                    val explicitPaths = explicitWork?.let { setOf(it, it.resolveSibling(it.fileName.toString() + ".sum")) }.orEmpty()
+                    val beforeInputs = goInputStamps(goExternalProbePaths(candidatePaths + explicitPaths, emptySet(), contentWatch))
                     val resolver = GoWorkspaceResolver(GoQueryRunner { cwd, args ->
                         val intent = when (goQueryOperation(args)) {
                             GoQueryOperation.ENV -> GoCommandIntent.ENV
@@ -389,10 +443,10 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                         context.copy(environmentInputs = invocation.environmentInputs.filter { (key, value) -> key in context.effectiveEnvironment || value.unset })
                     })
                     val merged = retainStaleGoContexts(result, previous)
-                    val recursiveWatch = content + merged.watchedRoots + setOf(dir)
-                    val flatWatch = goFlatManifestWatchRoots(merged.manifests, recursiveWatch) +
-                        goFlatRecoveryWatchRoots(merged.recoveryRoots, recursiveWatch)
-                    val paths = projectedRoots(merged, null).map { it.directory } + merged.workspaceRoots + merged.watchedRoots + flatWatch
+                    val recursiveWatch = goRecursiveWatchRoots(content + merged.watchedRoots)
+                    val unresolvedLookup = if (merged.contexts.values.any { it.status == GoResolutionStatus.FAILED && it.effectiveEnvironment.isEmpty() }) lookupPaths else emptySet()
+                    val probePaths = goExternalProbePaths(merged.manifests + explicitPaths + unresolvedLookup, merged.recoveryRoots, recursiveWatch)
+                    val paths = projectedRoots(merged, null).map { it.directory } + recursiveWatch
                     // Resolve physical VFS roots off EDT and outside the write action.
                     for (path in paths.distinct()) {
                         progress.checkCanceled()
@@ -400,7 +454,17 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                         if (Files.isDirectory(path) && fs.findFileByNioFile(path)?.let { it.isValid && it.isDirectory } != true)
                             fs.refreshAndFindFileByNioFile(path)
                     }
-                    resolvedFlatWatch = flatWatch
+                    // Active external manifests may also be open in the native VFS.
+                    // Load the individual file, never refresh/watch its parent tree.
+                    val activeWork = merged.contexts.values.mapNotNull { it.workspace }.toSet()
+                    for (path in activeWork.flatMap { listOf(it, it.resolveSibling(it.fileName.toString() + ".sum")) }) {
+                        progress.checkCanceled()
+                        if (path in probePaths && Files.isRegularFile(path)) LocalFileSystem.getInstance().refreshAndFindFileByNioFile(path)
+                    }
+                    resolvedRecursiveWatch = recursiveWatch + content.filter { it.parent != null }
+                    resolvedExternalWatch = recursiveWatch.filter { path -> contentWatch.none { path.startsWith(it) } }.toSet()
+                    resolvedExternalInputs = goInputStamps(probePaths)
+                    inputsChangedDuringQuery = resolvedExternalInputs.any { (path, stamp) -> beforeInputs.containsKey(path) && beforeInputs[path] != stamp }
                     resolved = merged
                 } catch (e: ProcessCanceledException) { throw e }
                 catch (e: Exception) {
@@ -429,9 +493,8 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 val observation = result ?: previous.stale().copy(failure = failure, diagnosticReport = failureReport)
                 val projection = try {
                     if (result != null) {
-                        val nextWatch = content + result.watchedRoots + setOf(dir)
-                        updateWatchers(nextWatch, resolvedFlatWatch)
-                        watch = nextWatch
+                        updateWatchers(resolvedExternalWatch)
+                        watch = resolvedRecursiveWatch
                     }
                     WriteAction.compute<Boolean, RuntimeException> {
                         applyGoLibraries(project, goLibraryPresentations(goProjectionBindings(observation, configuredHome)))
@@ -447,6 +510,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 if (result != null) {
                     observationExcludes = resolvedExcludes
                     observedPackageRevision = packageTicket
+                    externalInputs = resolvedExternalInputs
                 }
                 val published = observation.copy(nativeProjection = projection)
                 publishObservation(published)
@@ -454,6 +518,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 project.getService(GoLifecycleCoordinator::class.java).resolutionSettled()
                 if (SYNC_LOG.isDebugEnabled) SYNC_LOG.debug("Go resolution published: contexts=${published.contexts.size}, projection=$projection")
                 publishNotice(published, ticket.explicit)
+                if (result != null && inputsChangedDuringQuery) externalOrManifestChanged()
             }
             override fun onCancel() {
                 if (isCurrent()) {
@@ -477,16 +542,14 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
             }
         }.queue()
     }
-    private fun updateWatchers(roots: Set<Path>, flatRoots: Set<Path>) {
+    private fun updateWatchers(roots: Set<Path>) {
         val fs = LocalFileSystem.getInstance()
-        val external = roots.filter { path -> contentSignature.first.none { path.startsWith(it) } }.map { it.toString() }.toSet()
-        // Negative ancestor candidates survive a workspace -> module transition.
-        // Do not add their parent directories to `watch` (the recursive event filter).
-        val flat = flatRoots.map { it.toString() }.toSet()
-        if (external == watchedExternal && flat == watchedFlat) return
-        requests = fs.replaceWatchedRoots(requests, external, flat)
+        // Canonical existing module/vendor roots were prepared off EDT. Never
+        // pass a filesystem root or create flat subscriptions for ancestors.
+        val external = roots.filter { it.parent != null }.map { it.toString() }.toSet()
+        if (external == watchedExternal) return
+        requests = fs.replaceWatchedRoots(requests, external, emptySet())
         watchedExternal = external
-        watchedFlat = flat
     }
     override fun dispose() {
         observers.clear()
@@ -494,6 +557,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         closed = true; currentTicket = null; indicator?.cancel()
         LocalFileSystem.getInstance().removeWatchedRoots(requests)
         requests = emptySet()
+        externalInputs = emptyMap()
     }
 }
 

@@ -2,6 +2,8 @@ package io.github.lampatorsherov.openide.tools.go
 
 import java.nio.file.Path
 import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 
 internal fun goAutoLibrariesEnabled(saved: String): Boolean = saved != "false"
 
@@ -69,17 +71,38 @@ internal fun goWorkspaceLookupManifests(directory: Path): Set<Path> =
     generateSequence(directory.toAbsolutePath().normalize()) { it.parent }
         .map { it.resolve("go.work") }.toSet()
 
-/** A manifest outside recursive project/resolution roots needs only a flat
- * watch of its containing directory, not of unrelated sibling trees. */
-internal fun goFlatManifestWatchRoots(manifests: Collection<Path>, recursiveRoots: Collection<Path>): Set<Path> =
-    manifests.mapNotNull { it.parent }.filter { parent -> recursiveRoots.none { parent.startsWith(it) } }.toSet()
+/** Only real module/content/vendor directories can own a recursive watch.
+ * Never register a volume root, even if a manifest happens to be there. */
+internal fun goRecursiveWatchRoots(roots: Collection<Path>): Set<Path> = roots.asSequence()
+    .map { it.toAbsolutePath().normalize() }
+    .filter { it.parent != null && Files.isDirectory(it) }
+    .mapNotNull { path -> runCatching { path.toRealPath() }.getOrNull() }
+    .filter { it.parent != null }.toSet()
 
-/** Watch the nearest existing parent of a missing replacement, not a sibling tree.
- * If the directory exists but its manifest does not, watch the directory too. */
-internal fun goFlatRecoveryWatchRoots(recoveryRoots: Collection<Path>, recursiveRoots: Collection<Path>): Set<Path> =
-    recoveryRoots.flatMap { root ->
-        listOfNotNull(root.takeIf { Files.isDirectory(it) }, generateSequence(root.parent) { it.parent }.firstOrNull { Files.isDirectory(it) })
-    }.filter { parent -> recursiveRoots.none { parent.startsWith(it) } }.toSet()
+/** Potential ancestor workspaces and missing replacements are exact file
+ * identities, not directory subscriptions. Probe only uncovered inputs. */
+internal fun goExternalProbePaths(manifests: Collection<Path>, recoveryRoots: Collection<Path>,
+                                  recursiveRoots: Collection<Path>): Set<Path> =
+    (manifests + recoveryRoots.flatMap { listOf(it.resolve("go.mod"), it.resolve("go.sum")) })
+        .filter { path -> recursiveRoots.none { path.startsWith(it) } }.toSet()
+
+internal data class GoInputStamp(val modified: FileTime, val created: FileTime, val size: Long,
+                                 val fileKey: String?, val regular: Boolean, val directory: Boolean)
+
+/** One attribute read per exact path; no directory traversal, polling or VFS
+ * refresh. Null represents an absent/unreadable input. Run off EDT. */
+internal fun goInputStamps(paths: Collection<Path>): Map<Path, GoInputStamp?> = paths.associateWith { path ->
+    try {
+        val a = Files.readAttributes(path, BasicFileAttributes::class.java)
+        GoInputStamp(a.lastModifiedTime(), a.creationTime(), a.size(), a.fileKey()?.toString(), a.isRegularFile, a.isDirectory)
+    } catch (_: java.io.IOException) { null }
+    catch (_: SecurityException) { null }
+}
+
+/** Vendor next to an external workspace is a specific subtree, not permission
+ * to classify arbitrary siblings of that workspace as project inputs. */
+internal fun isGoWorkspaceVendorEvent(path: Path, roots: Collection<Path>, directory: Boolean): Boolean =
+    roots.any { root -> path.startsWith(root) && (directory || path.fileName?.toString()?.endsWith(".go") == true || path == root.resolve("modules.txt")) }
 
 internal fun isGoReplacementRecoveryEvent(path: Path, directory: Boolean, roots: Collection<Path>): Boolean =
     if (directory) roots.any { it.startsWith(path) }

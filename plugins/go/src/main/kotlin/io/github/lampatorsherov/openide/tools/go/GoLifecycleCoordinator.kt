@@ -14,7 +14,6 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
@@ -205,7 +204,7 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
     }
 
     private fun hasDemand(descriptor: GoLspDescriptor, files: List<VirtualFile>): Boolean = ReadAction.computeBlocking<Boolean, RuntimeException> {
-        files.any { file -> descriptor.roots.any { root -> root.isValid && VfsUtilCore.isAncestor(root, file, true) } }
+        files.any { descriptor.isSupportedFile(it) }
     }
 
     private fun reportProblem(problem: GoLspProblem?, demand: Boolean) {

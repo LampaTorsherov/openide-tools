@@ -86,7 +86,7 @@ internal fun discoverGoContexts(roots: Collection<Path>, excludes: Collection<Pa
     val excluded = excludes.map(::goPath)
     val eligibleRoots = roots.map(::goPath).distinct().filter { root ->
         checkCanceled()
-        Files.isDirectory(root) && excluded.none { root.startsWith(it) }
+        root.parent != null && Files.isDirectory(root) && excluded.none { root.startsWith(it) }
     }
     var visited = 0
     for (root in eligibleRoots) {
@@ -158,13 +158,14 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
             var members = setOf(dir)
             try {
                 eff = effective(dir)
-                // A missing ancestor go.work is still a relevant VFS identity.
-                // Effective Go metadata decides the graph, never this lexical set.
+                // A missing ancestor go.work is a precise probe/event identity,
+                // never a directory subscription or a recursive discovery root.
                 if (eff.environment["GOWORK"] != "off") manifests.addAll(goWorkspaceLookupManifests(dir))
                 val work = eff.work
                 val moduleRoot = eff.module
                 if (work != null) {
-                    manifests.add(work); manifests.add(work.resolveSibling(work.fileName.toString() + ".sum")); watch.add(requireNotNull(work.parent))
+                    manifests.add(work); manifests.add(work.resolveSibling(work.fileName.toString() + ".sum"))
+                    manifests.add(requireNotNull(work.parent).resolve("vendor/modules.txt"))
                     val actualMembers = knownWork.getOrPut(work) { workspaceObservation(dir, work) }.members
                     watch.addAll(actualMembers)
                     // A nested module outside use is not silently treated as a workspace member.
@@ -183,7 +184,7 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
                         if (work !in results && actualMembers.isNotEmpty()) {
                             val workspace = resolveContext(work, eff, actualMembers)
                             results[work] = workspace; handled.addAll(actualMembers)
-                            watch.addAll(workspace.dependencies.mapNotNull { it.root })
+                            watch.addAll(workspace.dependencies.filter { it.source == GoSourceKind.LOCAL }.mapNotNull { it.root })
                         }
                         continue
                     }
@@ -196,7 +197,7 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
                 watch.addAll(members)
                 handled.addAll(members)
                 results[key] = resolveContext(key, eff, members)
-                watch.addAll(results.getValue(key).dependencies.mapNotNull { dep -> dep.root ?: absolutePath((dep.module.replacement ?: dep.module).dir) })
+                watch.addAll(results.getValue(key).dependencies.filter { it.source == GoSourceKind.LOCAL }.mapNotNull { it.root })
             } catch (e: GoQueryFailure) {
                 val facts = e.facts.ifEmpty { listOf(GoQueryDiagnostic(dir, GoQueryOperation.OTHER, GoQueryCause.UNKNOWN)) }
                 val retained = facts.filter { diagnosticCollector.record(key, it) }
@@ -215,8 +216,15 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
             val work = context.workspace?.let(knownWork::get) ?: continue
             results[key] = context.copy(workspaceUses = work.uses, workspaceReplacements = work.replacements)
         }
-        for (context in results.values) for (member in context.members) {
-            manifests.add(member.resolve("go.mod")); manifests.add(member.resolve("go.sum"))
+        for (context in results.values) {
+            for (member in context.members) {
+                manifests.add(member.resolve("go.mod")); manifests.add(member.resolve("go.sum"))
+            }
+            for (dependency in context.dependencies.filter { it.source == GoSourceKind.LOCAL }) {
+                val root = dependency.root ?: absolutePath((dependency.module.replacement ?: dependency.module).dir) ?: continue
+                manifests.add(root.resolve("go.mod")); manifests.add(root.resolve("go.sum"))
+            }
+            if (context.vendorActive) (context.workspace?.parent ?: context.key).resolve("vendor").let(watch::add)
         }
         // A disabled or inactive go.work-only directory is not an extra independent module.
         if (results.values.any { it.members.isNotEmpty() }) results.entries.removeIf { (_, c) -> c.workspace == null && c.members.isEmpty() && c.status == GoResolutionStatus.RESOLVED }
@@ -226,7 +234,7 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
             statuses.all { it == GoResolutionStatus.FAILED } -> GoResolutionStatus.FAILED
             else -> GoResolutionStatus.PARTIAL
         }
-        return GoProjectSnapshot(results.toMap(), status, watch.toSet(), manifests.toSet(), diagnosticReport = diagnosticCollector.report())
+        return GoProjectSnapshot(results.toMap(), status, goRecursiveWatchRoots(watch), manifests.toSet(), diagnosticReport = diagnosticCollector.report())
     }
 
     private fun resolveContext(key: Path, eff: Effective, members: Set<Path>): GoResolutionContext {
@@ -242,7 +250,12 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
         }
         val packages = mutableListOf<JsonObject>()
         val vendorRoot = (eff.work?.parent ?: key).resolve("vendor")
-        for (member in members) {
+        // Never ask Go to recursively enumerate the entire volume because an
+        // ancestor happens to contain a go.mod or a workspace uses the root.
+        val queryMembers = members.filter { it.parent != null }
+        if (queryMembers.size != members.size) recordFacts(listOf(
+            GoQueryDiagnostic(key, GoQueryOperation.PACKAGE_LIST, GoQueryCause.LIMIT)))
+        for (member in queryMembers) {
             checkCanceled()
             if (!Files.isRegularFile(member.resolve("go.mod"))) {
                 recordFacts(listOf(GoQueryDiagnostic(member, GoQueryOperation.PACKAGE_LIST, GoQueryCause.MISSING_MODULE,
@@ -258,25 +271,25 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
         val modules = linkedMapOf<Pair<String, String>, GoListedModule>()
         val mainModules = linkedMapOf<String, GoListedModule>()
         var complete = false
-        if (!vendor && members.isNotEmpty()) {
+        if (!vendor && queryMembers.isNotEmpty()) {
             try {
                 // -tags/-race etc are not module-list flags. Preserve only applicable options.
                 val moduleFlags = goFlagsFor(GoCommandIntent.MODULE_LIST, flags)
-                for (module in objects(runner.run(members.first(), listOf("list", "-m", "-json") + moduleFlags + "all")).map(::decodeGoModule)) {
+                for (module in objects(runner.run(queryMembers.first(), listOf("list", "-m", "-json") + moduleFlags + "all")).map(::decodeGoModule)) {
                     if (module.main) mainModules[module.dir] = module else modules[module.path to module.version] = module
                 }
                 complete = true
             } catch (e: GoQueryFailure) {
-                if (e.vendorListUnavailable) vendor = true else record(e, members.first(), GoQueryOperation.MODULE_LIST)
+                if (e.vendorListUnavailable) vendor = true else record(e, queryMembers.first(), GoQueryOperation.MODULE_LIST)
             }
         }
-        if (vendor && members.isNotEmpty()) {
+        if (vendor && queryMembers.isNotEmpty()) {
             // Go permits listing main modules even when the complete module build list is unavailable.
             try {
                 val moduleFlags = goFlagsFor(GoCommandIntent.MODULE_LIST, flags)
-                objects(runner.run(members.first(), listOf("list", "-m", "-json") + moduleFlags)).map(::decodeGoModule)
+                objects(runner.run(queryMembers.first(), listOf("list", "-m", "-json") + moduleFlags)).map(::decodeGoModule)
                     .filter { it.main }.forEach { mainModules[it.dir] = it }
-            } catch (e: GoQueryFailure) { record(e, members.first(), GoQueryOperation.MODULE_LIST) }
+            } catch (e: GoQueryFailure) { record(e, queryMembers.first(), GoQueryOperation.MODULE_LIST) }
         }
         if (vendor && !Files.isRegularFile(vendorRoot.resolve("modules.txt"))) recordFacts(listOf(
             GoQueryDiagnostic(vendorRoot, GoQueryOperation.OTHER, GoQueryCause.VENDOR, parameters = GoCauseParameters(subtype = GoCauseSubtype.VENDOR_METADATA))))
@@ -402,7 +415,7 @@ internal fun goProjectionBindings(snapshot: GoProjectSnapshot, configuredHome: P
         GoDependencyRoot("Configured Go SDK sources (effective toolchain unresolved)", configuredHome.resolve("src"), standard = true)))
     for (context in snapshot.currentContexts) {
         for (dep in context.dependencies) {
-            val path = dep.root ?: continue
+            val path = dep.root?.takeIf { it.parent != null } ?: continue
             val kind = dep.source ?: continue
             val m = dep.module
             val name = m.path + m.version.takeIf(String::isNotBlank)?.let { "@$it" }.orEmpty()
@@ -413,7 +426,7 @@ internal fun goProjectionBindings(snapshot: GoProjectSnapshot, configuredHome: P
             }
             roots.add(GoProjectionBinding(context.key, kind, m, GoDependencyRoot(label, path, vendored = kind == GoSourceKind.VENDOR), context.workspace))
         }
-        context.members.forEach { member ->
+        context.members.filter { it.parent != null }.forEach { member ->
             // Go already reported native directories. No real-path lookup in the presentation/EDT path.
             val module = context.mainModules.firstOrNull { goAbsoluteHostPath(it.dir)?.normalize() == member }
             roots.add(GoProjectionBinding(context.key, GoSourceKind.WORKSPACE, module,

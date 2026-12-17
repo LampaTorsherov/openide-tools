@@ -76,3 +76,5 @@ Pre-release compatibility decision (reaffirmed 2026-12-16): **backward compatibi
 ### dev.36.2 integration clarification (user decision)
 
 Optional Delve remains configured in application/project/wizard/run structures and can be manually selected, detected and explicitly checked. Missing/unusable Delve never blocks ordinary Run or LSP. Installation help suggests the user-run command; no auto-install. Debug/XDebugger implementation remains later scope; future Debug availability depends on usable Delve. The graphical R28 campaign passed at 52bc406; see STATUS for actual evidence limits. W21 and the original R28 plan are historical target contracts, not claims of complete coverage or release acceptance.
+
+- Filesystem scope: automatically discovered manifests never authorize recursive observation of their arbitrary parent directories or a volume root. Keep Go workspace lookup semantics, probe external candidate paths on activation/execution/refresh, and restrict LSP workspace folders to project and actual module trees. No extra watcher, periodic polling or volume-root recursive Go query.

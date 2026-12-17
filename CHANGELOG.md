@@ -1,3 +1,13 @@
+## Go Tools — R29.2b.3 (CI_PENDING)
+
+- Bound recursive watchers to actual project/module/local replacement/vendor roots; remove ancestor flat watches and external workspace-parent recursive watches. Check exact external manifest and recovery paths on activation/execution, without polling. Restrict LSP workspace and Go queries to non-volume module/content roots. Extend existing I32/I46 and policy checks. W09 redundant test navigation CodeLens fix included; no log suppression.
+
+## Go Tools — R29.2b.2 (CI_PENDING)
+
+- Test Runner declaration anchors now use documentSymbol only for actual Go test identities, avoiding redundant metadata-dependent CodeLens before execution. Preserve semantic gutter eligibility, source ambiguity and stale guards. Check existing I44 against old and new test source anchors.
+- W12 source-level diagnosis: Linux fsnotifier strips the root slash from flat `/` registration; vendor/platform defect, not incorrect Go Tools paths. Preserve ancestor discovery and native watcher ownership; documented external fix requirement in API_AUDIT/R29. No warning suppression.
+- R29.2b.1 `b9875f8`: Build/host, Native 7/7, Integration 60/60, Dark 100% UI 38/38 passed.
+
 ## Go Tools — R29.2b (CI_PENDING)
 
 - Add native gutter actions for main/test/benchmark using current Go package metadata, gopls symbols/test CodeLens and editor revision guards. Route server test CodeLens through the same native execution engine.

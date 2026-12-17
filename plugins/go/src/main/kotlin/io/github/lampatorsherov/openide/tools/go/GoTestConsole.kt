@@ -45,10 +45,16 @@ internal fun goCollectTestSources(project: Project, pkg: GoPickedPackage, names:
             if (!file.isValid) null else GoTargetSource(file, file.url, file.modificationStamp,
                 FileDocumentManager.getInstance().getCachedDocument(file)?.modificationStamp)
         } ?: return emptyMap()
-        val symbols = runCatching { goRunnableSymbols(client, file, true, timeout) }.getOrElse { return emptyMap() }
-        if (!source.current()) return emptyMap()
-        for (symbol in symbols.filter { it.mode == GoTestMode.TEST }) {
-            if (sources.put(symbol.name, GoTestSource(source, symbol.position.line, symbol.position.character)) != null) ambiguous.add(symbol.name)
+        // The Go CLI already identifies the package's test files, and actual
+        // go test JSON events identify executed tests. For navigation we need
+        // only declaration anchors; requesting typed run_tests CodeLens here
+        // repeats package loading before execution, especially for new files.
+        val symbols = runCatching { goDocumentFunctions(client, client.getDocumentIdentifier(file), timeout) }
+            .getOrNull() ?: return emptyMap()
+        if (!source.current() || !goSessionCurrent(project, client)) return emptyMap()
+        for (symbol in symbols) {
+            val position = symbol.selectionRange.start
+            if (sources.put(symbol.name, GoTestSource(source, position.line, position.character)) != null) ambiguous.add(symbol.name)
         }
     }
     ambiguous.forEach(sources::remove)

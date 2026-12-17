@@ -84,7 +84,7 @@ internal fun goLocalSessionSeed(directories: Set<Path>, environment: Map<String,
     for (directory in directories) {
         checkCanceled()
         val dir = goPath(directory)
-        if (excluded.any { dir.startsWith(it) }) continue
+        if (dir.parent == null || excluded.any { dir.startsWith(it) }) continue
         val ancestors = generateSequence(dir) { it.parent }.toList()
         val module = ancestors.firstOrNull { Files.isRegularFile(it.resolve("go.mod")) }
         val work = if (mode == "off") null else explicit ?: ancestors.firstNotNullOfOrNull {
@@ -97,7 +97,7 @@ internal fun goLocalSessionSeed(directories: Set<Path>, environment: Map<String,
         }
         if (work != null) {
             val members = uses[work] ?: goLocalWorkspaceUses(work)?.also { uses[work] = it } ?: return null
-            if (members.any { !Files.isRegularFile(it.resolve("go.mod")) }) return null
+            if (members.any { it.parent == null || !Files.isRegularFile(it.resolve("go.mod")) }) return null
             if (module != null && module in members || module == null && (dir == work.parent || explicit != null)) {
                 contexts.add(GoFolderContext(work, work, members))
                 observed.add(work); observed.add(work.resolveSibling(work.fileName.toString() + ".sum"))
@@ -105,7 +105,10 @@ internal fun goLocalSessionSeed(directories: Set<Path>, environment: Map<String,
                 continue
             }
         }
-        if (module != null) contexts.add(GoFolderContext(module, null, setOf(module)))
+        if (module != null) {
+            if (module.parent == null) return null
+            contexts.add(GoFolderContext(module, null, setOf(module)))
+        }
     }
     for (member in contexts.flatMap { it.members }.distinct()) {
         observed.add(member.resolve("go.mod")); observed.add(member.resolve("go.sum"))
@@ -168,7 +171,7 @@ private fun goRoutingFingerprint(seed: GoLocalSessionSeed, invocation: GoInvocat
         GoLocalStamp(true, a.fileKey(), a.size(), a.lastModifiedTime())
     } catch (_: java.nio.file.NoSuchFileException) { GoLocalStamp(false, null, 0, null) }
     return try {
-        field("go-routing-hint-v1"); field(invocation.executable); field(seed.sdk.toString())
+        field("go-routing-hint-v2"); field(invocation.executable); field(seed.sdk.toString())
         for (key in GO_ROUTING_ENV) { field(key); field(invocation.environment[key].orEmpty()) }
         field(flags.size.toString()); flags.forEach(::field)
         stamp(Path.of(invocation.executable), liveStamp(Path.of(invocation.executable)))
@@ -181,7 +184,7 @@ private fun goRoutingFingerprint(seed: GoLocalSessionSeed, invocation: GoInvocat
         field(roots.size.toString())
         for (root in roots.sortedBy(Path::toString)) {
             checkCanceled()
-            if (!root.isAbsolute || !Files.isDirectory(root) || goPath(root) != root) return null
+            if (!root.isAbsolute || root.parent == null || !Files.isDirectory(root) || goPath(root) != root) return null
             stamp(root, liveStamp(root))
             for (name in listOf("go.mod", "go.sum", "go.work", "go.work.sum", "vendor/modules.txt")) {
                 val path = root.resolve(name); stamp(path, liveStamp(path))
@@ -194,14 +197,14 @@ private fun goRoutingFingerprint(seed: GoLocalSessionSeed, invocation: GoInvocat
 internal fun goEncodeRoutingHint(seed: GoLocalSessionSeed?, invocation: GoInvocation, roots: Set<Path>, checkCanceled: () -> Unit = {}): String? {
     val key = goRoutingFingerprint(seed ?: return null, invocation, roots, checkCanceled) ?: return null
     val encoder = java.util.Base64.getUrlEncoder().withoutPadding()
-    return (listOf("v1", key) + roots.sortedBy(Path::toString).map { encoder.encodeToString(it.toString().toByteArray(Charsets.UTF_8)) })
+    return (listOf("v2", key) + roots.sortedBy(Path::toString).map { encoder.encodeToString(it.toString().toByteArray(Charsets.UTF_8)) })
         .joinToString("\n").takeIf { it.length <= GO_ROUTING_HINT_LIMIT }
 }
 
 internal fun goDecodeRoutingHint(raw: String, seed: GoLocalSessionSeed?, invocation: GoInvocation, checkCanceled: () -> Unit = {}): Set<Path>? {
     if (seed == null || raw.isEmpty() || raw.length > GO_ROUTING_HINT_LIMIT) return null
     val lines = raw.split('\n')
-    if (lines.size !in 3..(GO_ROUTING_ROOT_LIMIT + 2) || lines[0] != "v1" || !lines[1].matches(Regex("[0-9a-f]{64}"))) return null
+    if (lines.size !in 3..(GO_ROUTING_ROOT_LIMIT + 2) || lines[0] != "v2" || !lines[1].matches(Regex("[0-9a-f]{64}"))) return null
     val roots = try {
         val decoder = java.util.Base64.getUrlDecoder()
         lines.drop(2).map { goAbsoluteHostPath(String(decoder.decode(it), Charsets.UTF_8)) ?: return null }.toSet()

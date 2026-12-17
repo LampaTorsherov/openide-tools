@@ -27,3 +27,5 @@ Read `docs/STATUS.md`, `docs/R29_CORRECTION_PLAN.md`, `docs/REQUIREMENTS.md`, `d
 5. User decides product UX and release/merge. Never publish or merge main without explicit approval. Do not preserve legacy state or APIs for backward compatibility unless explicitly reinstated as above. No unrelated refactors.
 
 Reference process: https://github.com/LampaTorsherov/lathe-tools/blob/main/AGENTS.md . Adapt the workflow, not the Lathe implementation.
+
+- Do not register automatic filesystem-volume or arbitrary ancestor watch roots, scan a volume root recursively with Go, or turn an external manifest parent into an LSP workspace folder. External potential manifest/recovery paths use bounded event-driven exact-path probes; no polling or additional watcher.

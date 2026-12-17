@@ -51,16 +51,21 @@ internal class GoLifecycleState<T> {
     }
 }
 
-/** An actual go.work is represented by its parent; its members are routing roots,
- * not additional workspace folders. A module outside use retains its own context. */
+/** A workspace inside project content may use its parent folder. An external
+ * go.work does not grant the LSP client/server a directory tree: its actual
+ * members discover the workspace via the normal Go environment. */
 internal data class GoFolderContext(val key: Path, val workspace: Path?, val members: Set<Path>)
 internal fun goWorkspaceFolders(base: Set<Path>, contexts: Collection<GoFolderContext>): Set<Path> {
+    val content = base.filter { it.parent != null }.toSet()
     val folders = contexts.flatMap { c ->
-        if (c.workspace != null && c.key == c.workspace) listOfNotNull(c.workspace.parent)
-        else c.members.ifEmpty { setOf(c.key) }
-    }.toSet()
-    if (folders.isEmpty()) return base
-    return folders + base.filter { root -> folders.none { it.startsWith(root) || root.startsWith(it) } }
+        if (c.workspace != null && c.key == c.workspace) {
+            val parent = c.workspace.parent
+            if (parent != null && content.any { parent.startsWith(it) }) listOf(parent)
+            else c.members.toList()
+        } else c.members.ifEmpty { setOf(c.key) }.toList()
+    }.filter { it.parent != null }.toSet()
+    if (folders.isEmpty()) return content
+    return folders + content.filter { root -> folders.none { it.startsWith(root) || root.startsWith(it) } }
 }
 
 internal enum class GoProjectionChange { NONE, PRESENTATION, PHYSICAL }
