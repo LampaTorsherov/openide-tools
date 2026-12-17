@@ -375,9 +375,10 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
     private var ascending = true
     private val selectionListeners = mutableListOf<(GoObservationKey?) -> Unit>()
     private val publishedListeners = mutableListOf<() -> Unit>()
+    var rowActions: ((GoObservationKey) -> List<Pair<String, () -> Unit>>)? = null
     fun onPublished(listener: () -> Unit) { publishedListeners.add(listener) }
     fun onSelection(listener: (GoObservationKey?) -> Unit) { selectionListeners.add(listener) }
-    fun dispose() { worker?.cancel(true); worker = null; selectionListeners.clear(); publishedListeners.clear() }
+    fun dispose() { worker?.cancel(true); worker = null; selectionListeners.clear(); publishedListeners.clear(); rowActions = null }
     fun beginObservationUpdate() {
         sourceFresh = false; worker?.cancel(true); worker = null
         observationState("Updating observations…")
@@ -509,6 +510,9 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
                     add(JMenuItem(copyAction))
                     add(JMenuItem("Copy row").apply { addActionListener { copy(row.cells.mapIndexed { i, value -> row.fullCells[i] ?: value }.joinToString("\t")) } })
                     row.detailPaths.forEach { (name, value) -> add(JMenuItem("Copy $name").apply { addActionListener { copy(value) } }) }
+                    val extra = if (sourceFresh) rowActions?.invoke(row.identity).orEmpty() else emptyList()
+                    if (extra.isNotEmpty()) addSeparator()
+                    extra.forEach { (name, action) -> add(JMenuItem(name).apply { addActionListener { action() } }) }
                 }.show(table, e.x, e.y)
             }
             override fun mousePressed(e: java.awt.event.MouseEvent) = popup(e)

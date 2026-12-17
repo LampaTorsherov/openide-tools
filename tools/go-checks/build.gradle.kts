@@ -12,7 +12,7 @@ kotlin.sourceSets.named("main") {
     // Explicit pure source boundary; a native import cannot silently turn this into an IDE test.
     val pure = listOf("GoAutoImportPolicy", "GoChoiceFields", "GoConsolePosition", "GoContextRunPolicy", "GoDecorationAnchor", "GoDependencyRoots", "GoDiagnostics",
         "GoDelve", "GoExecutionPlan", "GoHostEnvironment", "GoHoverSpan", "GoIndent", "GoInlayResponse",
-        "GoLibrarySyncState", "GoLifecycleState", "GoLocalBootstrap", "GoManifestLex", "GoNavigationLogic", "GoNewFilePolicy",
+        "GoLibrarySyncState", "GoLifecycleState", "GoLocalBootstrap", "GoManifestLex", "GoModuleActionPolicy", "GoNavigationLogic", "GoNewFilePolicy",
         "GoNewProjectPolicy", "GoRunUiPolicy", "GoPackagePresentation", "GoObservationPolicy", "GoSettingsPolicy", "GoPresentation", "GoProjectConfiguration", "GoSdkHome", "GoStagedOwnership", "GoSemanticKind",
         "GoTargetPolicy", "GoVisionBatch", "GoWorkspaceModel", "GoTestEvents", "GoTestSelection")
     kotlin.include(pure.map { "**/$it.kt" } + "**/*Checks.kt")

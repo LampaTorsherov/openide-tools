@@ -500,6 +500,7 @@ private class GoProjectStructureView(private val project: Project, private val i
                 deliver {
                     projectInfo.replace(toolchains); sdks.replace(sdkRows); modules.replace(moduleRows); workspace.replace(workspaceRows)
                     effectiveBuild.replace(buildRows); effectiveEnv.replace(envRows)
+                    dependencies.rowActions = { key -> goDependencyNavigationActions(project, key, snapshot) }
                     dependencies.replace(prepared)
                     val state = when (snapshot.status) {
                         GoResolutionStatus.RESOLVED -> ""

@@ -2715,6 +2715,93 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             check(original in text)
             Files.writeString(source, text.replace(original, marker))
         }
+        // Exercise the new native actions on the same isolated local proxy;
+        // never modify the primary project module or rely on public services.
+        val maintenance = mutableListOf<Map<String, Any?>>()
+        var maintenancePrimary: Map<Path, ByteArray?> = emptyMap()
+        fun runMaintenance(id: String, path: Path, name: String, expectedExit: Int = 0,
+                           marker: String? = null, selectVersion: Boolean = false) {
+            val exit = AtomicReference<Int?>()
+            val handler = AtomicReference<ProcessHandler?>()
+            val console = StringBuilder()
+            val connection = project.messageBus.connect()
+            val existing = visibleWindows()
+            val runSettings = edt { RunManager.getInstance(project).allSettings.toSet() }
+            try {
+                connection.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
+                    override fun processStarted(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
+                        if (env.runProfile !is GoOneShotToolProfile || env.runProfile.name != name) return
+                        handler.set(processHandler)
+                        processHandler.addProcessListener(object : ProcessListener {
+                            override fun onTextAvailable(event: ProcessEvent, outputType: Key<*>) {
+                                synchronized(console) { console.append(event.text.take((65536 - console.length).coerceAtLeast(0))) }
+                            }
+                        })
+                    }
+                    override fun processTerminated(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler, exitCode: Int) {
+                        if (env.runProfile is GoOneShotToolProfile && env.runProfile.name == name) {
+                            handler.set(processHandler); exit.set(exitCode)
+                        }
+                    }
+                })
+                val invokeAction = {
+                    val action = requireNotNull(ActionManager.getInstance().getAction("OpenIDETools.$id"))
+                    val file = requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(path))
+                    val data = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project)
+                        .add(CommonDataKeys.VIRTUAL_FILE, file).build()
+                    val event = AnActionEvent.createEvent(action, data, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null)
+                    action.update(event)
+                    check(event.presentation.isEnabledAndVisible) { "Missing module maintenance action $id" }
+                    action.actionPerformed(event)
+                }
+                if (selectVersion) {
+                    val task = postModal(invokeAction)
+                    fun select(title: String, value: String, button: String, seconds: Long = 30) {
+                        val dialog = awaitDialog(title, existing, seconds)
+                        activeDialog = dialog
+                        ui {
+                            val choices = find<JList<*>>(dialog) { list ->
+                                list.isShowing && (0 until list.model.size).any { list.model.getElementAt(it).toString() == value }
+                            }.single()
+                            choices.selectedIndex = (0 until choices.model.size).single { choices.model.getElementAt(it).toString() == value }
+                            val confirm = requireNotNull(dialogButtonOnEdt(dialog, button))
+                            check(confirm.isEnabled)
+                            confirm.doClick()
+                        }
+                    }
+                    select("Choose Go Dependency", "$module  ${versions[0]}", "Check Versions")
+                    task.get(30, TimeUnit.SECONDS)
+                    select("Change $module (${versions[0]})", versions[2], "Run Go Get", 150)
+                    awaitNonModal()
+                    activeDialog = null
+                } else edt(invokeAction)
+                await("module maintenance $id terminated", 180) { exit.get() != null }
+                check(handler.get() is GoNativeExecution && exit.get() == expectedExit) { "$id failed: ${exit.get()}" }
+                if (marker != null) await("module maintenance $id console marker", 10) { synchronized(console) { marker in console } }
+                check(edt { RunManager.getInstance(project).allSettings.toSet() == runSettings }) { "Maintenance persisted a Run Configuration" }
+            } catch (failure: Throwable) {
+                runCatching { screenshot("$activeCase-$id-failure", null) }
+                runCatching { recoverWindows(existing) }.exceptionOrNull()?.let(failure::addSuppressed)
+                throw failure
+            } finally {
+                maintenance.add(mapOf("id" to id, "profile" to name, "exit" to exit.get(),
+                    "handler" to handler.get()?.javaClass?.name, "consoleMarker" to marker?.let { synchronized(console) { it in console } }))
+                writeJson(traces.resolve("$activeCase-module-actions.json"), mapOf("runId" to runId, "actions" to maintenance))
+                try {
+                    handler.get()?.takeUnless { it.isProcessTerminated }?.let { running ->
+                        edt { running.destroyProcess() }; check(running.waitFor(15000))
+                    }
+                } finally { connection.disconnect(); activeDialog = null }
+            }
+        }
+        fun awaitIndependentVersions(first: String, second: String) {
+            await("module maintenance independent graph", 180) { edt {
+                val current = sync.snapshot
+                sync.packagesCurrent() && !sync.packageRefreshPending() && current.status == GoResolutionStatus.RESOLVED &&
+                    current.contexts[a]?.let { c -> !c.vendorActive && c.dependencies.singleOrNull { it.module.path == module }?.module?.version == first } == true &&
+                    current.contexts[b]?.let { c -> !c.vendorActive && c.dependencies.singleOrNull { it.module.path == module }?.module?.version == second } == true
+            } }
+        }
         editorFixtureRestorationFailed = true
         try {
             val versionDir = Files.createDirectories(proxy.resolve("$module/@v"))
@@ -2785,6 +2872,52 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             observe("independent-vendors-restored", false, 0, 1, false, restoredWorkspace, "MEMBER", true)
             check(memberVendorsPreserved())
             check(Files.readString(a.resolve("go.mod")).contains("require $module v1.0.0") && Files.readString(b.resolve("go.mod")).contains("require $module v1.1.0"))
+            maintenancePrimary = listOf(base.resolve("go.mod"), base.resolve("go.sum")).associateWith { path ->
+                path.takeIf { Files.isRegularFile(it) }?.let(Files::readAllBytes)
+            }
+            val unchangedB = Files.readAllBytes(b.resolve("go.mod"))
+            check(a.resolve("vendor").toFile().deleteRecursively() && b.resolve("vendor").toFile().deleteRecursively())
+            refresh(); awaitIndependentVersions(versions[0], versions[1])
+            val mod = a.resolve("go.mod")
+            runMaintenance("GoModDownload", mod, "Download Go Dependencies")
+            runMaintenance("GoModVerify", mod, "Verify Go Dependencies", marker = "all modules verified")
+            runMaintenance("GoModGraph", mod, "Show Go Module Graph", marker = "example.invalid/${a.fileName} $module@${versions[0]}")
+            runMaintenance("GoModTidy", mod, "Tidy Go Module")
+            awaitIndependentVersions(versions[0], versions[1])
+            runMaintenance("GoDependencyVersions", mod, "Go Get: $module@${versions[2]}", selectVersion = true)
+            check(Files.readString(mod).contains("require $module ${versions[2]}") && Files.readAllBytes(b.resolve("go.mod")).contentEquals(unchangedB))
+            awaitIndependentVersions(versions[2], versions[1])
+            // Resolve the dependency observation action by its real context and
+            // module identity. Check the actual editor destination, not a path label.
+            val manager = FileEditorManager.getInstance(project)
+            val previouslyOpen = edt { manager.openFiles.toSet() }
+            val target = cache.resolve("$module@${versions[2]}/go.mod").toRealPath()
+            try {
+                edt {
+                    val snapshot = sync.snapshot
+                    val actions = goDependencyNavigationActions(project, GoObservationKey("dependency", a, listOf(module)), snapshot)
+                    actions.single { it.first == "Open dependency go.mod" }.second()
+                }
+                await("dependency observation opened selected manifest", 30) { edt {
+                    manager.selectedFiles.any { goSameHostFile(it.toNioPath(), target) }
+                } }
+            } finally { edt { manager.openFiles.filter { it !in previouslyOpen }.forEach { manager.closeFile(it) } } }
+            runMaintenance("GoModVendor", mod, "Vendor Go Module")
+            check(Files.readString(a.resolve("vendor/modules.txt")).contains("$module ${versions[2]}"))
+            // This workspace intentionally excludes the primary project module.
+            Files.writeString(work, "go 1.23.0\nuse (\n ./r28-mvs-a\n ./r28-mvs-b\n)\n")
+            refresh()
+            runMaintenance("GoModVendor", mod, "Vendor Go Module", expectedExit = 1, marker = "Use Vendor Go Workspace")
+            runMaintenance("GoWorkSync", work, "Sync Go Workspace")
+            check(Files.readString(b.resolve("go.mod")).contains("require $module ${versions[2]}"))
+            runMaintenance("GoWorkGraph", work, "Show Go Workspace Graph", marker = "example.invalid/${b.fileName} $module@${versions[2]}")
+            runMaintenance("GoWorkVendor", work, "Vendor Go Workspace")
+            check(Files.readString(workspaceVendor.resolve("modules.txt")).contains("$module ${versions[2]}"))
+            check(maintenancePrimary.all { (path, bytes) -> if (bytes == null) !Files.exists(path) else Files.readAllBytes(path).contentEquals(bytes) }) {
+                "Module maintenance unexpectedly modified primary project manifests"
+            }
+            writeJson(traces.resolve("$activeCase-module-actions.json"), mapOf("runId" to runId, "actions" to maintenance,
+                "selectedVersion" to versions[2], "dependencyManifestOpened" to true, "workspaceSynced" to true, "primaryUnchanged" to true))
         } catch (failure: Throwable) {
             runCatching { screenshot("$activeCase-before-cleanup-failure", null) }
             runCatching { writeJson(traces.resolve("$activeCase-before-cleanup-failure.json"), mapOf("runId" to runId,
@@ -2795,6 +2928,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             Files.deleteIfExists(work); Files.deleteIfExists(workSum)
             check(workspaceVendor.toFile().deleteRecursively())
             check(a.toFile().deleteRecursively() && b.toFile().deleteRecursively())
+            // On failure preserve fixture isolation even if a maintenance regression touched the primary module.
+            maintenancePrimary.forEach { (path, bytes) ->
+                if (bytes == null) Files.deleteIfExists(path)
+                else if (!Files.isRegularFile(path) || !Files.readAllBytes(path).contentEquals(bytes)) Files.write(path, bytes)
+            }
             refresh()
             edt { val saved = GoSettings.coreDraft(project); if (saved != baseline) GoSettings.applyProjectCore(project, baseline, saved) }
             await("MVS fixture cleanup", 180) { edt {

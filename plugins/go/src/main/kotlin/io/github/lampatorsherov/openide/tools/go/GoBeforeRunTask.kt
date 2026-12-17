@@ -145,7 +145,7 @@ class GoBeforeRunTaskProvider : BeforeRunTaskProvider<GoBeforeRunTask>() {
         val frozenParent = parent.clone() as GoExecutionConfiguration
         val inherit = task.inheritParent
         val project = parent.project
-        val profile = GoBeforeRunProfile(project) { checkCanceled ->
+        val profile = GoOneShotToolProfile(project, "Go Command Before Launch") { checkCanceled ->
             tool.preparePlan(if (inherit) frozenParent.prepareInheritedContext(tool.directory.isBlank(), checkCanceled) else null, checkCanceled)
         }
         val app = ApplicationManager.getApplication()
@@ -222,15 +222,15 @@ class GoBeforeRunTaskProvider : BeforeRunTaskProvider<GoBeforeRunTask>() {
  * the console, descriptor ID and process events; no nested Before Launch tasks
  * or persisted RunManager settings are involved. A stale console cannot rerun
  * a frozen preparation context. */
-private class GoBeforeRunProfile(private val project: Project, prepare: (() -> Unit) -> GoNativeInvocationPlan) : RunProfile {
+internal class GoOneShotToolProfile(private val project: Project, private val title: String, prepare: (() -> Unit) -> GoNativeInvocationPlan) : RunProfile {
     private val preparation = AtomicReference<((() -> Unit) -> GoNativeInvocationPlan)?>(prepare)
     private val canceled = AtomicBoolean()
     private val claimed = AtomicBoolean()
     private val handler = AtomicReference<GoNativeExecution?>()
-    override fun getName() = "Go Command Before Launch"
+    override fun getName() = title
     override fun getIcon() = GoIcons.TOOL
     override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState? {
-        if (canceled.get() || !claimed.compareAndSet(false, true)) return null
+        if (executor.id != "Run" || canceled.get() || !claimed.compareAndSet(false, true)) return null
         return object : CommandLineState(environment) {
             override fun execute(executor: Executor, runner: ProgramRunner<*>): com.intellij.execution.ExecutionResult {
                 val result = super.execute(executor, runner)

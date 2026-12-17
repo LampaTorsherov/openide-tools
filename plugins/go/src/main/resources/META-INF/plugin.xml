@@ -77,6 +77,19 @@
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
             <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
         </action>
+        <group id="OpenIDETools.GoModuleOperations" text="Go Modules" popup="true" compact="true">
+            <action id="OpenIDETools.GoModDownload" class="io.github.lampatorsherov.openide.tools.go.GoModDownloadAction" text="Download Dependencies" description="Run go mod download in the selected module context"/>
+            <action id="OpenIDETools.GoModTidy" class="io.github.lampatorsherov.openide.tools.go.GoModTidyAction" text="Tidy Module" description="Run go mod tidy explicitly"/>
+            <action id="OpenIDETools.GoModVerify" class="io.github.lampatorsherov.openide.tools.go.GoModVerifyAction" text="Verify Dependencies" description="Run go mod verify"/>
+            <action id="OpenIDETools.GoModVendor" class="io.github.lampatorsherov.openide.tools.go.GoModVendorAction" text="Vendor Module" description="Run go mod vendor outside workspace mode"/>
+            <action id="OpenIDETools.GoWorkSync" class="io.github.lampatorsherov.openide.tools.go.GoWorkSyncAction" text="Sync Workspace" description="Run go work sync in the selected active workspace"/>
+            <action id="OpenIDETools.GoWorkVendor" class="io.github.lampatorsherov.openide.tools.go.GoWorkVendorAction" text="Vendor Workspace" description="Run go work vendor in the selected active workspace"/>
+            <action id="OpenIDETools.GoDependencyVersions" class="io.github.lampatorsherov.openide.tools.go.GoDependencyVersionsAction" text="Change Dependency Version…" description="Check versions with the configured Go toolchain and explicitly run go get"/>
+            <action id="OpenIDETools.GoModGraph" class="io.github.lampatorsherov.openide.tools.go.GoModGraphAction" text="Show Module Graph" description="Run go mod graph in the selected module context"/>
+            <action id="OpenIDETools.GoWorkGraph" class="io.github.lampatorsherov.openide.tools.go.GoWorkGraphAction" text="Show Workspace Graph" description="Run go mod graph in the selected active workspace"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </group>
         <action id="OpenIDETools.GoRefreshLibraries" class="io.github.lampatorsherov.openide.tools.go.GoRefreshLibrariesAction" text="Refresh Go External Libraries" description="Resolve downloaded dependency sources using the configured Go environment">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>

@@ -1,3 +1,9 @@
+## Go Tools — R29.2e (CI_PENDING)
+
+- Add native manifest-context Download, Tidy, Verify, Vendor, Workspace Sync/Vendor and module/workspace graph actions. Use the existing one-shot Run lifecycle with saved Go environment and exact active-manifest checks.
+- Add explicit configured-Go version query and exact version selection, dependency observation manifest/source navigation, stale/replacement/vendor guards. Textual native graph, separate visual graph deferred P3.
+- Extend I39 and pure host checks on the existing local proxy; target CI pending. R29.2d reported green by owner (no fresh archive/SHA). No new workflows, case IDs, or watcher roots.
+
 ## Go Tools — R29.2d (CI_PENDING)
 
 - Cancel stale declaration/navigation requests, invalidate chooser and delayed target resolution on context changes, restrict Go editor/LSP routing to actual supported file types.

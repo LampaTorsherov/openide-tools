@@ -564,7 +564,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     }
 }
 
-private fun runGo(go: String, dir: Path, env: Map<String, String>, args: List<String>, checkCanceled: () -> Unit): String {
+internal fun runGo(go: String, dir: Path, env: Map<String, String>, args: List<String>, checkCanceled: () -> Unit): String {
     val command = goQueryCommandName(args)
     val operation = goQueryOperation(args)
     val prefix = "Go $command"
