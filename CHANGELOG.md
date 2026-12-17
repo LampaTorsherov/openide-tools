@@ -1,3 +1,8 @@
+## Go Tools — R29.1c.1 (CI_PENDING)
+
+- Correct stale native layout fixture constructor and strengthen workspace dialog click readiness with actual native window pointer and two stable observations in the existing readiness budget. Preserve exact single physical press/release/action requirement; no production changes.
+- R29.1c at `99655ac`: Build/host PASS, GUI 211/212 (only Light 100% U10), Native compile failure, W11 absent across all profiles, I24 recovery PASS. See R29 checkpoint for evidence and outstanding work.
+
 ## Go Tools — R29.1b.1 (CI_PENDING)
 
 - Correct compact HiDPI Project Structure layout by keeping page actions in the scroll document, preserve unified settings/observations, restore compact header. Read-only observation table/detail follow form traversal keys; restore state-based optional Run fragment visibility. Open native RunManager acceptance only after smart mode, without weakening existing checks.

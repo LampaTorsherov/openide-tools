@@ -5336,6 +5336,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         var lastRejection = "not inspected"
         var lastTarget: java.awt.Point? = null
         var lastPointer: java.awt.Point? = null
+        var lastWindowPointer: java.awt.Point? = null
         fun target(): java.awt.Point? {
             lastRejection = when {
                 !preview.isShowing -> "dialog not showing"
@@ -5364,19 +5365,33 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             awaitUnobstructed(button, "workspace $phase $role $text")
             ui { GoAcceptanceGeometry.reveal(button) }
             robot.waitForIdle()
+            // AWT focus and Swing hit-testing alone do not prove the native
+            // window under the pointer is the dialog. Modal progress teardown
+            // and WM placement can still be in flight. Observe the actual peer
+            // via Window.getMousePosition, without raising/moving the dialog.
+            var previous: Pair<java.awt.Point, Rectangle>? = null
             await("active stable workspace $phase $role $text", 10) {
-                val point = ui { target() } ?: return@await false
+                val point = ui { target() } ?: run { previous = null; return@await false }
                 robot.mouseMove(point.x, point.y)
                 robot.waitForIdle()
                 val stable = ui {
                     val current = target()
                     lastPointer = java.awt.MouseInfo.getPointerInfo()?.location
+                    lastWindowPointer = preview.mousePosition
+                    val origin = if (preview.isShowing) preview.locationOnScreen else null
+                    val nativePoint = lastWindowPointer
+                    val nativeTarget = if (origin != null && nativePoint != null)
+                        java.awt.Point(origin.x + nativePoint.x, origin.y + nativePoint.y) else null
                     if (current != null && current != point) lastRejection = "target moved"
                     else if (current == point && lastPointer != point) lastRejection = "pointer did not reach target"
-                    current == point && lastPointer == point
+                    else if (current == point && nativeTarget != point) lastRejection = "native dialog not under pointer"
+                    if (current == point && lastPointer == point && nativeTarget == point)
+                        point to Rectangle(preview.bounds) else null
                 }
-                if (stable) aimed = point
-                stable
+                val ready = stable != null && stable == previous
+                previous = stable
+                if (ready) aimed = point
+                ready
             }
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
             robot.waitForIdle()
@@ -5396,6 +5411,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     "pressed" to input.pressed, "released" to input.released, "actions" to input.actions,
                     "previewShowing" to preview.isShowing, "previewActive" to preview.isActive,
                     "lastRejection" to lastRejection, "lastTarget" to point(lastTarget), "lastPointer" to point(lastPointer),
+                    "lastWindowPointer" to point(lastWindowPointer),
                     "dialogBounds" to rect(preview.bounds), "ownerBounds" to (preview.owner?.bounds?.let(::rect).orEmpty()),
                     "buttonBounds" to rect(button.bounds), "buttonVisibleRect" to rect(button.visibleRect),
                     "buttonEnabled" to button.isEnabled, "ownerShowing" to (preview.owner?.isShowing == true),

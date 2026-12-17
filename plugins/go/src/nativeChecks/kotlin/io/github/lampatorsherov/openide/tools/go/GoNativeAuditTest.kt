@@ -229,7 +229,7 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         val draft = JBTextField("retained draft", 12)
         val settings = GoForm().apply { field("Value", draft); full(JButton("Another action")); finish() }
         val observations = GoObservationTable("Module", "Context", details = true)
-        val page = GoProjectStructurePage(settings, observations, "Observations")
+        val page = GoProjectStructurePage(settings, observations, JButton("Refresh observations"), "Observations")
         val pageScroll = children(page).filterIsInstance<javax.swing.JScrollPane>().first()
         val details = children(page).filterIsInstance<javax.swing.JToggleButton>().single { it.text == "Go to observations" }
         for ((step, size) in listOf(Dimension(320, 183), Dimension(299, 225), Dimension(650, 400), Dimension(320, 183)).withIndex()) {

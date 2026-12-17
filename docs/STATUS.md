@@ -1,6 +1,6 @@
 # Current status — Go Tools
 
-Updated 2026-12-17. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a acceptance reported PASS by owner; R29.1b Build/Native/Integration passed at `a705054`, UI regressions found; R29.1b.1 UI 113/114 at `644e287`; R29.1b.2 Dark 100% all 98/98, Light 200% UI 37/38; R29.1b.3 Light 200% UI 38/38 at `ff74efa`; R29.1c candidate pending. Historical candidate notes and superseded instructions: [history](history/README.md).
+Updated 2026-12-17. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a acceptance reported PASS by owner; R29.1b Build/Native/Integration passed at `a705054`, UI regressions found; R29.1b.1 UI 113/114 at `644e287`; R29.1b.2 Dark 100% all 98/98, Light 200% UI 37/38; R29.1b.3 Light 200% UI 38/38 at `ff74efa`; R29.1c `99655ac`: Build/host PASS, GUI 211/212, Native compile error; R29.1c.1 targeted test correction pending. Historical candidate notes and superseded instructions: [history](history/README.md).
 
 ## R28 baseline
 
@@ -36,7 +36,7 @@ H17 at `49b7be3` found U15 (SDK pointer target moved between press/release at 20
 
 ## Next
 
-1. R29.1 — `ff74efa` Build/host PASS, Light 200% UI 38/38, U33 verified; I46/I50 and U28 verified at `4844798`. Native was last independently confirmed at `a705054`. R29.1c ownership and UI consolidation candidate: W11 fix, W09/T05 recovery assertion, narrower Go adapters, Settings grouping and presentation. W12 exact normalization cause not established, T07 mixed-language runtime and U12 native integration remain unverified; see R29 checkpoint. CI_PENDING; do not transfer earlier evidence to the candidate.
+1. R29.1 — `99655ac` Build/host PASS; Dark 100% all 98/98, Light 100% UI 37/38 (U10), both 200% UI 38/38. Native 7 NOT_RUN (test compilation error); last independently confirmed Native at `a705054`. W11 warning absent across all four profiles; I24 recovery assertion PASS, W07/W08/W10/T11 absent. R29.1c.1 corrects test constructor and native pointer readiness; Native and Light 100% UI pending. W12 exact normalization cause, T07 mixed-language runtime and U12 native integration remain unverified. See R29 checkpoint; do not transfer earlier evidence to the candidate.
 2. R29.2 — execution/test and editor/module parity, targeted regression and one final full matrix; update status and move to new features.
 
 No new acceptance framework, speculative API substitutions or unapproved release. Follow [R29](R29_CORRECTION_PLAN.md) for item IDs, priorities and completion criteria.
