@@ -4220,7 +4220,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val manager = RunManager.getInstance(project)
         val go = requireNotNull(GoToolchain.resolve("go", ""))
         val name = "R28 capability boundary"
-        edt {
+        val settings = edt {
             runFixture(GoExecutionKind.TEST, name, go).also { s ->
                 val cfg = s.configuration as GoExecutionConfiguration
                 cfg.targetKind = GoTargetKind.PACKAGE; cfg.target = "."; cfg.captureIntent(cfg.local, resetMissingBinding = true)
