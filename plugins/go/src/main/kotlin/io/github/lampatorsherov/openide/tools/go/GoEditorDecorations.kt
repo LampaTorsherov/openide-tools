@@ -139,6 +139,7 @@ class GoEditorDecorations : EditorFactoryListener {
         private val runMarkers = ArrayList<RangeHighlighter>()
         private var runView: GoCodeVision.View? = null
         private var runPending = false
+        private var runRetried = false
         private val scroll = VisibleAreaListener { event ->
             if (event.oldRectangle?.y != event.newRectangle.y || event.oldRectangle?.height != event.newRectangle.height) changed(false)
         }
@@ -215,7 +216,7 @@ class GoEditorDecorations : EditorFactoryListener {
             if (force || discardTargets || semanticChange || !GoSettings.enabled("markers")) clearMarkers()
             else pruneMarkers()
             if (GoSettings.enabled("markers")) pending.add(GoLensKind.IMPLEMENTATIONS)
-            if (force || discardTargets || semanticChange) clearRunMarkers()
+            if (force || discardTargets || semanticChange) { clearRunMarkers(); runRetried = false }
             runPending = runView?.sameSource(current) != true
             invalidatePending = true
             if (discardTargets) editor.project?.let { invalidate(it, GoLensKind.entries) }
@@ -254,7 +255,7 @@ class GoEditorDecorations : EditorFactoryListener {
             ApplicationManager.getApplication().executeOnPooledThread {
                 var acquired = false
                 var result: Map<GoLensKind, GoVisionQueries.Result> = emptyMap()
-                var runs: GoRunMarkersSnapshot? = null
+                var runs = GoRunMarkersQuery()
                 fun current() = !closed && !editor.isDisposed && generation == ticket && revision.value == requested.revision && editor.document.modificationStamp == requested.stamp
                 try {
                     // Wait only on a pooled worker, not a platform read action or EDT.
@@ -289,8 +290,16 @@ class GoEditorDecorations : EditorFactoryListener {
                             attempts[GoLensKind.IMPLEMENTATIONS]?.takeIf { it.client != null }?.let(::publishMarkers)
                             if (queryRun) {
                                 clearRunMarkers()
-                                runs?.let(::publishRunMarkers)
-                                runView = requested
+                                runs.snapshot?.let(::publishRunMarkers)
+                                if (runs.retryable) {
+                                    // One bounded retry for a transient RPC failure,
+                                    // never a periodic poll or a cached empty result.
+                                    if (!runRetried) {
+                                        runRetried = true
+                                        runPending = true
+                                        schedule()
+                                    }
+                                } else runView = requested
                             }
                             editor.project?.let { invalidate(it, kinds) }
 

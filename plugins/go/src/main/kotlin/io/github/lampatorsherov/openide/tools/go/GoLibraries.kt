@@ -514,6 +514,9 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                 }
                 val published = observation.copy(nativeProjection = projection)
                 publishObservation(published)
+                // A new package observation can make a previously ineligible
+                // editor runnable without replacing its native LSP session.
+                if (result != null) project.getServiceIfCreated(GoVisionRevision::class.java)?.changed()
                 reported = true
                 project.getService(GoLifecycleCoordinator::class.java).resolutionSettled()
                 if (SYNC_LOG.isDebugEnabled) SYNC_LOG.debug("Go resolution published: contexts=${published.contexts.size}, projection=$projection")

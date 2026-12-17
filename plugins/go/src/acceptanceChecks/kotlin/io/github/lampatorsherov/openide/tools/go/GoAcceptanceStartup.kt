@@ -4524,17 +4524,55 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             prepareEditorFixtureSession("test-gutter")
             awaitEditorSession()
             runPublished("gutter-test", 0, setOf(GoTestIdentity(rootPackage, "TestAcceptance/nested"))) {
-                await("published TestAcceptance gutter action", 60) { edt {
-                    val editors = FileEditorManager.getInstance(project)
-                    if (mainTest !in editors.selectedFiles) return@edt false
-                    val editor = editors.selectedTextEditor ?: return@edt false
-                    val renderer = editor.markupModel.allHighlighters.asSequence().filter { it.isValid }
-                        .mapNotNull { it.gutterIconRenderer }.firstOrNull { it.tooltipText == "Run TestAcceptance" } ?: return@edt false
-                    val action = renderer.clickAction ?: return@edt false
-                    val context = DataManager.getInstance().getDataContext(editor.contentComponent)
-                    action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
-                    true
-                } }
+                try {
+                    await("published TestAcceptance gutter action", 60) { edt {
+                        val editors = FileEditorManager.getInstance(project)
+                        if (mainTest !in editors.selectedFiles) return@edt false
+                        val editor = editors.selectedTextEditor ?: return@edt false
+                        if (FileDocumentManager.getInstance().getFile(editor.document) != mainTest) return@edt false
+                        val renderer = editor.markupModel.allHighlighters.asSequence().filter { it.isValid }
+                            .mapNotNull { it.gutterIconRenderer }.firstOrNull { it.tooltipText == "Run TestAcceptance" } ?: return@edt false
+                        val action = renderer.clickAction ?: return@edt false
+                        val context = DataManager.getInstance().getDataContext(editor.contentComponent)
+                        action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+                        true
+                    } }
+                } catch (failure: Throwable) {
+                    // Observe the actual failed editor before fixture cleanup selects main.go.
+                    // These read-only requests are diagnostic only; never retry the assertion.
+                    runCatching { screenshot("$activeCase-gutter-before-cleanup", null) }
+                    runCatching {
+                        val state = edt {
+                            val editors = FileEditorManager.getInstance(project)
+                            val editor = editors.selectedTextEditor
+                            val sync = project.getService(GoLibrarySynchronizer::class.java)
+                            mapOf("selected" to editors.selectedFiles.map { it.path },
+                                "document" to editor?.let { FileDocumentManager.getInstance().getFile(it.document)?.path },
+                                "showing" to editor?.contentComponent?.isShowing,
+                                "gutter" to editor?.markupModel?.allHighlighters?.filter { it.isValid }?.mapNotNull { it.gutterIconRenderer?.tooltipText },
+                                "packagesCurrent" to sync.packagesCurrent(), "status" to sync.snapshot.status.name,
+                                "target" to goContextTarget(project, mainTest, true, requireSource = true)?.toString(),
+                                "contexts" to sync.snapshot.currentContexts.map { context ->
+                                    mapOf("key" to context.key.toString(), "testPackages" to context.mainTestPackages.sorted(),
+                                        "sourceFiles" to context.mainSourceFiles.entries.associate { it.key.toString() to it.value.sorted() })
+                                })
+                        }
+                        val client = goRunningClient(project)
+                        val identifier = client?.getDocumentIdentifier(mainTest)
+                        val symbols = if (client != null && identifier != null) runCatching {
+                            client.sendRequestSync(2500) { it.textDocumentService.documentSymbol(org.eclipse.lsp4j.DocumentSymbolParams(identifier)) }
+                                ?.take(32)?.map { it.toString() }
+                        }.fold({ it }, { listOf(it.toString()) }) else null
+                        val lenses = if (client != null && identifier != null) runCatching {
+                            client.sendRequestSync(2500) { it.textDocumentService.codeLens(org.eclipse.lsp4j.CodeLensParams(identifier)) }
+                                ?.take(32)?.map { it.toString() }
+                        }.fold({ it }, { listOf(it.toString()) }) else null
+                        writeJson(traces.resolve("$activeCase-gutter-failure.json"), mapOf("runId" to runId,
+                            "state" to state, "clientState" to client?.state?.toString(), "uri" to identifier?.uri,
+                            "symbols" to symbols, "lenses" to lenses, "completedPhases" to dx))
+                    }
+                    throw failure
+                }
             }
             // Same test names across packages, opposite failing branches.
             Files.createDirectory(multiDir)

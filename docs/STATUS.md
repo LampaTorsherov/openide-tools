@@ -44,3 +44,7 @@ No new acceptance framework, speculative API substitutions or unapproved release
 ### R29.2c — candidate, CI_PENDING
 
 `418d7be`: Build/host, Native 7/7, Integration 60/60 and Dark 100% UI 38/38 passed. W12 absent and I44 W09 absent; residual metadata messages in deliberate degraded fixtures. Execution DX candidate adds test/benchmark chooser, count/timeout, project race selection, package-keyed test source locations and exact multi-package rerun through one native process lifecycle. Local policy checks and real Go CLI selection check passed; target compilation and I44 action execution pending. Chooser interaction, main/benchmark gutter dispatch and physical toolbar clicks are not independently verified. F09–F17 remain open; final matrix not run.
+
+### R29.2c.1 — gutter readiness candidate
+
+`aae84e7`: Build/host PASS, Native 7/7, Integration 59/60, Dark 100% UI 38/38. I44 locator and selected subtest completed; timeout on published TestAcceptance gutter action, multi-package action not reached. Candidate separates RPC failure from empty results, bounded retry, graph publication invalidation, canonical file identity and pre-cleanup failure evidence. CI_PENDING; root cause of this particular timeout unconfirmed. W12=0, W09=26, no SEVERE in the primary log.

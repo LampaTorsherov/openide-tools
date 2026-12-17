@@ -11,3 +11,5 @@
 - Deliver verified patches based on actual source, short Termux commands (`~/home/Download`), and distinguish source audit, compilation, packaging, native and GUI evidence. Do not claim release or merge without approval.
 
 The original research brief and prior handoff checkpoints are preserved in [history](history/README.md), not current instructions. Requirements override historical design proposals.
+
+- R29.2c `aae84e7`: Build/host/Native green, UI 38/38, I44 alone failed at gutter publication (locator and selected subtest reached). R29.2c.1 candidate fixes transient RPC caching and graph/URI readiness; I44 now captures raw evidence before cleanup. Run Build/host, Native and Dark 100% all, then continue D/E only after evidence. No acceptance infrastructure changes.

@@ -34,6 +34,8 @@ object GoTargetAndFileChecks {
         check(!goSameLocalTargetPath("file:///C:/work/other.go", "C:/work/main.go", true))
         check(!goSameLocalTargetPath("file://other/C:/work/main.go", "C:/work/main.go", true) { _, _ -> error("remote") })
         check(goSameLocalTargetPath("file:///tmp/a%20b.go", "/tmp/a b.go", false))
+        check(goSameLocalTargetPath("file:/tmp/a%20b.go", "/tmp/a b.go", false))
+        check(!goSameLocalTargetPath("file:/tmp/a%20c.go", "/tmp/a b.go", false))
         // UTF-16 offsets, supplementary characters, CRLF and zero-width EOF.
         val firstLine = "a𐐀b"
         val starts = listOf(0, firstLine.length + 2, firstLine.length + 4)

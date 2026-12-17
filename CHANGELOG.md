@@ -1,3 +1,8 @@
+## Go Tools — R29.2c.1 (CI_PENDING)
+
+- Recompute editor run markers when package observations settle, distinguish unavailable symbol/CodeLens RPC from empty results and allow one bounded retry. Validate CodeLens URI by local file identity. Preserve actual gutter action assertion and capture failure evidence before fixture cleanup.
+- `aae84e7`: Build/host, Native 7/7, UI 38/38; Integration 59/60 (I44 gutter timeout). Multi-package rerun IDE acceptance still pending.
+
 ## Go Tools — R29.2c (CI_PENDING)
 
 - Native test/benchmark function chooser, typed test count/timeout and project race detector selection.

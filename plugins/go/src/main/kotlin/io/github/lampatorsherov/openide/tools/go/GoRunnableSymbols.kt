@@ -21,6 +21,8 @@ internal data class GoRunnableSymbol(val name: String, val mode: GoTestMode?, va
 internal data class GoRunMarkersSnapshot(val view: GoCodeVision.View, val client: LspClient, val file: VirtualFile,
                                         val target: GoContextPackage, val symbols: List<GoRunnableSymbol>)
 
+internal data class GoRunMarkersQuery(val snapshot: GoRunMarkersSnapshot? = null, val retryable: Boolean = false)
+
 internal fun goRunningClient(project: Project): LspClient? = LspClientManager.getInstance(project)
     .getClients(GoLspIntegrationProvider::class.java).singleOrNull { it.state.toString().equals("Running", true) }
 
@@ -35,15 +37,15 @@ internal fun goDocumentFunctions(client: LspClient, identifier: TextDocumentIden
 
 /** gopls 0.25 emits a typed run_tests command for actual testing.T/B entry points.
  * Do not interpret a function as a test merely because its name starts with Test. */
-internal fun goRunnableSymbols(client: LspClient, file: VirtualFile, tests: Boolean, timeout: Int = 500): List<GoRunnableSymbol> {
+internal fun goRunnableSymbols(client: LspClient, file: VirtualFile, tests: Boolean, timeout: Int = 500): List<GoRunnableSymbol>? {
     val identifier = client.getDocumentIdentifier(file)
-    val symbols = goDocumentFunctions(client, identifier, timeout) ?: return emptyList()
+    val symbols = goDocumentFunctions(client, identifier, timeout) ?: return null
     if (symbols.isEmpty()) return emptyList()
     if (!tests) return symbols.filter { it.name == "main" && it.detail == "func()" }
         .map { GoRunnableSymbol(it.name, null, it.selectionRange.start) }
-    val lenses = client.sendRequestSync(timeout) { it.textDocumentService.codeLens(CodeLensParams(identifier)) }.orEmpty()
+    val lenses = client.sendRequestSync(timeout) { it.textDocumentService.codeLens(CodeLensParams(identifier)) } ?: return null
     return lenses.mapNotNull { lens ->
-        val args = goTestLensSelection(lens.command ?: return@mapNotNull null, identifier.uri) ?: return@mapNotNull null
+        val args = goTestLensSelection(lens.command ?: return@mapNotNull null, client, file) ?: return@mapNotNull null
         val name = args.names.singleOrNull() ?: return@mapNotNull null
         val mode = args.mode
         // Exclude the file-level benchmark command even when it contains one name.
@@ -52,19 +54,22 @@ internal fun goRunnableSymbols(client: LspClient, file: VirtualFile, tests: Bool
     }.distinct()
 }
 
-internal fun goQueryRunMarkers(editor: com.intellij.openapi.editor.Editor, view: GoCodeVision.View): GoRunMarkersSnapshot? {
-    val project = editor.project ?: return null
-    val file = FileDocumentManager.getInstance().getFile(editor.document) ?: return null
+internal fun goQueryRunMarkers(editor: com.intellij.openapi.editor.Editor, view: GoCodeVision.View): GoRunMarkersQuery {
+    val project = editor.project ?: return GoRunMarkersQuery()
+    val file = FileDocumentManager.getInstance().getFile(editor.document) ?: return GoRunMarkersQuery()
     val tests = file.name.endsWith("_test.go")
-    val target = ReadAction.computeBlocking<GoContextPackage?, RuntimeException> { goContextTarget(project, file, tests, requireSource = true) } ?: return null
-    val client = goRunningClient(project) ?: return null
-    val symbols = goRunnableSymbols(client, file, tests)
-    return GoRunMarkersSnapshot(view, client, file, target, symbols.take(512))
+    val target = ReadAction.computeBlocking<GoContextPackage?, RuntimeException> { goContextTarget(project, file, tests, requireSource = true) } ?: return GoRunMarkersQuery()
+    val client = goRunningClient(project) ?: return GoRunMarkersQuery()
+    // Test CodeLens may need a cold package type-check; never treat an RPC
+    // timeout as an authoritative empty set of runnable declarations.
+    val symbols = goRunnableSymbols(client, file, tests, if (tests) 1500 else 500)
+        ?: return GoRunMarkersQuery(retryable = true)
+    return GoRunMarkersQuery(GoRunMarkersSnapshot(view, client, file, target, symbols.take(512)))
 }
 
 internal data class GoTestLensSelection(val mode: GoTestMode, val names: List<String>)
 
-private fun goTestLensSelection(command: Command, uri: String): GoTestLensSelection? {
+private fun goTestLensSelection(command: Command, client: LspClient, file: VirtualFile): GoTestLensSelection? {
     if (command.command != "gopls.run_tests") return null
     val args = command.arguments?.singleOrNull() ?: return null
     val data = Gson().toJsonTree(args).takeIf { it.isJsonObject }?.asJsonObject ?: return null
@@ -74,7 +79,7 @@ private fun goTestLensSelection(command: Command, uri: String): GoTestLensSelect
         if (!value.isJsonArray || value.asJsonArray.any { !it.isJsonPrimitive || !it.asJsonPrimitive.isString }) return null
         return value.asJsonArray.map { it.asString }
     }
-    if (data.get("URI")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString != uri) return null
+    if (!goUriNamesFile(client, data.get("URI")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString, file)) return null
     val tests = strings("Tests") ?: return null
     val benchmarks = strings("Benchmarks") ?: return null
     return when {
@@ -94,7 +99,7 @@ internal fun goExecuteTestLens(project: Project, client: LspClient, file: Virtua
             if (!file.isValid) null else GoTargetSource(file, file.url, file.modificationStamp,
                 FileDocumentManager.getInstance().getCachedDocument(file)?.modificationStamp)
         } ?: return@executeOnPooledThread
-        val selection = runCatching { goTestLensSelection(command, client.getDocumentIdentifier(file).uri) }.getOrNull() ?: return@executeOnPooledThread
+        val selection = runCatching { goTestLensSelection(command, client, file) }.getOrNull() ?: return@executeOnPooledThread
         val target = ReadAction.computeBlocking<GoContextPackage?, RuntimeException> { goContextTarget(project, file, true, requireSource = true) } ?: return@executeOnPooledThread
         val available = runCatching { goRunnableSymbols(client, file, true) }.getOrNull() ?: return@executeOnPooledThread
         if (!selection.names.all { name -> available.any { it.name == name && it.mode == selection.mode } }) return@executeOnPooledThread
