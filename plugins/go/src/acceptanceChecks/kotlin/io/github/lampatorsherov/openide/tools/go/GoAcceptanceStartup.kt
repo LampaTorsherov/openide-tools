@@ -7955,6 +7955,69 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 rows.add(mapOf("phase" to phase, "kind" to kind.name, "exit" to exit, "marker" to expected, "cwd" to root.relativize(actual).toString().replace('\\', '/')))
             })
         }
+        // F02: invoke the registered context actions with real VFS selections,
+        // then observe the native temporary configuration and actual child exit.
+        fun runContextAction(id: String, selection: Path, dir: Path, marker: Path, kind: GoExecutionKind) {
+            Files.deleteIfExists(marker)
+            val exit = AtomicReference<Int?>()
+            val handler = AtomicReference<ProcessHandler?>()
+            val launched = AtomicReference<GoExecutionConfiguration?>()
+            val connection = project.messageBus.connect()
+            val previous = edt { RunManager.getInstance(project).selectedConfiguration }
+            var settings: com.intellij.execution.RunnerAndConfigurationSettings? = null
+            fun matches(env: ExecutionEnvironment): GoExecutionConfiguration? = (env.runProfile as? GoExecutionConfiguration)
+                ?.takeIf { it.kind == kind && it.local.pickedPackage?.directory == dir.toString() && it.target == "example.invalid/nested" }
+            try {
+                connection.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
+                    override fun processStarted(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
+                        val cfg = matches(env) ?: return
+                        launched.set(cfg); handler.set(processHandler)
+                    }
+                    override fun processTerminated(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler, exitCode: Int) {
+                        if (matches(env) != null) { handler.set(processHandler); exit.set(exitCode) }
+                    }
+                })
+                edt {
+                    val manager = RunManager.getInstance(project)
+                    val before = manager.tempConfigurationsList.toSet()
+                    val file = requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(selection))
+                    val action = requireNotNull(ActionManager.getInstance().getAction(id))
+                    val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project)
+                        .add(CommonDataKeys.VIRTUAL_FILE, file).build()
+                    val event = AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null)
+                    action.update(event)
+                    check(event.presentation.isEnabledAndVisible) { "Missing context action $id for $selection" }
+                    action.actionPerformed(event)
+                    settings = manager.tempConfigurationsList.single { it !in before }
+                    val config = requireNotNull(settings).configuration as GoExecutionConfiguration
+                    check(manager.selectedConfiguration === settings && config.kind == kind && !config.shareIntent)
+                    check(config.directory == dir.toString() && config.target == "example.invalid/nested" &&
+                        config.local.pickedPackage == GoPickedPackage(config.target, dir.toString(), ""))
+                }
+                await("context action $id terminated", 180) { exit.get() != null }
+                check(exit.get() == 0 && launched.get() != null && Files.isRegularFile(marker))
+                // The filter belongs to the actual handler and uses the resolved launch cwd.
+                edt {
+                    val process = handler.get() as GoNativeExecution
+                    val relative = "./main.go:1:1: Go diagnostic"
+                    val link = process.consoleFilter.applyFilter(relative, relative.length)?.firstHyperlinkInfo
+                        as? com.intellij.execution.filters.FileHyperlinkInfo
+                    val source = requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(dir.resolve("main.go")))
+                    check(link?.descriptor?.file == source)
+                }
+            } finally {
+                handler.get()?.takeUnless { it.isProcessTerminated }?.let { running ->
+                    edt { running.destroyProcess() }; check(running.waitFor(15000))
+                }
+                connection.disconnect()
+                edt {
+                    val manager = RunManager.getInstance(project)
+                    settings?.let { manager.removeConfiguration(it) }
+                    manager.selectedConfiguration = previous
+                }
+                Files.deleteIfExists(marker)
+            }
+        }
         openGoSource(); awaitEditorSession()
         check(listOf(nested, outside, work, workSum).none { Files.exists(it) })
         editorFixtureRestorationFailed = true
@@ -7966,7 +8029,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 check(exit == 0 && Files.readString(base.resolve("run-marker.txt")) == "GO_ACCEPTANCE_RUN")
                 rows.add(mapOf("phase" to "unique-root", "kind" to "PACKAGE", "exit" to exit, "marker" to "GO_ACCEPTANCE_RUN", "cwd" to "project"))
             })
-            create(nested, "nested"); create(outside, "outside"); refresh(); settled(setOf(base, nested), false)
+            create(nested, "nested"); create(outside, "outside")
+            val testSource = nested.resolve("context_test.go")
+            Files.writeString(testSource, "package main\nimport (\"os\";\"testing\")\nfunc TestContext(t *testing.T){if err:=os.WriteFile(\"test-context.txt\",[]byte(\"ok\"),0600);err!=nil{t.Fatal(err)}}\n")
+            refresh(); settled(setOf(base, nested), false)
+            runContextAction("OpenIDETools.GoRunPackage", nested, nested, nested.resolve("cwd.txt"), GoExecutionKind.BUILD)
+            runContextAction("OpenIDETools.GoTestPackage", testSource, nested, nested.resolve("test-context.txt"), GoExecutionKind.TEST)
             runTarget("independent-explicit", nested, GoTargetKind.PACKAGE, ".", nested.toString(), "R28_CONTEXT_nested")
             runTarget("outside-absolute", outside, GoTargetKind.DIRECTORY, outside.toString(), "", "R28_CONTEXT_outside")
             Files.deleteIfExists(nested.resolve("cwd.txt")); Files.deleteIfExists(outside.resolve("cwd.txt"))

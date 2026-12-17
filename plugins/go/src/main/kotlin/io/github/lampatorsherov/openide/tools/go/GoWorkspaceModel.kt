@@ -26,7 +26,8 @@ internal data class GoResolutionContext(val key: Path, val workspace: Path?, val
     val vendorActive: Boolean = false, val diagnostics: List<GoQueryDiagnostic> = emptyList(),
     val workspaceUses: List<GoWorkspaceUse> = emptyList(), val workspaceReplacements: List<GoWorkspaceReplacement> = emptyList(),
     val environmentInputs: Map<String, GoEnvironmentInput> = emptyMap(),
-    val mainPackages: Map<String, Path> = emptyMap(), val mainPackageNames: Map<Path, Set<String>> = emptyMap()) {
+    val mainPackages: Map<String, Path> = emptyMap(), val mainPackageNames: Map<Path, Set<String>> = emptyMap(),
+    val mainTestPackages: Set<String> = emptySet()) {
     val editableRoots: Set<Path> get() = members + dependencies.filter { it.source == GoSourceKind.LOCAL }.mapNotNull { it.root }
 }
 internal enum class GoNativeProjectionStatus { NOT_APPLIED, CURRENT, STALE, FAILED }
@@ -250,7 +251,7 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
             }
             try {
                 // Limit JSON fields, but keep the test import graph and the actual Go-selected source locations.
-                packages.addAll(objects(runner.run(member, listOf("list", "-deps", "-test", "-json=Dir,ImportPath,Name,Module,Standard,ForTest,Match") + goFlagsFor(GoCommandIntent.PACKAGE_LIST, flags) + "./..."), allowEmpty = true))
+                packages.addAll(objects(runner.run(member, listOf("list", "-deps", "-test", "-json=Dir,ImportPath,Name,Module,Standard,ForTest,Match,TestGoFiles,XTestGoFiles") + goFlagsFor(GoCommandIntent.PACKAGE_LIST, flags) + "./..."), allowEmpty = true))
             } catch (e: GoQueryFailure) { record(e, member, GoQueryOperation.PACKAGE_LIST) }
         }
         var vendor = packages.any { p -> absolutePath(p.string("Dir"))?.startsWith(vendorRoot) == true }
@@ -287,6 +288,7 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
         }
         val mainPackages = linkedMapOf<String, Path>()
         val mainPackageNames = linkedMapOf<Path, MutableSet<String>>()
+        val mainTestPackages = linkedSetOf<String>()
         val groups = packages.mapNotNull { p ->
             val module = p.getAsJsonObject("Module")?.let(::decodeGoModule) ?: return@mapNotNull null
             if (module.main) {
@@ -296,6 +298,7 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
                 if (name.isNotBlank() && " [" !in name && p.string("ForTest").isEmpty() && (!name.endsWith(".test") || p.get("Match")?.takeIf { it.isJsonArray }?.asJsonArray?.size()?.let { it > 0 } == true))
                     absolutePath(p.string("Dir"))?.let { directory ->
                         mainPackages[name] = directory
+                        if (listOf("TestGoFiles", "XTestGoFiles").any { p.get(it)?.takeIf { value -> value.isJsonArray }?.asJsonArray?.size()?.let { size -> size > 0 } == true }) mainTestPackages.add(name)
                         val declaredName = p.string("Name")
                         if (goPackageNameValid(declaredName)) mainPackageNames.getOrPut(directory) { linkedSetOf() }.add(declaredName)
                     }
@@ -326,7 +329,7 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
             GoResolvedDependency(module, kind, root, packageDirs.keys, packageDirs)
         }
         val status = if (errors.isEmpty()) GoResolutionStatus.RESOLVED else if (packages.isNotEmpty() || complete || deps.isNotEmpty()) GoResolutionStatus.PARTIAL else GoResolutionStatus.FAILED
-        return GoResolutionContext(key, eff.work, members, eff.toolchain, deps, errors.toList(), status, complete, mainModules.values.toList(), eff.environment, vendorMetadata, vendor, diagnostics.toList(), mainPackages = mainPackages.toMap(), mainPackageNames = mainPackageNames.mapValues { it.value.toSet() })
+        return GoResolutionContext(key, eff.work, members, eff.toolchain, deps, errors.toList(), status, complete, mainModules.values.toList(), eff.environment, vendorMetadata, vendor, diagnostics.toList(), mainPackages = mainPackages.toMap(), mainPackageNames = mainPackageNames.mapValues { it.value.toSet() }, mainTestPackages = mainTestPackages.toSet())
     }
 }
 

@@ -1,3 +1,9 @@
+## Go Tools — R29.2a (CI_PENDING)
+
+- Add package-level editor/Project View Run and Test actions using observed Go package and workspace identity, native temporary configurations and existing package revalidation. Collect TestGoFiles/XTestGoFiles from the current go list query.
+- Add native console source hyperlinks for recognized Go diagnostics and stack locations, with conservative relative-root handling and cached source column conversion; no fake location or new runner. Extend existing I50 and product policy checks.
+- R29.1c.1 `29cb897` Build/host, Native 7/7, Light 100% UI 38/38 passed. Other execution/test and editor/module parity items remain open in R29.
+
 ## Go Tools — R29.1c.1 (CI_PENDING)
 
 - Correct stale native layout fixture constructor and strengthen workspace dialog click readiness with actual native window pointer and two stable observations in the existing readiness budget. Preserve exact single physical press/release/action requirement; no production changes.

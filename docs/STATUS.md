@@ -36,7 +36,7 @@ H17 at `49b7be3` found U15 (SDK pointer target moved between press/release at 20
 
 ## Next
 
-1. R29.1 — `99655ac` Build/host PASS; Dark 100% all 98/98, Light 100% UI 37/38 (U10), both 200% UI 38/38. Native 7 NOT_RUN (test compilation error); last independently confirmed Native at `a705054`. W11 warning absent across all four profiles; I24 recovery assertion PASS, W07/W08/W10/T11 absent. R29.1c.1 corrects test constructor and native pointer readiness; Native and Light 100% UI pending. W12 exact normalization cause, T07 mixed-language runtime and U12 native integration remain unverified. See R29 checkpoint; do not transfer earlier evidence to the candidate.
-2. R29.2 — execution/test and editor/module parity, targeted regression and one final full matrix; update status and move to new features.
+1. R29.1c.1 `29cb897` Build/host PASS, Native 7/7 and Light 100% UI 38/38. Together with `99655ac` unchanged production and its other passing profiles: 219/219 across two revisions. W07/W08/W10/W11/T11 absent; I24 recovery PASS. W12/T07/U12 and remaining UI audit items have evidence limits recorded in R29.
+2. R29.2a — package context Run/Test and console navigation candidate; targeted CI pending. F01/F03–F05/F07–F08 remain open, then editor/module parity and final matrix. Do not equate this patch with completion of R29.2.
 
 No new acceptance framework, speculative API substitutions or unapproved release. Follow [R29](R29_CORRECTION_PLAN.md) for item IDs, priorities and completion criteria.

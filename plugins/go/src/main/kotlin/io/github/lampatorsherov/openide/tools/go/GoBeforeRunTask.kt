@@ -14,6 +14,7 @@ import com.intellij.execution.executors.DefaultRunExecutor
 import com.intellij.execution.process.ProcessHandler
 import com.intellij.execution.process.ProcessTerminatedListener
 import com.intellij.execution.runners.ExecutionEnvironmentBuilder
+import com.intellij.execution.runners.ProgramRunner
 import com.intellij.openapi.progress.ProcessCanceledException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -231,6 +232,12 @@ private class GoBeforeRunProfile(private val project: Project, prepare: (() -> U
     override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState? {
         if (canceled.get() || !claimed.compareAndSet(false, true)) return null
         return object : CommandLineState(environment) {
+            override fun execute(executor: Executor, runner: ProgramRunner<*>): com.intellij.execution.ExecutionResult {
+                val result = super.execute(executor, runner)
+                val process = result.processHandler as? GoNativeExecution
+                if (process != null) (result.executionConsole as? com.intellij.execution.ui.ConsoleView)?.addMessageFilter(process.consoleFilter)
+                return result
+            }
             override fun startProcess(): ProcessHandler {
                 if (canceled.get() || project.isDisposed || !com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project))
                     throw ExecutionException("Go Command preparation canceled or project not trusted")

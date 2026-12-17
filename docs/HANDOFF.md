@@ -4,7 +4,8 @@
 
 - Target exact OpenIDE IC-263.7307.200.5 / Java 25; `dev` is default branch. Go Tools and Remote Tools are separate plugins; Remote Tools work is deferred.
 - Backward compatibility is **not considered** until owner explicitly says «да, учитывай бэк компат». Delete obsolete identifiers/formats/API instead of keeping migration scaffolding. Keep current functional, platform and security contracts.
-- R29.1c `99655ac`: Build/host PASS, GUI 211/212 (only Light 100% U10 failed); Native NOT_RUN due to stale test constructor. W11 warnings absent in all four profiles, I24 recovery PASS. R29.1c.1 fixes the fixture and checks native window pointer readiness before the single physical click. Run Native and Light 100% UI; W12/T07/U12 still have evidence limits. Finish R29.1 before R29.2. Do not start debugger, golangci-lint or remote development as part of R29.
+- R29.1c.1 `29cb897`: Build/host PASS, Native 7/7, Light 100% UI 38/38; previous `99655ac` other profiles passed, same production. W11 fixed, W12/T07/U12 remain explicit evidence limits. Owner proceeds to R29.2.
+- R29.2a candidate: native package-level context Run/Test actions and Go diagnostic/stack console filters, existing I50 extended. Build/host, Native and Dark 100% all pending. F01/F03–F05/F07–F08 and function-level F02 remain open; E/F follow. No debugger, golangci-lint or remote work.
 - Build is automatic; manual Native and graphical partial/full runs. Use existing acceptance, raw evidence and small regression changes; no new infrastructure project. [SMOKE_TEST](SMOKE_TEST.md) gives commands.
 - Deliver verified patches based on actual source, short Termux commands (`~/home/Download`), and distinguish source audit, compilation, packaging, native and GUI evidence. Do not claim release or merge without approval.
 

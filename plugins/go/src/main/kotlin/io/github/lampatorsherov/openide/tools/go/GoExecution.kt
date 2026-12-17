@@ -14,7 +14,6 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.execution.configurations.*
-import com.intellij.execution.process.ProcessHandler
 import com.intellij.execution.process.ProcessTerminatedListener
 import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.icons.AllIcons
@@ -24,6 +23,7 @@ import com.intellij.notification.NotificationType
 import com.intellij.openapi.components.PathMacroManager
 import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.options.SettingsEditor
+import com.intellij.execution.ui.ConsoleView
 import com.intellij.execution.ui.RunConfigurationFragmentedEditor
 import com.intellij.execution.ui.SettingsEditorFragment
 import com.intellij.openapi.project.Project
@@ -300,14 +300,21 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         val renewal = replacementOrigin ?: frozen
         return object : CommandLineState(environment) {
             override fun execute(executor: Executor, runner: ProgramRunner<*>): ExecutionResult {
-                if (!test) return super.execute(executor, runner)
+                if (!test) {
+                    val result = super.execute(executor, runner)
+                    val process = result.processHandler as? GoNativeExecution
+                    if (process != null) (result.executionConsole as? ConsoleView)?.addMessageFilter(process.consoleFilter)
+                    return result
+                }
                 val process = startProcess()
                 val properties = SMTRunnerConsoleProperties(this@GoExecutionConfiguration, "Go", executor)
                 properties.setIdBasedTestTree(true)
+                properties.addStackTraceFilter(process.consoleFilter)
                 val console = SMTestRunnerConnectionUtil.createAndAttachConsole("Go", process, properties)
+                console.addMessageFilter(process.consoleFilter)
                 return DefaultExecutionResult(console, process)
             }
-            override fun startProcess(): ProcessHandler {
+            override fun startProcess(): GoNativeExecution {
                 if (!TrustedProjects.isProjectTrusted(project)) throw ExecutionException("Trust the project first")
                 return GoNativeExecution(project) { checkCanceled -> frozen.preparePlan(checkCanceled = checkCanceled).copy(renewReplacementConsent = renewal::renewPublishedConsent) }.also { ProcessTerminatedListener.attach(it) }
             }

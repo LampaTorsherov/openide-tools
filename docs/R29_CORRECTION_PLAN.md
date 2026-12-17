@@ -166,6 +166,13 @@
 
 Проверить I44/I50 и действующие Build/Run/Test/Tool/Before Launch сценарии. Добавить только целевые проверки нового поведения: контекстный запуск, failed rerun, тестовая навигация, вложенные имена/контексты. GoLand references: [running tests](https://www.jetbrains.com/help/go/performing-tests.html), [run/debug configurations](https://www.jetbrains.com/help/go/run-debug-configuration.html).
 
+#### Контрольная точка R29.2a — context Run / console (CI_PENDING)
+
+- R29.1c.1 `29cb89742bf487d85b7ccd073bb8790b8ca74735`: Build/host PASS, Native 7/7, Light 100% UI 38/38; вместе с неизменённым production на `99655ac` — 219/219 успешных исполнений по двум SHA. Это не финальная матрица на одном SHA. W11/W07/W08/W10/T11 отсутствуют. W09 recovery подтверждён, W12/T07/U12 и остаточные C не объявлены закрытыми; владелец разрешил переход к R29.2.
+- F02 PARTIAL: native editor/Project View context actions Run Go Package / Run Go Package Tests. Current observed `go list` package identity, main package name and TestGoFiles/XTestGoFiles, explicit cwd, unique workspace context, local/trusted project/content, native temporary RunManager configuration, existing `GoPickedPackage` revalidation. No function-level producer or Debug; no guessed ambiguous target; external files outside content not offered. I50 adds real executions from the registered actions and native filter check without changing the existing case ID or original trace schema.
+- F06 IMPLEMENTED_PARTIAL / CI_PENDING: native Go console filter for compiler/test diagnostics and absolute Go stack frames, local VFS file resolution, UTF-8 to UTF-16 column conversion for cached source; line-only for uncached source; no guessed relative paths for multi-package tests, tool invocations or different runtime cwd. No imported location guesses, no new output parsing engine besides location recognition. Real SDK attachment/navigation and broader formats still need verification.
+- F01, F03–F05, F07–F08 remain OPEN. Next finish block D, then E/F. Native producer/gutter and native failed-test rerun require exact gopls/SM contracts; no pretend whole-package rerun under a failed-only label. Existing full matrix unchanged.
+
 ### E. Editor / Module parity
 
 | ID | Приоритет | Работа и критерий |

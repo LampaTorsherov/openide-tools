@@ -63,6 +63,8 @@ internal class GoNativeExecution(private val project: Project, private val prepa
     private val userStopped = AtomicBoolean()
     @Volatile private var artifact: GoBuildArtifact? = null
     @Volatile private var inputAllowed = false
+    @Volatile private var consoleRelativeRoot: Path? = null
+    val consoleFilter = GoConsoleFilter(project) { consoleRelativeRoot }
     private fun worker(action: () -> Unit) { app.executeOnPooledThread { action() } }
     private fun allowed() = !gate.isStopped() && !project.isDisposed && TrustedProjects.isProjectTrusted(project)
 
@@ -73,6 +75,15 @@ internal class GoNativeExecution(private val project: Project, private val prepa
             attempt {
                 if (!allowed()) { finish(1); return@attempt }
                 val plan = prepare { if (!allowed()) throw java.util.concurrent.CancellationException("Go execution canceled") }
+                // Keep one stable relative source base for the entire console.
+                // Multi-package test and distinct runtime directories are ambiguous.
+                consoleRelativeRoot = when {
+                    plan.kind == GoExecutionKind.TEST -> plan.cwd.takeIf {
+                        plan.targets == listOf(".") || (plan.pickedPackage?.directory == it.toString() && plan.targets.size == 1)
+                    }
+                    plan.kind == GoExecutionKind.BUILD -> plan.cwd.takeIf { !plan.runAfterBuild || it == plan.runtimeCwd }
+                    else -> null
+                }
                 if (plan.kind == GoExecutionKind.TOOL) {
                     launch(plan.go(plan.targets), input = true) { exit ->
                         // A started command may have changed persistent Go inputs

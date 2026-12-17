@@ -1,0 +1,50 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import java.nio.file.Path
+
+/** Pure checks for context selection and native console position parsing. */
+object GoExecutionDxChecks {
+    @JvmStatic fun main(args: Array<String>) {
+        val root = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().normalize()
+        val dir = root.resolve("app space")
+        val lib = root.resolve("lib")
+        val app = GoContextPackage("example.invalid/app", dir, dir, null, setOf("main"), true)
+        val library = GoContextPackage("example.invalid/lib", lib, lib, null, setOf("lib"), false)
+        check(goContextPackage(dir, listOf(app, library), true) == app)
+        check(goContextPackage(dir, listOf(app, library), false) == app)
+        check(goContextPackage(lib, listOf(app, library), true) == null)
+        check(goContextPackage(lib, listOf(app, library), false) == null)
+        check(goContextPackage(lib, listOf(library.copy(hasTests = true)), false) != null)
+        check(goContextPackage(dir, listOf(app, app), true) == app)
+        check(goContextPackage(dir, listOf(app, app.copy(context = root, workspace = root.resolve("go.work"))), true) == null)
+        check(goContextPackage(root, listOf(app), false) == null)
+        check(goContextPackage(dir, listOf(app.copy(packageNames = setOf("main", "lib"))), true) == null)
+
+        fun position(line: String, path: String, row: Int, column: Int, stack: Boolean = false): GoConsolePosition {
+            val result = requireNotNull(goConsolePosition(line)) { line }
+            check(result.path == path && result.line == row && result.column == column && result.stack == stack) { result }
+            check(line.substring(result.start, result.end).startsWith("$path:${row + 1}"))
+            return result
+        }
+        val relative = position("./main.go:7:2: undefined: missing\n", "./main.go", 6, 1)
+        check(goConsolePath(relative, dir) == dir.resolve("main.go"))
+        check(goConsolePath(relative, null) == null)
+        val absolute = dir.resolve("main.go").toString()
+        val stack = position("\t$absolute:20 +0x42\n", absolute, 19, 0, true)
+        check(goConsolePath(stack, null) == dir.resolve("main.go"))
+        val test = position("    foo_test.go:12: bad value\r\n", "foo_test.go", 11, 0)
+        check(goConsolePath(test, dir) == dir.resolve("foo_test.go"))
+        position("C:\\work space\\main.go:4:9: error", "C:\\work space\\main.go", 3, 8)
+        val trimmed = position("\texample.invalid/app/main.go:21 +0xab", "example.invalid/app/main.go", 20, 0, true)
+        check(goConsolePath(trimmed, dir) == null)
+        for (invalid in listOf("LOG: started", "main.go:0:2: error", "main.go:1:0: error", "main.go:99999999999999: error",
+            "file:///tmp/main.go:1:2: error", "main.go:2:3 no colon", "main.go:2", "main.txt:2: bad"))
+            check(goConsolePosition(invalid) == null) { invalid }
+        check(goConsoleUtf16Column("a界😀b", 0) == 0)
+        check(goConsoleUtf16Column("a界😀b", 4) == 2)
+        check(goConsoleUtf16Column("a界😀b", 8) == 4)
+        check(goConsoleUtf16Column("a界😀b", 2) == null)
+        check(goConsoleUtf16Column("a界😀b", 100) == null)
+        println("GoExecutionDxChecks: PASS")
+    }
+}

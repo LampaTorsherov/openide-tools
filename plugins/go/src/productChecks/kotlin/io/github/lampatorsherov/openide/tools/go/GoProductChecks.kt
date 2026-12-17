@@ -15,6 +15,7 @@ object GoProductChecks {
         GoDelveChecks.main(emptyArray())
         GoVisualChecks.main(emptyArray())
         GoExecutionChecks.main(emptyArray())
+        GoExecutionDxChecks.main(emptyArray())
         GoLifecycleChecks.main(emptyArray())
         GoLibraryManifestChecks.main(emptyArray())
         GoLibrarySyncChecks.main(emptyArray())
