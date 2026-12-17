@@ -41,7 +41,7 @@ internal fun goCollectTestSources(project: Project, pkg: GoPickedPackage, names:
         if (timeout <= 0 || !goSessionCurrent(project, client)) return emptyMap()
         val file = LocalFileSystem.getInstance().findFileByNioFile(directory.resolve(name)) ?: return emptyMap()
         val source = ReadAction.computeBlocking<GoTargetSource?, RuntimeException> {
-            if (!file.isValid) null else GoTargetSource(file, file.url, file.modificationStamp,
+            if (!isGoTextMateSource(file)) null else GoTargetSource(file, file.url, file.modificationStamp,
                 FileDocumentManager.getInstance().getCachedDocument(file)?.modificationStamp)
         } ?: return emptyMap()
         // The Go CLI already identifies the package's test files, and actual
@@ -67,10 +67,10 @@ internal class GoTestConsoleProperties(private val config: GoExecutionConfigurat
             val identity = GoTestIdentity.fromUrl("$protocol://$path") ?: return emptyList()
             if (identity.pkg !in process.testPackages || project.isDisposed) return emptyList()
             val target = process.testSources[identity.pkg]?.get(identity.name.substringBefore('/')) ?: return emptyList()
-            if (!target.source.current() || !scope.contains(target.source.file)) return emptyList()
+            if (!target.source.current() || !isGoTextMateSource(target.source.file) || !scope.contains(target.source.file)) return emptyList()
             val psi = PsiManager.getInstance(project).findFile(target.source.file) ?: return emptyList()
             return listOf(object : PsiLocation<com.intellij.psi.PsiFile>(project, psi) {
-                override fun getOpenFileDescriptor(): OpenFileDescriptor? = if (target.source.current())
+                override fun getOpenFileDescriptor(): OpenFileDescriptor? = if (!project.isDisposed && target.source.current() && isGoTextMateSource(target.source.file))
                     OpenFileDescriptor(project, target.source.file, target.line, target.column) else null
             })
         }

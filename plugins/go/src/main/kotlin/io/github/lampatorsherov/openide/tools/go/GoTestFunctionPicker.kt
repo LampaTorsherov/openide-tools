@@ -45,9 +45,10 @@ internal fun goChooseTestFunctions(project: Project, owner: JComponent, targets:
     val (packageName, dir, context) = choices.singleOrNull() ?: return unavailable()
     val files = context.mainSourceFiles[dir].orEmpty().filter { it.endsWith("_test.go") && '/' !in it && '\\' !in it }.sorted()
     if (files.isEmpty() || files.size > 64) return unavailable()
-    var result: List<Pair<GoTargetSource, GoRunnableSymbol>>? = null
+    var result: Pair<List<GoTargetSource>, List<GoRunnableSymbol>>? = null
     val completed = ProgressManager.getInstance().runProcessWithProgressSynchronously(Runnable {
-        val found = mutableListOf<Pair<GoTargetSource, GoRunnableSymbol>>()
+        val scanned = mutableListOf<GoTargetSource>()
+        val found = mutableListOf<GoRunnableSymbol>()
         val deadline = System.nanoTime() + 5_000_000_000L
         for (name in files) {
             ProgressManager.checkCanceled()
@@ -55,21 +56,25 @@ internal fun goChooseTestFunctions(project: Project, owner: JComponent, targets:
             if (remaining <= 0 || !goSessionCurrent(project, client)) return@Runnable
             val file = LocalFileSystem.getInstance().findFileByNioFile(dir.resolve(name)) ?: return@Runnable
             val source = ReadAction.computeBlocking<GoTargetSource?, RuntimeException> {
-                if (!file.isValid) null else GoTargetSource(file, file.url, file.modificationStamp,
+                if (!isGoTextMateSource(file)) null else GoTargetSource(file, file.url, file.modificationStamp,
                     FileDocumentManager.getInstance().getCachedDocument(file)?.modificationStamp)
             } ?: return@Runnable
             val symbols = runCatching { goRunnableSymbols(client, file, true, remaining) }.getOrNull() ?: return@Runnable
             if (!source.current()) return@Runnable
-            symbols.filter { it.mode == mode }.forEach { found.add(source to it) }
+            scanned.add(source)
+            found.addAll(symbols.filter { it.mode == mode })
         }
-        result = found
+        result = scanned to found
     }, "Read Go test functions", true, project)
     if (!completed || project.isDisposed) return null
-    val observed = result ?: return unavailable()
-    fun current() = !project.isDisposed && sync.snapshot === snapshot && sync.packagesCurrent() &&
-        goSessionCurrent(project, client) && observed.all { it.first.current() }
+    val (scanned, observed) = result ?: return unavailable()
+    // A file without matching functions can acquire one while the dialog is
+    // open, making a formerly unique selection ambiguous. Guard every file.
+    fun current() = !project.isDisposed && TrustedProjects.isProjectTrusted(project) &&
+        sync.snapshot === snapshot && sync.packagesCurrent() && goSessionCurrent(project, client) &&
+        scanned.all { it.current() && isGoTextMateSource(it.file) }
     if (!current()) return unavailable()
-    val names = observed.groupBy { it.second.name }.filterValues { it.size == 1 }.keys.sorted()
+    val names = observed.groupBy { it.name }.filterValues { it.size == 1 }.keys.sorted()
     if (names.isEmpty() || names.size > 512) return unavailable()
     val list = JBList<String>().apply {
         setListData(names.toTypedArray())

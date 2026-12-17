@@ -550,7 +550,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
     }
     private val runtimeEnvironment = GoEnvironmentEditor(runProject) { true }
     private val testMode = JComboBox(GoTestMode.entries.toTypedArray())
-    private val pattern = JBTextField(34)
+    private val pattern = JBTextField(34).apply { accessibleContext.accessibleName = "Go test pattern" }
     private val testPicker = JButton("Choose…").apply { accessibleContext.accessibleName = "Choose Go test functions" }
     private val testCount = JBTextField(8).apply { emptyText.text = "Go default"; accessibleContext.accessibleName = "Test count" }
     private val testTimeout = JBTextField(12).apply { emptyText.text = "Go default"; accessibleContext.accessibleName = "Test timeout" }

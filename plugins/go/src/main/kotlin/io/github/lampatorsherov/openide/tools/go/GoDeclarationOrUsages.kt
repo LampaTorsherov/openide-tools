@@ -1,6 +1,7 @@
 package io.github.lampatorsherov.openide.tools.go
 
 import com.intellij.codeInsight.hint.HintManager
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.codeInsight.navigation.actions.GotoDeclarationAction
 import com.intellij.openapi.actionSystem.ActionPlaces
 import com.intellij.openapi.actionSystem.AnActionEvent
@@ -31,7 +32,7 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
         val editor = e.getData(CommonDataKeys.EDITOR) ?: return native(e)
         val doc = editor.document
         val file = FileDocumentManager.getInstance().getFile(doc) ?: return native(e)
-        if (!isGoTextMateSource(file) || editor.isDisposed || project.isDisposed) return native(e)
+        if (!isGoTextMateSource(file) || editor.isDisposed || project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return native(e)
         goCancelPendingTarget(editor)
         goCancelDeclaration(editor)
         val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
@@ -54,12 +55,12 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
         val epoch = revision.value
         val hadFocus = editor.contentComponent.isFocusOwner
         val name = doc.charsSequence.subSequence(span.start, span.end).toString()
-        fun live() = !project.isDisposed && !editor.isDisposed && file.isValid && editor.contentComponent.isShowing &&
+        fun live() = !project.isDisposed && !editor.isDisposed && isGoTextMateSource(file) && TrustedProjects.isProjectTrusted(project) && editor.contentComponent.isShowing &&
             FileEditorManager.getInstance(project).selectedTextEditor === editor &&
             doc.modificationStamp == stamp && editor.caretModel.offset == caret && request.current && editor.getUserData(goDeclarationRequestKey) === request &&
             (!hadFocus || editor.contentComponent.isFocusOwner)
         fun sameSession() = goSessionCurrent(project, client)
-        fun targetsCurrent() = !project.isDisposed && !editor.isDisposed && file.isValid &&
+        fun targetsCurrent() = !project.isDisposed && !editor.isDisposed && isGoTextMateSource(file) && TrustedProjects.isProjectTrusted(project) &&
             doc.modificationStamp == stamp && revision.value == epoch && request.current && editor.getUserData(goDeclarationRequestKey) === request && sameSession()
         object : Task.Backgroundable(project, "Go declaration or usages", true) {
             private var declaration = false
@@ -145,7 +146,7 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
     }
 }
 
-private val goDeclarationRequestKey = Key.create<GoNavigationRequest>("openide.go.navigation.request")
+internal val goDeclarationRequestKey = Key.create<GoNavigationRequest>("openide.go.navigation.request")
 
 internal fun goCancelDeclaration(editor: Editor, onlyPending: Boolean = false) {
     editor.getUserData(goDeclarationRequestKey)?.cancel(onlyPending)

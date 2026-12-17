@@ -1842,6 +1842,28 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             editor.contentComponent.requestFocusInWindow()
         }
         selectDeclaration()
+        val cancelled = edt {
+            val context = DataManager.getInstance().getDataContext(editor.contentComponent)
+            val action = requireNotNull(ActionManager.getInstance().getAction("GotoDeclaration"))
+            check(context.getData(CommonDataKeys.EDITOR) === editor && context.getData(CommonDataKeys.VIRTUAL_FILE) == file)
+            val prior = editor.getUserData(goDeclarationRequestKey)
+            action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+            val request = requireNotNull(editor.getUserData(goDeclarationRequestKey))
+            check(request !== prior)
+            // Change the actual editor caret before onSuccess can publish on EDT.
+            editor.caretModel.moveToOffset(0)
+            check(!request.current && editor.getUserData(goDeclarationRequestKey) == null)
+            request
+        }
+        val cancelDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        do {
+            check(edt { !cancelled.current && editor.caretModel.offset == 0 &&
+                FileEditorManager.getInstance(project).selectedTextEditor === editor && editorPopups(editor).none { it.isVisible } })
+            Thread.sleep(100)
+        } while (System.nanoTime() < cancelDeadline)
+        writeJson(traces.resolve("$activeCase-navigation-cancellation.json"), mapOf("runId" to runId,
+            "cancelledByCaret" to !cancelled.current, "lateNavigation" to false))
+        selectDeclaration()
         editorAction("ShowUsages", file, editor)
         try {
             await("native Show Usages result table", 30) { edt {
@@ -1885,44 +1907,80 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 offsets.containsAll(targets)
             } }
             screenshot("$activeCase-native-find-usages", null)
-            writeJson(traces.resolve("$activeCase-r29-usages.json"), mapOf("runId" to runId, "nativeOffsets" to offsets))
+            val view = requireNotNull(selected)
+            val usage = edt { view.usages.filterIsInstance<com.intellij.usages.UsageInfoAdapter>().first {
+                it.mergedInfos.asList().any { info -> info.virtualFile == file && info.navigationOffset in targets }
+            } }
+            edt { view.excludeUsages(arrayOf<com.intellij.usages.Usage>(usage)) }
+            await("native excluded usage", 10) { edt { usage in view.excludedUsages } }
+            screenshot("$activeCase-native-usage-excluded", null)
+            edt { view.includeUsages(arrayOf<com.intellij.usages.Usage>(usage)) }
+            await("native included usage", 10) { edt { usage !in view.excludedUsages } }
+            check(edt {
+                view.usages.filterIsInstance<com.intellij.usages.UsageInfoAdapter>().flatMap { it.mergedInfos.asList() }
+                    .filter { it.virtualFile == file }.map { it.navigationOffset }.containsAll(targets)
+            })
+            writeJson(traces.resolve("$activeCase-r29-usages.json"), mapOf("runId" to runId, "nativeOffsets" to offsets,
+                "excludeInclude" to true))
         } finally { edt { (selected ?: nativeUsageView()?.takeIf { it !== previous })?.close() } }
-        // The global adapters must leave an ordinary non-Go editor alone.
-        val foreignPath = root.resolve("project/r29_foreign.txt")
-        check(!Files.exists(foreignPath))
-        Files.writeString(foreignPath, "plain text")
-        var foreign: VirtualFile? = null
-        try {
-            foreign = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(foreignPath)).also {
-                OpenFileDescriptor(project, it).navigate(true)
-            } }
-            val foreignFile = requireNotNull(foreign)
-            await("foreign editor selected", 15) { edt {
-                FileEditorManager.getInstance(project).selectedTextEditor?.let { FileDocumentManager.getInstance().getFile(it.document) } == foreignFile
-            } }
-            val other = edt { requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor).also {
-                check(!isGoFile(foreignFile) && !isGoTextMateSource(foreignFile))
-                it.caretModel.moveToOffset(it.document.textLength); it.contentComponent.requestFocusInWindow()
-            } }
-            editorAction(IdeActions.ACTION_EDITOR_ENTER, foreignFile, other)
-            await("native Enter in foreign editor", 10) { edt { other.document.text == "plain text\n" } }
-            edt { check(other.inlayModel.getBlockElementsInRange(0, other.document.textLength).none {
-                it.getUserData(CodeVisionListData.KEY)?.visibleLens?.any { entry -> entry.providerId.startsWith("openide.go.") } == true
-            }) }
-        } finally {
-            edt {
-                foreign?.let { foreignFile ->
-                    FileDocumentManager.getInstance().getCachedDocument(foreignFile)?.let { document ->
-                        WriteCommandAction.runWriteCommandAction(project, Runnable { document.setText("plain text") })
-                        FileDocumentManager.getInstance().saveDocument(document)
-                    }
-                    FileEditorManager.getInstance(project).closeFile(foreignFile)
+        // The global adapters must leave other actual file types alone, even
+        // if a user explicitly associates a .go filename with plain text.
+        val typeManager = com.intellij.openapi.fileTypes.FileTypeManager.getInstance()
+        val plainType = com.intellij.openapi.fileTypes.PlainTextFileType.INSTANCE
+        val foreignEvidence = mutableListOf<Map<String, Any?>>()
+        for ((filename, content) in listOf("r29_foreign.txt" to "plain text",
+            "r29_foreign_association.go" to "package main\\n// plain text")) {
+            val foreignPath = root.resolve("project").resolve(filename)
+            val custom = filename.endsWith(".go")
+            val matcher = com.intellij.openapi.fileTypes.ExactFileNameMatcher(filename)
+            check(!Files.exists(foreignPath))
+            Files.writeString(foreignPath, content)
+            var foreign: VirtualFile? = null
+            var associated = false
+            try {
+                if (custom) edt {
+                    typeManager.associate(plainType, matcher)
+                    associated = true
                 }
-                OpenFileDescriptor(project, file).navigate(true)
+                foreign = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(foreignPath)).also {
+                    OpenFileDescriptor(project, it).navigate(true)
+                } }
+                val foreignFile = requireNotNull(foreign)
+                await("foreign editor selected $filename", 15) { edt {
+                    FileEditorManager.getInstance(project).selectedTextEditor?.let { FileDocumentManager.getInstance().getFile(it.document) } == foreignFile
+                } }
+                val other = edt { requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor).also {
+                    check(!isGoFile(foreignFile) && !isGoTextMateSource(foreignFile))
+                    if (custom) check(foreignFile.fileType === plainType)
+                    it.caretModel.moveToOffset(it.document.textLength); it.contentComponent.requestFocusInWindow()
+                } }
+                editorAction(IdeActions.ACTION_EDITOR_ENTER, foreignFile, other)
+                await("native Enter in foreign editor $filename", 10) { edt { other.document.text == "$content\\n" } }
+                edt {
+                    check(other.inlayModel.getBlockElementsInRange(0, other.document.textLength).none {
+                        it.getUserData(CodeVisionListData.KEY)?.visibleLens?.any { entry -> entry.providerId.startsWith("openide.go.") } == true
+                    })
+                    check(other.markupModel.allHighlighters.none { it.isValid && it.gutterIconRenderer?.tooltipText?.startsWith("Run ") == true })
+                }
+                foreignEvidence.add(mapOf("file" to filename, "type" to edt { foreignFile.fileType.name }, "nativeEnter" to true, "goDecorations" to false))
+                screenshot("$activeCase-foreign-${if (custom) "association" else "plain"}", null)
+            } finally {
+                edt {
+                    foreign?.let { foreignFile ->
+                        FileDocumentManager.getInstance().getCachedDocument(foreignFile)?.let { document ->
+                            WriteCommandAction.runWriteCommandAction(project, Runnable { document.setText(content) })
+                            FileDocumentManager.getInstance().saveDocument(document)
+                        }
+                        FileEditorManager.getInstance(project).closeFile(foreignFile)
+                    }
+                    if (associated) typeManager.removeAssociation(plainType, matcher)
+                    OpenFileDescriptor(project, file).navigate(true)
+                }
+                Files.deleteIfExists(foreignPath)
+                edt { LocalFileSystem.getInstance().refreshAndFindFileByNioFile(foreignPath.parent)?.refresh(false, false) }
             }
-            Files.deleteIfExists(foreignPath)
-            edt { LocalFileSystem.getInstance().refreshAndFindFileByNioFile(foreignPath.parent)?.refresh(false, false) }
         }
+        writeJson(traces.resolve("$activeCase-foreign.json"), mapOf("runId" to runId, "files" to foreignEvidence))
     }
 
     /** Change the native global scheme, not individual editor markup. The same open editor must follow it. */
@@ -2759,15 +2817,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     fun select(title: String, value: String, button: String, seconds: Long = 30) {
                         val dialog = awaitDialog(title, existing, seconds)
                         activeDialog = dialog
-                        ui {
-                            val choices = find<JList<*>>(dialog) { list ->
-                                list.isShowing && (0 until list.model.size).any { list.model.getElementAt(it).toString() == value }
-                            }.single()
-                            choices.selectedIndex = (0 until choices.model.size).single { choices.model.getElementAt(it).toString() == value }
-                            val confirm = requireNotNull(dialogButtonOnEdt(dialog, button))
-                            check(confirm.isEnabled)
-                            confirm.doClick()
-                        }
+                        val choices = ui { find<JList<*>>(dialog) { list ->
+                            list.isShowing && (0 until list.model.size).any { list.model.getElementAt(it).toString() == value }
+                        }.single() }
+                        clickListValue(choices, value)
+                        val confirm = ui { requireNotNull(dialogButtonOnEdt(dialog, button)) }
+                        await("$title enabled confirmation", 10) { ui { confirm.isEnabled } }
+                        screenshot("$activeCase-$id-${if (button == "Check Versions") "dependency" else "version"}", null)
+                        click(confirm)
                     }
                     select("Choose Go Dependency", "$module  ${versions[0]}", "Check Versions")
                     task.get(30, TimeUnit.SECONDS)
@@ -4163,7 +4220,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val manager = RunManager.getInstance(project)
         val go = requireNotNull(GoToolchain.resolve("go", ""))
         val name = "R28 capability boundary"
-        val settings = edt {
+        edt {
             runFixture(GoExecutionKind.TEST, name, go).also { s ->
                 val cfg = s.configuration as GoExecutionConfiguration
                 cfg.targetKind = GoTargetKind.PACKAGE; cfg.target = "."; cfg.captureIntent(cfg.local, resetMissingBinding = true)
@@ -4909,6 +4966,7 @@ func r29NotRunnable() {}
                 check(editor.markupModel.allHighlighters.none { it.isValid && it.startOffset == offset &&
                     it.gutterIconRenderer?.tooltipText?.startsWith("Run ") == true })
             }
+            exerciseNativeTestFunctions(base, rootPackage)
             // Same test names across packages, opposite failing branches.
             Files.createDirectory(multiDir)
             Files.writeString(multiDir.resolve("dx_test.go"), """package dx
@@ -5442,6 +5500,15 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             edt { box.doClick(); check(configuration.isModified()) { "Checkbox did not modify draft" }; configuration.reset() }
             check(edt { !configuration.isModified() && box.isSelected == saved }) { "Reset did not restore saved draft" }
             check(GoSettings.autoLibraries(project) == saved) { "Draft leaked into project settings" }
+            val savedCore = edt { GoSettings.coreDraft(project) }
+            clickListValue(nav, "Build")
+            val race = ui { find<JComboBox<*>>(dialog) { it.itemCount == 3 && it.getItemAt(0) == "Go default / GOFLAGS" }.single() }
+            val originalRace = ui { race.selectedIndex }
+            ui { GoAcceptanceGeometry.reveal(race); race.selectedIndex = if (originalRace == 1) 2 else 1 }
+            check(edt { configuration.isModified() && GoSettings.coreDraft(project) == savedCore })
+            screenshot("$activeCase-race-draft", null)
+            edt { configuration.reset(); check(!configuration.isModified() && race.selectedIndex == originalRace) }
+            check(GoSettings.coreDraft(project) == savedCore)
             check(allProblems.isEmpty()) { allProblems.joinToString("\n") }
         }
         // Reopening the same Configurable must create a fresh view and publish its own snapshot.
@@ -6493,11 +6560,46 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                         cfg.beforeRunTasks = listOf(GoBeforeRunTask().apply { toolId = savedToolId; inheritParent = true; isEnabled = true })
                         runs.addConfiguration(setting); runs.selectedConfiguration = setting
                     }
-                    // closeAndDispose performs the native save-and-close sequence.
-                    // Do not issue a redundant explicit save immediately ahead of it.
-                    check(manager.closeAndDispose(opened))
                 }
+                // Let RunManager listeners, editor history and queued settings
+                // publication finish before entering the native save-and-close.
+                // No synthetic save, restore, or direct workspace.xml writes.
+                awaitNonModal()
+                robot.waitForIdle()
+                check(!opened.isDisposed)
+                fun storageEvidence(): Map<String, Any?> = runCatching {
+                    val workspace = target.resolve(".idea/workspace.xml")
+                    if (!Files.isRegularFile(workspace)) mapOf("exists" to false)
+                    else {
+                        val xml = Files.readString(workspace)
+                        mapOf("exists" to true, "size" to Files.size(workspace),
+                            "runName" to xml.contains(runName), "toolName" to xml.contains(toolName),
+                            "sample" to xml.contains("main.go"), "runCanary" to xml.contains(canary),
+                            "toolCanary" to xml.contains(toolCanary))
+                    }
+                }.getOrElse { mapOf("error" to it.javaClass.name) }
+                fun retention(p: Project): Map<String, Boolean> {
+                    val runs = RunManager.getInstance(p)
+                    val cfg = runs.allSettings.singleOrNull { it.name == runName }?.configuration as? GoExecutionConfiguration
+                    val tool = runs.allSettings.singleOrNull { it.name == toolName }?.configuration as? GoExecutionConfiguration
+                    val task = cfg?.beforeRunTasks?.filterIsInstance<GoBeforeRunTask>()?.singleOrNull()
+                    return mapOf("core" to (GoSettings.coreDraft(p) == beforeDraft),
+                        "run" to (cfg != null && cfg.target == "." && cfg.directory == target.toString() && cfg.arguments == "r28 reopen"),
+                        "runLocal" to (cfg != null && cfg.local.environment["R28_REOPEN_ENV"] == canary && !cfg.hasLocalBindingIssue()),
+                        "tool" to (tool != null && tool.kind == GoExecutionKind.TOOL && tool.target == "version" && tool.localId == savedToolId),
+                        "toolLocal" to (tool != null && tool.local.environment["R28_TASK_ENV"] == toolCanary && !tool.hasLocalBindingIssue()),
+                        "task" to (cfg != null && task != null && task.toolId == savedToolId && task.inheritParent && task.isEnabled &&
+                            GoBeforeRunTaskProvider().canExecuteTask(cfg, task)))
+                }
+                fun settingsRetained(p: Project) = retention(p).values.all { it }
+                val liveRetention = edt { retention(opened) }
+                check(liveRetention.values.all { it }) { "Run settings not published before native close: $liveRetention" }
+                val storageBefore = storageEvidence()
+                edt { check(manager.closeAndDispose(opened)) }
                 check(opened.isDisposed && edt { manager.openProjects.toSet() == knownProjects })
+                val storageAfter = storageEvidence()
+                writeJson(traces.resolve("$activeCase-close-storage.json"), mapOf("runId" to runId,
+                    "liveRetention" to liveRetention, "before" to storageBefore, "after" to storageAfter))
                 fun reopen(): Project {
                     // Use the ordinary existing-project loader; do not re-import or open a file from the test.
                     val result = kotlinx.coroutines.runBlocking {
@@ -6510,17 +6612,6 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                     val sync = p.getService(GoLibrarySynchronizer::class.java)
                     return !sync.packageRefreshPending() && sync.packagesCurrent() && sync.snapshot.status == GoResolutionStatus.RESOLVED &&
                         sync.snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT
-                }
-                fun settingsRetained(p: Project): Boolean {
-                    val runs = RunManager.getInstance(p)
-                    val cfg = runs.allSettings.singleOrNull { it.name == runName }?.configuration as? GoExecutionConfiguration ?: return false
-                    val tool = runs.allSettings.singleOrNull { it.name == toolName }?.configuration as? GoExecutionConfiguration ?: return false
-                    val task = cfg.beforeRunTasks.filterIsInstance<GoBeforeRunTask>().singleOrNull() ?: return false
-                    return GoSettings.coreDraft(p) == beforeDraft && cfg.target == "." && cfg.directory == target.toString() && cfg.arguments == "r28 reopen" &&
-                        cfg.local.environment["R28_REOPEN_ENV"] == canary && !cfg.hasLocalBindingIssue() &&
-                        tool.kind == GoExecutionKind.TOOL && tool.target == "version" && tool.localId == savedToolId &&
-                        tool.local.environment["R28_TASK_ENV"] == toolCanary && !tool.hasLocalBindingIssue() &&
-                        task.toolId == savedToolId && task.inheritParent && task.isEnabled && GoBeforeRunTaskProvider().canExecuteTask(cfg, task)
                 }
                 val withTabs = reopen()
                 try {
@@ -6541,6 +6632,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                                 "startupPassed" to com.intellij.openapi.startup.StartupManager.getInstance(withTabs).postStartupActivityPassed(),
                                 "dumb" to com.intellij.openapi.project.DumbService.isDumb(withTabs),
                                 "settled" to settled(withTabs), "settingsRetained" to settingsRetained(withTabs),
+                                "retention" to retention(withTabs), "storageAfterClose" to storageAfter,
                                 "openFiles" to editors.openFiles.map { it.name }, "selectedFiles" to editors.selectedFiles.map { it.name },
                                 "clientCount" to clients.size, "newClient" to (client != null && client !== originalClient),
                                 "clientInitialized" to (client?.initializeResult != null), "reconciled" to (client != null &&
@@ -6563,8 +6655,10 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                     val editors = FileEditorManager.getInstance(withTabs)
                     editors.openFiles.forEach { editors.closeFile(it) }
                     check(editors.openFiles.isEmpty())
-                    check(manager.closeAndDispose(withTabs))
                 }
+                awaitNonModal()
+                robot.waitForIdle()
+                edt { check(manager.closeAndDispose(withTabs)) }
                 check(withTabs.isDisposed)
                 val withoutTabs = reopen()
                 awaitProjectStartup(withoutTabs)
@@ -7241,17 +7335,10 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         fun items() = (Window.getWindows().filter { it.isShowing }.flatMap { find<JMenuItem>(it) { it.isShowing } } +
             MenuSelectionManager.defaultManager().selectedPath.filterIsInstance<JPopupMenu>().flatMap { find<JMenuItem>(it) { it.isShowing } })
             .distinct().filter { it !in prior }
-        // Reacquire after the screenshot and after mouse motion. Only move the
-        // pointer while observing geometry; never retry the actual click.
-        await("$label current physical gutter hit", 15) {
-            val target = edt { hitPoint() } ?: return@await false
-            robot.mouseMove(target.x, target.y)
-            robot.waitForIdle()
-            val stable = edt { hitPoint() == target && java.awt.MouseInfo.getPointerInfo()?.location == target }
-            if (stable) point = target
-            stable
-        }
-        val target = requireNotNull(point)
+        // A Code Vision block can shift the line after the first native hit.
+        // Observe an unchanged screen point across several event-queue turns,
+        // with the mouse already there. Only the pre-click observation repeats.
+        var target = requireNotNull(point)
         val events = mutableListOf<Map<String, Any?>>()
         val listener = java.awt.event.AWTEventListener { raw ->
             val event = raw as? java.awt.event.MouseEvent ?: return@AWTEventListener
@@ -7269,7 +7356,25 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         val toolkit = java.awt.Toolkit.getDefaultToolkit()
         ui { toolkit.addAWTEventListener(listener, java.awt.AWTEvent.MOUSE_EVENT_MASK) }
         try {
-            check(edt { hitPoint() == target && java.awt.MouseInfo.getPointerInfo()?.location == target }) { "$label gutter moved before click" }
+            var stableSince = 0L
+            var previous: java.awt.Point? = null
+            await("$label stable physical gutter hit", 15) {
+                val current = edt { hitPoint() }
+                if (current == null || current != previous || java.awt.MouseInfo.getPointerInfo()?.location != current) {
+                    previous = current
+                    stableSince = System.nanoTime()
+                    if (current != null) robot.mouseMove(current.x, current.y)
+                    robot.waitForIdle()
+                    return@await false
+                }
+                if (System.nanoTime() - stableSince < TimeUnit.MILLISECONDS.toNanos(600)) return@await false
+                if (!edt { hitPoint() == current && java.awt.MouseInfo.getPointerInfo()?.location == current }) {
+                    previous = null
+                    return@await false
+                }
+                target = current
+                true
+            }
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
             robot.waitForIdle()
             await("$label native gutter popup", 15) { edt { items().any { it.text == title && it.isEnabled } } }
@@ -7292,6 +7397,98 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             }
             throw failure
         } finally { ui { toolkit.removeAWTEventListener(listener) } }
+    }
+
+    /** F07/F08: use the real RunManager editor and modal chooser against the
+     * established I44 package; verify the committed configuration, not callbacks. */
+    private fun exerciseNativeTestFunctions(base: Path, pkg: String) {
+        val manager = RunManager.getInstance(project)
+        val name = "R29 native function selection"
+        val go = requireNotNull(GoToolchain.resolve("go", ""))
+        edt {
+            runFixture(GoExecutionKind.TEST, name, go).also {
+                val cfg = it.configuration as GoExecutionConfiguration
+                cfg.targetKind = GoTargetKind.PACKAGE; cfg.target = pkg; cfg.directory = base.toString()
+                cfg.output = ""; cfg.flags = ""; cfg.captureIntent(cfg.local, resetMissingBinding = true)
+            }
+        }
+        val phases = mutableListOf<Map<String, Any?>>()
+        fun saved() = manager.allSettings.single { it.name == name }.configuration as GoExecutionConfiguration
+        try {
+            withR28RunShell(name) { dialog ->
+                val modes = ui { find<JComboBox<*>>(dialog) { it.itemCount > 0 && it.getItemAt(0) is GoTestMode }.single() }
+                fun field(label: String) = ui { find<JTextField>(dialog) { it.accessibleContext.accessibleName == label }.single() }
+                fun choose(mode: GoTestMode, value: String) {
+                    ui { modes.selectedItem = mode; dialog.validate() }
+                    val button = ui { find<AbstractButton>(dialog) { it.accessibleContext.accessibleName == "Choose Go test functions" }.single() }
+                    val existing = visibleWindows()
+                    click(button)
+                    val chooser = awaitDialog("Choose Go Test Functions", existing, 30)
+                    val list = ui { find<JList<*>>(chooser) { it.accessibleContext.accessibleName == "Observed Go test functions" }.single() }
+                    check(ui {
+                        (0 until list.model.size).map { list.model.getElementAt(it).toString() }.let { names ->
+                            value in names && "r29NotRunnable" !in names &&
+                                (if (mode == GoTestMode.BENCHMARK) "TestAcceptance" !in names else "BenchmarkR29Gutter" !in names)
+                        }
+                    })
+                    clickListValue(list, value)
+                    screenshot("$activeCase-chooser-${mode.name.lowercase()}", null)
+                    click(dialogButton(chooser, "Choose"))
+                    val expected = requireNotNull(goExactTestPattern(listOf(value)))
+                    val pattern = field("Go test pattern")
+                    await("native chosen ${mode.name} pattern", 15) { ui { !chooser.isShowing && pattern.text == expected } }
+                    val count = field("Test count")
+                    val timeout = field("Test timeout")
+                    for (control in listOf(count, timeout)) {
+                        clickComponent(control)
+                        await("test option ${control.accessibleContext.accessibleName} focused", 10) { ui { control.isFocusOwner } }
+                    }
+                    ui { count.text = "2"; timeout.text = "30s" }
+                    check(ui { saved().pattern != expected })
+                    nativeApplyRun(dialog)
+                    val snapshot = edt {
+                        val cfg = saved()
+                        check(cfg.testMode == mode && cfg.pattern == expected && cfg.target == pkg &&
+                            cfg.testCount == "2" && cfg.testTimeout == "30s" && cfg.local.pickedPackage?.name == pkg)
+                        // Validate conflicts through the production configuration
+                        // boundary on detached copies, not by corrupting the saved entry.
+                        for (flag in listOf("-count=3", "-test.timeout=1s")) {
+                            val conflict = cfg.clone() as GoExecutionConfiguration
+                            conflict.arguments = flag
+                            check(runCatching { conflict.validateFields() }.isFailure) { "Accepted duplicate $flag" }
+                        }
+                        mapOf("mode" to mode.name, "pattern" to cfg.pattern, "count" to cfg.testCount,
+                            "timeout" to cfg.testTimeout, "package" to cfg.local.pickedPackage?.name)
+                    }
+                    phases.add(snapshot)
+                    screenshot("$activeCase-options-${mode.name.lowercase()}", null)
+                }
+                choose(GoTestMode.TEST, "TestR29GutterFresh")
+                choose(GoTestMode.BENCHMARK, "BenchmarkR29Gutter")
+            }
+            writeJson(traces.resolve("$activeCase-function-chooser.json"), mapOf("runId" to runId, "phases" to phases))
+        } finally { edt { manager.allSettings.filter { it.name == name }.forEach(manager::removeConfiguration) } }
+    }
+
+    /** Select a rendered row by a real click, never by assigning selectedIndex. */
+    private fun clickListValue(list: JList<*>, value: String) {
+        awaitUnobstructed(list, value)
+        fun index() = (0 until list.model.size).single { list.model.getElementAt(it).toString() == value }
+        ui { list.ensureIndexIsVisible(index()) }
+        robot.waitForIdle()
+        val point = ui {
+            val row = index()
+            val cell = requireNotNull(list.getCellBounds(row, row)).intersection(list.visibleRect)
+            check(list.isShowing && list.isEnabled && cell.width > 0 && cell.height > 0)
+            val center = java.awt.Point(cell.x + cell.width / 2, cell.y + cell.height / 2)
+            check(list.locationToIndex(center) == row &&
+                GoAcceptanceGeometry.hitTarget(requireNotNull(SwingUtilities.getWindowAncestor(list)), list, center))
+            java.awt.Point(center).also { SwingUtilities.convertPointToScreen(it, list) }
+        }
+        robot.mouseMove(point.x, point.y)
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+        robot.waitForIdle()
+        await("selected native list value $value", 10) { ui { list.selectedValue?.toString() == value } }
     }
 
     /** Test-only generic hit target for native ActionButton and DropDownLink,
@@ -7893,6 +8090,23 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                 configuration.reset(); check(!configuration.isModified() && box.isSelected == saved)
             }
             check(GoSettings.enabled("semanticTokens") == saved)
+            val hints = linkedMapOf("assignVariableTypes" to "Inferred variable types",
+                "compositeLiteralFields" to "Composite literal fields", "compositeLiteralTypes" to "Composite literal types",
+                "constantValues" to "Constant values", "functionTypeParameters" to "Generic type arguments",
+                "ignoredError" to "Ignored errors", "parameterNames" to "Parameter names", "rangeVariableTypes" to "Range variable types")
+            check(hints.keys == GoSettings.hintKeys.toSet())
+            val beforeHints = hints.keys.associateWith(GoSettings::hintEnabled)
+            edt { requireNotNull(tabs(dialog)).selectedIndex = sections.indexOf("Inlay hints") }
+            for ((key, label) in hints) {
+                val control = ui { find<JCheckBox>(dialog) { it.text == label }.single() }
+                check(ui { control.isSelected == beforeHints.getValue(key) && !control.toolTipText.isNullOrBlank() })
+                clickComponent(control)
+                await("draft hint $key", 10) { edt { configuration.isModified() && control.isSelected != beforeHints.getValue(key) } }
+                check(GoSettings.hintEnabled(key) == beforeHints.getValue(key))
+                edt { configuration.reset(); check(!configuration.isModified() && control.isSelected == beforeHints.getValue(key)) }
+            }
+            screenshot("$activeCase-inlay-settings", null)
+            check(hints.keys.associateWith(GoSettings::hintEnabled) == beforeHints)
             check(errors.isEmpty()) { errors.joinToString("\n") }
         }
         check(edt { pickers.all { it.disposed } }) { "Global settings retained native browse components after closing" }
