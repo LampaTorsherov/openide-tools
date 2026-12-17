@@ -108,7 +108,7 @@ internal class GoTestConsoleProperties(private val config: GoExecutionConfigurat
     fun selectedAction(console: SMTRunnerConsoleView) = object : DumbAwareAction("Run Selected Go Test", "Run the selected test or subtest", AllIcons.Actions.Execute) {
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
         private fun selected(): String? {
-            val proxy = console.resultsViewer.treeView.selectedTest as? SMTestProxy ?: return null
+            val proxy = console.resultsViewer.treeView?.selectedTest as? SMTestProxy ?: return null
             val identity = GoTestIdentity.fromUrl(proxy.locationUrl) ?: return null
             return pattern(identity)
         }
