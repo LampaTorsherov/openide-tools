@@ -485,6 +485,10 @@ The previous BLOCKED_PLATFORM-only policy is superseded by owner decision. Linux
 - Native SM history uses test location URLs; existing `gotest` URL carries import path/test name but not workspace/file scope. Do not query or overwrite this unscoped persistent state to present current editor results. New bounded session cache is optional source-verified presentation, not a replacement for SM or proof of persistent native gutter parity. Standard shortcut integration and persistent scoped history remain evidence/design limits.
 - New warning in `GoModuleActions.kt` from `b33d447` fixed by existing `OpenFileDescriptor.navigate(true)` path. No allowlist change.
 
+### R29.Final.3 live fixture ordering (CI_PENDING)
+
+Acceptance-only ordering and diagnostics using existing native gutter, graph and read-only LSP APIs. No new production API, dependencies, watcher registrations, suppression or synthetic events. Exact target compile and runtime pending; startup-time external-file handling is not certified by this scenario.
+
 ### R29.Final.2 physical gutter acceptance (CI_PENDING)
 
 - [Comparable pinned EditorGutterComponentEx](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/platform-impl/src/com/intellij/openapi/editor/ex/EditorGutterComponentEx.java) exposes `getCenterPoint` and `getGutterRenderer(Point)`. Companion-only hit verification with existing Swing geometry helper and Robot; no new production dependency. A scoped AWT mouse listener records actual target/renderer for failure evidence and is removed in finally. No direct dispatch or retry of physical click. Exact fork compile/runtime pending. Final.1 Build/host and Native green; main/test marker visuals and two native test popup executions observed, two popup timeout failures remain.

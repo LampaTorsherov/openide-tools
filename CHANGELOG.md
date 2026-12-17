@@ -1,3 +1,8 @@
+## Go Tools — R29.Final.3 (CI_PENDING)
+
+- Final.2 `7683368`: Build/host, Native 7/7, Integration 59/60, UI 38/38; I50 physical main gutter accepted. I44 fresh test gutter missing, gopls reported no package metadata after fixture creation during initial workspace loading.
+- Run the existing physical TestAcceptance gutter check before creating the external fixture. Preserve fresh-file, process, result icon and configuration reuse assertions. Capture missing-marker state and read-only LSP evidence before cleanup for every gutter readiness failure. No production changes; startup-time file addition remains unverified.
+
 ## Go Tools — R29.Final.2 (CI_PENDING)
 
 - Final.1 Build/host and Native passed; I44/I50 popup timeouts remain. Await editor focus and current native gutter hit geometry before a single real click; retain scoped mouse and popup diagnostics on failure. No production changes or relaxed process assertions.

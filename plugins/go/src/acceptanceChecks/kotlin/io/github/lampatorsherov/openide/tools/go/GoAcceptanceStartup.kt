@@ -4812,21 +4812,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
         editorFixtureRestorationFailed = true
         try {
-            Files.writeString(testFile, """package main
-import ("testing"; "os")
-func TestR28TreeFailure(t *testing.T) { t.Run("failure", func(t *testing.T) { t.Fatal("R28 deliberate test failure") }) }
-func TestR29GutterFresh(t *testing.T) { t.Run("nested", func(t *testing.T) {}) }
-func BenchmarkR29Gutter(b *testing.B) {
-    b.StopTimer()
-    if err := os.WriteFile("benchmark-marker.txt", []byte("R29_BENCHMARK"), 0600); err != nil { b.Fatal(err) }
-    b.StartTimer()
-    for i := 0; i < b.N; i++ {}
-}
-func r29NotRunnable() {}
-""")
-            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
-            observe("pass", "^TestAcceptance$", 0, "TestAcceptance", "nested")
-            observe("fail", "^TestR28TreeFailure$", 1, "TestR28TreeFailure", "failure")
+            // Establish a working gopls session on an existing test before adding an
+            // external file. gopls registers workspace watches after initial loading;
+            // writing the fixture during that window tests startup, not live addition.
             // Use the actually installed editor gutter, not a synthetic action.
             val mainTest = edt { requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(base.resolve("main_test.go"))).also {
                 OpenFileDescriptor(project, it).navigate(true)
@@ -4873,6 +4861,23 @@ func r29NotRunnable() {}
                     throw failure
                 }
             }
+            // Keep the real on-disk creation and VFS refresh: the fresh test must
+            // become runnable through the existing workspace, not a synthetic event.
+            Files.writeString(testFile, """package main
+import ("testing"; "os")
+func TestR28TreeFailure(t *testing.T) { t.Run("failure", func(t *testing.T) { t.Fatal("R28 deliberate test failure") }) }
+func TestR29GutterFresh(t *testing.T) { t.Run("nested", func(t *testing.T) {}) }
+func BenchmarkR29Gutter(b *testing.B) {
+    b.StopTimer()
+    if err := os.WriteFile("benchmark-marker.txt", []byte("R29_BENCHMARK"), 0600); err != nil { b.Fatal(err) }
+    b.StartTimer()
+    for i := 0; i < b.N; i++ {}
+}
+func r29NotRunnable() {}
+""")
+            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+            observe("pass", "^TestAcceptance$", 0, "TestAcceptance", "nested")
+            observe("fail", "^TestR28TreeFailure$", 1, "TestR28TreeFailure", "failure")
             val fixtureTest = edt { requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(testFile)).also {
                 OpenFileDescriptor(project, it).navigate(true)
             } }
@@ -7188,7 +7193,48 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             return java.awt.Point(center).also { SwingUtilities.convertPointToScreen(it, gutter) }
         }
         var point: java.awt.Point? = null
-        await("$label visible gutter marker", 60) { edt { hitPoint().also { point = it } != null } }
+        try {
+            await("$label visible gutter marker", 60) { edt { hitPoint().also { point = it } != null } }
+        } catch (failure: Throwable) {
+            // Record the failing file and real renderer state before callers restore
+            // fixtures. No diagnostic request or screenshot may retry the assertion.
+            runCatching { screenshot("$activeCase-$label-readiness-failure", null) }
+            runCatching {
+                val state = edt {
+                    val sync = project.getService(GoLibrarySynchronizer::class.java)
+                    val markers = if (selected.isDisposed) emptyList() else selected.markupModel.allHighlighters
+                        .filter { it.isValid }.mapNotNull { highlighter ->
+                            val renderer = highlighter.gutterIconRenderer ?: return@mapNotNull null
+                            val center = runCatching { gutter.getCenterPoint(renderer) }.getOrNull()
+                            val window = SwingUtilities.getWindowAncestor(gutter)
+                            mapOf("offset" to highlighter.startOffset, "tooltip" to renderer.tooltipText,
+                                "expectedIcon" to (expectedIcon == null || renderer.icon == expectedIcon),
+                                "center" to center?.let { listOf(it.x, it.y) },
+                                "nativeHit" to center?.let { gutter.getGutterRenderer(it) === renderer },
+                                "unobstructed" to (center != null && window != null && GoAcceptanceGeometry.hitTarget(window, gutter, center)))
+                        }
+                    mapOf("file" to file.path, "selected" to FileEditorManager.getInstance(project).selectedFiles.map { it.path },
+                        "declaration" to declaration, "title" to title, "markers" to markers,
+                        "showing" to gutter.isShowing, "visibleRect" to gutter.visibleRect.toString(),
+                        "packagesCurrent" to sync.packagesCurrent(), "status" to sync.snapshot.status.name,
+                        "target" to goContextTarget(project, file, file.name.endsWith("_test.go"), requireSource = true)?.toString())
+                }
+                val client = goRunningClient(project)
+                val identifier = client?.getDocumentIdentifier(file)
+                val symbols = if (client != null && identifier != null) runCatching {
+                    client.sendRequestSync(2500) { it.textDocumentService.documentSymbol(org.eclipse.lsp4j.DocumentSymbolParams(identifier)) }
+                        ?.take(32)?.map { it.toString() }
+                }.fold({ it }, { listOf(it.toString()) }) else null
+                val lenses = if (client != null && identifier != null && file.name.endsWith("_test.go")) runCatching {
+                    client.sendRequestSync(2500) { it.textDocumentService.codeLens(org.eclipse.lsp4j.CodeLensParams(identifier)) }
+                        ?.take(32)?.map { it.toString() }
+                }.fold({ it }, { listOf(it.toString()) }) else null
+                writeJson(traces.resolve("$activeCase-$label-readiness-failure.json"), mapOf("runId" to runId,
+                    "state" to state, "clientState" to client?.state?.toString(), "uri" to identifier?.uri,
+                    "symbols" to symbols, "lenses" to lenses))
+            }
+            throw failure
+        }
         screenshot("$activeCase-$label-gutter", null)
         if (!launch) return
         val prior = edt { Window.getWindows().filter { it.isShowing }.flatMap { find<JMenuItem>(it) { true } }.toSet() }
