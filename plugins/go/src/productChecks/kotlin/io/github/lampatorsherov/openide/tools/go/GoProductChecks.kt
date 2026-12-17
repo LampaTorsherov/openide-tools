@@ -27,7 +27,8 @@ object GoProductChecks {
         GoTargetAndFileChecks.main(emptyArray())
         GoTemplateRegistrationChecks.main(emptyArray())
         val messages = mutableListOf<String>()
-        val events = GoTestEvents(messages::add)
+        val observed = mutableListOf<Pair<GoTestIdentity, String>>()
+        val events = GoTestEvents(messages::add, observed = { identity, action -> observed.add(identity to action) })
         val stream = """{"Action":"start","Package":"p"}
 {"Action":"run","Package":"p","Test":"TestX"}
 {"Action":"run","Package":"p","Test":"TestX/child"}
@@ -45,6 +46,8 @@ object GoProductChecks {
         check(messages.any { "x|[|||]|'|n" in it })
         check(messages.count { it.startsWith("##teamcity[testSuiteFinished ") } == 1)
         check(messages.none { "Package/build failure" in it })
+        check(observed == listOf(GoTestIdentity("p", "TestX/child") to "fail", GoTestIdentity("p", "TestX") to "fail"))
+        check(messages.any { "locationHint='${GoTestIdentity("p", "TestX/child").url()}'" in it })
         val build = mutableListOf<String>()
         val buildEvents = GoTestEvents(build::add)
         buildEvents.accept("{\"Action\":\"build-fail\",\"ImportPath\":\"p [p.test]\"}\n")

@@ -4403,6 +4403,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     val child = parent.children.singleOrNull { it.name == childName } ?: return@edt false
                     if (listOf(rootNode, pkg, parent, child).any { it.isInProgress }) return@edt false
                     check(pkg.children.size == 1 && parent.children.size == 1 && child.children.isEmpty())
+                    val testIdentity = GoTestIdentity(pkg.name, "$expectedName/$childName")
+                    check(GoTestIdentity.fromUrl(child.locationUrl) == testIdentity)
+                    check(GoTestIdentity.fromUrl(parent.locationUrl) == GoTestIdentity(pkg.name, expectedName))
+                    val handler = descriptor.processHandler as? GoNativeExecution ?: error("Expected native Go test handler")
+                    check(handler.selectedTests(testIdentity) == listOf(testIdentity))
+                    check(handler.selectedTests() == if (expectedExit == 0) emptyList() else listOf(testIdentity))
                     check(listOf(pkg, parent, child).all { it.isPassed == (expectedExit == 0) && it.isDefect == (expectedExit != 0) })
                     result = mapOf("phase" to label, "exit" to exit, "console" to console.javaClass.name,
                         "package" to pkg.name, "test" to parent.name, "subtest" to child.name,

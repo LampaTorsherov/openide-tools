@@ -45,6 +45,17 @@ object GoExecutionDxChecks {
         check(goConsoleUtf16Column("a界😀b", 8) == 4)
         check(goConsoleUtf16Column("a界😀b", 2) == null)
         check(goConsoleUtf16Column("a界😀b", 100) == null)
+        val first = GoTestIdentity("example.invalid/app", "TestA/a+b.[x]|q")
+        val second = GoTestIdentity("example.invalid/app", "TestB/child")
+        check(GoTestIdentity.fromUrl(first.url()) == first)
+        check(GoTestIdentity.fromUrl("gotest://invalid") == null)
+        check(GoTestIdentity.fromUrl("file:///tmp/test.go") == null)
+        check(goExactTestPattern(listOf(first.name, second.name)) == "^TestA$/^a\\+b\\.\\[x\\]\\|q$|^TestB$/^child$")
+        check(goExactTestPattern(listOf("TestA/child")) == "^TestA$/^child$")
+        check(goExactTestPattern(emptyList()) == null)
+        check(goExactTestPattern(listOf("TestA\n")) == null)
+        check(goFailedTestSelection(listOf(first, second, first.copy(name = "TestA"), first)) == listOf(first, second))
+        check(goFailedTestSelection(listOf(first, first.copy(pkg = "other", name = "TestA"))).size == 2)
         println("GoExecutionDxChecks: PASS")
     }
 }

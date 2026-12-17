@@ -5,7 +5,8 @@
 - Target exact OpenIDE IC-263.7307.200.5 / Java 25; `dev` is default branch. Go Tools and Remote Tools are separate plugins; Remote Tools work is deferred.
 - Backward compatibility is **not considered** until owner explicitly says «да, учитывай бэк компат». Delete obsolete identifiers/formats/API instead of keeping migration scaffolding. Keep current functional, platform and security contracts.
 - R29.1c.1 `29cb897`: Build/host PASS, Native 7/7, Light 100% UI 38/38; previous `99655ac` other profiles passed, same production. W11 fixed, W12/T07/U12 remain explicit evidence limits. Owner proceeds to R29.2.
-- R29.2a candidate: native package-level context Run/Test actions and Go diagnostic/stack console filters, existing I50 extended. Build/host, Native and Dark 100% all pending. F01/F03–F05/F07–F08 and function-level F02 remain open; E/F follow. No debugger, golangci-lint or remote work.
+- R29.2a.1 `3ee7865`: Build/host PASS, Native 7/7, Integration 60/60, UI Dark 100% 38/38.
+- R29.2b candidate: native gutter from gopls and single-package SM location/failed/selected rerun, existing I44 and pure host checks extended. Build/host, Native and Dark 100% all pending; actual gutter clicks, navigation and rerun toolbar need runtime validation. F07/F08 and E/F remain open. No debugger, golangci-lint or remote work.
 - Build is automatic; manual Native and graphical partial/full runs. Use existing acceptance, raw evidence and small regression changes; no new infrastructure project. [SMOKE_TEST](SMOKE_TEST.md) gives commands.
 - Deliver verified patches based on actual source, short Termux commands (`~/home/Download`), and distinguish source audit, compilation, packaging, native and GUI evidence. Do not claim release or merge without approval.
 

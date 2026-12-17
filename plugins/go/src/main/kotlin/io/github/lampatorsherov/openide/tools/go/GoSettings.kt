@@ -276,7 +276,7 @@ internal object GoSettings {
             "gofumpt" to enabled("gofumpt"), "semanticTokens" to enabled("semanticTokens"),
             "hints" to hintKeys.associateWith(::hintEnabled), "local" to get("local"),
             "vulncheck" to "Off", "linksInHover" to false, "importShortcut" to "Definition",
-            "codelenses" to mapOf("tidy" to enabled("moduleActions"), "vendor" to enabled("moduleActions"),
+            "codelenses" to mapOf("test" to true, "tidy" to enabled("moduleActions"), "vendor" to enabled("moduleActions"),
                 "upgrade_dependency" to enabled("moduleActions"), "run_govulncheck" to false, "vulncheck" to false))
         // Advanced parameters are explicit user settings. Deep-merge map values to preserve unrelated defaults.
         fun merge(into: MutableMap<String, Any>, other: Map<String, Any>) {

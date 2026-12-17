@@ -14,7 +14,7 @@ kotlin.sourceSets.named("main") {
         "GoDelve", "GoExecutionPlan", "GoHostEnvironment", "GoHoverSpan", "GoIndent", "GoInlayResponse",
         "GoLibrarySyncState", "GoLifecycleState", "GoLocalBootstrap", "GoManifestLex", "GoNavigationLogic", "GoNewFilePolicy",
         "GoNewProjectPolicy", "GoRunUiPolicy", "GoPackagePresentation", "GoObservationPolicy", "GoSettingsPolicy", "GoPresentation", "GoProjectConfiguration", "GoSdkHome", "GoStagedOwnership", "GoSemanticKind",
-        "GoTargetPolicy", "GoVisionBatch", "GoWorkspaceModel", "GoTestEvents")
+        "GoTargetPolicy", "GoVisionBatch", "GoWorkspaceModel", "GoTestEvents", "GoTestSelection")
     kotlin.include(pure.map { "**/$it.kt" } + "**/*Checks.kt")
 }
 sourceSets.named("main") { resources.srcDir(goPlugin.dir("src/main/resources")) }

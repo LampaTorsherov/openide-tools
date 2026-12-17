@@ -1,3 +1,9 @@
+## Go Tools — R29.2b (CI_PENDING)
+
+- Add native gutter actions for main/test/benchmark using current Go package metadata, gopls symbols/test CodeLens and editor revision guards. Route server test CodeLens through the same native execution engine.
+- Add actual Go JSON test identities to SM Runner; bounded single-package source location and native failed/selected test rerun with exact Go slash-aware patterns and revalidated package context. Multi-package rerun and configuration selector/options remain open.
+- R29.2a.1 `3ee7865` passed Build/host, Native 7/7, Integration 60/60 and Dark 100% UI 38/38. Extend I44 and pure checks; target SDK and physical action acceptance pending.
+
 ## Go Tools — R29.2a (CI_PENDING)
 
 - Add package-level editor/Project View Run and Test actions using observed Go package and workspace identity, native temporary configurations and existing package revalidation. Collect TestGoFiles/XTestGoFiles from the current go list query.

@@ -5,7 +5,8 @@ import com.google.gson.JsonParser
 internal enum class GoTestTerminalReason { EOF, USER_STOP, PROCESS_FAILURE }
 
 /** Translates complete go test -json records to TeamCity service messages; no source heuristics. */
-internal class GoTestEvents(private val emit: (String) -> Unit, private val benchmarkMode: Boolean = false, private val userStopped: () -> Boolean = { false }) {
+internal class GoTestEvents(private val emit: (String) -> Unit, private val benchmarkMode: Boolean = false, private val userStopped: () -> Boolean = { false },
+    private val observed: (GoTestIdentity, String) -> Unit = { _, _ -> }) {
     private val suites = HashSet<String>()
     private data class Node(val id: String, val label: String)
     private val tests = HashMap<String, Node>()
@@ -21,7 +22,7 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
         if (suites.add(id)) message("testSuiteStarted", "name" to pkg, "nodeId" to id, "parentNodeId" to "0")
         return id
     }
-    private fun test(pkg: String, name: String): Node {
+    private fun test(pkg: String, name: String, synthetic: Boolean = false): Node {
         val key = "$pkg\u0000$name"
         return tests.getOrPut(key) {
             // Go permits slashes in a single subtest name. Only an observed running
@@ -34,7 +35,9 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
                 parentName = parentName.substringBeforeLast('/', "")
             }
             val node = Node("test:${++sequence}", if (parent == null) name else name.removePrefix("$parentName/"))
-            message("testStarted", "name" to node.label, "nodeId" to node.id, "parentNodeId" to (parent?.id ?: suite(pkg)))
+            val attrs = arrayOf("name" to node.label, "nodeId" to node.id, "parentNodeId" to (parent?.id ?: suite(pkg)))
+            if (synthetic) message("testStarted", *attrs)
+            else message("testStarted", *attrs, "locationHint" to GoTestIdentity(pkg, name).url())
             node
         }
     }
@@ -47,6 +50,7 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
             } else {
                 message("testFailed", "name" to node.label, "nodeId" to node.id, "message" to "Go test stream ended without a terminal result (infrastructure)")
                 failedPackages.add(pkg)
+                observed(GoTestIdentity(pkg, ""), "infrastructure")
             }
             message("testFinished", "name" to node.label, "nodeId" to node.id)
         }
@@ -69,6 +73,7 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
             return
         }
         if (action == "build-fail") {
+            observed(GoTestIdentity(pkg, ""), "infrastructure")
             message("message", "text" to "Build failed: ${field("ImportPath")}", "status" to "ERROR")
             return
         }
@@ -81,7 +86,8 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
                     val stopped = userStopped()
                     interruptTests(pkg, if (stopped) GoTestTerminalReason.USER_STOP else GoTestTerminalReason.EOF)
                     if (action == "fail" && !stopped && pkg !in failedPackages) {
-                        val node = test(pkg, "Package/build failure")
+                        val node = test(pkg, "Package/build failure", synthetic = true)
+                        observed(GoTestIdentity(pkg, ""), "infrastructure")
                         message("testFailed", "name" to "Package/build failure", "nodeId" to node.id, "message" to "Go command reported failure; see output")
                         message("testFinished", "name" to "Package/build failure", "nodeId" to node.id)
                         tests.remove("$pkg\u0000Package/build failure")
@@ -107,6 +113,7 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
             }
             "pass", "fail", "skip" -> {
                 val node = test(pkg, name)
+                observed(GoTestIdentity(pkg, name), action)
                 if (action == "fail") { failedPackages.add(pkg); message("testFailed", "name" to node.label, "nodeId" to node.id, "message" to "Go test failed") }
                 if (action == "skip") message("testIgnored", "name" to node.label, "nodeId" to node.id, "message" to "Skipped")
                 message("testFinished", "name" to node.label, "nodeId" to node.id, "duration" to duration)
@@ -138,7 +145,8 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
             val pkg = id.removePrefix("pkg:")
             interruptTests(pkg, reason)
             if (reason != GoTestTerminalReason.USER_STOP && pkg !in failedPackages) {
-                val node = test(pkg, "Package interrupted")
+                val node = test(pkg, "Package interrupted", synthetic = true)
+                observed(GoTestIdentity(pkg, ""), "infrastructure")
                 message("testFailed", "name" to node.label, "nodeId" to node.id, "message" to "Go test stream ended before package completion")
                 message("testFinished", "name" to node.label, "nodeId" to node.id)
                 tests.remove("$pkg\u0000Package interrupted")

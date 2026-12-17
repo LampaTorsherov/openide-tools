@@ -5,7 +5,6 @@ import com.intellij.execution.DefaultExecutionResult
 import com.intellij.execution.ExecutionResult
 import com.intellij.execution.runners.ProgramRunner
 import com.intellij.execution.testframework.sm.SMTestRunnerConnectionUtil
-import com.intellij.execution.testframework.sm.runner.SMTRunnerConsoleProperties
 import com.intellij.execution.Executor
 import com.intellij.execution.RunManager
 import com.intellij.execution.ProgramRunnerUtil
@@ -307,12 +306,17 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
                     return result
                 }
                 val process = startProcess()
-                val properties = SMTRunnerConsoleProperties(this@GoExecutionConfiguration, "Go", executor)
+                val properties = GoTestConsoleProperties(frozen, executor, process)
                 properties.setIdBasedTestTree(true)
                 properties.addStackTraceFilter(process.consoleFilter)
                 val console = SMTestRunnerConnectionUtil.createAndAttachConsole("Go", process, properties)
                 console.addMessageFilter(process.consoleFilter)
-                return DefaultExecutionResult(console, process)
+                val sm = console as? com.intellij.execution.testframework.sm.runner.ui.SMTRunnerConsoleView
+                val result = if (sm != null) DefaultExecutionResult(console, process, properties.selectedAction(sm)) else DefaultExecutionResult(console, process)
+                val rerun = properties.createRerunFailedTestsAction(console)
+                if (sm != null) rerun.setModelProvider { sm.resultsViewer }
+                result.setRestartActions(rerun)
+                return result
             }
             override fun startProcess(): GoNativeExecution {
                 if (!TrustedProjects.isProjectTrusted(project)) throw ExecutionException("Trust the project first")

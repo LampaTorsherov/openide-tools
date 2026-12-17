@@ -1,0 +1,97 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import com.google.gson.Gson
+import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.ide.trustedProjects.TrustedProjects
+import org.eclipse.lsp4j.Command
+import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.platform.lsp.api.LspClient
+import com.intellij.platform.lsp.api.LspClientManager
+import org.eclipse.lsp4j.CodeLensParams
+import org.eclipse.lsp4j.DocumentSymbolParams
+import org.eclipse.lsp4j.Position
+import org.eclipse.lsp4j.SymbolKind
+
+internal data class GoRunnableSymbol(val name: String, val mode: GoTestMode?, val position: Position)
+internal data class GoRunMarkersSnapshot(val view: GoCodeVision.View, val client: LspClient, val file: VirtualFile,
+                                        val target: GoContextPackage, val symbols: List<GoRunnableSymbol>)
+
+internal fun goRunningClient(project: Project): LspClient? = LspClientManager.getInstance(project)
+    .getClients(GoLspIntegrationProvider::class.java).singleOrNull { it.state.toString().equals("Running", true) }
+
+/** gopls 0.25 emits a typed run_tests command for actual testing.T/B entry points.
+ * Do not interpret a function as a test merely because its name starts with Test. */
+internal fun goRunnableSymbols(client: LspClient, file: VirtualFile, tests: Boolean, timeout: Int = 500): List<GoRunnableSymbol> {
+    val identifier = client.getDocumentIdentifier(file)
+    val symbols = client.sendRequestSync(timeout) {
+        it.textDocumentService.documentSymbol(DocumentSymbolParams(identifier))
+    }.orEmpty().filter { it.isRight }.map { it.right }.filter { it.kind == SymbolKind.Function }
+    if (!tests) return symbols.filter { it.name == "main" && it.detail == "func()" }
+        .map { GoRunnableSymbol(it.name, null, it.selectionRange.start) }
+    val lenses = client.sendRequestSync(timeout) { it.textDocumentService.codeLens(CodeLensParams(identifier)) }.orEmpty()
+    return lenses.mapNotNull { lens ->
+        val args = goTestLensSelection(lens.command ?: return@mapNotNull null, identifier.uri) ?: return@mapNotNull null
+        val name = args.names.singleOrNull() ?: return@mapNotNull null
+        val mode = args.mode
+        // Exclude the file-level benchmark command even when it contains one name.
+        val symbol = symbols.singleOrNull { it.name == name && it.range.start == lens.range.start } ?: return@mapNotNull null
+        GoRunnableSymbol(name, mode, symbol.selectionRange.start)
+    }.distinct()
+}
+
+internal fun goQueryRunMarkers(editor: com.intellij.openapi.editor.Editor, view: GoCodeVision.View): GoRunMarkersSnapshot? {
+    val project = editor.project ?: return null
+    val file = FileDocumentManager.getInstance().getFile(editor.document) ?: return null
+    val tests = file.name.endsWith("_test.go")
+    val target = ReadAction.computeBlocking<GoContextPackage?, RuntimeException> { goContextTarget(project, file, tests, requireSource = true) } ?: return null
+    val client = goRunningClient(project) ?: return null
+    val symbols = goRunnableSymbols(client, file, tests)
+    return GoRunMarkersSnapshot(view, client, file, target, symbols.take(512))
+}
+
+internal data class GoTestLensSelection(val mode: GoTestMode, val names: List<String>)
+
+private fun goTestLensSelection(command: Command, uri: String): GoTestLensSelection? {
+    if (command.command != "gopls.run_tests") return null
+    val args = command.arguments?.singleOrNull() ?: return null
+    val data = Gson().toJsonTree(args).takeIf { it.isJsonObject }?.asJsonObject ?: return null
+    fun strings(key: String): List<String>? {
+        val value = data.get(key) ?: return emptyList()
+        if (value.isJsonNull) return emptyList()
+        if (!value.isJsonArray || value.asJsonArray.any { !it.isJsonPrimitive || !it.asJsonPrimitive.isString }) return null
+        return value.asJsonArray.map { it.asString }
+    }
+    if (data.get("URI")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString != uri) return null
+    val tests = strings("Tests") ?: return null
+    val benchmarks = strings("Benchmarks") ?: return null
+    return when {
+        tests.isNotEmpty() && benchmarks.isEmpty() -> GoTestLensSelection(GoTestMode.TEST, tests)
+        benchmarks.isNotEmpty() && tests.isEmpty() -> GoTestLensSelection(GoTestMode.BENCHMARK, benchmarks)
+        else -> null
+    }?.takeIf { goExactTestPattern(it.names) != null }
+}
+
+/** If the platform also presents server test CodeLens, use the same execution
+ * path as the gutter. Never launch gopls's independent test subprocess. */
+internal fun goExecuteTestLens(project: Project, client: LspClient, file: VirtualFile, command: Command) {
+    val app = ApplicationManager.getApplication()
+    app.executeOnPooledThread {
+        if (project.isDisposed || !TrustedProjects.isProjectTrusted(project) || !goSessionCurrent(project, client)) return@executeOnPooledThread
+        val source = ReadAction.computeBlocking<GoTargetSource?, RuntimeException> {
+            if (!file.isValid) null else GoTargetSource(file, file.url, file.modificationStamp,
+                FileDocumentManager.getInstance().getCachedDocument(file)?.modificationStamp)
+        } ?: return@executeOnPooledThread
+        val selection = runCatching { goTestLensSelection(command, client.getDocumentIdentifier(file).uri) }.getOrNull() ?: return@executeOnPooledThread
+        val target = ReadAction.computeBlocking<GoContextPackage?, RuntimeException> { goContextTarget(project, file, true, requireSource = true) } ?: return@executeOnPooledThread
+        val available = runCatching { goRunnableSymbols(client, file, true) }.getOrNull() ?: return@executeOnPooledThread
+        if (!selection.names.all { name -> available.any { it.name == name && it.mode == selection.mode } }) return@executeOnPooledThread
+        app.invokeLater {
+            if (!project.isDisposed && source.current() && goSessionCurrent(project, client) &&
+                goContextTarget(project, file, true, requireSource = true) == target)
+                goRunContextPackage(project, target, true, selection.mode, selection.names)
+        }
+    }
+}

@@ -1,0 +1,118 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import com.intellij.execution.Executor
+import com.intellij.execution.Location
+import com.intellij.execution.ProgramRunnerUtil
+import com.intellij.execution.PsiLocation
+import com.intellij.execution.RunManager
+import com.intellij.execution.executors.DefaultRunExecutor
+import com.intellij.execution.testframework.actions.AbstractRerunFailedTestsAction
+import com.intellij.execution.testframework.sm.runner.SMTRunnerConsoleProperties
+import com.intellij.execution.testframework.sm.runner.SMTestLocator
+import com.intellij.execution.testframework.sm.runner.SMTestProxy
+import com.intellij.execution.testframework.sm.runner.ui.SMTRunnerConsoleView
+import com.intellij.execution.ui.ConsoleView
+import com.intellij.icons.AllIcons
+import com.intellij.ide.trustedProjects.TrustedProjects
+import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
+import com.intellij.openapi.project.DumbAwareAction
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.ModificationTracker
+import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.psi.PsiManager
+import com.intellij.psi.search.GlobalSearchScope
+
+internal data class GoTestSource(val source: GoTargetSource, val line: Int, val column: Int)
+
+/** Bounded, optional source discovery. Never turn a source-navigation failure into a run failure. */
+internal fun goCollectTestSources(project: Project, pkg: GoPickedPackage, names: List<String>): Map<String, GoTestSource> {
+    val client = goRunningClient(project) ?: return emptyMap()
+    if (names.size > 64) return emptyMap()
+    val directory = goAbsoluteHostPath(pkg.directory) ?: return emptyMap()
+    val deadline = System.nanoTime() + 1_500_000_000L
+    val sources = linkedMapOf<String, GoTestSource>()
+    val ambiguous = hashSetOf<String>()
+    for (name in names.distinct()) {
+        if (!name.endsWith("_test.go") || '/' in name || '\\' in name) continue
+        val timeout = ((deadline - System.nanoTime()) / 1_000_000).coerceAtMost(350).toInt()
+        if (timeout <= 0 || !goSessionCurrent(project, client)) return emptyMap()
+        val file = LocalFileSystem.getInstance().findFileByNioFile(directory.resolve(name)) ?: return emptyMap()
+        val source = ReadAction.computeBlocking<GoTargetSource?, RuntimeException> {
+            if (!file.isValid) null else GoTargetSource(file, file.url, file.modificationStamp,
+                FileDocumentManager.getInstance().getCachedDocument(file)?.modificationStamp)
+        } ?: return emptyMap()
+        val symbols = runCatching { goRunnableSymbols(client, file, true, timeout) }.getOrElse { return emptyMap() }
+        if (!source.current()) return emptyMap()
+        for (symbol in symbols.filter { it.mode == GoTestMode.TEST }) {
+            if (sources.put(symbol.name, GoTestSource(source, symbol.position.line, symbol.position.character)) != null) ambiguous.add(symbol.name)
+        }
+    }
+    ambiguous.forEach(sources::remove)
+    return sources
+}
+
+internal class GoTestConsoleProperties(private val config: GoExecutionConfiguration, executor: Executor,
+                                       private val process: GoNativeExecution) : SMTRunnerConsoleProperties(config, "Go", executor) {
+    override fun getTestLocator(): SMTestLocator = object : SMTestLocator {
+        override fun getLocation(protocol: String, path: String, project: Project, scope: GlobalSearchScope): List<Location<*>> {
+            val identity = GoTestIdentity.fromUrl("$protocol://$path") ?: return emptyList()
+            if (identity.pkg != process.testPackage?.name || project.isDisposed) return emptyList()
+            val target = process.testSources[identity.name.substringBefore('/')] ?: return emptyList()
+            if (!target.source.current() || !scope.contains(target.source.file)) return emptyList()
+            val psi = PsiManager.getInstance(project).findFile(target.source.file) ?: return emptyList()
+            return listOf(object : PsiLocation<com.intellij.psi.PsiFile>(project, psi) {
+                override fun getOpenFileDescriptor(): OpenFileDescriptor? = if (target.source.current())
+                    OpenFileDescriptor(project, target.source.file, target.line, target.column) else null
+            })
+        }
+        override fun getLocationCacheModificationTracker(project: Project) = ModificationTracker.EVER_CHANGED
+    }
+
+    private fun pattern(selection: GoTestIdentity? = null): String? {
+        if (config.testMode != GoTestMode.TEST || config.project.isDisposed || !TrustedProjects.isProjectTrusted(config.project)) return null
+        return goExactTestPattern(process.selectedTests(selection).map { it.name })
+    }
+    private fun rerun(pattern: String) {
+        val project = config.project
+        val pkg = process.testPackage ?: return
+        val cwd = process.testCwd ?: return
+        if (project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return
+        val manager = RunManager.getInstance(project)
+        val next = config.clone() as GoExecutionConfiguration
+        next.assignNewLocalId()
+        next.name = manager.suggestUniqueName("Go Test: selected tests", next.type)
+        next.targetKind = GoTargetKind.PACKAGE; next.target = pkg.name; next.directory = cwd.toString()
+        next.pattern = pattern; next.output = ""; next.replaceOutput = false; next.shareIntent = false
+        // The native test cache must not swallow a requested repeat. Preserve
+        // a deliberately configured repeat count, including effective GOFLAGS.
+        if (!process.testCountExplicit) next.flags = (next.flags + " -count=1").trim()
+        next.beforeRunTasks = config.beforeRunTasks.map { it.clone() }
+        next.captureIntent(next.local.copy(replacementConsent = "", pickedPackage = pkg))
+        if (runCatching { next.validateFields() }.isFailure) return
+        val settings = manager.createConfiguration(next, requireNotNull(next.factory))
+        settings.storeInLocalWorkspace()
+        manager.setTemporaryConfiguration(settings)
+        manager.selectedConfiguration = settings
+        ProgramRunnerUtil.executeConfiguration(settings, DefaultRunExecutor.getRunExecutorInstance())
+    }
+    override fun createRerunFailedTestsAction(consoleView: ConsoleView): AbstractRerunFailedTestsAction =
+        object : AbstractRerunFailedTestsAction(consoleView) {
+            override fun isActive(e: AnActionEvent) = pattern() != null
+            override fun actionPerformed(e: AnActionEvent) { pattern()?.let(::rerun) }
+        }.also { it.init(this) }
+
+    fun selectedAction(console: SMTRunnerConsoleView) = object : DumbAwareAction("Run Selected Go Test", "Run the selected test or subtest", AllIcons.Actions.Execute) {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+        private fun selected(): String? {
+            val proxy = console.resultsViewer.treeView.selectedTest as? SMTestProxy ?: return null
+            val identity = GoTestIdentity.fromUrl(proxy.locationUrl) ?: return null
+            return pattern(identity)
+        }
+        override fun update(e: AnActionEvent) { e.presentation.isEnabled = selected() != null }
+        override fun actionPerformed(e: AnActionEvent) { selected()?.let(::rerun) }
+    }
+}

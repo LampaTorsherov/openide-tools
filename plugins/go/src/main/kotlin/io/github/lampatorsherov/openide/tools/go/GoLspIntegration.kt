@@ -291,6 +291,10 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
     override val lspCustomization: LspCustomization = object : LspCustomization() {
         override val commandsCustomizer = object : LspCommandsSupport() {
             override fun executeCommand(lspClient: LspClient, contextFile: VirtualFile, command: Command) {
+                if (command.command == "gopls.run_tests") {
+                    goExecuteTestLens(project, lspClient, contextFile, command)
+                    return
+                }
                 if (!goCommandChangesLibraries(command.command)) {
                     super.executeCommand(lspClient, contextFile, command)
                     return

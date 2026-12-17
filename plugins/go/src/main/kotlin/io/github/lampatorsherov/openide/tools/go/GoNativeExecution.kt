@@ -64,6 +64,28 @@ internal class GoNativeExecution(private val project: Project, private val prepa
     @Volatile private var artifact: GoBuildArtifact? = null
     @Volatile private var inputAllowed = false
     @Volatile private var consoleRelativeRoot: Path? = null
+    @Volatile var testPackage: GoPickedPackage? = null
+        private set
+    @Volatile var testCountExplicit = false
+        private set
+    @Volatile var testCwd: Path? = null
+        private set
+    @Volatile var testSources: Map<String, GoTestSource> = emptyMap()
+        private set
+    private val completed = java.util.concurrent.ConcurrentHashMap.newKeySet<GoTestIdentity>()
+    private val failures = java.util.concurrent.ConcurrentHashMap.newKeySet<GoTestIdentity>()
+    private val infrastructure = AtomicBoolean()
+    private fun recordTest(identity: GoTestIdentity, action: String) {
+        if (action == "infrastructure") infrastructure.set(true)
+        else { completed.add(identity); if (action == "fail") failures.add(identity) }
+    }
+    fun selectedTests(selection: GoTestIdentity? = null): List<GoTestIdentity> {
+        val pkg = testPackage ?: return emptyList()
+        if (!isProcessTerminated || userStopped.get() || infrastructure.get()) return emptyList()
+        if (selection != null) return listOf(selection).filter { it.pkg == pkg.name && it in completed }
+        if (failures.any { it.pkg != pkg.name }) return emptyList()
+        return goFailedTestSelection(failures)
+    }
     val consoleFilter = GoConsoleFilter(project) { consoleRelativeRoot }
     private fun worker(action: () -> Unit) { app.executeOnPooledThread { action() } }
     private fun allowed() = !gate.isStopped() && !project.isDisposed && TrustedProjects.isProjectTrusted(project)
@@ -118,36 +140,47 @@ internal class GoNativeExecution(private val project: Project, private val prepa
             fun field(key: String) = effective.get(key)?.asString ?: throw IllegalArgumentException("Go environment preflight returned incomplete data")
             val effectiveFlags = goEffectiveFlagList(field("GOFLAGS")) + plan.flags
             validateGoCompileFlags(plan.kind, effectiveFlags)
+            testCountExplicit = (effectiveFlags + plan.arguments).any { it.startsWith("-") && goFlagName(it) in setOf("count", "test.count") }
             if (plan.runAfterBuild) validateGoExecutableBuildMode(effectiveFlags)
             val platform = GoCompilePlatform(field("GOOS"), field("GOARCH"), field("GOHOSTOS"), field("GOHOSTARCH"))
             require(!plan.runAfterBuild || platform.launchCompatible) {
                 "Go target ${platform.os}/${platform.arch} does not match the Go host ${platform.hostOs}/${platform.hostArch}; use build-only for cross-compilation"
             }
             val picked = plan.pickedPackage
-            if (picked == null) compile(plan, platform) else verifyPickedPackage(plan, platform, picked, field("GOWORK"))
+            if (picked == null && (plan.kind != GoExecutionKind.TEST || !goSinglePackageTarget(plan.targets))) compile(plan, platform)
+            else verifyPickedPackage(plan, platform, picked, field("GOWORK"))
         }
     }
 
     /** Explicit Run only. Ask the same Go toolchain/environment for the selected
      * package location. Do not infer identity from cached workspace observations. */
-    private fun verifyPickedPackage(plan: GoNativeInvocationPlan, platform: GoCompilePlatform, picked: GoPickedPackage, workspace: String) {
+    private fun verifyPickedPackage(plan: GoNativeInvocationPlan, platform: GoCompilePlatform, picked: GoPickedPackage?, workspace: String) {
         val json = StringBuilder()
         val diagnostic = StringBuilder()
         var overflow = false
-        launch(plan.go(listOf("list", "-find", "-json=ImportPath,Dir") + plan.invocation.flags(GoCommandIntent.PACKAGE_LIST) + plan.targets), capture = { text, type ->
+        launch(plan.go(listOf("list", "-find", if (plan.kind == GoExecutionKind.TEST) "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles" else "-json=ImportPath,Dir") + plan.invocation.flags(GoCommandIntent.PACKAGE_LIST) + plan.targets), capture = { text, type ->
             if (type == ProcessOutputTypes.STDOUT) synchronized(json) {
                 if (text.length > 65536 - json.length) overflow = true else json.append(text)
             } else if (type == ProcessOutputTypes.STDERR) appendPreflightDiagnostic(diagnostic, text)
         }) { exit ->
             if (!allowed()) { finish(1); return@launch }
-            if (exit != 0) { fail(preflightFailure("Cannot verify the selected Go package", plan.cwd, GoQueryOperation.PACKAGE_LIST, diagnostic, exit), exit); return@launch }
-            val valid = synchronized(json) {
-                !overflow && runCatching {
-                    val data = com.google.gson.JsonParser.parseString(json.toString()).asJsonObject
-                    picked.matches(data.get("ImportPath").asString, data.get("Dir").asString, workspace)
-                }.getOrDefault(false)
+            if (exit != 0 && picked != null) { fail(preflightFailure("Cannot verify the selected Go package", plan.cwd, GoQueryOperation.PACKAGE_LIST, diagnostic, exit), exit); return@launch }
+            val data = synchronized(json) {
+                if (overflow || exit != 0) null else runCatching { com.google.gson.JsonParser.parseString(json.toString()).asJsonObject }.getOrNull()
             }
-            require(valid) { "The selected Go package directory or workspace changed; select it again in Run settings" }
+            val identity = data?.let { runCatching {
+                GoPickedPackage(it.get("ImportPath").asString, it.get("Dir").asString, workspace.takeUnless { w -> w == "off" }.orEmpty())
+            }.getOrNull() }
+            require(picked == null || (identity != null && picked.matches(identity.name, identity.directory, workspace))) {
+                "The selected Go package directory or workspace changed; select it again in Run settings"
+            }
+            if (plan.kind == GoExecutionKind.TEST && identity != null && identity.name != "command-line-arguments") {
+                testPackage = identity; testCwd = plan.cwd
+                val files = listOf("TestGoFiles", "XTestGoFiles").flatMap { key ->
+                    requireNotNull(data).get(key)?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it.takeIf { v -> v.isJsonPrimitive }?.asString }.orEmpty()
+                }
+                testSources = runCatching { goCollectTestSources(project, identity, files) }.getOrDefault(emptyMap())
+            }
             compile(plan, platform)
         }
     }
@@ -202,7 +235,7 @@ internal class GoNativeExecution(private val project: Project, private val prepa
                        capture: ((String, Key<*>) -> Unit)? = null, done: (Int) -> Unit) {
         if (!allowed() || !gate.reserve()) { finish(1); return }
         val child = try {
-            if (test) GoTestProcess(command, benchmarkMode, userStopped::get) else ProcessHandlerFactory.getInstance().createColoredProcessHandler(command)
+            if (test) GoTestProcess(command, benchmarkMode, userStopped::get, ::recordTest) else ProcessHandlerFactory.getInstance().createColoredProcessHandler(command)
         } catch (_: Exception) {
             fail("Cannot start Go execution phase. Check executable, host compatibility and working directory."); return
         }

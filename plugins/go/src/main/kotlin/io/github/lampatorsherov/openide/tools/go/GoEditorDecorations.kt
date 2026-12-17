@@ -136,6 +136,9 @@ class GoEditorDecorations : EditorFactoryListener {
                              var result: GoVisionQueries.Result)
         @Volatile private var displays: Map<GoLensKind, Display> = emptyMap()
         private val markers = ArrayList<Marker>()
+        private val runMarkers = ArrayList<RangeHighlighter>()
+        private var runView: GoCodeVision.View? = null
+        private var runPending = false
         private val scroll = VisibleAreaListener { event ->
             if (event.oldRectangle?.y != event.newRectangle.y || event.oldRectangle?.height != event.newRectangle.height) changed(false)
         }
@@ -145,7 +148,7 @@ class GoEditorDecorations : EditorFactoryListener {
                 else {
                     generation++
                     alarm.cancelAllRequests(); pending.clear(); ready = false
-                    view = null; cache = emptyMap(); clearDisplays(); clearMarkers()
+                    view = null; cache = emptyMap(); clearDisplays(); clearMarkers(); clearRunMarkers(); runPending = false
                 }
             }
         }
@@ -212,6 +215,8 @@ class GoEditorDecorations : EditorFactoryListener {
             if (force || discardTargets || semanticChange || !GoSettings.enabled("markers")) clearMarkers()
             else pruneMarkers()
             if (GoSettings.enabled("markers")) pending.add(GoLensKind.IMPLEMENTATIONS)
+            if (force || discardTargets || semanticChange) clearRunMarkers()
+            runPending = runView?.sameSource(current) != true
             invalidatePending = true
             if (discardTargets) editor.project?.let { invalidate(it, GoLensKind.entries) }
             schedule()
@@ -238,9 +243,10 @@ class GoEditorDecorations : EditorFactoryListener {
             }, 350)
         }
         private fun drain() {
-            if (!active() || running || !ready || pending.isEmpty()) return
+            if (!active() || running || !ready || (pending.isEmpty() && !runPending)) return
             val requested = view ?: return
             val kinds = pending.toSet(); pending.clear()
+            val queryRun = runPending; runPending = false
             val ticket = generation
             val previous = cache
             val revision = editor.project?.getService(GoVisionRevision::class.java) ?: return
@@ -248,11 +254,15 @@ class GoEditorDecorations : EditorFactoryListener {
             ApplicationManager.getApplication().executeOnPooledThread {
                 var acquired = false
                 var result: Map<GoLensKind, GoVisionQueries.Result> = emptyMap()
+                var runs: GoRunMarkersSnapshot? = null
                 fun current() = !closed && !editor.isDisposed && generation == ticket && revision.value == requested.revision && editor.document.modificationStamp == requested.stamp
                 try {
                     // Wait only on a pooled worker, not a platform read action or EDT.
                     while (current() && !acquired) acquired = permits.tryAcquire(150, TimeUnit.MILLISECONDS)
-                    if (acquired && current()) result = GoVisionQueries.query(editor, requested, kinds, previous, ::current)
+                    if (acquired && current()) {
+                        if (queryRun) runs = goQueryRunMarkers(editor, requested)
+                        if (current() && kinds.isNotEmpty()) result = GoVisionQueries.query(editor, requested, kinds, previous, ::current)
+                    }
                 } catch (_: ProcessCanceledException) {
                     // A later actual editor/server event may retry a cancelled request.
                 } catch (_: InterruptedException) {
@@ -277,6 +287,11 @@ class GoEditorDecorations : EditorFactoryListener {
                             cache = cache + attempts
                             pending.addAll(attempts.filterValues { it.remaining.isNotEmpty() }.keys)
                             attempts[GoLensKind.IMPLEMENTATIONS]?.takeIf { it.client != null }?.let(::publishMarkers)
+                            if (queryRun) {
+                                clearRunMarkers()
+                                runs?.let(::publishRunMarkers)
+                                runView = requested
+                            }
                             editor.project?.let { invalidate(it, kinds) }
 
                         }
@@ -341,6 +356,44 @@ class GoEditorDecorations : EditorFactoryListener {
             remaining.forEach(::removeMarker)
             markers.clear(); markers.addAll(next)
         }
+        private fun clearRunMarkers() {
+            if (!editor.isDisposed) runMarkers.filter { it.isValid }.forEach { editor.markupModel.removeHighlighter(it) }
+            runMarkers.clear(); runView = null
+        }
+        private fun publishRunMarkers(snapshot: GoRunMarkersSnapshot) {
+            val project = editor.project ?: return
+            if (!goSessionCurrent(project, snapshot.client)) return
+            val document = editor.document
+            for (symbol in snapshot.symbols) {
+                val pos = symbol.position
+                val offset = goUtf16Offset(pos.line, pos.character, document.lineCount, document::getLineStartOffset, document::getLineEndOffset) ?: continue
+                if (!GoDecorationAnchor.matches(document.charsSequence, offset, symbol.name)) continue
+                val highlighter = editor.markupModel.addRangeHighlighter(offset, offset + symbol.name.length,
+                    HighlighterLayer.ADDITIONAL_SYNTAX, null as TextAttributes?, HighlighterTargetArea.EXACT_RANGE)
+                highlighter.gutterIconRenderer = object : GutterIconRenderer() {
+                    override fun getIcon() = AllIcons.Actions.Execute
+                    override fun getTooltipText() = when (symbol.mode) {
+                        GoTestMode.TEST -> "Run ${symbol.name}"
+                        GoTestMode.BENCHMARK -> "Run benchmark ${symbol.name}"
+                        else -> "Run Go application"
+                    }
+                    override fun isNavigateAction() = true
+                    override fun getClickAction() = object : DumbAwareAction() {
+                        override fun actionPerformed(e: AnActionEvent) {
+                            if (!highlighter.isValid || !snapshot.view.sameSource(GoCodeVision.capture(editor)) ||
+                                !goSessionCurrent(project, snapshot.client)) { goTargetsOutdated(project, editor); return }
+                            val target = goContextTarget(project, snapshot.file, symbol.mode != null, requireSource = true)
+                            if (target == null || target != snapshot.target) { goTargetsOutdated(project, editor); return }
+                            goRunContextPackage(project, target, symbol.mode != null, symbol.mode ?: GoTestMode.TEST,
+                                listOfNotNull(symbol.name.takeIf { symbol.mode != null }))
+                        }
+                    }
+                    override fun equals(other: Any?) = this === other
+                    override fun hashCode() = System.identityHashCode(this)
+                }
+                runMarkers.add(highlighter)
+            }
+        }
         override fun dispose() {
             closed = true; generation++; cache = emptyMap(); pending.clear(); clearDisplays()
             if (!editor.isDisposed) {
@@ -348,6 +401,7 @@ class GoEditorDecorations : EditorFactoryListener {
                 editor.scrollingModel.removeVisibleAreaListener(scroll)
                 clearMarkers()
             }
+            clearRunMarkers()
             editor.putUserData(stateKey, null)
         }
     }

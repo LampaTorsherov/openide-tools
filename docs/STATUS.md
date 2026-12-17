@@ -37,6 +37,6 @@ H17 at `49b7be3` found U15 (SDK pointer target moved between press/release at 20
 ## Next
 
 1. R29.1c.1 `29cb897` Build/host PASS, Native 7/7 and Light 100% UI 38/38. Together with `99655ac` unchanged production and its other passing profiles: 219/219 across two revisions. W07/W08/W10/W11/T11 absent; I24 recovery PASS. W12/T07/U12 and remaining UI audit items have evidence limits recorded in R29.
-2. R29.2a — package context Run/Test and console navigation candidate; targeted CI pending. F01/F03–F05/F07–F08 remain open, then editor/module parity and final matrix. Do not equate this patch with completion of R29.2.
+2. R29.2a.1 `3ee7865` passed Build/host, Native 7/7, Integration 60/60 and Dark 100% UI 38/38. R29.2b candidate: gutter and single-package test navigation/rerun; target CI and real UI checks pending. F07/F08, multi-package runner parity and E/F remain open; see R29 plan.
 
 No new acceptance framework, speculative API substitutions or unapproved release. Follow [R29](R29_CORRECTION_PLAN.md) for item IDs, priorities and completion criteria.
