@@ -43,7 +43,7 @@ internal data class GoProjectConfiguration(
         goConfigRequire(resolutionFlags.map(::goFlagName).distinct().size == resolutionFlags.size, GoConfigurationField.RESOLUTION_FLAGS, "Duplicate resolution flag")
         goConfigRequire(buildFlags.none { goFlagName(it) == "tags" }, GoConfigurationField.BUILD_FLAGS, "Use the dedicated build tags field")
         // Only flags that affect package resolution are allowed here. Build-only flags belong to buildFlags.
-        goConfigRequire(resolutionFlags.all { it.startsWith("-tags=") || it.startsWith("-modfile=") || it.startsWith("-overlay=") || it.startsWith("-compiler=") || it in setOf("-race", "-msan", "-asan", "-trimpath") }, GoConfigurationField.RESOLUTION_FLAGS, "Use package resolution flags in -name=value form")
+        goConfigRequire(resolutionFlags.all { it.startsWith("-tags=") || it.startsWith("-modfile=") || it.startsWith("-overlay=") || it.startsWith("-compiler=") || it in setOf("-race", "-race=true", "-race=false", "-msan", "-asan", "-trimpath") }, GoConfigurationField.RESOLUTION_FLAGS, "Use package resolution flags in -name=value form")
         goConfigRequire(buildFlags.none { goFlagName(it) in resolutionFlags.map(::goFlagName) }, GoConfigurationField.FLAG_CONFLICT, "Resolution flags have a separate owner")
         goConfigRequire(buildFlags.none { goFlagName(it) in goResolutionFlagNames }, GoConfigurationField.BUILD_FLAGS, "Use resolution flags for package graph options")
     }
@@ -215,7 +215,8 @@ internal data class GoRunLocalState(val selection: String = "", val policy: Stri
                                    val environment: Map<String, String?> = emptyMap(),
                                    val runtimeEnvironment: Map<String, String?> = emptyMap(),
                                    val privateIntent: Map<String, String> = emptyMap(), val delveSelection: String = "",
-                                   val replacementConsent: String = "", val pickedPackage: GoPickedPackage? = null)
+                                   val replacementConsent: String = "", val pickedPackage: GoPickedPackage? = null,
+                                   val testShards: List<GoTestShard> = emptyList())
 
 /** Cache only the latest editor draft; no secret-derived hashes are written into XML. */
 internal class GoRunDraftRevision {
@@ -233,6 +234,6 @@ internal fun newGoRunLocalId(): String = UUID.randomUUID().toString()
 internal fun validGoRunLocalId(id: String?): String? = id?.takeIf {
     runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false)
 }
-internal fun goRunTemplateState(local: GoRunLocalState): GoRunLocalState = local.copy(replacementConsent = "")
+internal fun goRunTemplateState(local: GoRunLocalState): GoRunLocalState = local.copy(replacementConsent = "", testShards = emptyList())
 internal fun goRunLocalBindingMatches(owner: String, revision: String, storedOwner: String?, storedRevision: String?): Boolean =
     owner == storedOwner && revision == storedRevision

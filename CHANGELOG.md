@@ -1,3 +1,9 @@
+## Go Tools — R29.2c (CI_PENDING)
+
+- Native test/benchmark function chooser, typed test count/timeout and project race detector selection.
+- Package-keyed test declaration navigation and exact multi-package failed/selected rerun with one native console and cancellation lifecycle. Extend existing I44 and policy checks; target runtime pending.
+- R29.2b.3 `418d7be` passed 105/105; W12 gone, redundant I44 W09 gone. No watcher scope changes or new acceptance cases.
+
 ## Go Tools — R29.2b.3 (CI_PENDING)
 
 - Bound recursive watchers to actual project/module/local replacement/vendor roots; remove ancestor flat watches and external workspace-parent recursive watches. Check exact external manifest and recovery paths on activation/execution, without polling. Restrict LSP workspace and Go queries to non-volume module/content roots. Extend existing I32/I46 and policy checks. W09 redundant test navigation CodeLens fix included; no log suppression.

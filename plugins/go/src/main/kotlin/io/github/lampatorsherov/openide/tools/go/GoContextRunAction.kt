@@ -59,7 +59,7 @@ internal fun goRunContextPackage(project: com.intellij.openapi.project.Project, 
     config.outputKind = GoOutputKind.FILE
     config.replaceOutput = false
     config.shareIntent = false
-    config.captureIntent(config.local.copy(replacementConsent = "", pickedPackage = GoPickedPackage(
+    config.captureIntent(config.local.copy(replacementConsent = "", testShards = emptyList(), pickedPackage = GoPickedPackage(
         selected.importPath, selected.directory.toString(), selected.workspace?.toString().orEmpty())))
     if (runCatching { config.validateFields() }.isFailure) {
         NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")

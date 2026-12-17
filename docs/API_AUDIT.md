@@ -451,3 +451,9 @@ Pinned upstream `idea/263.7307.200`: [SMTRunnerConsoleProperties](https://github
 ### R29.2b.3 — W12 scope correction
 
 The previous BLOCKED_PLATFORM-only policy is superseded by owner decision. Linux fsnotifier defect remains documented, but GoTools no longer registers flat ancestor/recovery watches or recursively watches an external workspace parent. Exact-path NIO attribute probes use the public [ApplicationActivationListener](https://plugins.jetbrains.com/docs/intellij/ide-infrastructure.html), existing scheduler and execution boundary. External LSP workspace folders use actual module directories (see [gopls workspace model](https://go.dev/gopls/workspace)); exact active workspace manifest is routed independently. No extra watcher, polling, vendor binary patch or warning suppression. Target SDK/event delivery CI_PENDING.
+
+### R29.2c — test selection / native execution
+
+- Use gopls current documentSymbol and semantic test CodeLens for explicit chooser; no separate semantic parser. Native DialogWrapper and JBList, standard restart actions and SMTestLocator. Source navigation remains optional, package-scoped and guarded against stale documents. Existing action API used for regression dispatch; no physical-click claim.
+- `go list -find -json=ImportPath,Dir,TestGoFiles,XTestGoFiles` explicitly invoked for test execution with the effective package-list context. Bounded metadata collection; ordinary Go test still runs if optional metadata unavailable. Selected package/shard identity is strict before execution. Per-package rerun executes exact Go slash-aware patterns sequentially in the existing cancellation gate; no new native API or process wrapper.
+- Go `-race` changes package selection; project resolution flags own the tri-state, count/timeout are test flags and duplicates against GOFLAGS/raw argv are rejected. Local shards are not portable configuration content. Actual Go CLI 1.23.2 policy verification is not target 1.27.5 acceptance.

@@ -91,6 +91,8 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
     var buildOnly = false
     var testMode = GoTestMode.TEST
     var pattern = ""
+    var testCount = ""
+    var testTimeout = ""
     var includeTests = false
     var fuzzTime = ""
     var shareIntent = false
@@ -125,12 +127,13 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
     }
     private fun intentFields() = mapOf("goTarget" to target, "goDirectory" to directory, "goFlags" to flags,
         "goArguments" to arguments, "goRuntimeDirectory" to runtimeDirectory, "goOutput" to output,
-        "goPattern" to pattern, "goFuzzTime" to fuzzTime)
+        "goPattern" to pattern, "goFuzzTime" to fuzzTime, "goTestCount" to testCount, "goTestTimeout" to testTimeout)
     private fun restoreIntent(values: Map<String, String>) {
         target = values["goTarget"].orEmpty(); directory = values["goDirectory"].orEmpty()
         flags = values["goFlags"].orEmpty(); arguments = values["goArguments"].orEmpty()
         runtimeDirectory = values["goRuntimeDirectory"].orEmpty(); output = values["goOutput"].orEmpty()
         pattern = values["goPattern"].orEmpty(); fuzzTime = values["goFuzzTime"].orEmpty()
+        testCount = values["goTestCount"].orEmpty(); testTimeout = values["goTestTimeout"].orEmpty()
     }
     fun captureIntent(next: GoRunLocalState, resetMissingBinding: Boolean = false) {
         if (resetMissingBinding && localBindingIssue != null) { localBindingIssue = null; localRevision = newGoRunLocalId(); localDirty = true }
@@ -197,6 +200,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         buildOnly = element.getAttributeValue("goBuildOnly") == "true"
         testMode = element.getAttributeValue("goTestMode")?.let { runCatching { GoTestMode.valueOf(it) }.getOrNull() } ?: GoTestMode.TEST
         pattern = element.getAttributeValue("goPattern").orEmpty()
+        testCount = element.getAttributeValue("goTestCount").orEmpty(); testTimeout = element.getAttributeValue("goTestTimeout").orEmpty()
         includeTests = element.getAttributeValue("goIncludeTests") == "true"
         fuzzTime = element.getAttributeValue("goFuzzTime").orEmpty()
         localId = validGoRunLocalId(element.getAttributeValue("goLocalId")) ?: newGoRunLocalId()
@@ -249,7 +253,15 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
             if (test) {
                 require(targetKind != GoTargetKind.FILES) { "Select a package and an explicit test pattern; automatic file filtering is unavailable" }
                 goTestOptions(testMode, pattern, includeTests, fuzzTime)
-                validateGoTestBinaryArguments(goParseRunArguments(arguments))
+                val binaryArgs = goParseRunArguments(arguments)
+                validateGoTestBinaryArguments(binaryArgs)
+                validateGoTestTuning(goTestTuning(testCount, testTimeout), extra + binaryArgs)
+                if (local.testShards.isNotEmpty()) {
+                    require(testMode == GoTestMode.TEST && targetKind == GoTargetKind.PACKAGE && output.isBlank() && !shareIntent && local.pickedPackage == null) {
+                        "Per-package test selections require local Go Test mode, package targets and no retained output"
+                    }
+                    validateGoTestShards(local.testShards, targets, pattern)
+                }
             }
             if (testMode == GoTestMode.FUZZ && test || output.isNotBlank() && (test || outputKind == GoOutputKind.FILE) || !test && !buildOnly) {
                 if (!emptyTarget && targetKind == GoTargetKind.PACKAGE) require(goSinglePackageTarget(targets)) { "This mode needs a single package" }
@@ -312,10 +324,10 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
                 val console = SMTestRunnerConnectionUtil.createAndAttachConsole("Go", process, properties)
                 console.addMessageFilter(process.consoleFilter)
                 val sm = console as? com.intellij.execution.testframework.sm.runner.ui.SMTRunnerConsoleView
-                val result = if (sm != null) DefaultExecutionResult(console, process, properties.selectedAction(sm)) else DefaultExecutionResult(console, process)
+                val result = DefaultExecutionResult(console, process)
                 val rerun = properties.createRerunFailedTestsAction(console)
                 if (sm != null) rerun.setModelProvider { sm.resultsViewer }
-                result.setRestartActions(rerun)
+                if (sm != null) result.setRestartActions(rerun, properties.selectedAction(sm)) else result.setRestartActions(rerun)
                 return result
             }
             override fun startProcess(): GoNativeExecution {
@@ -369,15 +381,20 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         val runtimeCwd = if (!tool && !test && !buildOnly && runtimeDirectory.isNotBlank())
             resolved.cwd.resolve(goExpandRunPath(project, runtimeDirectory)).normalize() else resolved.cwd
         require(Files.isDirectory(runtimeCwd)) { "Runtime working directory does not exist" }
-        val testOptions = if (test) goTestOptions(testMode, pattern, includeTests, fuzzTime) else emptyList()
+        val tuning = if (test) goTestTuning(testCount, testTimeout) else emptyList()
+        val testOptions = if (test) goTestOptions(testMode, pattern, includeTests, fuzzTime) + tuning else emptyList()
         val argv = if (tool || !test && buildOnly) emptyList() else goExpandRunArguments(project, arguments)
-        if (test) validateGoTestBinaryArguments(argv)
+        if (test) {
+            validateGoTestBinaryArguments(argv)
+            validateGoTestTuning(tuning, selectedFlags + argv)
+            validateGoTestShards(local.testShards, resolved.arguments, pattern)
+        }
         val runtimeEnv = if (!tool && !test && !buildOnly) mergeGoRunEnvironment(invocation.environment, GoToolchain.expandParent(local.runtimeEnvironment, invocation.environment)) else invocation.environment
         return GoNativeInvocationPlan(kind, invocation, resolved.cwd, resolved.arguments, selectedFlags, argv,
             runAfterBuild = !test && !tool && !buildOnly, runtimeCwd = runtimeCwd, runtimeEnvironment = runtimeEnv,
             output = if (tool) "" else goExpandRunPath(project, compileIntent.output), testOptions = testOptions, benchmarkMode = test && testMode == GoTestMode.BENCHMARK,
             delveSelection = goDelveSelection(projectConfig.delveSelection, run = local.delveSelection), outputKind = compileIntent.outputKind, replaceOutput = compileIntent.replaceOutput,
-            replacementConsent = local.replacementConsent, pickedPackage = picked)
+            replacementConsent = local.replacementConsent, pickedPackage = picked, testTuning = tuning, testShards = if (test) local.testShards else emptyList())
     }
 }
 
@@ -534,6 +551,18 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
     private val runtimeEnvironment = GoEnvironmentEditor(runProject) { true }
     private val testMode = JComboBox(GoTestMode.entries.toTypedArray())
     private val pattern = JBTextField(34)
+    private val testPicker = JButton("Choose…").apply { accessibleContext.accessibleName = "Choose Go test functions" }
+    private val testCount = JBTextField(8).apply { emptyText.text = "Go default"; accessibleContext.accessibleName = "Test count" }
+    private val testTimeout = JBTextField(12).apply { emptyText.text = "Go default"; accessibleContext.accessibleName = "Test timeout" }
+    private var testShards = emptyList<GoTestShard>()
+    private val shardSummary = GoComment().apply { isVisible = false }
+    private val clearShards = JButton("Clear per-package test selection").apply { isVisible = false }
+    private fun setTestShards(value: List<GoTestShard>) {
+        testShards = value
+        shardSummary.text = value.joinToString("\n") { "${it.pkg.name}: ${it.names.joinToString(", ")}" }
+        shardSummary.isVisible = value.isNotEmpty(); clearShards.isVisible = value.isNotEmpty()
+        pattern.isEnabled = value.isEmpty(); testPicker.isEnabled = value.isEmpty()
+    }
     private val includeTests = JBCheckBox("Include regular tests")
     private val fuzzTime = JBTextField(20)
     private val share = JBCheckBox("Include portable target and arguments")
@@ -552,6 +581,8 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
         // not rely solely on the recursive native component watcher, especially
         // for the editor manufactured for a newly copied configuration.
         share.addActionListener { fireEditorStateChanged() }
+        testPicker.addActionListener { chooseTestFunctions() }
+        clearShards.addActionListener { setTestShards(emptyList()); refreshControls(); fireEditorStateChanged() }
         val cwdChanges = object : javax.swing.event.DocumentListener {
             override fun insertUpdate(e: javax.swing.event.DocumentEvent) { clearReplacementConsent(); setPickedPackage(null); refreshDirectoryPreview() }
             override fun removeUpdate(e: javax.swing.event.DocumentEvent) { clearReplacementConsent(); setPickedPackage(null); refreshDirectoryPreview() }
@@ -572,6 +603,8 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
         args.isVisible = tool || test || enabled
         args.isEnabled = tool || test || enabled
         val mode = testMode.selectedItem
+        testPicker.isEnabled = testShards.isEmpty() && mode != GoTestMode.FUZZ && targetKind.selectedItem == GoTargetKind.PACKAGE
+        pattern.isEnabled = testShards.isEmpty()
         includeTests.isEnabled = mode == GoTestMode.BENCHMARK
         includeTests.isVisible = includeTests.isEnabled
         fuzzTime.isEnabled = mode == GoTestMode.FUZZ
@@ -591,6 +624,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
         sdk.selection = s.local.selection; policy.text = s.local.policy; delve.selection = s.local.delveSelection
         environment.reset(s.local.environment); runtimeEnvironment.reset(s.local.runtimeEnvironment)
         testMode.selectedItem = s.testMode; pattern.text = s.pattern; includeTests.isSelected = s.includeTests; fuzzTime.text = s.fuzzTime
+        testCount.text = s.testCount; testTimeout.text = s.testTimeout; setTestShards(s.local.testShards)
         share.isSelected = s.shareIntent
         bindingWarning.isVisible = s.hasLocalBindingIssue(); resetBinding.isVisible = s.hasLocalBindingIssue(); resetBinding.isSelected = false
         super.resetEditorFrom(s)
@@ -609,7 +643,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
             if (test || !tool && run.isSelected) goParseRunArguments(args.text)
             val localDraft = GoRunLocalState(if (visible("go.sdk")) sdk.selection else "",
                 if (visible("go.sdk")) policy.text.trim() else "", compileEnv, runtimeEnv,
-                delveSelection = if (visible("go.debugger")) delve.selection else "", pickedPackage = pickedPackage)
+                delveSelection = if (visible("go.debugger")) delve.selection else "", pickedPackage = pickedPackage, testShards = testShards)
             val nextOutput = if (!tool && visible("go.build")) output.text else ""
             val nextOutputKind = if (!tool && visible("go.build")) outputKind.selectedItem as GoOutputKind else GoOutputKind.FILE
             val templateApply = isLiveTemplate(s)
@@ -630,6 +664,17 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
                 s.runtimeDirectory = if (!tool && !test && visible("go.runtimeDetails")) runtimeDirectory.text else ""
                 s.buildOnly = !tool && !test && visible("go.runtime") && !run.isSelected
                 s.testMode = testMode.selectedItem as GoTestMode; s.pattern = pattern.text; s.includeTests = includeTests.isSelected; s.fuzzTime = fuzzTime.text
+                s.testCount = testCount.text.trim(); s.testTimeout = testTimeout.text.trim()
+                if (test) {
+                    val tuning = goTestTuning(s.testCount, s.testTimeout)
+                    validateGoTestTuning(tuning, goParseRunArguments(s.flags) + goParseRunArguments(s.arguments))
+                    if (testShards.isNotEmpty()) {
+                        require(s.testMode == GoTestMode.TEST && s.targetKind == GoTargetKind.PACKAGE && s.output.isBlank() && !share.isSelected && pickedPackage == null) {
+                            "Clear the per-package test selection before changing its execution mode or sharing"
+                        }
+                        validateGoTestShards(testShards, goParseRunArguments(s.target), s.pattern)
+                    }
+                }
                 s.shareIntent = share.isSelected
                 s.captureEditorIntent(original, localDraft.copy(replacementConsent = consent), resetBinding.isSelected, draftRevision::revision)
             }
@@ -645,6 +690,18 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
             populate(s)
             if (templateApply && isLiveTemplate(s)) s.persistTemplateLocal()
         } catch (e: IllegalArgumentException) { throw ConfigurationException(e.message ?: "Invalid Go execution settings") }
+    }
+    private fun chooseTestFunctions() {
+        val mode = testMode.selectedItem as GoTestMode
+        if (mode == GoTestMode.FUZZ || targetKind.selectedItem != GoTargetKind.PACKAGE || testShards.isNotEmpty()) return
+        val values = runCatching { previewValues() }.getOrNull() ?: return
+        val cwd = goExpandRunPath(runProject, directory.text)
+        val chosen = goChooseTestFunctions(runProject, testPicker, values, cwd, pickedPackage, mode) ?: return
+        target.text = ParametersListUtil.join(listOf(chosen.pkg.name))
+        if (directory.text.isBlank()) directory.text = chosen.pkg.directory
+        setPickedPackage(chosen.pkg)
+        pattern.text = chosen.pattern
+        fireEditorStateChanged()
     }
     private fun chooseTarget() {
         if (targetKind.selectedItem == GoTargetKind.FILES) {
@@ -697,7 +754,11 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
             // Primary execution controls precede optional machine-local tools.
             if (test) {
                 fragment("go.test", "Test options", required = true) {
-                    field("Test mode", testMode); field("Pattern", pattern, "Go test, benchmark or fuzz pattern")
+                    field("Test mode", testMode); field("Pattern", GoValueAction(pattern, testPicker, com.intellij.util.ui.JBUI::scale), "Choose observed functions or enter a Go test, benchmark or fuzz pattern.")
+                    full(shardSummary); full(clearShards)
+                    field("Count", testCount, "Empty inherits Go defaults; a positive integer repeats each test.")
+                    field("Timeout", testTimeout, "Go duration, e.g. 2m. 0 disables the timeout. Empty inherits.")
+                    full(GoComment("Race detector follows Project Structure → Build to keep package resolution consistent."))
                     full(includeTests); field("Fuzz duration", fuzzTime, "Go duration or iteration count")
                     field("Test binary arguments", args, "Arguments after -args; mode-owned flags cannot be repeated")
                 }

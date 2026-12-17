@@ -501,3 +501,39 @@ internal fun mergeGoRunEnvironment(base: Map<String, String>, overrides: Map<Str
 
 internal fun goSinglePackageTarget(values: List<String>): Boolean = values.size == 1 &&
     values.none { "..." in it || it in setOf("all", "std", "cmd") }
+
+/** Typed options have one owner. Leave raw arguments intact, but reject a
+ * second spelling of a typed option even in GOFLAGS or the test-binary argv. */
+internal fun goTestTuning(count: String, timeout: String): List<String> = buildList {
+    if (count.isNotBlank()) {
+        require(count.matches(Regex("[0-9]+")) && count.toIntOrNull()?.let { it > 0 } == true) { "Test count must be a positive integer" }
+        add("-count=${count.toInt()}")
+    }
+    if (timeout.isNotBlank()) {
+        require(goTestDurationValid(timeout)) { "Test timeout must be a nonnegative Go duration (e.g. 30s, 2m, 1h30m or 0)" }
+        add("-timeout=$timeout")
+    }
+}
+
+private fun goTestDurationValid(value: String): Boolean {
+    if (value == "0") return true
+    if (value.length > 128) return false
+    val component = Regex("([0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h)")
+    val units = mapOf("ns" to 1L, "us" to 1000L, "µs" to 1000L, "μs" to 1000L, "ms" to 1000000L,
+        "s" to 1000000000L, "m" to 60000000000L, "h" to 3600000000000L)
+    var cursor = 0
+    var total = java.math.BigDecimal.ZERO
+    for (part in component.findAll(value)) {
+        if (part.range.first != cursor) return false
+        cursor = part.range.last + 1
+        total += part.groupValues[1].toBigDecimal() * requireNotNull(units[part.groupValues[2]]).toBigDecimal()
+    }
+    return cursor == value.length && cursor != 0 && total <= Long.MAX_VALUE.toBigDecimal()
+}
+
+internal fun validateGoTestTuning(tuning: List<String>, raw: List<String>) {
+    val owned = tuning.map { goFlagName(it) }.toSet()
+    require(raw.none { it.startsWith('-') && goFlagName(it).removePrefix("test.") in owned }) {
+        "Count or timeout is set twice; use either the typed test option or the raw/GOFLAGS option"
+    }
+}

@@ -29,11 +29,10 @@ import com.intellij.psi.search.GlobalSearchScope
 internal data class GoTestSource(val source: GoTargetSource, val line: Int, val column: Int)
 
 /** Bounded, optional source discovery. Never turn a source-navigation failure into a run failure. */
-internal fun goCollectTestSources(project: Project, pkg: GoPickedPackage, names: List<String>): Map<String, GoTestSource> {
+internal fun goCollectTestSources(project: Project, pkg: GoPickedPackage, names: List<String>, deadline: Long = System.nanoTime() + 1_500_000_000L): Map<String, GoTestSource> {
     val client = goRunningClient(project) ?: return emptyMap()
     if (names.size > 64) return emptyMap()
     val directory = goAbsoluteHostPath(pkg.directory) ?: return emptyMap()
-    val deadline = System.nanoTime() + 1_500_000_000L
     val sources = linkedMapOf<String, GoTestSource>()
     val ambiguous = hashSetOf<String>()
     for (name in names.distinct()) {
@@ -66,8 +65,8 @@ internal class GoTestConsoleProperties(private val config: GoExecutionConfigurat
     override fun getTestLocator(): SMTestLocator = object : SMTestLocator {
         override fun getLocation(protocol: String, path: String, project: Project, scope: GlobalSearchScope): List<Location<*>> {
             val identity = GoTestIdentity.fromUrl("$protocol://$path") ?: return emptyList()
-            if (identity.pkg != process.testPackage?.name || project.isDisposed) return emptyList()
-            val target = process.testSources[identity.name.substringBefore('/')] ?: return emptyList()
+            if (identity.pkg !in process.testPackages || project.isDisposed) return emptyList()
+            val target = process.testSources[identity.pkg]?.get(identity.name.substringBefore('/')) ?: return emptyList()
             if (!target.source.current() || !scope.contains(target.source.file)) return emptyList()
             val psi = PsiManager.getInstance(project).findFile(target.source.file) ?: return emptyList()
             return listOf(object : PsiLocation<com.intellij.psi.PsiFile>(project, psi) {
@@ -78,26 +77,27 @@ internal class GoTestConsoleProperties(private val config: GoExecutionConfigurat
         override fun getLocationCacheModificationTracker(project: Project) = ModificationTracker.EVER_CHANGED
     }
 
-    private fun pattern(selection: GoTestIdentity? = null): String? {
+    private fun selection(identity: GoTestIdentity? = null): List<GoTestShard>? {
         if (config.testMode != GoTestMode.TEST || config.project.isDisposed || !TrustedProjects.isProjectTrusted(config.project)) return null
-        return goExactTestPattern(process.selectedTests(selection).map { it.name })
+        return goTestShards(process.selectedTests(identity), process.testPackages)
     }
-    private fun rerun(pattern: String) {
+    private fun rerun(shards: List<GoTestShard>) {
         val project = config.project
-        val pkg = process.testPackage ?: return
         val cwd = process.testCwd ?: return
         if (project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return
         val manager = RunManager.getInstance(project)
         val next = config.clone() as GoExecutionConfiguration
         next.assignNewLocalId()
         next.name = manager.suggestUniqueName("Go Test: selected tests", next.type)
-        next.targetKind = GoTargetKind.PACKAGE; next.target = pkg.name; next.directory = cwd.toString()
-        next.pattern = pattern; next.output = ""; next.replaceOutput = false; next.shareIntent = false
+        next.targetKind = GoTargetKind.PACKAGE; next.target = shards.joinToString(" ") { it.pkg.name }; next.directory = cwd.toString()
+        val single = shards.singleOrNull()
+        next.pattern = single?.pattern.orEmpty(); next.output = ""; next.replaceOutput = false; next.shareIntent = false
         // The native test cache must not swallow a requested repeat. Preserve
         // a deliberately configured repeat count, including effective GOFLAGS.
-        if (!process.testCountExplicit) next.flags = (next.flags + " -count=1").trim()
+        if (!process.testCountExplicit) next.testCount = "1"
         next.beforeRunTasks = config.beforeRunTasks.map { it.clone() }
-        next.captureIntent(next.local.copy(replacementConsent = "", pickedPackage = pkg))
+        next.captureIntent(next.local.copy(replacementConsent = "", pickedPackage = single?.pkg,
+            testShards = if (single == null) shards else emptyList()))
         if (runCatching { next.validateFields() }.isFailure) return
         val settings = manager.createConfiguration(next, requireNotNull(next.factory))
         settings.storeInLocalWorkspace()
@@ -107,16 +107,16 @@ internal class GoTestConsoleProperties(private val config: GoExecutionConfigurat
     }
     override fun createRerunFailedTestsAction(consoleView: ConsoleView): AbstractRerunFailedTestsAction =
         object : AbstractRerunFailedTestsAction(consoleView) {
-            override fun isActive(e: AnActionEvent) = pattern() != null
-            override fun actionPerformed(e: AnActionEvent) { pattern()?.let(::rerun) }
+            override fun isActive(e: AnActionEvent) = selection() != null
+            override fun actionPerformed(e: AnActionEvent) { selection()?.let(::rerun) }
         }.also { it.init(this) }
 
     fun selectedAction(console: SMTRunnerConsoleView) = object : DumbAwareAction("Run Selected Go Test", "Run the selected test or subtest", AllIcons.Actions.Execute) {
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
-        private fun selected(): String? {
+        private fun selected(): List<GoTestShard>? {
             val proxy = console.resultsViewer.treeView?.selectedTest as? SMTestProxy ?: return null
             val identity = GoTestIdentity.fromUrl(proxy.locationUrl) ?: return null
-            return pattern(identity)
+            return selection(identity)
         }
         override fun update(e: AnActionEvent) { e.presentation.isEnabled = selected() != null }
         override fun actionPerformed(e: AnActionEvent) { selected()?.let(::rerun) }

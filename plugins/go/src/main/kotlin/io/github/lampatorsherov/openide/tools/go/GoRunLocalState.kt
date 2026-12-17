@@ -18,6 +18,12 @@ internal fun encodeGoRunLocal(owner: String, revision: String, local: GoRunLocal
     local.pickedPackage?.let { picked -> add("pickedPackage", JsonObject().apply {
         addProperty("name", picked.name); addProperty("directory", picked.directory); addProperty("workspace", picked.workspace)
     }) }
+    if (local.testShards.isNotEmpty()) add("testShards", com.google.gson.JsonArray().apply {
+        local.testShards.forEach { shard -> add(JsonObject().apply {
+            addProperty("name", shard.pkg.name); addProperty("directory", shard.pkg.directory); addProperty("workspace", shard.pkg.workspace)
+            add("tests", com.google.gson.JsonArray().apply { shard.names.forEach { add(it) } })
+        }) }
+    })
     addProperty("compile", encodeGoConfigurationLayer(GoConfigurationLayer(environment = local.environment)))
     addProperty("runtime", encodeGoConfigurationLayer(GoConfigurationLayer(environment = local.runtimeEnvironment)))
     add("intent", JsonObject().apply { local.privateIntent.forEach { (key, value) -> addProperty(key, value) } })
@@ -30,7 +36,12 @@ internal fun decodeGoRunLocal(owner: String, revision: String, raw: String): GoR
         decodeGoConfigurationLayer(value.get("runtime")?.asString.orEmpty()).environment,
         value.getAsJsonObject("intent")?.entrySet()?.associate { it.key to it.value.asString }.orEmpty(),
         value.get("dlv")?.asString.orEmpty(), value.get("replaceDestination")?.asString.orEmpty(),
-        value.getAsJsonObject("pickedPackage")?.let { GoPickedPackage(it.get("name").asString, it.get("directory").asString, it.get("workspace").asString) })
+        value.getAsJsonObject("pickedPackage")?.let { GoPickedPackage(it.get("name").asString, it.get("directory").asString, it.get("workspace").asString) },
+        value.getAsJsonArray("testShards")?.map { entry ->
+            val item = entry.asJsonObject
+            GoTestShard(GoPickedPackage(item.get("name").asString, item.get("directory").asString, item.get("workspace").asString),
+                item.getAsJsonArray("tests").map { it.asString }).also { it.pattern }
+        }.orEmpty())
 }.getOrNull()
 
 /** Native RunManager publication commits instance edits; live template Apply commits template edits. Serializing a template,

@@ -4398,8 +4398,66 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val base = root.resolve("project").toRealPath()
         val testFile = base.resolve("r28_result_tree_test.go")
         val manager = com.intellij.execution.ui.RunContentManager.getInstance(project)
+        val multiDir = base.resolve("r29-test-dx")
+        val rootPackage = "example.invalid/acceptance"
+        val nestedPackage = "$rootPackage/r29-test-dx"
+        val dx = mutableListOf<Map<String, Any>>()
         val observations = mutableListOf<Map<String, Any>>()
-        check(!Files.exists(testFile))
+        check(!Files.exists(testFile) && !Files.exists(multiDir))
+        // Observe the actual published action and its native child process. Do
+        // not call a test-only rerun helper or manufacture a selection.
+        fun runPublished(label: String, expectedExit: Int, expected: Set<GoTestIdentity>, absent: Set<GoTestIdentity> = emptySet(),
+                         dispatch: () -> Unit) {
+            val runs = RunManager.getInstance(project)
+            val previous = edt { runs.selectedConfiguration }
+            val prior = edt { runs.allSettings.mapNotNull { (it.configuration as? GoExecutionConfiguration)?.localId }.toSet() }
+            val exit = AtomicReference<Int?>()
+            val handler = AtomicReference<ProcessHandler?>()
+            val launched = AtomicReference<GoExecutionConfiguration?>()
+            val connection = project.messageBus.connect()
+            var settings: com.intellij.execution.RunnerAndConfigurationSettings? = null
+            fun matches(env: ExecutionEnvironment) = (env.runProfile as? GoExecutionConfiguration)
+                ?.takeIf { it.kind == GoExecutionKind.TEST && it.localId !in prior }
+            try {
+                connection.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
+                    override fun processStarted(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
+                        val cfg = matches(env) ?: return
+                        launched.set(cfg); handler.set(processHandler)
+                    }
+                    override fun processTerminated(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler, exitCode: Int) {
+                        if (matches(env) != null) { handler.set(processHandler); exit.set(exitCode) }
+                    }
+                })
+                dispatch()
+                await("$label native execution terminated", 180) { exit.get() != null }
+                val cfg = requireNotNull(launched.get())
+                settings = edt { runs.tempConfigurationsList.single { (it.configuration as? GoExecutionConfiguration)?.localId == cfg.localId } }
+                val process = handler.get() as GoNativeExecution
+                check(exit.get() == expectedExit)
+                check(expected.all { process.selectedTests(it) == listOf(it) }) { "$label missing selected test(s): $expected" }
+                check(absent.all { process.selectedTests(it).isEmpty() }) { "$label executed unrelated test(s)" }
+                check(process.selectedTests().toSet() == if (expectedExit == 0) emptySet() else expected)
+                if (expected.map { it.pkg }.distinct().size > 1) {
+                    check(cfg.local.testShards.flatMap { shard -> shard.names.map { GoTestIdentity(shard.pkg.name, it) } }.toSet() == expected)
+                    check(cfg.pattern.isBlank() && cfg.testCount == "1" && cfg.testTimeout == "30s")
+                }
+                dx.add(mapOf("phase" to label, "exit" to expectedExit, "selection" to expected.map { it.url() }.sorted(),
+                    "excluded" to absent.map { it.url() }.sorted()))
+            } finally {
+                handler.get()?.takeUnless { it.isProcessTerminated }?.let { running ->
+                    edt { running.destroyProcess() }; check(running.waitFor(15000))
+                }
+                connection.disconnect()
+                edt { settings?.let { runs.removeConfiguration(it) }; runs.selectedConfiguration = previous }
+            }
+        }
+        fun invoke(action: com.intellij.openapi.actionSystem.AnAction, component: JComponent) {
+            val context = DataManager.getInstance().getDataContext(component)
+            val event = AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null)
+            action.update(event)
+            check(event.presentation.isEnabled) { "Disabled published test action: ${action.templatePresentation.text}" }
+            action.actionPerformed(event)
+        }
         fun observe(label: String, pattern: String, expectedExit: Int, expectedName: String, childName: String) {
             val expectedFile = if (expectedExit == 0) base.resolve("main_test.go") else testFile
             val expectedLine = Files.readAllLines(expectedFile).indexOfFirst { it.startsWith("func $expectedName(") }
@@ -4424,9 +4482,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     val handler = descriptor.processHandler as? GoNativeExecution ?: error("Expected native Go test handler")
                     check(handler.selectedTests(testIdentity) == listOf(testIdentity))
                     check(handler.selectedTests() == if (expectedExit == 0) emptyList() else listOf(testIdentity))
-                    val testSource = requireNotNull(handler.testSources[expectedName]) { "Missing declaration anchor for $expectedName" }
+                    val testSource = requireNotNull(handler.testSources[pkg.name]?.get(expectedName)) { "Missing declaration anchor for $expectedName" }
                     check(testSource.source.current() && testSource.source.file.toNioPath() == expectedFile &&
                         testSource.line == expectedLine && testSource.column == 5) { "Incorrect declaration anchor for $expectedName: $testSource" }
+                    val location = child.getLocation(project, com.intellij.psi.search.GlobalSearchScope.allScope(project))
+                    val destination = requireNotNull(location?.openFileDescriptor) { "Native SM location missing for $testIdentity" }
+                    check(destination.file.toNioPath() == expectedFile && destination.line == expectedLine && destination.column == 5)
                     check(listOf(pkg, parent, child).all { it.isPassed == (expectedExit == 0) && it.isDefect == (expectedExit != 0) })
                     result = mapOf("phase" to label, "exit" to exit, "console" to console.javaClass.name,
                         "package" to pkg.name, "test" to parent.name, "subtest" to child.name,
@@ -4437,6 +4498,17 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 } }
                 observations.add(requireNotNull(result))
                 screenshot("$activeCase-$label-tree", null)
+                if (expectedExit != 0) {
+                    val identity = GoTestIdentity(rootPackage, "$expectedName/$childName")
+                    runPublished("selected-subtest", expectedExit, setOf(identity)) {
+                        val descriptor = edt { manager.allDescriptors.single { it.displayName == "Acceptance $activeCase-$label" } }
+                        val console = descriptor.executionConsole as com.intellij.execution.testframework.sm.runner.ui.SMTRunnerConsoleView
+                        val node = edt { console.resultsViewer.root.children.single().children.single().children.single() }
+                        edt { console.resultsViewer.selectAndNotify(node) }
+                        await("native selected test node", 15) { edt { console.resultsViewer.treeView?.selectedTest === node } }
+                        edt { invoke(descriptor.restartActions.single { it.templatePresentation.text == "Run Selected Go Test" }, descriptor.component) }
+                    }
+                }
             })
         }
         editorFixtureRestorationFailed = true
@@ -4445,10 +4517,54 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
             observe("pass", "^TestAcceptance$", 0, "TestAcceptance", "nested")
             observe("fail", "^TestR28TreeFailure$", 1, "TestR28TreeFailure", "failure")
+            // Use the actually installed editor gutter, not a synthetic action.
+            val mainTest = edt { requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(base.resolve("main_test.go"))).also {
+                OpenFileDescriptor(project, it).navigate(true)
+            } }
+            prepareEditorFixtureSession("test-gutter")
+            awaitEditorSession()
+            runPublished("gutter-test", 0, setOf(GoTestIdentity(rootPackage, "TestAcceptance/nested"))) {
+                await("published TestAcceptance gutter action", 60) { edt {
+                    val editors = FileEditorManager.getInstance(project)
+                    if (mainTest !in editors.selectedFiles) return@edt false
+                    val editor = editors.selectedTextEditor ?: return@edt false
+                    val renderer = editor.markupModel.allHighlighters.asSequence().filter { it.isValid }
+                        .mapNotNull { it.gutterIconRenderer }.firstOrNull { it.tooltipText == "Run TestAcceptance" } ?: return@edt false
+                    val action = renderer.clickAction ?: return@edt false
+                    val context = DataManager.getInstance().getDataContext(editor.contentComponent)
+                    action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+                    true
+                } }
+            }
+            // Same test names across packages, opposite failing branches.
+            Files.createDirectory(multiDir)
+            Files.writeString(multiDir.resolve("dx_test.go"), """package dx
+import "testing"
+func TestR29Left(t *testing.T) { t.Run("branch", func(t *testing.T) {}) }
+func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("right") }) }
+""")
+            Files.writeString(testFile, Files.readString(testFile) + "func TestR29Left(t *testing.T) { t.Run(\"branch\", func(t *testing.T) { t.Fatal(\"left\") }) }\nfunc TestR29Right(t *testing.T) { t.Run(\"branch\", func(t *testing.T) {}) }\n")
+            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+            val expected = setOf(GoTestIdentity(rootPackage, "TestR29Left/branch"), GoTestIdentity(nestedPackage, "TestR29Right/branch"))
+            val absent = setOf(GoTestIdentity(rootPackage, "TestR29Right/branch"), GoTestIdentity(nestedPackage, "TestR29Left/branch"))
+            execute(GoExecutionKind.TEST, traceLabel = "$activeCase-multi", expectedExit = 1, customize = { cfg ->
+                cfg.targetKind = GoTargetKind.PACKAGE; cfg.target = "$rootPackage $nestedPackage"; cfg.pattern = "^TestR29(Left|Right)$"
+                cfg.testCount = "1"; cfg.testTimeout = "30s"; cfg.captureIntent(cfg.local, resetMissingBinding = true)
+            }, verify = { _, _ ->
+                val descriptor = edt { manager.allDescriptors.single { it.displayName == "Acceptance $activeCase-multi" } }
+                val process = descriptor.processHandler as GoNativeExecution
+                check(process.selectedTests().toSet() == expected && absent.all { process.selectedTests(it) == listOf(it) })
+                runPublished("failed-multi-package", 1, expected, absent) {
+                    edt { invoke(descriptor.restartActions.filterIsInstance<com.intellij.execution.testframework.actions.AbstractRerunFailedTestsAction>().single(), descriptor.component) }
+                }
+            })
+            writeJson(traces.resolve("$activeCase-dx.json"), mapOf("runId" to runId, "phases" to dx))
             writeJson(traces.resolve("$activeCase-batch.json"), mapOf("runId" to runId, "phases" to observations))
             screenshot("$activeCase-completed", null)
         } finally {
             Files.deleteIfExists(testFile)
+            if (Files.exists(multiDir)) check(multiDir.toFile().deleteRecursively())
+            Files.deleteIfExists(base.resolve("test-marker.txt"))
             edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
             prepareEditorFixtureSession("test-tree-cleanup"); openGoSource(); awaitEditorSession()
             editorFixtureRestorationFailed = false

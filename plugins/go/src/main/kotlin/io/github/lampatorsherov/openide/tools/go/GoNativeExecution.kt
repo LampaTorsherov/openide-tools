@@ -26,6 +26,7 @@ internal data class GoNativeInvocationPlan(
     val delveSelection: String = "", val outputKind: GoOutputKind = GoOutputKind.FILE, val replaceOutput: Boolean = false,
     val replacementConsent: String = "", val pickedPackage: GoPickedPackage? = null,
     val renewReplacementConsent: ((String) -> Unit)? = null,
+    val testTuning: List<String> = emptyList(), val testShards: List<GoTestShard> = emptyList(),
 ) {
     fun command(argv: List<String>, directory: Path = cwd, env: Map<String, String> = invocation.environment) =
         GeneralCommandLine(argv).withWorkDirectory(directory.toString())
@@ -64,26 +65,26 @@ internal class GoNativeExecution(private val project: Project, private val prepa
     @Volatile private var artifact: GoBuildArtifact? = null
     @Volatile private var inputAllowed = false
     @Volatile private var consoleRelativeRoot: Path? = null
-    @Volatile var testPackage: GoPickedPackage? = null
+    @Volatile var testPackages: Map<String, GoPickedPackage> = emptyMap()
         private set
     @Volatile var testCountExplicit = false
         private set
     @Volatile var testCwd: Path? = null
         private set
-    @Volatile var testSources: Map<String, GoTestSource> = emptyMap()
+    @Volatile var testSources: Map<String, Map<String, GoTestSource>> = emptyMap()
         private set
     private val completed = java.util.concurrent.ConcurrentHashMap.newKeySet<GoTestIdentity>()
     private val failures = java.util.concurrent.ConcurrentHashMap.newKeySet<GoTestIdentity>()
     private val infrastructure = AtomicBoolean()
+    private var testStream = 0
     private fun recordTest(identity: GoTestIdentity, action: String) {
         if (action == "infrastructure") infrastructure.set(true)
         else { completed.add(identity); if (action == "fail") failures.add(identity) }
     }
     fun selectedTests(selection: GoTestIdentity? = null): List<GoTestIdentity> {
-        val pkg = testPackage ?: return emptyList()
         if (!isProcessTerminated || userStopped.get() || infrastructure.get()) return emptyList()
-        if (selection != null) return listOf(selection).filter { it.pkg == pkg.name && it in completed }
-        if (failures.any { it.pkg != pkg.name }) return emptyList()
+        if (selection != null) return listOf(selection).filter { it.pkg in testPackages && it in completed }
+        if (failures.any { it.pkg !in testPackages }) return emptyList()
         return goFailedTestSelection(failures)
     }
     val consoleFilter = GoConsoleFilter(project) { consoleRelativeRoot }
@@ -143,14 +144,15 @@ internal class GoNativeExecution(private val project: Project, private val prepa
             fun field(key: String) = effective.get(key)?.asString ?: throw IllegalArgumentException("Go environment preflight returned incomplete data")
             val effectiveFlags = goEffectiveFlagList(field("GOFLAGS")) + plan.flags
             validateGoCompileFlags(plan.kind, effectiveFlags)
-            testCountExplicit = (effectiveFlags + plan.arguments).any { it.startsWith("-") && goFlagName(it) in setOf("count", "test.count") }
+            validateGoTestTuning(plan.testTuning, effectiveFlags + plan.arguments)
+            testCountExplicit = (effectiveFlags + plan.testOptions + plan.arguments).any { it.startsWith("-") && goFlagName(it) in setOf("count", "test.count") }
             if (plan.runAfterBuild) validateGoExecutableBuildMode(effectiveFlags)
             val platform = GoCompilePlatform(field("GOOS"), field("GOARCH"), field("GOHOSTOS"), field("GOHOSTARCH"))
             require(!plan.runAfterBuild || platform.launchCompatible) {
                 "Go target ${platform.os}/${platform.arch} does not match the Go host ${platform.hostOs}/${platform.hostArch}; use build-only for cross-compilation"
             }
             val picked = plan.pickedPackage
-            if (picked == null && (plan.kind != GoExecutionKind.TEST || !goSinglePackageTarget(plan.targets))) compile(plan, platform)
+            if (picked == null && plan.kind != GoExecutionKind.TEST) compile(plan, platform)
             else verifyPickedPackage(plan, platform, picked, field("GOWORK"))
         }
     }
@@ -161,30 +163,73 @@ internal class GoNativeExecution(private val project: Project, private val prepa
         val json = StringBuilder()
         val diagnostic = StringBuilder()
         var overflow = false
+        // Explicit execution only. For recursive/multi-package tests, ask Go for
+        // the same target set, not the IDE's potentially differently configured graph.
+        val limit = if (plan.kind == GoExecutionKind.TEST) 2 * 1024 * 1024 else 65536
         launch(plan.go(listOf("list", "-find", if (plan.kind == GoExecutionKind.TEST) "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles" else "-json=ImportPath,Dir") + plan.invocation.flags(GoCommandIntent.PACKAGE_LIST) + plan.targets), capture = { text, type ->
             if (type == ProcessOutputTypes.STDOUT) synchronized(json) {
-                if (text.length > 65536 - json.length) overflow = true else json.append(text)
+                if (text.length > limit - json.length) overflow = true else if (!overflow) json.append(text)
             } else if (type == ProcessOutputTypes.STDERR) appendPreflightDiagnostic(diagnostic, text)
         }) { exit ->
             if (!allowed()) { finish(1); return@launch }
-            if (exit != 0 && picked != null) { fail(preflightFailure("Cannot verify the selected Go package", plan.cwd, GoQueryOperation.PACKAGE_LIST, diagnostic, exit), exit); return@launch }
+            val strict = picked != null || plan.testShards.isNotEmpty()
+            if (exit != 0 && strict) { fail(preflightFailure("Cannot verify the selected Go package(s)", plan.cwd, GoQueryOperation.PACKAGE_LIST, diagnostic, exit), exit); return@launch }
             val data = synchronized(json) {
-                if (overflow || exit != 0) null else runCatching { com.google.gson.JsonParser.parseString(json.toString()).asJsonObject }.getOrNull()
+                if (overflow || exit != 0) emptyList() else runCatching {
+                    com.google.gson.JsonStreamParser(json.toString()).asSequence().take(257).map { it.asJsonObject }.toList()
+                        .takeIf { it.size <= 256 }.orEmpty()
+                }.getOrDefault(emptyList())
             }
-            val identity = data?.let { runCatching {
-                GoPickedPackage(it.get("ImportPath").asString, it.get("Dir").asString, workspace.takeUnless { w -> w == "off" }.orEmpty())
+            val entries = data.mapNotNull { item -> runCatching {
+                val identity = GoPickedPackage(item.get("ImportPath").asString, item.get("Dir").asString,
+                    workspace.takeUnless { w -> w == "off" }.orEmpty())
+                val files = listOf("TestGoFiles", "XTestGoFiles").flatMap { key ->
+                    item.get(key)?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it.takeIf { v -> v.isJsonPrimitive }?.asString }.orEmpty()
+                }
+                identity to files
             }.getOrNull() }
-            require(picked == null || (identity != null && picked.matches(identity.name, identity.directory, workspace))) {
+            val unique = entries.groupBy { it.first.name }.mapNotNull { (name, values) ->
+                values.singleOrNull()?.let { name to it }
+            }.toMap()
+            val identity = entries.singleOrNull()?.first
+            require(picked == null || (data.size == entries.size && identity != null && picked.matches(identity.name, identity.directory, workspace))) {
                 "The selected Go package directory or workspace changed; select it again in Run settings"
             }
-            if (plan.kind == GoExecutionKind.TEST && identity != null && identity.name != "command-line-arguments") {
-                testPackage = identity; testCwd = plan.cwd
-                val files = listOf("TestGoFiles", "XTestGoFiles").flatMap { key ->
-                    requireNotNull(data).get(key)?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it.takeIf { v -> v.isJsonPrimitive }?.asString }.orEmpty()
+            require(plan.testShards.isEmpty() || (data.size == entries.size && entries.size == plan.testShards.size && plan.testShards.all { shard -> unique[shard.pkg.name]?.first?.let {
+                shard.pkg.matches(it.name, it.directory, workspace)
+            } == true })) { "A selected test package directory or workspace changed; run the original configuration again" }
+            if (plan.kind == GoExecutionKind.TEST) {
+                val packages = unique.filterKeys { it != "command-line-arguments" }
+                testPackages = packages.mapValues { it.value.first }
+                testCwd = plan.cwd
+                // Navigation is optional and bounded across the entire run, not
+                // per package. Rerun identities do not depend on gopls availability.
+                val deadline = System.nanoTime() + 1_500_000_000L
+                var budget = 64
+                val sources = linkedMapOf<String, Map<String, GoTestSource>>()
+                for ((name, item) in packages) {
+                    if (!allowed()) { finish(1); return@launch }
+                    val files = item.second.distinct()
+                    if (files.isEmpty() || files.size > budget) continue
+                    if (System.nanoTime() >= deadline) break
+                    budget -= files.size
+                    sources[name] = runCatching { goCollectTestSources(project, item.first, files, deadline) }.getOrDefault(emptyMap())
                 }
-                testSources = runCatching { goCollectTestSources(project, identity, files) }.getOrDefault(emptyMap())
+                testSources = sources.toMap()
             }
-            compile(plan, platform)
+            if (plan.testShards.isEmpty()) compile(plan, platform) else runTestShards(plan, 0, 0)
+        }
+    }
+
+    /** Exact per-package patterns, one console and cancellation gate, one
+     * Before Launch lifecycle. A failed test in one package must not skip the next. */
+    private fun runTestShards(plan: GoNativeInvocationPlan, index: Int, result: Int) {
+        if (!allowed()) { finish(1); return }
+        if (index == plan.testShards.size) { finish(result); return }
+        val shard = plan.testShards[index]
+        val child = plan.copy(targets = listOf(shard.pkg.name), testOptions = plan.testOptions + "-run=${shard.pattern}", testShards = emptyList())
+        launch(child.compile(null), test = true, input = true) { exit ->
+            runTestShards(plan, index + 1, if (result != 0) result else exit)
         }
     }
 
@@ -238,7 +283,7 @@ internal class GoNativeExecution(private val project: Project, private val prepa
                        capture: ((String, Key<*>) -> Unit)? = null, done: (Int) -> Unit) {
         if (!allowed() || !gate.reserve()) { finish(1); return }
         val child = try {
-            if (test) GoTestProcess(command, benchmarkMode, userStopped::get, ::recordTest) else ProcessHandlerFactory.getInstance().createColoredProcessHandler(command)
+            if (test) GoTestProcess(command, benchmarkMode, userStopped::get, ::recordTest, "${++testStream}:") else ProcessHandlerFactory.getInstance().createColoredProcessHandler(command)
         } catch (_: Exception) {
             fail("Cannot start Go execution phase. Check executable, host compatibility and working directory."); return
         }

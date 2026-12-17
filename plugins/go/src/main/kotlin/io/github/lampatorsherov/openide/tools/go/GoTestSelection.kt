@@ -49,3 +49,30 @@ internal fun goFailedTestSelection(failed: Collection<GoTestIdentity>): List<GoT
         group.filterNot { it.name in parents }
     }
 }
+
+/** A rerun scope is machine-local: each package is re-identified by Go before
+ * launching any of the selected branches. Never share a pattern across packages. */
+internal data class GoTestShard(val pkg: GoPickedPackage, val names: List<String>) {
+    val pattern: String get() = requireNotNull(goExactTestPattern(names)) { "Invalid selected test names" }
+}
+
+internal fun goTestShards(selection: Collection<GoTestIdentity>, packages: Map<String, GoPickedPackage>): List<GoTestShard>? {
+    if (selection.isEmpty() || selection.size > 256) return null
+    val groups = selection.groupBy { it.pkg }.toSortedMap()
+    if (groups.size > 64) return null
+    return groups.map { (name, tests) ->
+        val pkg = packages[name]?.takeIf { it.name == name } ?: return null
+        val names = tests.map { it.name }.distinct().sorted()
+        if (goExactTestPattern(names) == null) return null
+        GoTestShard(pkg, names)
+    }
+}
+
+internal fun validateGoTestShards(shards: List<GoTestShard>, targets: List<String>, pattern: String) {
+    if (shards.isEmpty()) return
+    require(shards.size <= 64 && shards.sumOf { it.names.size } <= 256 &&
+        shards.map { it.pkg.name }.distinct().size == shards.size && targets == shards.map { it.pkg.name } && pattern.isBlank()) {
+        "Selected tests no longer match their packages; clear the per-package selection or restore the targets"
+    }
+    shards.forEach { require(goSinglePackageTarget(listOf(it.pkg.name))); it.pattern }
+}

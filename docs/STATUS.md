@@ -1,6 +1,6 @@
 # Current status — Go Tools
 
-Updated 2026-12-17. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a acceptance reported PASS by owner; R29.1b Build/Native/Integration passed at `a705054`, UI regressions found; R29.1b.1 UI 113/114 at `644e287`; R29.1b.2 Dark 100% all 98/98, Light 200% UI 37/38; R29.1b.3 Light 200% UI 38/38 at `ff74efa`; R29.1c `99655ac`: Build/host PASS, GUI 211/212, Native compile error; R29.1c.1 targeted test correction pending. Historical candidate notes and superseded instructions: [history](history/README.md).
+Updated 2026-12-17. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a acceptance reported PASS by owner; R29.1b Build/Native/Integration passed at `a705054`, UI regressions found; R29.1b.1 UI 113/114 at `644e287`; R29.1b.2 Dark 100% all 98/98, Light 200% UI 37/38; R29.1b.3 Light 200% UI 38/38 at `ff74efa`; R29.1c `99655ac`: Build/host PASS, GUI 211/212, Native compile error; R29.1c.1 PASS; R29.2b.3 accepted at `418d7be`, R29.2c candidate CI_PENDING. Historical candidate notes and superseded instructions: [history](history/README.md).
 
 ## R28 baseline
 
@@ -37,6 +37,10 @@ H17 at `49b7be3` found U15 (SDK pointer target moved between press/release at 20
 ## Next
 
 1. R29.1c.1 `29cb897` Build/host PASS, Native 7/7 and Light 100% UI 38/38. Together with `99655ac` unchanged production and its other passing profiles: 219/219 across two revisions. W07/W08/W10/W11/T11 absent; I24 recovery PASS. W12/T07/U12 and remaining UI audit items have evidence limits recorded in R29.
-2. R29.2a.1 `3ee7865` passed Build/host, Native 7/7, Integration 60/60 and Dark 100% UI 38/38. R29.2b.1 `b9875f8`: Build/host PASS, Native 7/7, Integration 60/60, Dark 100% UI 38/38; real gutter and Test Runner action checks remain open. R29.2b.2 removes redundant test source CodeLens queries (CI_PENDING); R29.2b.3 supersedes W12 BLOCKED_PLATFORM-only policy: bounded watcher and LSP scope, external exact-path probes; CI_PENDING. F07/F08, multi-package runner parity and E/F remain open; see R29 plan.
+2. R29.2a.1 `3ee7865` passed Build/host, Native 7/7, Integration 60/60 and Dark 100% UI 38/38. R29.2b.1 `b9875f8`: Build/host PASS, Native 7/7, Integration 60/60, Dark 100% UI 38/38; real gutter and Test Runner action checks remain open. R29.2b.2 removes redundant test source CodeLens queries (accepted in `418d7be`); R29.2b.3 supersedes W12 BLOCKED_PLATFORM-only policy: bounded watcher and LSP scope, external exact-path probes; PASS `418d7be`. F07/F08 and multi-package runner candidate CI_PENDING; E/F remain open; see R29 plan.
 
 No new acceptance framework, speculative API substitutions or unapproved release. Follow [R29](R29_CORRECTION_PLAN.md) for item IDs, priorities and completion criteria.
+
+### R29.2c — candidate, CI_PENDING
+
+`418d7be`: Build/host, Native 7/7, Integration 60/60 and Dark 100% UI 38/38 passed. W12 absent and I44 W09 absent; residual metadata messages in deliberate degraded fixtures. Execution DX candidate adds test/benchmark chooser, count/timeout, project race selection, package-keyed test source locations and exact multi-package rerun through one native process lifecycle. Local policy checks and real Go CLI selection check passed; target compilation and I44 action execution pending. Chooser interaction, main/benchmark gutter dispatch and physical toolbar clicks are not independently verified. F09–F17 remain open; final matrix not run.

@@ -6,7 +6,7 @@ internal enum class GoTestTerminalReason { EOF, USER_STOP, PROCESS_FAILURE }
 
 /** Translates complete go test -json records to TeamCity service messages; no source heuristics. */
 internal class GoTestEvents(private val emit: (String) -> Unit, private val benchmarkMode: Boolean = false, private val userStopped: () -> Boolean = { false },
-    private val observed: (GoTestIdentity, String) -> Unit = { _, _ -> }) {
+    private val observed: (GoTestIdentity, String) -> Unit = { _, _ -> }, private val streamPrefix: String = "") {
     private val suites = HashSet<String>()
     private data class Node(val id: String, val label: String)
     private val tests = HashMap<String, Node>()
@@ -34,7 +34,7 @@ internal class GoTestEvents(private val emit: (String) -> Unit, private val benc
                 if (parent != null) break
                 parentName = parentName.substringBeforeLast('/', "")
             }
-            val node = Node("test:${++sequence}", if (parent == null) name else name.removePrefix("$parentName/"))
+            val node = Node("test:$streamPrefix${++sequence}", if (parent == null) name else name.removePrefix("$parentName/"))
             val attrs = arrayOf("name" to node.label, "nodeId" to node.id, "parentNodeId" to (parent?.id ?: suite(pkg)))
             if (synthetic) message("testStarted", *attrs)
             else message("testStarted", *attrs, "locationHint" to GoTestIdentity(pkg, name).url())

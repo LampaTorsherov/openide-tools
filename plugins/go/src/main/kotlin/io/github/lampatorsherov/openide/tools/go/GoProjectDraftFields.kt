@@ -268,6 +268,7 @@ internal class GoProjectDraftFields(private val project: Project?) {
         "CGO_ENABLED" to GoTypedEnvironmentField("CGO_ENABLED", listOf("1", "0"), true, JBUI::scale),
         "CC" to GoTypedEnvironmentField("CC", scale = JBUI::scale), "CXX" to GoTypedEnvironmentField("CXX", scale = JBUI::scale),
         "GOEXPERIMENT" to GoTypedEnvironmentField("GOEXPERIMENT", scale = JBUI::scale))
+    private val race = JComboBox(arrayOf("Go default / GOFLAGS", "Enabled", "Disabled"))
     private val tags = JBTextField(32)
     private val overrideTags = JBCheckBox("Override build tags")
     val buildEnv = GoEnvironmentEditor(project) { GoHost.current().key(it) in GO_BUILD_ENV && GoHost.current().key(it) !in typedBuild }
@@ -294,6 +295,8 @@ internal class GoProjectDraftFields(private val project: Project?) {
         overrideTags.isVisible = overrideTags.isEnabled
         tags.isEnabled = overrideResolutionFlags.isSelected && overrideTags.isSelected
         tags.isVisible = tags.isEnabled
+        race.isEnabled = overrideResolutionFlags.isSelected
+        race.isVisible = race.isEnabled
         resolutionFlags.isEnabled = overrideResolutionFlags.isSelected
         resolutionScroll.isVisible = overrideResolutionFlags.isSelected
         inheritedResolution.isVisible = !overrideResolutionFlags.isSelected
@@ -312,7 +315,9 @@ internal class GoProjectDraftFields(private val project: Project?) {
         val rawResolution = draft.local.resolutionFlags.orEmpty()
         val tagFlag = rawResolution.singleOrNull { it.startsWith("-tags=") }
         overrideTags.isSelected = tagFlag != null; tags.text = tagFlag?.substringAfter('=').orEmpty()
-        resolutionFlags.text = rawResolution.filterNot { it == tagFlag }.joinToString("\n")
+        val raceFlag = rawResolution.singleOrNull { goFlagName(it) == "race" }
+        race.selectedIndex = when (raceFlag) { "-race", "-race=true" -> 1; "-race=false" -> 2; else -> 0 }
+        resolutionFlags.text = rawResolution.filterNot { it == tagFlag || it == raceFlag }.joinToString("\n")
         buildFlags.text = draft.local.buildFlags.orEmpty().joinToString("\n")
         overrideResolutionFlags.isSelected = draft.local.resolutionFlags != null
         overrideBuildFlags.isSelected = draft.local.buildFlags != null
@@ -349,12 +354,15 @@ internal class GoProjectDraftFields(private val project: Project?) {
     private fun readResolution(): List<String>? {
         if (!overrideResolutionFlags.isSelected) return null
         val old = baseline.local.resolutionFlags
-        val raw = readFlags(resolutionFlags.text, old?.filterNot { it.startsWith("-tags=") })
+        val raw = readFlags(resolutionFlags.text, old?.filterNot { it.startsWith("-tags=") || goFlagName(it) == "race" })
         require(raw.none { goFlagName(it) == "tags" }) { "Use the dedicated tags field" }
         val tag = if (overrideTags.isSelected) "-tags=${tags.text}" else null
+        require(raw.none { goFlagName(it) == "race" }) { "Use the dedicated race detector field" }
+        val oldRace = old?.singleOrNull { goFlagName(it) == "race" }
+        val raceFlag = when (race.selectedIndex) { 1 -> oldRace?.takeIf { it in setOf("-race", "-race=true") } ?: "-race"; 2 -> "-race=false"; else -> null }
         // Preserve the original ordering when nothing changed.
-        if (old != null && old.filterNot { it.startsWith("-tags=") } == raw && old.singleOrNull { it.startsWith("-tags=") } == tag) return old
-        return listOfNotNull(tag) + raw
+        if (old != null && old.filterNot { it.startsWith("-tags=") || goFlagName(it) == "race" } == raw && old.singleOrNull { it.startsWith("-tags=") } == tag && oldRace == raceFlag) return old
+        return listOfNotNull(tag, raceFlag) + raw
     }
     private fun <T> checked(page: String, field: JComponent, read: () -> T): T = try { read() }
         catch (e: GoDraftValidation) { throw e }
@@ -416,6 +424,7 @@ internal class GoProjectDraftFields(private val project: Project?) {
         typedBuild.filterKeys { it in setOf("GOOS", "GOARCH", "CGO_ENABLED") }.forEach { (key, control) -> field(key, control) }
         heading("Flags")
         full(overrideResolutionFlags); full(inheritedResolution); full(overrideTags); field("Build tags", tags, "Applied only when overriding resolution flags.")
+        field("Race detector", race, "Affects Go package resolution and compilation for the whole project.")
         full(resolutionScroll); full(overrideBuildFlags); full(inheritedBuild); full(buildScroll)
         resolutionFlags.toolTipText = "One argument per line; GOFLAGS is applied first."
         buildFlags.toolTipText = "One argument per line; GOFLAGS is applied first."
