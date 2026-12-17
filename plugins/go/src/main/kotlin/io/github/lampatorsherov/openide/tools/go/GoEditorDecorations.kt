@@ -11,6 +11,8 @@ import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.RangeMarker
+import com.intellij.openapi.editor.event.CaretEvent
+import com.intellij.openapi.editor.event.CaretListener
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
 import com.intellij.openapi.editor.event.EditorFactoryEvent
@@ -29,6 +31,8 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.util.TextRange
 import com.intellij.util.Alarm
+import java.awt.event.FocusAdapter
+import java.awt.event.FocusEvent
 import java.awt.event.HierarchyEvent
 import java.awt.event.HierarchyListener
 import java.awt.event.MouseEvent
@@ -44,15 +48,17 @@ class GoEditorDecorations : EditorFactoryListener {
         }
     }
     override fun editorReleased(event: EditorFactoryEvent) {
-        event.editor.getUserData(stateKey)?.let { Disposer.dispose(it) }
-        event.editor.putUserData(stateKey, null)
+        event.editor.getUserData(stateKey)?.let {
+            Disposer.dispose(it)
+            event.editor.putUserData(stateKey, null)
+        }
     }
     companion object {
         private val stateKey = Key.create<State>("openide.go.editor.decorations")
         private val permits = Semaphore(2, true)
         private val log = Logger.getInstance(GoEditorDecorations::class.java)
         private fun supported(editor: Editor): Boolean = !editor.isDisposed && editor.project?.isDisposed == false &&
-            FileDocumentManager.getInstance().getFile(editor.document)?.let { it.isValid && it.extension == "go" } == true
+            FileDocumentManager.getInstance().getFile(editor.document)?.let { isGoTextMateSource(it) } == true
         private fun install(editor: Editor): State? {
             if (!supported(editor)) return null
             editor.project?.getService(GoVisionRevision::class.java)
@@ -147,17 +153,31 @@ class GoEditorDecorations : EditorFactoryListener {
             if ((event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong()) != 0L) {
                 if (editor.contentComponent.isShowing) changed(true)
                 else {
+                    goCancelDeclaration(editor)
+                    goCancelPendingTarget(editor)
                     generation++
                     alarm.cancelAllRequests(); pending.clear(); ready = false
                     view = null; cache = emptyMap(); clearDisplays(); clearMarkers(); clearRunMarkers(); runPending = false
                 }
             }
         }
+        private val navigationFocus = object : FocusAdapter() {
+            override fun focusLost(e: FocusEvent) { goCancelDeclaration(editor, onlyPending = true) }
+        }
         init {
+            editor.contentComponent.addFocusListener(navigationFocus)
+            editor.caretModel.addCaretListener(object : CaretListener {
+                override fun caretPositionChanged(event: CaretEvent) {
+                    goCancelDeclaration(editor)
+                    goCancelPendingTarget(editor)
+                }
+            }, this)
             editor.contentComponent.addHierarchyListener(visibility)
             editor.scrollingModel.addVisibleAreaListener(scroll)
             editor.document.addDocumentListener(object : DocumentListener {
                 override fun documentChanged(event: DocumentEvent) {
+                    goCancelDeclaration(editor)
+                    goCancelPendingTarget(editor)
                     autoImports.edited(event)
                     val app = ApplicationManager.getApplication()
                     app.invokeLater { if (!closed) changed(false) }
@@ -211,6 +231,10 @@ class GoEditorDecorations : EditorFactoryListener {
             ctrlHover.projectChanged(current.revision)
             if (!force && !discardTargets && view?.covers(current) == true) return
             val semanticChange = view?.sameSource(current) != true
+            if (semanticChange || discardTargets) {
+                goCancelDeclaration(editor)
+                goCancelPendingTarget(editor)
+            }
             view = current.copy(first = (current.first - 16).coerceAtLeast(0), last = current.last + 16); generation++; cache = emptyMap(); pending.clear()
             if (force || discardTargets || semanticChange) clearDisplays()
             if (force || discardTargets || semanticChange || !GoSettings.enabled("markers")) clearMarkers()
@@ -354,6 +378,8 @@ class GoEditorDecorations : EditorFactoryListener {
                                 goTargetsOutdated(project, editor); return
                             }
                             val current = marker.hit
+                            goCancelDeclaration(editor)
+                            goCancelPendingTarget(editor)
                             GoVisionQueries.showTargets(project, editor, client, current.targets, if (current.forward) "Go implementations" else "Implemented Go interfaces", e.inputEvent as? MouseEvent, marker.highlighter.startOffset) { GoVisionQueries.isCurrent(project, editor, snapshot) }
                         }
                     }
@@ -404,8 +430,11 @@ class GoEditorDecorations : EditorFactoryListener {
             }
         }
         override fun dispose() {
+            goCancelDeclaration(editor)
+            goCancelPendingTarget(editor)
             closed = true; generation++; cache = emptyMap(); pending.clear(); clearDisplays()
             if (!editor.isDisposed) {
+                editor.contentComponent.removeFocusListener(navigationFocus)
                 editor.contentComponent.removeHierarchyListener(visibility)
                 editor.scrollingModel.removeVisibleAreaListener(scroll)
                 clearMarkers()

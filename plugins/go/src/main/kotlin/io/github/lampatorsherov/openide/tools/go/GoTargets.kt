@@ -6,6 +6,7 @@ import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Key
@@ -54,6 +55,7 @@ internal class GoTargetResolver(private val client: LspClient) {
     }
     fun resolve(targets: List<GoVisionQueries.Target>): List<GoVisionQueries.Target>? =
         goResolveComplete(targets) { target ->
+            com.intellij.openapi.progress.ProgressManager.checkCanceled()
             val source = source(target.uri) ?: return@goResolveComplete null
             if (target.line < 0 || target.column < 0) return@goResolveComplete null
             // If already open, reject impossible coordinates now; unopened files
@@ -90,19 +92,21 @@ internal fun goTargetsOutdated(project: Project, editor: Editor) {
     project.getService(GoVisionRevision::class.java).changed()
 }
 
-private val goTargetTicket = Key.create<Long>("openide.go.target.ticket")
+private val goTargetTicket = Key.create<Any>("openide.go.target.ticket")
 
 internal fun goCancelPendingTarget(editor: Editor) {
-    editor.putUserData(goTargetTicket, (editor.getUserData(goTargetTicket) ?: 0L) + 1)
+    if (editor.getUserData(goTargetTicket) != null) editor.putUserData(goTargetTicket, null)
 }
+
+internal fun goBeginPendingTarget(editor: Editor): Any = Any().also { editor.putUserData(goTargetTicket, it) }
+internal fun goPendingTargetCurrent(editor: Editor, ticket: Any): Boolean = editor.getUserData(goTargetTicket) === ticket
 
 /** Both direct jumps and popup selection use the same validated snapshot.
  * Do not synchronously load an unopened target document on the UI thread. */
 internal fun goNavigateTarget(project: Project, editor: Editor, client: LspClient,
                               target: GoVisionQueries.Target, current: () -> Boolean) {
-    if (project.isDisposed || editor.isDisposed) return
-    goCancelPendingTarget(editor)
-    val ticket = editor.getUserData(goTargetTicket)
+    if (project.isDisposed || editor.isDisposed || FileEditorManager.getInstance(project).selectedTextEditor !== editor) return
+    val ticket = goBeginPendingTarget(editor)
     val source = target.source
     if (!current() || !goSessionCurrent(project, client) || source?.current() != true) {
         goTargetsOutdated(project, editor); return
@@ -111,14 +115,16 @@ internal fun goNavigateTarget(project: Project, editor: Editor, client: LspClien
     val caret = editor.caretModel.offset
     val manager = FileDocumentManager.getInstance()
     fun finish(document: Document?) {
-        if (project.isDisposed || editor.isDisposed || editor.getUserData(goTargetTicket) != ticket ||
-            editor.caretModel.offset != caret) return
+        if (project.isDisposed || editor.isDisposed || !goPendingTargetCurrent(editor, ticket) ||
+            editor.caretModel.offset != caret || !editor.contentComponent.isShowing ||
+            FileEditorManager.getInstance(project).selectedTextEditor !== editor) return
         if (document == null || !current() || !goSessionCurrent(project, client) || !source.current() ||
             !goTargetPositionValid(target.line, target.column, document.lineCount) {
                 document.getLineEndOffset(it) - document.getLineStartOffset(it)
             }) {
             goTargetsOutdated(project, editor); return
         }
+        goCancelPendingTarget(editor)
         OpenFileDescriptor(project, file, target.line, target.column).navigate(true)
     }
     val cached = manager.getCachedDocument(file)

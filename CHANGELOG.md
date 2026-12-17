@@ -1,3 +1,9 @@
+## Go Tools — R29.2d (CI_PENDING)
+
+- Cancel stale declaration/navigation requests, invalidate chooser and delayed target resolution on context changes, restrict Go editor/LSP routing to actual supported file types.
+- Verify platform-native Show/Find Usages, Quick Documentation, active parameter rendering and non-Go editor behavior in existing I17/I19/I58; preserve native gopls inlay/formatting and settings ownership. No duplicate semantic frontend.
+- R29.2c.2 CI green reported by owner; fresh SHA/raw archive not supplied. Native UI evidence for R29.2d pending.
+
 ## Go Tools — R29.2c.2 (CI_PENDING)
 
 - Decode the actual gopls CodeLens source-metadata envelope in gutter, test chooser and native command handling. Add pure regression checks for the exact failed I44 response and malformed arguments.

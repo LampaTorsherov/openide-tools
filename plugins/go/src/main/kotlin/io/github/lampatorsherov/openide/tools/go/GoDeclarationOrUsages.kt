@@ -10,6 +10,8 @@ import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.progress.Task
 import com.intellij.openapi.util.Key
+import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.ui.awt.RelativePoint
 import org.eclipse.lsp4j.DefinitionParams
@@ -31,8 +33,7 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
         val file = FileDocumentManager.getInstance().getFile(doc) ?: return native(e)
         if (!isGoTextMateSource(file) || editor.isDisposed || project.isDisposed) return native(e)
         goCancelPendingTarget(editor)
-        val ticket = (editor.getUserData(requestKey) ?: 0L) + 1
-        editor.putUserData(requestKey, ticket)
+        goCancelDeclaration(editor)
         val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
             .singleOrNull { it.state.toString().equals("Running", true) } ?: return native(e)
         val mouse = (e.inputEvent as? MouseEvent)?.takeIf { e.place == ActionPlaces.MOUSE_SHORTCUT }
@@ -43,6 +44,8 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
         val span = goHoverSpan(doc.charsSequence, offset)
             ?: (if (mouse == null) goHoverSpan(doc.charsSequence, offset - 1)?.takeIf { it.end == offset } else null)
             ?: return native(e)
+        val request = GoNavigationRequest()
+        editor.putUserData(goDeclarationRequestKey, request)
         val line = doc.getLineNumber(span.start)
         val pos = Position(line, span.start - doc.getLineStartOffset(line))
         val query = GoNavigationPosition(pos.line, pos.character)
@@ -52,11 +55,12 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
         val hadFocus = editor.contentComponent.isFocusOwner
         val name = doc.charsSequence.subSequence(span.start, span.end).toString()
         fun live() = !project.isDisposed && !editor.isDisposed && file.isValid && editor.contentComponent.isShowing &&
-            doc.modificationStamp == stamp && editor.caretModel.offset == caret && editor.getUserData(requestKey) == ticket &&
+            FileEditorManager.getInstance(project).selectedTextEditor === editor &&
+            doc.modificationStamp == stamp && editor.caretModel.offset == caret && request.current && editor.getUserData(goDeclarationRequestKey) === request &&
             (!hadFocus || editor.contentComponent.isFocusOwner)
         fun sameSession() = goSessionCurrent(project, client)
         fun targetsCurrent() = !project.isDisposed && !editor.isDisposed && file.isValid &&
-            doc.modificationStamp == stamp && revision.value == epoch && editor.getUserData(requestKey) == ticket && sameSession()
+            doc.modificationStamp == stamp && revision.value == epoch && request.current && editor.getUserData(goDeclarationRequestKey) === request && sameSession()
         object : Task.Backgroundable(project, "Go declaration or usages", true) {
             private var declaration = false
             private var builtin = false
@@ -64,48 +68,53 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
             private var targets: List<GoVisionQueries.Target>? = null
             private var directDefinition: GoVisionQueries.Target? = null
             override fun run(indicator: ProgressIndicator) {
-                if (!targetsCurrent()) return
-                val id = client.getDocumentIdentifier(file)
-                val definitions = client.sendRequestSync(2500) { it.textDocumentService.definition(DefinitionParams(id, pos)) }
-                indicator.checkCanceled()
-                fun self(uri: String, start: Position): Boolean = isGoDeclarationPosition(
-                    goUriNamesFile(client, uri, file),
-                    query, GoNavigationPosition(start.line, start.character))
-                declaration = definitions?.let { result ->
-                    if (result.isLeft) result.left.size == 1 && result.left.any { self(it.uri, it.range.start) }
-                    else result.right.size == 1 && result.right.any { self(it.targetUri, it.targetSelectionRange.start) }
-                } == true
-                val hasDefinition = definitions?.let { if (it.isLeft) it.left.isNotEmpty() else it.right.isNotEmpty() } == true
-                val nonGoTarget = definitions?.let { result ->
-                    if (result.isLeft) result.left.any { !it.uri.endsWith(".go", true) }
-                    else result.right.any { !it.targetUri.endsWith(".go", true) }
-                } == true
-                builtin = isGoBuiltinSource(project, file)
-                if (!declaration && (builtin || goNeedsFunctionDeclarationFallback(hasDefinition, nonGoTarget)) && doc.modificationStamp == stamp) {
-                    declaration = goFunctionSymbolAt(client, file, pos, 1200) != null
-                }
-                indicator.checkCanceled()
-                if (doc.modificationStamp != stamp || project.isDisposed) return
-                if (!declaration) {
-                    val raw = definitions?.let { result ->
-                        if (result.isLeft) result.left.singleOrNull()?.let { GoVisionQueries.Target(it.uri, it.range.start.line, it.range.start.character) }
-                        else result.right.singleOrNull()?.let { GoVisionQueries.Target(it.targetUri, it.targetSelectionRange.start.line, it.targetSelectionRange.start.character) }
+                if (!request.attach(indicator::cancel)) return
+                try {
+                    if (!targetsCurrent()) return
+                    val id = client.getDocumentIdentifier(file)
+                    val definitions = client.sendRequestSync(2500) { it.textDocumentService.definition(DefinitionParams(id, pos)) }
+                    indicator.checkCanceled()
+                    fun self(uri: String, start: Position): Boolean = isGoDeclarationPosition(
+                        goUriNamesFile(client, uri, file),
+                        query, GoNavigationPosition(start.line, start.character))
+                    declaration = definitions?.let { result ->
+                        if (result.isLeft) result.left.size == 1 && result.left.any { self(it.uri, it.range.start) }
+                        else result.right.size == 1 && result.right.any { self(it.targetUri, it.targetSelectionRange.start) }
+                    } == true
+                    val hasDefinition = definitions?.let { if (it.isLeft) it.left.isNotEmpty() else it.right.isNotEmpty() } == true
+                    val nonGoTarget = definitions?.let { result ->
+                        if (result.isLeft) result.left.any { !it.uri.endsWith(".go", true) }
+                        else result.right.any { !it.targetUri.endsWith(".go", true) }
+                    } == true
+                    builtin = isGoBuiltinSource(project, file)
+                    if (!declaration && (builtin || goNeedsFunctionDeclarationFallback(hasDefinition, nonGoTarget)) && doc.modificationStamp == stamp) {
+                        declaration = goFunctionSymbolAt(client, file, pos, 1200) != null
                     }
-                    if (raw != null && raw.uri.endsWith(".go", true)) {
-                        directDefinition = GoTargetResolver(client).resolve(listOf(raw))?.singleOrNull()
-                        staleTargets = directDefinition == null
+                    indicator.checkCanceled()
+                    if (!targetsCurrent()) return
+                    if (!declaration) {
+                        val raw = definitions?.let { result ->
+                            if (result.isLeft) result.left.singleOrNull()?.let { GoVisionQueries.Target(it.uri, it.range.start.line, it.range.start.character) }
+                            else result.right.singleOrNull()?.let { GoVisionQueries.Target(it.targetUri, it.targetSelectionRange.start.line, it.targetSelectionRange.start.character) }
+                        }
+                        if (raw != null && raw.uri.endsWith(".go", true)) {
+                            directDefinition = GoTargetResolver(client).resolve(listOf(raw))?.singleOrNull()
+                            staleTargets = directDefinition == null
+                        }
+                        return
                     }
-                    return
+                    // gopls does not support universe references. Do not query the
+                    // documentation pseudo-package as if it represented actual usages.
+                    if (builtin) return
+                    val refs = client.sendRequestSync(5000) { it.textDocumentService.references(ReferenceParams(id, pos, ReferenceContext(false))) }
+                    indicator.checkCanceled()
+                    val raw = refs?.filterNot { self(it.uri, it.range.start) }
+                        ?.map { GoVisionQueries.Target(it.uri, it.range.start.line, it.range.start.character) }
+                    targets = raw?.let { GoTargetResolver(client).resolve(it) }
+                    staleTargets = raw != null && targets == null
+                } finally {
+                    request.complete()
                 }
-                // gopls does not support universe references. Do not query the
-                // documentation pseudo-package as if it represented actual usages.
-                if (builtin) return
-                val refs = client.sendRequestSync(5000) { it.textDocumentService.references(ReferenceParams(id, pos, ReferenceContext(false))) }
-                indicator.checkCanceled()
-                val raw = refs?.filterNot { self(it.uri, it.range.start) }
-                    ?.map { GoVisionQueries.Target(it.uri, it.range.start.line, it.range.start.character) }
-                targets = raw?.let { GoTargetResolver(client).resolve(it) }
-                staleTargets = raw != null && targets == null
             }
             override fun onSuccess() {
                 if (!live()) return
@@ -134,5 +143,11 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
             }
         }.queue()
     }
-    private companion object { val requestKey = Key.create<Long>("openide.go.navigation.request") }
+}
+
+private val goDeclarationRequestKey = Key.create<GoNavigationRequest>("openide.go.navigation.request")
+
+internal fun goCancelDeclaration(editor: Editor, onlyPending: Boolean = false) {
+    editor.getUserData(goDeclarationRequestKey)?.cancel(onlyPending)
+    if (!onlyPending) editor.putUserData(goDeclarationRequestKey, null)
 }

@@ -48,7 +48,7 @@ open class GoCodeVision(private val implementations: Boolean = false) : CodeVisi
             // A small stable viewport bucket prevents re-querying merely because
             // Code Vision itself has changed the height of a few editor lines.
             return View(first / 16 * 16, (last / 16 + 1) * 16 - 1, editor.document.modificationStamp,
-                if (FileDocumentManager.getInstance().getFile(editor.document)?.extension == "go")
+                if (FileDocumentManager.getInstance().getFile(editor.document)?.let(::isGoTextMateSource) == true)
                     editor.project?.getService(GoVisionRevision::class.java)?.value ?: 0L else 0L)
         }
     }
@@ -74,7 +74,8 @@ internal object GoVisionQueries {
     data class Declaration(val position: Position, val relation: Boolean, val forward: Boolean)
 
     fun showTargets(project: Project, editor: Editor, client: LspClient, targets: List<Target>, title: String, mouse: MouseEvent?, offset: Int, current: () -> Boolean = { true }) {
-        if (targets.isEmpty() || editor.isDisposed || project.isDisposed) return
+        if (targets.isEmpty() || editor.isDisposed || project.isDisposed ||
+            com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).selectedTextEditor !== editor) return
         if (!current() || !goSessionCurrent(project, client) || targets.any { it.source?.current() != true }) {
             goTargetsOutdated(project, editor); return
         }
@@ -93,6 +94,7 @@ internal object GoVisionQueries {
         val inputs = targets.map { target -> GoTargetPresentationInput(target.source?.url ?: target.uri,
             runCatching { target.source?.file?.toNioPath() }.getOrNull(), target.line, target.column) }
         val rows = targets.zip(goTargetPresentations(inputs, anchors)) { target, display -> TargetRow(target, display) }
+        val ticket = goBeginPendingTarget(editor)
         val popup = JBPopupFactory.getInstance().createPopupChooserBuilder(rows).setTitle(title)
             .setRenderer(object : com.intellij.ui.ColoredListCellRenderer<TargetRow>() {
                 override fun customizeCellRenderer(list: javax.swing.JList<out TargetRow>, value: TargetRow?, index: Int, selected: Boolean, hasFocus: Boolean) {
@@ -103,7 +105,9 @@ internal object GoVisionQueries {
                 }
             })
             .setNamerForFiltering { it.display.filter }
-            .setItemChosenCallback { row -> goNavigateTarget(project, editor, client, row.target, current) }.createPopup()
+            .setItemChosenCallback { row ->
+                if (goPendingTargetCurrent(editor, ticket)) goNavigateTarget(project, editor, client, row.target, current)
+            }.createPopup()
         if (mouse != null) popup.show(RelativePoint(mouse))
         else popup.show(RelativePoint(editor.contentComponent, editor.offsetToXY(offset.coerceIn(0, editor.document.textLength))))
     }
@@ -126,7 +130,11 @@ internal object GoVisionQueries {
             }
             val entry = ClickableTextCodeVisionEntry(title, kind.providerId, { mouse, ed ->
                 if (!isCurrent(project, ed, result)) goTargetsOutdated(project, ed)
-                else showTargets(project, ed, client, hit.targets, title, mouse, offset) { isCurrent(project, ed, result) }
+                else {
+                    goCancelDeclaration(ed)
+                    goCancelPendingTarget(ed)
+                    showTargets(project, ed, client, hit.targets, title, mouse, offset) { isCurrent(project, ed, result) }
+                }
             }, null, title, title, emptyList())
             TextRange(offset, offset) to entry
         }
@@ -139,7 +147,7 @@ internal object GoVisionQueries {
         val project = editor.project ?: return empty()
         if (!current() || project.isDisposed) return empty()
         val file = FileDocumentManager.getInstance().getFile(editor.document) ?: return empty()
-        if (file.extension != "go") return empty()
+        if (!isGoTextMateSource(file)) return empty()
         val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
             .singleOrNull { it.state.toString().equals("Running", true) } ?: return empty()
         val resolver = GoTargetResolver(client)

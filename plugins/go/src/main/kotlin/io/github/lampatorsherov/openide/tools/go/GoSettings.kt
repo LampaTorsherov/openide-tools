@@ -421,8 +421,11 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
         full(withGoHelp(markers, "Show Go interface and method relationships, independently of usage counts and inlay hints."))
         heading("Code Vision")
         full(GoComment("Configure Go usages and implementations in Editor > Inlay Hints > Code Vision."))
+        heading("Formatting actions")
+        full(GoComment("Reformat Code and Optimize Imports use gopls. Configure their automatic execution in Tools > Actions on Save."))
         }
         page("Inlay hints") {
+        full(GoComment("These categories configure gopls. The IDE renders the returned hints; Code Vision counts have separate native settings."))
         hints.forEach { (key, box) -> full(withGoHelp(box, hintDescriptions.getValue(key).second)) }
         }
         page("Advanced") { full(advanced.disclosure(alwaysOpen = true)) }

@@ -1,6 +1,6 @@
 # Current status — Go Tools
 
-Updated 2026-12-17. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a acceptance reported PASS by owner; R29.1b Build/Native/Integration passed at `a705054`, UI regressions found; R29.1b.1 UI 113/114 at `644e287`; R29.1b.2 Dark 100% all 98/98, Light 200% UI 37/38; R29.1b.3 Light 200% UI 38/38 at `ff74efa`; R29.1c `99655ac`: Build/host PASS, GUI 211/212, Native compile error; R29.1c.1 PASS; R29.2b.3 accepted at `418d7be`, R29.2c candidate CI_PENDING. Historical candidate notes and superseded instructions: [history](history/README.md).
+Updated 2026-12-17. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a acceptance reported PASS by owner; R29.1b Build/Native/Integration passed at `a705054`, UI regressions found; R29.1b.1 UI 113/114 at `644e287`; R29.1b.2 Dark 100% all 98/98, Light 200% UI 37/38; R29.1b.3 Light 200% UI 38/38 at `ff74efa`; R29.1c `99655ac`: Build/host PASS, GUI 211/212, Native compile error; R29.1c.1 PASS; R29.2b.3 accepted at `418d7be`, R29.2c.2 reported green by owner; R29.2d Editor Parity candidate CI_PENDING. Historical candidate notes and superseded instructions: [history](history/README.md).
 
 ## R28 baseline
 
@@ -52,3 +52,8 @@ No new acceptance framework, speculative API substitutions or unapproved release
 ### R29.2c.2 — CodeLens envelope correction
 
 `ad16b9e`: Build/host PASS, Native 7/7, Integration 58/60, UI 38/38. I44 raw evidence proves the valid gopls CodeLens carries an additional source-metadata argument; shared decoder now accepts that current protocol envelope and rejects malformed alternatives. I04 initialized gopls successfully but failed the open-dialog guard during initial scanning; wait for native startup/smart mode and non-modal dispatch, without weakening the guard. Root cause of the exact transient dialog is unconfirmed. GoExecutionDxChecks PASS locally; target CI_PENDING. W09=25 lines, W12=0, no SEVERE in primary log. Multi-package rerun still not reached in IDE acceptance.
+
+
+### R29.2d — Editor Parity candidate
+
+R29.2c.2 green reported by owner (fresh SHA/raw artifacts not supplied). Use platform-native LSP Find/Show Usages, Quick Documentation and Parameter Info, not another frontend. I17/I19/I58 now observe native UI, exact same-line ranges and plain-text editor isolation; grouping/filter toggles, physical clicks and other language plugins still not independently tested. Explicit Go navigation now cancels queued/in-flight requests and rejects stale chooser/document results. Pure GoHoverChecks PASS locally; pinned SDK/Java 25 and runtime CI_PENDING. Native LSP inlay provider hides its own settings by design: Go gopls categories remain in Go Settings; native Code Vision and formatting actions remain platform-owned. Next F14–F17 and final matrix.

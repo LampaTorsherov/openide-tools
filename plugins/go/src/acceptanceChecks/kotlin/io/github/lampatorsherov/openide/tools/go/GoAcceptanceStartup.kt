@@ -1376,8 +1376,40 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     /** Test the real modifier/mouse path and actual compact definition popup,
      * then observe dismissal and removal of the installed hyperlink. */
-    private fun editorHover() = withEditorFixture("r28_hover.go") { _, editor, text ->
+    private fun editorHover() = withEditorFixture("r28_hover.go") { file, editor, text ->
         observeModifierHover(editor, text, "r28HoverTarget", "r28HoverProbe", activeCase)
+        val comment = "R29 documentation explains the returned value."
+        val documented = text.replace("func r28HoverTarget", "// $comment\nfunc r28HoverTarget")
+        editFixture(editor, text, documented, "r28HoverTarget")
+        edt {
+            editor.caretModel.moveToOffset(documented.lastIndexOf("r28HoverTarget") + 1)
+            editor.contentComponent.requestFocusInWindow()
+            FileDocumentManager.getInstance().saveDocument(editor.document)
+        }
+        prepareEditorFixtureSession("documentation")
+        val existing = edt { editorPopups(editor).toSet() }
+        try {
+            editorAction("QuickJavaDoc", file, editor)
+            var rendered = ""
+            await("native Quick Documentation body", 30) { edt {
+                rendered = visibleHtmlPanes().map { it.document.getText(0, it.document.length) }
+                    .firstOrNull { it.contains(comment) && it.contains("r28HoverTarget") }.orEmpty()
+                rendered.isNotEmpty()
+            } }
+            screenshot("$activeCase-native-documentation", null)
+            writeJson(traces.resolve("$activeCase-r29-documentation.json"), mapOf("runId" to runId, "rendered" to rendered))
+        } finally {
+            edt { editorPopups(editor).filter { it !in existing }.forEach { it.cancel() } }
+        }
+    }
+
+    private fun visibleHtmlPanes(): List<JEditorPane> = Window.getWindows().filter { it.isShowing }
+        .flatMap { find<JEditorPane>(it) { pane -> pane.document is javax.swing.text.html.HTMLDocument } }
+
+    private fun escapeEditorHint() {
+        try { robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE) }
+        finally { robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE) }
+        robot.waitForIdle()
     }
 
     private fun observeModifierHover(editor: Editor, text: String, symbol: String, probeAnchor: String,
@@ -1608,7 +1640,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     /** No direct server hint request and no renderer mutation. Observe native
      * inline elements after editing one call, then all calls, then restoring. */
-    private fun editorInlayLifecycle() = withEditorFixture("r28_hints.go") { _, editor, original ->
+    private fun editorInlayLifecycle() = withEditorFixture("r28_hints.go") { file, editor, original ->
         check(GoSettings.hintEnabled("parameterNames")) { "Fresh fixture must enable parameter hints" }
         val first = "r28HintPair(17, 29)"
         val second = "r28HintPair(31, 43)"
@@ -1632,6 +1664,32 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         editFixture(editor, empty, original, first)
         observe("restored", original, offsets(original, "17", "29", "31", "43"))
         writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId, "phases" to phases))
+        val signatures = mutableListOf<Map<String, String>>()
+        try {
+            for ((argument, name) in listOf("17" to "left", "29" to "right")) {
+                edt {
+                    editor.caretModel.moveToOffset(original.indexOf(argument) + 1)
+                    editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+                    editor.contentComponent.requestFocusInWindow()
+                }
+                editorAction("ParameterInfo", file, editor)
+                var rendered = ""
+                await("native Parameter Info active $name", 30) { edt {
+                    rendered = visibleHtmlPanes().firstNotNullOfOrNull { pane ->
+                        val document = pane.document as javax.swing.text.html.HTMLDocument
+                        val value = document.getText(0, document.length)
+                        val start = value.indexOf(name)
+                        value.takeIf { start >= 0 && value.contains("left") && value.contains("right") &&
+                            javax.swing.text.StyleConstants.isBold(document.getCharacterElement(start).attributes) }
+                    }.orEmpty()
+                    rendered.isNotEmpty()
+                } }
+                signatures.add(mapOf("active" to name, "rendered" to rendered))
+                screenshot("$activeCase-native-parameter-$name", null)
+                escapeEditorHint()
+            }
+        } finally { escapeEditorHint() }
+        writeJson(traces.resolve("$activeCase-r29-signature.json"), mapOf("runId" to runId, "parameters" to signatures))
     }
 
     /** Invoke only the click handler of a currently installed native lens or
@@ -1778,6 +1836,93 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
         }
         writeJson(traces.resolve("$activeCase-h16.json"), mapOf("runId" to runId, "rows" to rows))
+        fun selectDeclaration() = edt {
+            editor.caretModel.moveToOffset(declaration + 1)
+            editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+            editor.contentComponent.requestFocusInWindow()
+        }
+        selectDeclaration()
+        editorAction("ShowUsages", file, editor)
+        try {
+            await("native Show Usages result table", 30) { edt {
+                Window.getWindows().filter { it.isShowing }.flatMap { find<JTable>(it) { t -> t.rowCount > 0 } }
+                    .any { table -> (0 until table.rowCount).any { row ->
+                        (0 until table.columnCount).any { col ->
+                            val value = table.getValueAt(row, col)
+                            val renderer = table.getCellRenderer(row, col).getTableCellRendererComponent(table, value, false, false, row, col)
+                            val label = GoAcceptanceGeometry.descendants(renderer).mapNotNull { component ->
+                                when (component) {
+                                    is com.intellij.ui.SimpleColoredComponent -> component.getCharSequence(true).toString()
+                                    is JLabel -> component.text
+                                    else -> null
+                                }
+                            }.joinToString(" ")
+                            label.contains("r28Used") || value.toString().contains("r28Used")
+                        }
+                    } }
+            } }
+            screenshot("$activeCase-native-show-usages", null)
+        } finally { escapeEditorHint() }
+        selectDeclaration()
+        val toolWindow = com.intellij.openapi.wm.ToolWindowManager.getInstance(project)
+        fun nativeUsageView(): com.intellij.usages.UsageView? {
+            val content = toolWindow.getToolWindow("Find")?.contentManager?.selectedContent?.component ?: return null
+            return (listOf(content) + GoAcceptanceGeometry.descendants(content).filterIsInstance<JTree>().toList())
+                .firstNotNullOfOrNull { DataManager.getInstance().getDataContext(it).getData(com.intellij.usages.UsageView.USAGE_VIEW_KEY) }
+        }
+        val previous = edt { nativeUsageView() }
+        var selected: com.intellij.usages.UsageView? = null
+        var offsets = emptyList<Int>()
+        try {
+            editorAction("FindUsages", file, editor)
+            await("native Find Usages with both same-line ranges", 45) { edt {
+                val view = nativeUsageView() ?: return@edt false
+                if (view === previous || view.isSearchInProgress || !view.component.isShowing) return@edt false
+                selected = view
+                offsets = view.usages.filterIsInstance<com.intellij.usages.UsageInfoAdapter>()
+                    .flatMap { it.mergedInfos.asList() }.filter { it.virtualFile == file }
+                    .map { it.navigationOffset }.distinct().sorted()
+                offsets.containsAll(targets)
+            } }
+            screenshot("$activeCase-native-find-usages", null)
+            writeJson(traces.resolve("$activeCase-r29-usages.json"), mapOf("runId" to runId, "nativeOffsets" to offsets))
+        } finally { edt { (selected ?: nativeUsageView()?.takeIf { it !== previous })?.close() } }
+        // The global adapters must leave an ordinary non-Go editor alone.
+        val foreignPath = root.resolve("project/r29_foreign.txt")
+        check(!Files.exists(foreignPath))
+        Files.writeString(foreignPath, "plain text")
+        var foreign: VirtualFile? = null
+        try {
+            foreign = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(foreignPath)).also {
+                OpenFileDescriptor(project, it).navigate(true)
+            } }
+            val foreignFile = requireNotNull(foreign)
+            await("foreign editor selected", 15) { edt {
+                FileEditorManager.getInstance(project).selectedTextEditor?.let { FileDocumentManager.getInstance().getFile(it.document) } == foreignFile
+            } }
+            val other = edt { requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor).also {
+                check(!isGoFile(foreignFile) && !isGoTextMateSource(foreignFile))
+                it.caretModel.moveToOffset(it.document.textLength); it.contentComponent.requestFocusInWindow()
+            } }
+            editorAction(IdeActions.ACTION_EDITOR_ENTER, foreignFile, other)
+            await("native Enter in foreign editor", 10) { edt { other.document.text == "plain text\n" } }
+            edt { check(other.inlayModel.getBlockElementsInRange(0, other.document.textLength).none {
+                it.getUserData(CodeVisionListData.KEY)?.visibleLens?.any { entry -> entry.providerId.startsWith("openide.go.") } == true
+            }) }
+        } finally {
+            edt {
+                foreign?.let { foreignFile ->
+                    FileDocumentManager.getInstance().getCachedDocument(foreignFile)?.let { document ->
+                        WriteCommandAction.runWriteCommandAction(project, Runnable { document.setText("plain text") })
+                        FileDocumentManager.getInstance().saveDocument(document)
+                    }
+                    FileEditorManager.getInstance(project).closeFile(foreignFile)
+                }
+                OpenFileDescriptor(project, file).navigate(true)
+            }
+            Files.deleteIfExists(foreignPath)
+            edt { LocalFileSystem.getInstance().refreshAndFindFileByNioFile(foreignPath.parent)?.refresh(false, false) }
+        }
     }
 
     /** Change the native global scheme, not individual editor markup. The same open editor must follow it. */

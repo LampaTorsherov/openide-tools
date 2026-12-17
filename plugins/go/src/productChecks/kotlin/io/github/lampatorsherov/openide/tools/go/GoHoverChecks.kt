@@ -36,6 +36,23 @@ object GoHoverChecks {
         check(goNavigationModifiers(ctrl or shift) == (ctrl or shift))
         check(goNavigationModifiers(java.awt.event.InputEvent.BUTTON1_DOWN_MASK) == 0)
         check(goNavigationModifiers(2) == ctrl) // legacy CTRL_MASK
+        var cancelled = 0
+        val queued = GoNavigationRequest()
+        queued.cancel()
+        check(!queued.attach { cancelled++ } && !queued.current && cancelled == 0)
+        val running = GoNavigationRequest()
+        check(running.attach { cancelled++ })
+        running.cancel(onlyPending = true)
+        running.cancel()
+        running.complete()
+        check(!running.current && cancelled == 1)
+        val completed = GoNavigationRequest()
+        check(completed.attach { cancelled++ })
+        completed.complete()
+        completed.cancel(onlyPending = true)
+        check(completed.current && cancelled == 1)
+        completed.cancel()
+        check(!completed.current && cancelled == 1)
         println("Go Ctrl-hover display and declaration position checks PASS")
     }
 }

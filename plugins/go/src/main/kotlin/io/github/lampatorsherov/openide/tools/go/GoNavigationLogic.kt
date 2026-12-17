@@ -61,3 +61,34 @@ internal fun goNavigationModifiers(mask: Int): Int {
     )) if (mask and (old or extended) != 0) result = result or extended
     return result
 }
+
+/** A queued or running explicit navigation can be cancelled before the RPC
+ * starts or while the platform's cancellable wait is in progress. Completing
+ * the wait keeps its result valid until the originating context changes. */
+internal class GoNavigationRequest {
+    @Volatile private var cancelled = false
+    private var pending = true
+    private var cancelWait: (() -> Unit)? = null
+    val current: Boolean get() = !cancelled
+
+    @Synchronized fun attach(cancel: () -> Unit): Boolean {
+        if (cancelled || !pending) return false
+        cancelWait = cancel
+        return true
+    }
+
+    @Synchronized fun complete() {
+        pending = false
+        cancelWait = null
+    }
+
+    fun cancel(onlyPending: Boolean = false) {
+        val callback = synchronized(this) {
+            if (cancelled || (onlyPending && !pending)) return
+            cancelled = true
+            pending = false
+            cancelWait.also { cancelWait = null }
+        }
+        callback?.invoke()
+    }
+}

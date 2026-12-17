@@ -83,7 +83,8 @@ internal fun isGoTextMateSource(file: VirtualFile): Boolean =
         file.fileType.javaClass.name == "org.jetbrains.plugins.textmate.TextMateFileType"
 
 internal fun isGoFile(file: VirtualFile): Boolean =
-    file.isValid && !file.isDirectory && file.isInLocalFileSystem && (file.extension == "go" || file.name in setOf("go.mod", "go.sum", "go.work", "go.work.sum"))
+    isGoTextMateSource(file) || (file.isValid && !file.isDirectory && file.isInLocalFileSystem &&
+        file.fileType === GoManifestFileType && file.name in setOf("go.mod", "go.sum", "go.work", "go.work.sum"))
 
 internal fun isGoProject(project: Project): Boolean = ReadAction.computeBlocking<Boolean, RuntimeException> {
     if (project.isDisposed) return@computeBlocking false
@@ -334,7 +335,7 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
             override fun shouldOptimizeImportsInThisFileExclusivelyByServer(
                 lspClient: LspClient, file: VirtualFile, ideCanOptimizeImportsInThisFileItself: Boolean
             ): Boolean = super.shouldOptimizeImportsInThisFileExclusivelyByServer(
-                lspClient, file, if (file.extension == "go") false else ideCanOptimizeImportsInThisFileItself
+                lspClient, file, if (isGoTextMateSource(file)) false else ideCanOptimizeImportsInThisFileItself
             )
         }
         override val inheritanceMarkersCustomizer = object : LspInheritanceMarkersSupport() {
@@ -347,7 +348,7 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
                 super.createAnnotation(holder, diagnostic, textRange, quickFixes)
                 if (GoSettings.autoUnusedImports() && diagnostic.severity == DiagnosticSeverity.Error) {
                     val psiFile = holder.currentAnnotationSession.file
-                    if (psiFile.virtualFile?.extension == "go") {
+                    if (psiFile.virtualFile?.let(::isGoTextMateSource) == true) {
                         com.intellij.psi.PsiDocumentManager.getInstance(project).getDocument(psiFile)?.let { document ->
                             val message = diagnostic.message?.let { if (it.isLeft) it.left else it.right.value }.orEmpty()
                             GoEditorDecorations.importDiagnostic(project, document, diagnostic, message, textRange.endOffset, document.modificationStamp)
@@ -363,7 +364,7 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
         override val inlayHintCustomizer: LspInlayHintSupport = object : LspInlayHintSupport() {
             @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
             override fun shouldAskServerForInlayHints(file: VirtualFile): Boolean =
-                isGoFile(file) && (serverConfiguration["hints"] as? Map<*, *>)?.values?.any { it == true } == true
+                isGoTextMateSource(file) && (serverConfiguration["hints"] as? Map<*, *>)?.values?.any { it == true } == true
         }
         override val semanticTokensCustomizer: LspSemanticTokensSupport = object : LspSemanticTokensSupport() {
             @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
