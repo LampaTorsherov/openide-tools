@@ -91,8 +91,11 @@ internal class GoWorkspaceEditor(private val project: Project) : JPanel(java.awt
                 super.getListCellRendererComponent(list, value, index, selected, focus)
                 putClientProperty("html.disable", true)
                 val path = value as? Path
-                text = path?.let { goDisplayNativePath(it) } ?: "No workspace"
-                toolTipText = text
+                text = path?.let {
+                    val name = it.parent?.fileName?.toString()?.let { parent -> "$parent/${it.fileName}" } ?: it.toString()
+                    if (contexts.count { ctx -> ctx.workspace?.parent?.fileName == it.parent?.fileName } > 1) goDisplayNativePath(it) else name
+                } ?: "No workspace"
+                toolTipText = path?.let(::goDisplayNativePath)
                 return this
             }
         }

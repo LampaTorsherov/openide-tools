@@ -140,7 +140,13 @@ internal class GoSdkSelection(private val project: Project?, private val inherit
                 if (value == null) return
                 if (value.launcher.isNotEmpty()) icon = GoIcons.SDK
                 append(value.label, com.intellij.ui.SimpleTextAttributes.REGULAR_ATTRIBUTES)
-                if (value.launcher.isNotEmpty()) append("  ${goDisplayText(value.launcher, escapeBackslash = false)}", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                if (value.launcher.isNotEmpty()) {
+                    val home = goAbsoluteHostPath(value.launcher)?.parent?.parent
+                    val context = home?.let { listOfNotNull(it.parent?.fileName, it.fileName).joinToString("/") }.orEmpty()
+                    if (context.isNotBlank()) append("  ${goDisplayText(context, escapeBackslash = false)}", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                    toolTipText = "<html>" + goDisplayText(value.launcher, escapeBackslash = false)
+                        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</html>"
+                } else toolTipText = null
             }
         }
     }
@@ -428,5 +434,5 @@ internal class GoProjectDraftFields(private val project: Project?) {
         heading("Build defaults"); full(buildPage())
         full(environmentPage()); finish()
     }
-    fun dispose() { sdk.dispose(); advanced.dispose() }
+    fun dispose() { sdk.dispose(); advanced.dispose(); delve.disposeUi() }
 }

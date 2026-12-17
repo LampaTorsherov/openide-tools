@@ -9,6 +9,7 @@ object GoVisualChecks {
         check(goLexicalLiteralKind(listOf("constant.numeric.integer.go", "source.go")) == GoSemanticKind.NUMBER)
         check(goLexicalLiteralKind(listOf("constant.language.boolean.go", "source.go")) == GoSemanticKind.PREDECLARED_CONSTANT)
         check(goLexicalLiteralKind(listOf("constant.numeric.go", "source.python")) == null)
+        check(goLexicalLiteralKind(listOf("constant.numeric.go", "source.go", "source.python")) == null)
         check(goLexicalLiteralKind(listOf("constant.numeric.go", "string.quoted.go", "source.go")) == null)
         check(goLexicalLiteralKind(listOf("variable.other.go", "source.go")) == null)
         check(goLexicalLiteralKind(listOf("constant.numeric.go", "invalid.illegal.go", "source.go")) == null)

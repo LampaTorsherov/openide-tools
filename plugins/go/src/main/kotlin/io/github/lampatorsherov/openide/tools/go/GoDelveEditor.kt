@@ -13,7 +13,9 @@ import javax.swing.event.DocumentListener
  * never enables a debugger in a release with no Debug runner. */
 internal class GoDelveEditor(private val project: Project?, private val inherited: () -> String) : JPanel(BorderLayout()) {
     private val selectionField = JBTextField(34).apply { emptyText.text = "Inherit / detect installed Delve"; accessibleContext.accessibleName = "Delve executable" }
+    private val picker = executablePicker(selectionField, project)
     private val status = GoComment("Not checked · Debug integration pending.")
+    fun disposeUi() = goDisposeBrowsePicker(picker)
     var selection: String
         get() = selectionField.text
         set(value) { selectionField.text = value; resetStatus() }
@@ -25,7 +27,7 @@ internal class GoDelveEditor(private val project: Project?, private val inherite
             override fun changedUpdate(e: DocumentEvent) = resetStatus()
         })
         add(GoForm().apply {
-            field("Delve executable", executablePicker(selectionField, project), "Optional; empty inherits. Run does not require Delve.")
+            field("Delve executable", picker, "Optional; empty inherits. Run does not require Delve.")
             full(GoActionPanel().apply {
                 add(JButton("Check").apply { addActionListener { checkTool() } })
                 add(JButton("Inherit").apply { addActionListener { selection = "" } })

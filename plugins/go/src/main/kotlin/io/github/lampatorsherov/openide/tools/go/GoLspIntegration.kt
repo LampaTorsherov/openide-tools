@@ -76,6 +76,12 @@ internal fun isLocalProject(project: Project): Boolean {
     return LocalFileSystem.getInstance().findFileByNioFile(base)?.let { it.isValid && it.isDirectory && it.isInLocalFileSystem } == true
 }
 
+/** Go source adapter for editor actions, not a generic filename override.
+ * Do not intercept a different language explicitly associated with .go files. */
+internal fun isGoTextMateSource(file: VirtualFile): Boolean =
+    file.isValid && !file.isDirectory && file.isInLocalFileSystem && file.extension == "go" &&
+        file.fileType.javaClass.name == "org.jetbrains.plugins.textmate.TextMateFileType"
+
 internal fun isGoFile(file: VirtualFile): Boolean =
     file.isValid && !file.isDirectory && file.isInLocalFileSystem && (file.extension == "go" || file.name in setOf("go.mod", "go.sum", "go.work", "go.work.sum"))
 

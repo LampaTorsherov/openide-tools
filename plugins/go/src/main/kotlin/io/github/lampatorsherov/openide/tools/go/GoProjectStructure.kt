@@ -142,6 +142,25 @@ internal class GoProjectStructurePage(form: JComponent, private val observed: JC
  * No additional resolver or process is launched by creating the pages. */
 class GoProjectConfigurable(private val project: Project) : Configurable {
     internal var initialPage = "Project"
+    private var view: GoProjectStructureView? = null
+    private var component: JComponent? = null
+    override fun getDisplayName() = "Go Project Structure"
+    override fun createComponent(): JComponent {
+        component?.let { return it }
+        val next = GoProjectStructureView(project, initialPage)
+        view = next
+        return try { next.createComponent().also { component = it } }
+        catch (e: Throwable) { disposeUIResources(); throw e }
+    }
+    override fun isModified() = view?.isModified() == true
+    override fun reset() { view?.reset() }
+    override fun apply() { view?.apply() }
+    override fun disposeUIResources() {
+        val old = view; view = null; component = null; old?.disposeUIResources()
+    }
+}
+
+private class GoProjectStructureView(private val project: Project, private val initialPage: String) : Configurable {
     private val fields = GoProjectDraftFields(project)
     private val registry = GoSdkRegistryEditor(project, fields.sdk)
     private val roots = GoContentRootsEditor(project)

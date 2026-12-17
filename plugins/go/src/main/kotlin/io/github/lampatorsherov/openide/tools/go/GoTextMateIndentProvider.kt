@@ -18,9 +18,7 @@ class GoTextMateIndentProvider : LineIndentProvider, JoinedLinesSpacingCalculato
         ExtensionPointName.create<LineIndentProvider>("com.intellij.lineIndentProvider").extensionList
             .firstOrNull { it !== this && it.isSuitableFor(language) }
 
-    private fun goFile(editor: Editor) = editor.virtualFile?.let {
-        it.extension == "go" && it.fileType.javaClass.name == "org.jetbrains.plugins.textmate.TextMateFileType"
-    } == true
+    private fun goFile(editor: Editor) = editor.virtualFile?.let(::isGoTextMateSource) == true
 
     override fun getLineIndent(project: Project, editor: Editor, language: Language?, offset: Int): String? {
         if (!goFile(editor)) return next(language)?.getLineIndent(project, editor, language, offset)

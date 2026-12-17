@@ -288,7 +288,7 @@ object GoExecutionChecks {
             check(elements("listener").count { it.getAttribute("class").endsWith(".GoRunLocalListener") && it.getAttribute("topic") == "com.intellij.execution.RunManagerListener" } == 1)
             val projectConfigurable = elements("projectConfigurable").single { it.getAttribute("id") == "openide.tools.go.project" }
             check(projectConfigurable.getAttribute("provider").endsWith(".GoProjectConfigurableProvider"))
-            check(!projectConfigurable.hasAttribute("instance") && projectConfigurable.getAttribute("parentId") == "openide.tools.go")
+            check(!projectConfigurable.hasAttribute("instance") && !projectConfigurable.hasAttribute("parentId") && projectConfigurable.getAttribute("groupId") == "root")
             check(elements("applicationConfigurable").any { it.getAttribute("id") == "openide.tools.go" })
             println("Go execution targets, flags, environment, phase gate, owned output and registration checks PASS")
             System.getenv("GO_EXECUTION_CHECK_GO")?.takeIf(String::isNotBlank)?.let { actualGo(it, module, root) }

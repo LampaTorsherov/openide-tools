@@ -3272,7 +3272,20 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         check(original != incompatible && System.getenv("GOTOOLCHAIN") == "local" && System.getenv("GOPROXY") == "off")
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         check(GoSettings.autoLibraries(project))
+        val source = openGoSource()
         awaitEditorSession()
+        fun semanticMarkupReady() = edt {
+            val editor = FileEditorManager.getInstance(project).selectedTextEditor ?: return@edt false
+            if (FileDocumentManager.getInstance().getFile(editor.document) != source) return@edt false
+            val start = editor.document.text.indexOf("func value()") + "func ".length
+            if (start < "func ".length) return@edt false
+            val key = GoColors.semantic.getValue(GoSemanticKind.FUNCTION_DECLARATION)
+            val model = com.intellij.openapi.editor.impl.DocumentMarkupModel.forDocument(editor.document, project, false)
+            (editor.markupModel.allHighlighters.toList() + model?.allHighlighters.orEmpty().toList()).any {
+                it.isValid && it.startOffset == start && it.endOffset == start + "value".length && it.textAttributesKey == key
+            }
+        }
+        await("semantic markup before incompatible manifest", 60) { semanticMarkupReady() }
         fun replace(text: String) {
             Files.writeString(manifest, text)
             edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(manifest)).refresh(false, false) }
@@ -3297,6 +3310,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             replace(original)
             awaitEditorSession()
             check(Files.readString(manifest) == original)
+            await("semantic markup after restoring compatible manifest", 60) { semanticMarkupReady() }
             editorFixtureRestorationFailed = false
         }
         writeJson(traces.resolve("$activeCase-r28-f.json"), mapOf("runId" to runId, "failure" to requireNotNull(failure),
@@ -4916,9 +4930,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             check(GoSettings.autoLibraries(project) == saved) { "Draft leaked into project settings" }
             check(allProblems.isEmpty()) { allProblems.joinToString("\n") }
         }
-        // A newly created Configurable must publish its own snapshot, not rows
-        // retained by the disposed UI from the first modal window.
-        val reopened = edt { GoProjectConfigurable(project) }
+        // Reopening the same Configurable must create a fresh view and publish its own snapshot.
+        val reopened = configuration
         withSettings(reopened, "GoTools.ProjectStructure", { dialog -> navigation(dialog, pages) != null }) { dialog ->
             awaitProjectObservations(dialog, sync.snapshot)
         }
@@ -5864,7 +5877,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     check(invocation.packageFlags.contains("-mod=mod") && !invocation.packageFlags.contains("-mod=readonly"))
                     observation = mapOf("gitHead" to gitHead, "gitObjects" to gitObjects,
                         "proxy" to proxy, "observedProxy" to context.effectiveEnvironment["GOPROXY"], "launcher" to invocation.executable,
-                        "toolchain" to context.toolchain.policy, "effectiveRoot" to context.toolchain.root?.toString(),
+                        "toolchain" to context.toolchain.policy, "effectiveRoot" to context.toolchain.root.toString(),
                         "localMode" to draft.local.dependencyMode.name, "sharedMode" to draft.shared.dependencyMode.name,
                         "packageFlags" to invocation.packageFlags, "graph" to graph.status.name, "projection" to graph.nativeProjection.name,
                         "package" to context.mainPackages.keys.single(), "clientCount" to 1, "serverName" to initialized.serverInfo?.name,
@@ -6822,7 +6835,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val requiredVisible = ui {
                     find<JTextField>(dialog) { it.accessibleContext.accessibleName in setOf("Go target input", "Go target directory", "Go command input") }.size == 1 &&
                         find<JTextArea>(dialog) { it.accessibleContext.accessibleName == "Effective Go SDK preview" }.size == 1 &&
-                        find<JCheckBox>(dialog) { it.text == "Share portable run settings" }.size == 1 &&
+                        find<JCheckBox>(dialog) { it.text == "Include portable target and arguments" }.size == 1 &&
                         (kind != GoExecutionKind.BUILD || find<JCheckBox>(dialog) { it.text == "Run after build" }.size == 1) &&
                         (kind != GoExecutionKind.TEST || find<JComboBox<*>>(dialog) { it.itemCount > 0 && it.getItemAt(0) is GoTestMode }.size == 1)
                 }
@@ -6909,7 +6922,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                             "hitTarget" to button?.let { GoAcceptanceGeometry.hitTarget(dialog, it) })
                     })
                 }
-                fun showingShare() = find<JCheckBox>(dialog) { it.text == "Share portable run settings" }.singleOrNull()
+                fun showingShare() = find<JCheckBox>(dialog) { it.text == "Include portable target and arguments" }.singleOrNull()
                 val sourceShare = ui { requireNotNull(showingShare()).also { check(!it.isSelected) } }
                 clickComponent(ui { requireNotNull(copyButton()) })
                 // Native RunConfigurable changes its tree selection before its delayed
@@ -7187,7 +7200,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val configuration = edt { GoSettingsConfigurable() }
         val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Advanced")
         fun tabs(dialog: Dialog) = find<JTabbedPane>(dialog) { tab -> (0 until tab.tabCount).map(tab::getTitleAt) == sections }.singleOrNull()
+        var pickers = emptyList<GoBrowsePicker>()
         withSettings(configuration, "GoTools.Acceptance.Settings", { dialog -> tabs(dialog) != null }) { dialog ->
+            pickers = edt { GoAcceptanceGeometry.descendants(dialog).filterIsInstance<GoBrowsePicker>().toList() }
+            check(pickers.isNotEmpty())
             val errors = mutableListOf<String>()
             for ((step, size) in sizes.withIndex()) {
                 val (width, height) = size
@@ -7205,6 +7221,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             check(GoSettings.enabled("semanticTokens") == saved)
             check(errors.isEmpty()) { errors.joinToString("\n") }
         }
+        check(edt { pickers.all { it.disposed } }) { "Global settings retained native browse components after closing" }
         withRegisteredSettings("Go", { dialog -> tabs(dialog) != null }) { dialog ->
             val tab = ui { requireNotNull(tabs(dialog)) }
             val search = ui { find<com.intellij.ui.SearchTextField>(dialog) { true }.singleOrNull() }

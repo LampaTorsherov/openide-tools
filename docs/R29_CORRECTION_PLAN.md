@@ -130,6 +130,16 @@
 - W12: 31/13; W11: 18/18; `no package metadata`: 19/4 (вхождения в основных idea.log Dark 100% all / Light 200% UI). W09/W11/W12/T07 и остаточные C остаются открытыми. Сравнение all и UI-only не является измерением регрессии числа предупреждений.
 - Следующий прогон: Build по push, Light 200% UI. Полную матрицу не запускать на каждой итерации. Не переходить к R29.2, пока не разобраны оставшиеся обязательства первого шага.
 
+### Контрольная точка R29.1c — ownership / UI consolidation (CI_PENDING)
+
+- R29.1b.3 `ff74efa`: Build/host PASS, Light 200% UI 38/38; U33 прошёл, шесть физических кликов доставлены. W07/W08/W10/T11 отсутствуют, W09/W11/W12 = 4/18/13. Native и Integration на этом SHA не запускались. Исправлен новый unnecessary safe call в companion.
+- W11: у native browse component есть Disposable lifecycle; ConfigurableCardPanel auto-dispose означает, что дочерний компонент не освобождён владельцем. Создаём новый draft/view на каждый UI lifetime, явно освобождаем executable pickers (в том числе Delve), completion принадлежит самому picker. U02 повторно открывает тот же Configurable; проверка W11 — свежие raw logs. Не подавляем warning.
+- W09/T05: несовместимый manifest в I24 ожидаемо лишает gopls package metadata. I24 дополнен проверкой наличия установленной semantic markup до/после восстановления manifest и native session. Не отключаем native LSP запросы по предположению о состоянии Go graph. OPEN до фактической проверки восстановления; сообщения могут оставаться штатной деградацией.
+- W12: pinned NativeFileWatcherImpl добавляет `|` сам как prefix flat root и логирует stderr fsnotifier; GoTools передаёт абсолютные Path, в том числе корректный `/` для поиска `/go.work`. Не передаём literal `|`. Точное место потери path пока не установлено, не выкидываем корректный root и не подавляем log. OPEN (платформенный protocol/normalization, нужна фактическая трасса для окончательного диагноза).
+- T07: editor action/Enter/indent/highlighter ограничены local valid Go TextMate file, остальные делегируют native. Дополнительная проверка embedded foreign lexical scope. Это source/policy evidence, не полный mixed-language runtime test; T07 ещё требует подтверждения.
+- U01/U09: Go Project Structure отдельный native Settings entry, не под Go; собственные семь разделов сохранены ради общей Apply/Cancel transaction. U06: пустой detail panel скрыт. U14: portable target/arguments ясно отделены от native XML location, граница local-only сохранена. U23/U26: компактные context labels с полными путями и различением совпадений; U27: optional Delve без дополнительного disclosure. U02/U10/U25 требуют визуальной оценки, U12 остаётся непроверенным platform integration gap — не добавляем второй inlay frontend. Не объявляем весь C закрытым по одному source diff.
+- CI: Build/host, Native, Dark 100% all, Light 100% UI и оба 200% UI; текущая матрица/registry без новых case IDs. Проверить raw logs, I24, повторное открытие Settings, geometry и sharing/local secrecy. Остатки W12/T07/U12 фиксировать по реальному поведению, не выдавать гипотезы за PASS. R29.2 пока не начат.
+
 ## Шаг 2 — R29.2: Functional parity и завершение цикла
 
 ### D. Execution / Test DX

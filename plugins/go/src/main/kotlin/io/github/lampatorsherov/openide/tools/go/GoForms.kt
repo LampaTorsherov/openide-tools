@@ -295,13 +295,32 @@ internal fun withGoHelp(control: JComponent, help: String): JComponent = GoActio
 }
 
 /** Native chooser writes into the same field used by reset/apply. */
-internal fun executablePicker(field: JTextField, project: Project? = null): JComponent =
-    TextFieldWithBrowseButton(field).apply {
-        val descriptor = FileChooserDescriptor(true, false, false, false, false, false)
-            .withFileFilter { it.isInLocalFileSystem && !it.isDirectory }
-            .withTitle("Choose executable")
-        addBrowseFolderListener(project, descriptor)
+internal class GoBrowsePicker(field: JTextField, project: Project?, private val descriptor: FileChooserDescriptor) :
+    TextFieldWithBrowseButton(field) {
+    private var completionInstalled = false
+    var disposed = false
+        private set
+    // The superclass installs a generic completion during construction. Install
+    // only the actual descriptor, when attached, owned by this disposable field.
+    override fun installPathCompletion(fileChooserDescriptor: FileChooserDescriptor, parent: com.intellij.openapi.Disposable?) = Unit
+    init { addBrowseFolderListener(project, descriptor, com.intellij.openapi.ui.TextComponentAccessor.TEXT_FIELD_WHOLE_TEXT) }
+    override fun addNotify() {
+        super.addNotify()
+        if (!completionInstalled && !disposed) {
+            completionInstalled = true
+            super.installPathCompletion(descriptor, this)
+        }
     }
+    override fun dispose() { disposed = true; super.dispose() }
+}
+
+internal fun executablePicker(field: JTextField, project: Project? = null): GoBrowsePicker =
+    GoBrowsePicker(field, project, FileChooserDescriptor(true, false, false, false, false, false)
+        .withFileFilter { it.isInLocalFileSystem && !it.isDirectory }.withTitle("Choose executable"))
+
+internal fun goDisposeBrowsePicker(picker: GoBrowsePicker) {
+    if (!picker.disposed) com.intellij.openapi.util.Disposer.dispose(picker)
+}
 
 internal fun installationHelp(owner: JComponent) {
     val form = GoForm()
@@ -429,6 +448,7 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
         accessibleContext.accessibleName = "Selected observation details"
         text = "Select a row to see details."
     }
+    private val detailPanel = JPanel(BorderLayout(0, JBUI.scale(2))).apply { isVisible = false }
     init {
         val scroll = object : com.intellij.ui.components.JBScrollPane(table) {
             override fun getPreferredSize(): Dimension {
@@ -495,17 +515,17 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
             override fun mouseReleased(e: java.awt.event.MouseEvent) = popup(e)
         })
         add(scroll, BorderLayout.CENTER)
-        if (details) add(JPanel(BorderLayout(0, JBUI.scale(2))).apply {
-            val content = goRowsScroll(detail)
+        if (details) add(detailPanel.apply {
             add(JBLabel("Selected entry"), BorderLayout.NORTH)
-            add(content, BorderLayout.CENTER)
+            add(goRowsScroll(detail), BorderLayout.CENTER)
         }, BorderLayout.SOUTH)
     }
     private fun selected() = table.selectedRow.takeIf { it >= 0 }?.let { rows.getOrNull(table.convertRowIndexToModel(it)) }
     private fun updateDetails() {
         val next = selected()?.let { (it.cells.mapIndexed { index, value -> it.fullCells[index] ?: value } + (it.lazyDetail?.invoke() ?: it.detail)).filter(String::isNotBlank).joinToString("\n").let { text -> if (text.length > 32768) text.take(32768) + "\n… additional details omitted" else text } }.orEmpty()
-        val text = next.ifBlank { "Select a row to see details." }
-        if (detail.text != text) { detail.text = text; detail.caretPosition = 0 }
+        if (detail.text != next) { detail.text = next; detail.caretPosition = 0 }
+        val visible = selected() != null && next.isNotBlank()
+        if (detailPanel.isVisible != visible) { detailPanel.isVisible = visible; revalidate() }
     }
     fun selectedIdentity(): GoObservationKey? = selection
     private fun publish(next: List<GoObservationRow>) {

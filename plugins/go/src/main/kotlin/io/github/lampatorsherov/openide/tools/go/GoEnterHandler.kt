@@ -9,7 +9,7 @@ import com.intellij.psi.PsiFile
 /** Only leading indentation, no grammar/type inference or formatting of existing code. */
 class GoEnterHandler : EnterHandlerDelegateAdapter() {
     override fun postProcessEnter(file: PsiFile, editor: Editor, dataContext: DataContext): EnterHandlerDelegate.Result {
-        if (file.virtualFile?.extension != "go" || editor.caretModel.caretCount != 1) return EnterHandlerDelegate.Result.Continue
+        if (file.virtualFile?.let(::isGoTextMateSource) != true || editor.caretModel.caretCount != 1) return EnterHandlerDelegate.Result.Continue
         val doc = editor.document
         val caret = editor.caretModel.offset
         val line = doc.getLineNumber(caret)

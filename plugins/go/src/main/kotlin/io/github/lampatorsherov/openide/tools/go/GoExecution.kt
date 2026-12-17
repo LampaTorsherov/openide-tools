@@ -145,7 +145,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
                             revisionFor: (String, GoRunLocalState, Boolean) -> String) {
         val draft = next.copy(privateIntent = if (shareIntent) emptyMap() else intentFields())
         val reset = resetMissingBinding && source.localBindingIssue != null
-        require(source.localBindingIssue == null || reset) { "Review the Go configuration and select Reset local binding in Sharing." }
+        require(source.localBindingIssue == null || reset) { "Review the Go configuration and select Reset local binding in Configuration contents." }
         val changed = reset || draft != source.local
         val revision = if (changed) revisionFor(source.localRevision, draft, reset) else source.localRevision
         localId = source.localId
@@ -525,7 +525,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
     private val pattern = JBTextField(34)
     private val includeTests = JBCheckBox("Include regular tests")
     private val fuzzTime = JBTextField(20)
-    private val share = JBCheckBox("Share portable run settings")
+    private val share = JBCheckBox("Include portable target and arguments")
     private val bindingWarning = GoComment("Local settings are unavailable. Review SDK, environment and target before resetting the local binding.")
     private val resetBinding = JBCheckBox("Reset local binding")
     init {
@@ -547,7 +547,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
             override fun changedUpdate(e: javax.swing.event.DocumentEvent) { clearReplacementConsent(); setPickedPackage(null); refreshDirectoryPreview() }
         }
         listOf(target, targetDirectory.textField, directory.textField).forEach { it.document.addDocumentListener(cwdChanges) }
-        Disposer.register(this, Disposable { cwdDisposed = true; cwdTimer.stop(); cwdUnsubscribe?.invoke(); cwdUnsubscribe = null })
+        Disposer.register(this, Disposable { cwdDisposed = true; cwdTimer.stop(); cwdUnsubscribe?.invoke(); cwdUnsubscribe = null; delve.disposeUi() })
     }
     private fun refreshControls() {
         val dir = !tool && targetKind.selectedItem == GoTargetKind.DIRECTORY
@@ -589,7 +589,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
     override fun applyEditorTo(s: GoExecutionConfiguration) {
         try {
             getFragments() // native lazy fragment construction
-            require(!original.hasLocalBindingIssue() || resetBinding.isSelected) { "Review the Go configuration and select Reset local binding in Sharing." }
+            require(!original.hasLocalBindingIssue() || resetBinding.isSelected) { "Review the Go configuration and select Reset local binding in Configuration contents." }
             // Read/validate all visible Go fields before changing the configuration.
             val compileEnv = if (visible("go.environment")) environment.read().toMap() else emptyMap()
             val runtimeEnv = if (!tool && !test && visible("go.runtimeDetails")) {
@@ -716,8 +716,8 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
             field("Compile / tool environment", environment, "Absent = inherit; Value may be empty; Unset removes the variable. Local only.")
         }
         fragment("go.debugger", "Debugger / Delve", selected = { it.local.delveSelection.isNotBlank() }) { full(delve) }
-        fragment("go.share", "Sharing", required = true) {
-            full(withGoHelp(share, "Store as project file chooses where the configuration is stored. This option includes portable targets, paths, flags and arguments in that configuration; SDK and environment stay local. Do not put secrets in shared arguments or names."))
+        fragment("go.share", "Configuration contents", required = true) {
+            full(withGoHelp(share, "Off: target, paths, flags and arguments are stored on this machine only. On: include them in the configuration XML. The IDE's Store as project file option controls the XML location. SDK, environment and replacement approval always stay local. Never put secrets in exported fields or names."))
             full(bindingWarning); full(resetBinding)
         }
         sdk.onChanged { sdkPreview.refresh() }; policy.onChanged { sdkPreview.refresh() }

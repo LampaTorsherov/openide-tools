@@ -29,7 +29,7 @@ class GoDeclarationOrUsages : GotoDeclarationAction() {
         val editor = e.getData(CommonDataKeys.EDITOR) ?: return native(e)
         val doc = editor.document
         val file = FileDocumentManager.getInstance().getFile(doc) ?: return native(e)
-        if (file.extension != "go" || editor.isDisposed || project.isDisposed) return native(e)
+        if (!isGoTextMateSource(file) || editor.isDisposed || project.isDisposed) return native(e)
         goCancelPendingTarget(editor)
         val ticket = (editor.getUserData(requestKey) ?: 0L) + 1
         editor.putUserData(requestKey, ticket)

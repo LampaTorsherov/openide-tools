@@ -405,7 +405,7 @@ class GoNativeAuditTest : BasePlatformTestCase() {
                     // A sharing-only edit must reach a fresh native snapshot,
                     // without making the source public or leaking local values.
                     val sharing = fields(instanceEditor.component).filterIsInstance<javax.swing.JCheckBox>()
-                        .single { it.text == "Share portable run settings" }
+                        .single { it.text == "Include portable target and arguments" }
                     assertFalse(sharing.isSelected)
                     val privateRevision = revision(source)
                     sharing.doClick()

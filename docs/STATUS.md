@@ -1,6 +1,6 @@
 # Current status — Go Tools
 
-Updated 2026-12-16. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a acceptance reported PASS by owner; R29.1b Build/Native/Integration passed at `a705054`, UI regressions found; R29.1b.1 UI 113/114 at `644e287`; R29.1b.2 candidate pending. Historical candidate notes and superseded instructions: [history](history/README.md).
+Updated 2026-12-17. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a acceptance reported PASS by owner; R29.1b Build/Native/Integration passed at `a705054`, UI regressions found; R29.1b.1 UI 113/114 at `644e287`; R29.1b.2 Dark 100% all 98/98, Light 200% UI 37/38; R29.1b.3 Light 200% UI 38/38 at `ff74efa`; R29.1c candidate pending. Historical candidate notes and superseded instructions: [history](history/README.md).
 
 ## R28 baseline
 
@@ -36,7 +36,7 @@ H17 at `49b7be3` found U15 (SDK pointer target moved between press/release at 20
 
 ## Next
 
-1. R29.1 — `4844798`: Build/host PASS, Dark 100% all 98/98, Light 200% UI 37/38. U28 and T11 validated (I46/I50 PASS, no Invalid root exceptions); W07/W08 still absent. R29.1b.3 targets U33 native input dialog ownership/readiness (hypothesis, CI_PENDING). W12, W09/T05, W11, T07 and remaining UI obligations remain open; see R29 checkpoints. Native not rerun at `4844798`.
+1. R29.1 — `ff74efa` Build/host PASS, Light 200% UI 38/38, U33 verified; I46/I50 and U28 verified at `4844798`. Native was last independently confirmed at `a705054`. R29.1c ownership and UI consolidation candidate: W11 fix, W09/T05 recovery assertion, narrower Go adapters, Settings grouping and presentation. W12 exact normalization cause not established, T07 mixed-language runtime and U12 native integration remain unverified; see R29 checkpoint. CI_PENDING; do not transfer earlier evidence to the candidate.
 2. R29.2 — execution/test and editor/module parity, targeted regression and one final full matrix; update status and move to new features.
 
 No new acceptance framework, speculative API substitutions or unapproved release. Follow [R29](R29_CORRECTION_PLAN.md) for item IDs, priorities and completion criteria.

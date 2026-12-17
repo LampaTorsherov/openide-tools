@@ -16,7 +16,7 @@ class GoTextMateLiteralHighlighter : SyntaxHighlighterFactory() {
     private val native = TextMateSyntaxHighlighterFactory()
     override fun getSyntaxHighlighter(project: Project?, virtualFile: VirtualFile?): SyntaxHighlighter {
         val delegate = native.getSyntaxHighlighter(project, virtualFile)
-        if (virtualFile?.extension != "go") return delegate
+        if (virtualFile == null || !isGoTextMateSource(virtualFile)) return delegate
         return object : SyntaxHighlighter by delegate {
             override fun getTokenHighlights(tokenType: IElementType): Array<TextAttributesKey> {
                 val scope = (tokenType as? TextMateElementType)?.scope ?: return delegate.getTokenHighlights(tokenType)

@@ -298,6 +298,29 @@ internal object GoSettings {
 }
 
 class GoSettingsConfigurable : com.intellij.openapi.options.SearchableConfigurable {
+    private var view: GoSettingsView? = null
+    private var component: JComponent? = null
+    override fun getId() = "openide.tools.go"
+    override fun getDisplayName() = "Go"
+    override fun createComponent(): JComponent {
+        component?.let { return it }
+        val next = GoSettingsView()
+        view = next
+        return try { next.createComponent().also { component = it } }
+        catch (e: Throwable) { disposeUIResources(); throw e }
+    }
+    override fun enableSearch(option: String?): Runnable? = if (goSettingsSection(option.orEmpty()) == null) null
+        else Runnable { view?.enableSearch(option)?.run() }
+    override fun isModified() = view?.isModified() == true
+    override fun reset() { view?.reset() }
+    override fun apply() { view?.apply() }
+    override fun disposeUIResources() {
+        val old = view; view = null; component = null; old?.disposeUIResources()
+    }
+}
+
+/** A fresh draft and component lifetime for each opened settings card. */
+private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurable {
     override fun getId() = "openide.tools.go"
     private var sections: JTabbedPane? = null
     private fun focusError(error: GoDraftValidation) {
@@ -325,7 +348,8 @@ class GoSettingsConfigurable : com.intellij.openapi.options.SearchableConfigurab
     }
     private val gopls = JBTextField(40)
     private val delve = GoDelveEditor(null) { "" }
-    private val debuggerSection = JBCheckBox("Show Delve settings").apply { addActionListener { delve.isVisible = isSelected } }
+    private val goPicker = executablePicker(go)
+    private val goplsPicker = executablePicker(gopls)
     private val local = JBTextField(40)
     private val strict = JBCheckBox("Use stricter gofumpt formatting")
     private val tokens = JBCheckBox("Semantic highlighting")
@@ -367,15 +391,15 @@ class GoSettingsConfigurable : com.intellij.openapi.options.SearchableConfigurab
         }
         page("Tools") {
         heading("Local tools")
-        field("Go executable", executablePicker(go))
+        field("Go executable", goPicker)
         full(sdkPreview.component)
-        field("gopls executable", executablePicker(gopls))
+        field("gopls executable", goplsPicker)
         full(GoActionPanel().apply {
             add(JButton("Detect Go and gopls").apply { addActionListener { detect(true) } })
             add(JButton("Installation help").apply { addActionListener { installationHelp(this) } })
         })
         full(status)
-        full(debuggerSection); full(delve)
+        heading("Optional tools — Delve"); full(delve)
         heading("Application defaults")
         field("Default toolchain policy", defaults.toolchain)
         field("Default dependency mode", defaults.dependencyMode)
@@ -449,7 +473,6 @@ class GoSettingsConfigurable : com.intellij.openapi.options.SearchableConfigurab
         globalBaseline = storedFields()
         defaults.reset(GoProjectCoreDraft("", true, defaultBaseline, GoConfigurationLayer(), ""))
         go.text = GoSettings.get("go"); gopls.text = configuredGopls().orEmpty(); delve.selection = GoSettings.get("dlv")
-        debuggerSection.isSelected = delve.selection.isNotBlank(); delve.isVisible = debuggerSection.isSelected
         local.text = GoSettings.get("local"); strict.isSelected = GoSettings.enabled("gofumpt")
         tokens.isSelected = GoSettings.enabled("semanticTokens"); markers.isSelected = GoSettings.enabled("markers")
         moduleActions.isSelected = GoSettings.enabled("moduleActions")
@@ -572,5 +595,10 @@ class GoSettingsConfigurable : com.intellij.openapi.options.SearchableConfigurab
             throw ConfigurationException(writesStatus + projectStatus + "The settings draft was reloaded from stored values.")
         }
     }
-    override fun disposeUIResources() { generation++; defaults.dispose(); advanced.dispose(); sections = null; settingsRoot = null; recovery.clear() }
+    override fun disposeUIResources() {
+        generation++; sections = null; settingsRoot = null
+        defaults.dispose(); advanced.dispose(); delve.disposeUi()
+        goDisposeBrowsePicker(goPicker); goDisposeBrowsePicker(goplsPicker)
+        recovery.clear()
+    }
 }
