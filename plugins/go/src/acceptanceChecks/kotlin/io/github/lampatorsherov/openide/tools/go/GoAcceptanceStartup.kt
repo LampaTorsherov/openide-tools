@@ -1929,7 +1929,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val plainType = com.intellij.openapi.fileTypes.PlainTextFileType.INSTANCE
         val foreignEvidence = mutableListOf<Map<String, Any?>>()
         for ((filename, content) in listOf("r29_foreign.txt" to "plain text",
-            "r29_foreign_association.go" to "package main\\n// plain text")) {
+            "r29_foreign_association.go" to "package main\n// plain text")) {
             val foreignPath = root.resolve("project").resolve(filename)
             val custom = filename.endsWith(".go")
             val matcher = com.intellij.openapi.fileTypes.ExactFileNameMatcher(filename)
@@ -1954,8 +1954,27 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     if (custom) check(foreignFile.fileType === plainType)
                     it.caretModel.moveToOffset(it.document.textLength); it.contentComponent.requestFocusInWindow()
                 } }
-                editorAction(IdeActions.ACTION_EDITOR_ENTER, foreignFile, other)
-                await("native Enter in foreign editor $filename", 10) { edt { other.document.text == "$content\\n" } }
+                await("foreign editor focus $filename", 10) { edt { other.contentComponent.isFocusOwner } }
+                edt {
+                    check(other.document.text == content && other.caretModel.offset == content.length)
+                    check(!other.isDisposed && FileDocumentManager.getInstance().getFile(other.document) == foreignFile)
+                }
+                try {
+                    try { robot.keyPress(java.awt.event.KeyEvent.VK_ENTER) }
+                    finally { robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER) }
+                    robot.waitForIdle()
+                    await("native Enter in foreign editor $filename", 10) { edt { other.document.text == "$content\n" } }
+                } catch (failure: Throwable) {
+                    runCatching {
+                        writeJson(traces.resolve("$activeCase-foreign-enter-failure.json"), edt {
+                            mapOf("runId" to runId, "file" to filename, "type" to foreignFile.fileType.name,
+                                "expected" to "$content\n", "actual" to other.document.text,
+                                "caret" to other.caretModel.offset, "focus" to other.contentComponent.isFocusOwner)
+                        })
+                        screenshot("$activeCase-foreign-enter-failure", null)
+                    }
+                    throw failure
+                }
                 edt {
                     check(other.inlayModel.getBlockElementsInRange(0, other.document.textLength).none {
                         it.getUserData(CodeVisionListData.KEY)?.visibleLens?.any { entry -> entry.providerId.startsWith("openide.go.") } == true
@@ -5502,12 +5521,26 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             check(GoSettings.autoLibraries(project) == saved) { "Draft leaked into project settings" }
             val savedCore = edt { GoSettings.coreDraft(project) }
             clickListValue(nav, "Build")
-            val race = ui { find<JComboBox<*>>(dialog) { it.itemCount == 3 && it.getItemAt(0) == "Go default / GOFLAGS" }.single() }
+            val overrideFlags = ui { find<JCheckBox>(dialog) { it.text == "Override resolution flags" }.single() }
+            fun raceControls() = find<JComboBox<*>>(dialog) { it.itemCount == 3 && it.getItemAt(0) == "Go default / GOFLAGS" }
+            val originallyOverridden = ui { overrideFlags.isSelected }
+            check(originallyOverridden == (savedCore.local.resolutionFlags != null))
+            check(ui { raceControls().size == (if (originallyOverridden) 1 else 0) })
+            if (!originallyOverridden) click(overrideFlags)
+            await("enabled Race detector after resolution override", 10) { ui {
+                overrideFlags.isSelected && raceControls().singleOrNull()?.isEnabled == true
+            } }
+            val race = ui { raceControls().single() }
             val originalRace = ui { race.selectedIndex }
             ui { GoAcceptanceGeometry.reveal(race); race.selectedIndex = if (originalRace == 1) 2 else 1 }
             check(edt { configuration.isModified() && GoSettings.coreDraft(project) == savedCore })
             screenshot("$activeCase-race-draft", null)
-            edt { configuration.reset(); check(!configuration.isModified() && race.selectedIndex == originalRace) }
+            edt { configuration.reset() }
+            await("Race draft restored with resolution override", 10) { ui {
+                !configuration.isModified() && overrideFlags.isSelected == originallyOverridden &&
+                    (if (originallyOverridden) raceControls().singleOrNull()?.selectedIndex == originalRace
+                    else raceControls().isEmpty())
+            } }
             check(GoSettings.coreDraft(project) == savedCore)
             check(allProblems.isEmpty()) { allProblems.joinToString("\n") }
         }
