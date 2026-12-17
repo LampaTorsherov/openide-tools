@@ -75,11 +75,16 @@ internal class GoNativeExecution(private val project: Project, private val prepa
         private set
     private val completed = java.util.concurrent.ConcurrentHashMap.newKeySet<GoTestIdentity>()
     private val failures = java.util.concurrent.ConcurrentHashMap.newKeySet<GoTestIdentity>()
+    private val passed = java.util.concurrent.ConcurrentHashMap.newKeySet<GoTestIdentity>()
     private val infrastructure = AtomicBoolean()
     private var testStream = 0
     private fun recordTest(identity: GoTestIdentity, action: String) {
         if (action == "infrastructure") infrastructure.set(true)
-        else { completed.add(identity); if (action == "fail") failures.add(identity) }
+        else {
+            completed.add(identity)
+            if (action == "fail") failures.add(identity)
+            if (action == "pass") passed.add(identity)
+        }
     }
     fun selectedTests(selection: GoTestIdentity? = null): List<GoTestIdentity> {
         if (!isProcessTerminated || userStopped.get() || infrastructure.get()) return emptyList()
@@ -345,7 +350,27 @@ internal class GoNativeExecution(private val project: Project, private val prepa
         inputAllowed = false
         try { artifact?.close() }
         catch (_: Exception) { notifyTextAvailable("Could not completely remove the IDE-owned Go temporary artifact.\n", ProcessOutputTypes.STDERR) }
-        finally { notifyProcessTerminated(code) }
+        finally {
+            try {
+                if (!userStopped.get() && !infrastructure.get() && !project.isDisposed && completed.isNotEmpty()) {
+                    val packages = testPackages
+                    val sources = testSources
+                    val results = completed.asSequence().filter { identity ->
+                        '/' !in identity.name && sources[identity.pkg]?.containsKey(identity.name) == true
+                    }.associateWith { identity ->
+                        when (identity) {
+                            in failures -> GoRunTestResult.FAILED
+                            in passed -> GoRunTestResult.PASSED
+                            else -> null
+                        }
+                    }
+                    if (results.isNotEmpty()) app.invokeLater {
+                        if (!project.isDisposed && !userStopped.get() && TrustedProjects.isProjectTrusted(project))
+                            project.getService(GoRunTestState::class.java).publish(packages, sources, results)
+                    }
+                }
+            } finally { notifyProcessTerminated(code) }
+        }
     }
     override fun destroyProcessImpl() {
         userStopped.set(true)

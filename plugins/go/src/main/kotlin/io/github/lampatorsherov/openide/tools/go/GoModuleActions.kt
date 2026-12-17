@@ -270,7 +270,7 @@ internal fun goDependencyNavigationActions(project: Project, key: GoObservationK
                 if (project.isDisposed || sync.snapshot !== snapshot || !sync.packagesCurrent()) return@invokeLater
                 if (file == null || !file.isValid) moduleNotice(project, "The selected dependency path is unavailable. Refresh observations.")
                 else if (directory) com.intellij.ide.projectView.ProjectView.getInstance(project).select(null, file, true)
-                else com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).openFile(file, true)
+                else com.intellij.openapi.fileEditor.OpenFileDescriptor(project, file).navigate(true)
             }, com.intellij.openapi.application.ModalityState.nonModal())
         }
     }

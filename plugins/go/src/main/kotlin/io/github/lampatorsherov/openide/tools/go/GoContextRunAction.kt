@@ -33,11 +33,32 @@ internal fun goContextTarget(project: com.intellij.openapi.project.Project, file
 
 
 internal fun goRunContextPackage(project: com.intellij.openapi.project.Project, selected: GoContextPackage, tests: Boolean,
-                                 mode: GoTestMode = GoTestMode.TEST, functions: List<String> = emptyList()) {
+                                 mode: GoTestMode = GoTestMode.TEST, functions: List<String> = emptyList(), reuse: Boolean = false) {
     val manager = RunManager.getInstance(project)
     val type = if (tests) ConfigurationTypeUtil.findConfigurationType(GoTestType::class.java)
         else ConfigurationTypeUtil.findConfigurationType(GoBuildType::class.java)
     val title = if (!tests) "Go Run" else if (mode == GoTestMode.BENCHMARK) "Go Benchmark" else "Go Test"
+    val pattern = if (functions.isEmpty()) "" else goExactTestPattern(functions) ?: return
+    val picked = GoPickedPackage(selected.importPath, selected.directory.toString(), selected.workspace?.toString().orEmpty())
+    // Reuse the selected matching configuration, or the sole exact match. Do
+    // not overwrite user options or arbitrarily choose among multiple matches.
+    if (reuse) {
+        val matches = manager.allSettings.filter { setting ->
+            val cfg = setting.configuration as? GoExecutionConfiguration ?: return@filter false
+            cfg.kind == (if (tests) GoExecutionKind.TEST else GoExecutionKind.BUILD) &&
+                !cfg.hasLocalBindingIssue() && cfg.targetKind == GoTargetKind.PACKAGE &&
+                cfg.target == selected.importPath && cfg.directory == selected.directory.toString() &&
+                !cfg.buildOnly && !cfg.includeTests && cfg.local.pickedPackage == picked && cfg.local.testShards.isEmpty() &&
+                (!tests || cfg.testMode == mode && cfg.pattern == pattern) &&
+                runCatching { cfg.validateFields() }.isSuccess
+        }
+        val existing = manager.selectedConfiguration?.takeIf { it in matches } ?: matches.singleOrNull()
+        if (existing != null) {
+            manager.selectedConfiguration = existing
+            ProgramRunnerUtil.executeConfiguration(existing, DefaultRunExecutor.getRunExecutorInstance())
+            return
+        }
+    }
     val name = manager.suggestUniqueName("$title: ${functions.singleOrNull() ?: selected.importPath}", type)
     val settings = manager.createConfiguration(name, type.configurationFactories.first())
     val config = settings.configuration as GoExecutionConfiguration
@@ -52,15 +73,14 @@ internal fun goRunContextPackage(project: com.intellij.openapi.project.Project, 
     config.directory = selected.directory.toString()
     config.buildOnly = false
     config.testMode = mode
-    config.pattern = if (functions.isEmpty()) "" else goExactTestPattern(functions) ?: return
+    config.pattern = pattern
     config.includeTests = false
     config.fuzzTime = ""
     config.output = ""
     config.outputKind = GoOutputKind.FILE
     config.replaceOutput = false
     config.shareIntent = false
-    config.captureIntent(config.local.copy(replacementConsent = "", testShards = emptyList(), pickedPackage = GoPickedPackage(
-        selected.importPath, selected.directory.toString(), selected.workspace?.toString().orEmpty())))
+    config.captureIntent(config.local.copy(replacementConsent = "", testShards = emptyList(), pickedPackage = picked))
     if (runCatching { config.validateFields() }.isFailure) {
         NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
             .createNotification("Correct the Go configuration template before running this package.", NotificationType.WARNING).notify(project)

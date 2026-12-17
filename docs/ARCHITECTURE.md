@@ -33,3 +33,7 @@ CI compiles/packages on the exact vendor SDK. API presence, source checks, compi
 ## Remote Tools
 
 Independent early-stage EEL/NIO/SSH/WSL research; no actual remote project implementation asserted. SSH first, WSL separately. No local mirror substitute or proprietary dependencies. Deferred until the Go feature release; separate from R29.
+
+### Run gutter (R29.Final.1 candidate)
+
+Run markers continue to consume the single gopls semantic session and current exact package/file membership. Native editor renders and dispatches its action group; the Run action revalidates the snapshot and invokes the existing native execution configuration path. Matching selected/unique configurations are reused without changing user options. A bounded EDT-owned session presentation cache consumes only terminal native test events with existing source anchors and exact package/workspace/file identity. It refreshes affected current editor snapshots without semantic RPC, leaves SM history untouched and invalidates on source change. No custom popup, second semantic frontend, runner or watcher. Exact target acceptance pending.

@@ -5,6 +5,9 @@ import com.intellij.codeInsight.codeVision.CodeVisionHost
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.DefaultActionGroup
+import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
@@ -94,6 +97,11 @@ class GoEditorDecorations : EditorFactoryListener {
                 } else install(editor)?.changed(false, discardTargets)
             }
         }
+        internal fun testResultsChanged(project: Project, files: Set<String>) {
+            if (!project.isDisposed) EditorFactory.getInstance().allEditors.filter { it.project === project }.forEach { editor ->
+                if (FileDocumentManager.getInstance().getFile(editor.document)?.url in files) editor.getUserData(stateKey)?.refreshRunIcons()
+            }
+        }
         internal fun refresh(project: Project) {
             if (!project.isDisposed) project.getService(GoVisionRevision::class.java).changed()
             ApplicationManager.getApplication().invokeLater {
@@ -144,6 +152,7 @@ class GoEditorDecorations : EditorFactoryListener {
         private val markers = ArrayList<Marker>()
         private val runMarkers = ArrayList<RangeHighlighter>()
         private var runView: GoCodeVision.View? = null
+        private var runSnapshot: GoRunMarkersSnapshot? = null
         private var runPending = false
         private var runRetried = false
         private val scroll = VisibleAreaListener { event ->
@@ -393,11 +402,25 @@ class GoEditorDecorations : EditorFactoryListener {
         }
         private fun clearRunMarkers() {
             if (!editor.isDisposed) runMarkers.filter { it.isValid }.forEach { editor.markupModel.removeHighlighter(it) }
-            runMarkers.clear(); runView = null
+            runMarkers.clear(); runView = null; runSnapshot = null
+        }
+        fun refreshRunIcons() {
+            val snapshot = runSnapshot ?: return
+            if (!active() || !snapshot.view.sameSource(GoCodeVision.capture(editor))) return
+            val project = editor.project ?: return
+            if (!goSessionCurrent(project, snapshot.client) ||
+                goContextTarget(project, snapshot.file, snapshot.file.name.endsWith("_test.go"), requireSource = true) != snapshot.target) return
+            // Refresh only the presentation of a still-current semantic snapshot.
+            // No new CodeLens/documentSymbol query on completion of a test.
+            clearRunMarkers()
+            publishRunMarkers(snapshot)
+            runView = snapshot.view
         }
         private fun publishRunMarkers(snapshot: GoRunMarkersSnapshot) {
             val project = editor.project ?: return
-            if (!goSessionCurrent(project, snapshot.client)) return
+            if (!goSessionCurrent(project, snapshot.client) ||
+                goContextTarget(project, snapshot.file, snapshot.file.name.endsWith("_test.go"), requireSource = true) != snapshot.target) return
+            runSnapshot = snapshot
             val document = editor.document
             for (symbol in snapshot.symbols) {
                 val pos = symbol.position
@@ -405,24 +428,44 @@ class GoEditorDecorations : EditorFactoryListener {
                 if (!GoDecorationAnchor.matches(document.charsSequence, offset, symbol.name)) continue
                 val highlighter = editor.markupModel.addRangeHighlighter(offset, offset + symbol.name.length,
                     HighlighterLayer.ADDITIONAL_SYNTAX, null as TextAttributes?, HighlighterTargetArea.EXACT_RANGE)
-                highlighter.gutterIconRenderer = object : GutterIconRenderer() {
-                    override fun getIcon() = AllIcons.Actions.Execute
-                    override fun getTooltipText() = when (symbol.mode) {
-                        GoTestMode.TEST -> "Run ${symbol.name}"
-                        GoTestMode.BENCHMARK -> "Run benchmark ${symbol.name}"
-                        else -> "Run Go application"
+                val title = when (symbol.mode) {
+                    GoTestMode.TEST -> "Run ${symbol.name}"
+                    GoTestMode.BENCHMARK -> "Run benchmark ${symbol.name}"
+                    else -> "Run Go application"
+                }
+                val state = if (symbol.mode == GoTestMode.TEST)
+                    project.getServiceIfCreated(GoRunTestState::class.java)?.result(snapshot.target, snapshot.file, symbol.name) else null
+                val icon = when (state) {
+                    GoRunTestResult.PASSED -> AllIcons.RunConfigurations.TestState.Green2
+                    GoRunTestResult.FAILED -> AllIcons.RunConfigurations.TestState.Red2
+                    else -> AllIcons.RunConfigurations.TestState.Run
+                }
+                fun currentTarget(): GoContextPackage? {
+                    if (!active() || project.isDisposed || !highlighter.isValid ||
+                        !snapshot.view.sameSource(GoCodeVision.capture(editor)) || !goSessionCurrent(project, snapshot.client) ||
+                        FileDocumentManager.getInstance().getFile(editor.document) != snapshot.file) return null
+                    return goContextTarget(project, snapshot.file, symbol.mode != null, requireSource = true)
+                        ?.takeIf { it == snapshot.target }
+                }
+                val action = object : DumbAwareAction(title, title, AllIcons.RunConfigurations.TestState.Run) {
+                    override fun getActionUpdateThread() = ActionUpdateThread.EDT
+                    override fun update(e: AnActionEvent) { e.presentation.isEnabled = currentTarget() != null }
+                    override fun actionPerformed(e: AnActionEvent) {
+                        val target = currentTarget()
+                        if (target == null) { goTargetsOutdated(project, editor); return }
+                        goRunContextPackage(project, target, symbol.mode != null, symbol.mode ?: GoTestMode.TEST,
+                            listOfNotNull(symbol.name.takeIf { symbol.mode != null }), reuse = true)
                     }
+                }
+                // The native editor owns hit testing and the ActionPopupMenu. A null
+                // click action plus a non-null group requests its left-click popup.
+                highlighter.gutterIconRenderer = object : GutterIconRenderer(), DumbAware {
+                    private val actions = DefaultActionGroup(action)
+                    override fun getIcon() = icon
+                    override fun getTooltipText() = title
+                    override fun getAlignment() = GutterIconRenderer.Alignment.CENTER
                     override fun isNavigateAction() = true
-                    override fun getClickAction() = object : DumbAwareAction() {
-                        override fun actionPerformed(e: AnActionEvent) {
-                            if (!highlighter.isValid || !snapshot.view.sameSource(GoCodeVision.capture(editor)) ||
-                                !goSessionCurrent(project, snapshot.client)) { goTargetsOutdated(project, editor); return }
-                            val target = goContextTarget(project, snapshot.file, symbol.mode != null, requireSource = true)
-                            if (target == null || target != snapshot.target) { goTargetsOutdated(project, editor); return }
-                            goRunContextPackage(project, target, symbol.mode != null, symbol.mode ?: GoTestMode.TEST,
-                                listOfNotNull(symbol.name.takeIf { symbol.mode != null }))
-                        }
-                    }
+                    override fun getPopupMenuActions() = actions
                     override fun equals(other: Any?) = this === other
                     override fun hashCode() = System.identityHashCode(this)
                 }

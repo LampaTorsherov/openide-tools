@@ -4697,6 +4697,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         // Observe the actual published action and its native child process. Do
         // not call a test-only rerun helper or manufacture a selection.
         fun runPublished(label: String, expectedExit: Int, expected: Set<GoTestIdentity>, absent: Set<GoTestIdentity> = emptySet(),
+                         expectedMode: GoTestMode = GoTestMode.TEST, repeat: Boolean = false,
                          dispatch: () -> Unit) {
             val runs = RunManager.getInstance(project)
             val previous = edt { runs.selectedConfiguration }
@@ -4723,7 +4724,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val cfg = requireNotNull(launched.get())
                 settings = edt { runs.tempConfigurationsList.single { (it.configuration as? GoExecutionConfiguration)?.localId == cfg.localId } }
                 val process = handler.get() as GoNativeExecution
-                check(exit.get() == expectedExit)
+                check(exit.get() == expectedExit && cfg.testMode == expectedMode)
                 check(expected.all { process.selectedTests(it) == listOf(it) }) { "$label missing selected test(s): $expected" }
                 check(absent.all { process.selectedTests(it).isEmpty() }) { "$label executed unrelated test(s)" }
                 check(process.selectedTests().toSet() == if (expectedExit == 0) emptySet() else expected)
@@ -4731,8 +4732,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     check(cfg.local.testShards.flatMap { shard -> shard.names.map { GoTestIdentity(shard.pkg.name, it) } }.toSet() == expected)
                     check(cfg.pattern.isBlank() && cfg.testCount == "1" && cfg.testTimeout == "30s")
                 }
+                if (repeat) {
+                    exit.set(null); launched.set(null); handler.set(null)
+                    dispatch()
+                    await("$label repeated native execution terminated", 180) { exit.get() != null }
+                    check(exit.get() == expectedExit && launched.get()?.localId == cfg.localId)
+                    check(edt { runs.allSettings.mapNotNull { (it.configuration as? GoExecutionConfiguration)?.localId }.filter { it !in prior } == listOf(cfg.localId) })
+                    check(expected.all { (handler.get() as GoNativeExecution).selectedTests(it) == listOf(it) })
+                }
                 dx.add(mapOf("phase" to label, "exit" to expectedExit, "selection" to expected.map { it.url() }.sorted(),
-                    "excluded" to absent.map { it.url() }.sorted()))
+                    "excluded" to absent.map { it.url() }.sorted(), "mode" to expectedMode.name, "reused" to repeat))
             } finally {
                 handler.get()?.takeUnless { it.isProcessTerminated }?.let { running ->
                     edt { running.destroyProcess() }; check(running.waitFor(15000))
@@ -4803,7 +4812,18 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
         editorFixtureRestorationFailed = true
         try {
-            Files.writeString(testFile, "package main\nimport \"testing\"\nfunc TestR28TreeFailure(t *testing.T) { t.Run(\"failure\", func(t *testing.T) { t.Fatal(\"R28 deliberate test failure\") }) }\n")
+            Files.writeString(testFile, """package main
+import ("testing"; "os")
+func TestR28TreeFailure(t *testing.T) { t.Run("failure", func(t *testing.T) { t.Fatal("R28 deliberate test failure") }) }
+func TestR29GutterFresh(t *testing.T) { t.Run("nested", func(t *testing.T) {}) }
+func BenchmarkR29Gutter(b *testing.B) {
+    b.StopTimer()
+    if err := os.WriteFile("benchmark-marker.txt", []byte("R29_BENCHMARK"), 0600); err != nil { b.Fatal(err) }
+    b.StartTimer()
+    for i := 0; i < b.N; i++ {}
+}
+func r29NotRunnable() {}
+""")
             edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
             observe("pass", "^TestAcceptance$", 0, "TestAcceptance", "nested")
             observe("fail", "^TestR28TreeFailure$", 1, "TestR28TreeFailure", "failure")
@@ -4815,18 +4835,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             awaitEditorSession()
             runPublished("gutter-test", 0, setOf(GoTestIdentity(rootPackage, "TestAcceptance/nested"))) {
                 try {
-                    await("published TestAcceptance gutter action", 60) { edt {
-                        val editors = FileEditorManager.getInstance(project)
-                        if (mainTest !in editors.selectedFiles) return@edt false
-                        val editor = editors.selectedTextEditor ?: return@edt false
-                        if (FileDocumentManager.getInstance().getFile(editor.document) != mainTest) return@edt false
-                        val renderer = editor.markupModel.allHighlighters.asSequence().filter { it.isValid }
-                            .mapNotNull { it.gutterIconRenderer }.firstOrNull { it.tooltipText == "Run TestAcceptance" } ?: return@edt false
-                        val action = renderer.clickAction ?: return@edt false
-                        val context = DataManager.getInstance().getDataContext(editor.contentComponent)
-                        action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
-                        true
-                    } }
+                    clickRunGutter(mainTest, "TestAcceptance", "Run TestAcceptance", "test")
                 } catch (failure: Throwable) {
                     // Observe the actual failed editor before fixture cleanup selects main.go.
                     // These read-only requests are diagnostic only; never retry the assertion.
@@ -4864,6 +4873,37 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     throw failure
                 }
             }
+            val fixtureTest = edt { requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(testFile)).also {
+                OpenFileDescriptor(project, it).navigate(true)
+            } }
+            prepareEditorFixtureSession("gutter-fixture")
+            awaitEditorSession()
+            val icons = com.intellij.icons.AllIcons.RunConfigurations.TestState.Run
+            var attempts = 0
+            runPublished("gutter-fresh", 0, setOf(GoTestIdentity(rootPackage, "TestR29GutterFresh/nested")), repeat = true) {
+                val first = attempts++ == 0
+                clickRunGutter(fixtureTest, "TestR29GutterFresh", "Run TestR29GutterFresh",
+                    if (first) "test-neutral" else "test-pass",
+                    if (first) icons else com.intellij.icons.AllIcons.RunConfigurations.TestState.Green2)
+            }
+            runPublished("gutter-fail", 1, setOf(GoTestIdentity(rootPackage, "TestR28TreeFailure/failure"))) {
+                clickRunGutter(fixtureTest, "TestR28TreeFailure", "Run TestR28TreeFailure", "test-failure-run")
+            }
+            clickRunGutter(fixtureTest, "TestR28TreeFailure", "Run TestR28TreeFailure", "test-fail",
+                com.intellij.icons.AllIcons.RunConfigurations.TestState.Red2, launch = false)
+            Files.deleteIfExists(base.resolve("benchmark-marker.txt"))
+            runPublished("gutter-benchmark", 0, emptySet(), expectedMode = GoTestMode.BENCHMARK) {
+                clickRunGutter(fixtureTest, "BenchmarkR29Gutter", "Run benchmark BenchmarkR29Gutter", "benchmark", icons)
+            }
+            check(Files.readString(base.resolve("benchmark-marker.txt")) == "R29_BENCHMARK")
+            edt {
+                val editor = requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor)
+                check(FileDocumentManager.getInstance().getFile(editor.document) == fixtureTest)
+                val offset = editor.document.text.indexOf("func r29NotRunnable(") + 5
+                check(offset >= 5)
+                check(editor.markupModel.allHighlighters.none { it.isValid && it.startOffset == offset &&
+                    it.gutterIconRenderer?.tooltipText?.startsWith("Run ") == true })
+            }
             // Same test names across packages, opposite failing branches.
             Files.createDirectory(multiDir)
             Files.writeString(multiDir.resolve("dx_test.go"), """package dx
@@ -4891,6 +4931,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             screenshot("$activeCase-completed", null)
         } finally {
             Files.deleteIfExists(testFile)
+            Files.deleteIfExists(base.resolve("benchmark-marker.txt"))
             if (Files.exists(multiDir)) check(multiDir.toFile().deleteRecursively())
             Files.deleteIfExists(base.resolve("test-marker.txt"))
             edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
@@ -7104,6 +7145,55 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             "removedFilesPreserved" to afterRemoval, "registryRestored" to edt { table.allJdks.toSet() == registrations }))
     }
 
+    /** Physical editor gutter hit, followed by a real native action menu hit.
+     * Renderer inspection alone is deliberately not sufficient for acceptance. */
+    private fun clickRunGutter(file: com.intellij.openapi.vfs.VirtualFile, declaration: String, title: String,
+                               label: String, expectedIcon: Icon? = null, launch: Boolean = true) {
+        edt { OpenFileDescriptor(project, file).navigate(true) }
+        await("$label selected editor", 30) { edt {
+            val editor = FileEditorManager.getInstance(project).selectedTextEditor ?: return@edt false
+            if (FileDocumentManager.getInstance().getFile(editor.document) != file) return@edt false
+            val start = editor.document.text.indexOf("func $declaration(")
+            if (start < 0) return@edt false
+            editor.caretModel.moveToOffset(start + 5)
+            editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+            true
+        } }
+        var point: java.awt.Point? = null
+        await("$label visible gutter marker", 60) { edt {
+            val editor = FileEditorManager.getInstance(project).selectedTextEditor ?: return@edt false
+            if (FileDocumentManager.getInstance().getFile(editor.document) != file) return@edt false
+            val offset = editor.document.text.indexOf("func $declaration(") + 5
+            val renderer = editor.markupModel.allHighlighters.singleOrNull { it.isValid && it.startOffset == offset &&
+                it.gutterIconRenderer?.tooltipText == title }?.gutterIconRenderer ?: return@edt false
+            if (expectedIcon != null && renderer.icon != expectedIcon) return@edt false
+            check(renderer.clickAction == null && renderer.popupMenuActions != null)
+            val gutter = editor.gutter as? com.intellij.openapi.editor.ex.EditorGutterComponentEx ?: return@edt false
+            val center = gutter.getCenterPoint(renderer) ?: return@edt false
+            if (!gutter.isShowing || !gutter.visibleRect.contains(center)) return@edt false
+            val origin = gutter.locationOnScreen
+            point = java.awt.Point(origin.x + center.x, origin.y + center.y)
+            true
+        } }
+        screenshot("$activeCase-$label-gutter", null)
+        if (!launch) return
+        val prior = edt { Window.getWindows().filter { it.isShowing }.flatMap { find<JMenuItem>(it) { true } }.toSet() }
+        val target = requireNotNull(point)
+        robot.mouseMove(target.x, target.y)
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+        robot.waitForIdle()
+        fun items() = (Window.getWindows().filter { it.isShowing }.flatMap { find<JMenuItem>(it) { it.isShowing } } +
+            MenuSelectionManager.defaultManager().selectedPath.filterIsInstance<JPopupMenu>().flatMap { find<JMenuItem>(it) { it.isShowing } })
+            .distinct().filter { it !in prior }
+        await("$label native gutter popup", 15) { edt { items().any { it.text == title && it.isEnabled } } }
+        val item = edt {
+            check(items().none { it.text.orEmpty().startsWith("Debug") || it.text.orEmpty().contains("Coverage") })
+            items().single { it.text == title && it.isEnabled }
+        }
+        screenshot("$activeCase-$label-popup", null)
+        clickComponent(item)
+    }
+
     /** Test-only generic hit target for native ActionButton and DropDownLink,
      * using their accessible names (observed in the accepted FA snapshots). */
     private fun clickComponent(component: JComponent) {
@@ -8425,7 +8515,8 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         }
         // F02: invoke the registered context actions with real VFS selections,
         // then observe the native temporary configuration and actual child exit.
-        fun runContextAction(id: String, selection: Path, dir: Path, marker: Path, kind: GoExecutionKind) {
+        fun runContextAction(id: String, selection: Path, dir: Path, marker: Path, kind: GoExecutionKind, gutter: Boolean = false,
+                             expectedPackage: String = "example.invalid/nested") {
             Files.deleteIfExists(marker)
             val exit = AtomicReference<Int?>()
             val handler = AtomicReference<ProcessHandler?>()
@@ -8434,7 +8525,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             val previous = edt { RunManager.getInstance(project).selectedConfiguration }
             var settings: com.intellij.execution.RunnerAndConfigurationSettings? = null
             fun matches(env: ExecutionEnvironment): GoExecutionConfiguration? = (env.runProfile as? GoExecutionConfiguration)
-                ?.takeIf { it.kind == kind && it.local.pickedPackage?.directory == dir.toString() && it.target == "example.invalid/nested" }
+                ?.takeIf { it.kind == kind && it.local.pickedPackage?.directory == dir.toString() && it.target == expectedPackage }
             try {
                 connection.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
                     override fun processStarted(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
@@ -8445,9 +8536,39 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                         if (matches(env) != null) { handler.set(processHandler); exit.set(exitCode) }
                     }
                 })
-                edt {
-                    val manager = RunManager.getInstance(project)
-                    val before = manager.tempConfigurationsList.toSet()
+                val before = edt { RunManager.getInstance(project).tempConfigurationsList.toSet() }
+                if (gutter) {
+                    val file = edt { requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(selection)) }
+                    try {
+                        clickRunGutter(file, "main", "Run Go application", "main", com.intellij.icons.AllIcons.RunConfigurations.TestState.Run)
+                    } catch (failure: Throwable) {
+                        runCatching { screenshot("$activeCase-main-before-cleanup", null) }
+                        runCatching {
+                            val state = edt {
+                                val sync = project.getService(GoLibrarySynchronizer::class.java)
+                                val editor = FileEditorManager.getInstance(project).selectedTextEditor
+                                mapOf("document" to editor?.let { FileDocumentManager.getInstance().getFile(it.document)?.path },
+                                    "showing" to editor?.contentComponent?.isShowing,
+                                    "gutter" to editor?.markupModel?.allHighlighters?.filter { it.isValid }?.mapNotNull { it.gutterIconRenderer?.tooltipText },
+                                    "packagesCurrent" to sync.packagesCurrent(), "status" to sync.snapshot.status.name,
+                                    "target" to goContextTarget(project, file, false, requireSource = true)?.toString(),
+                                    "contexts" to sync.snapshot.currentContexts.map { context ->
+                                        mapOf("key" to context.key.toString(), "sourceFiles" to context.mainSourceFiles.entries.associate { it.key.toString() to it.value.sorted() },
+                                            "packageNames" to context.mainPackageNames.entries.associate { it.key.toString() to it.value.sorted() })
+                                    })
+                            }
+                            val client = goRunningClient(project)
+                            val identifier = client?.getDocumentIdentifier(file)
+                            val symbols = if (client != null && identifier != null) runCatching {
+                                client.sendRequestSync(2500) { it.textDocumentService.documentSymbol(org.eclipse.lsp4j.DocumentSymbolParams(identifier)) }
+                                    ?.take(32)?.map { it.toString() }
+                            }.fold({ it }, { listOf(it.toString()) }) else null
+                            writeJson(traces.resolve("$activeCase-main-gutter-failure.json"), mapOf("runId" to runId,
+                                "state" to state, "clientState" to client?.state?.toString(), "uri" to identifier?.uri, "symbols" to symbols))
+                        }
+                        throw failure
+                    }
+                } else edt {
                     val file = requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(selection))
                     val action = requireNotNull(ActionManager.getInstance().getAction(id))
                     val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project)
@@ -8456,14 +8577,19 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                     action.update(event)
                     check(event.presentation.isEnabledAndVisible) { "Missing context action $id for $selection" }
                     action.actionPerformed(event)
+                }
+                await("context configuration $id", 15) { edt { RunManager.getInstance(project).tempConfigurationsList.any { it !in before } } }
+                edt {
+                    val manager = RunManager.getInstance(project)
                     settings = manager.tempConfigurationsList.single { it !in before }
                     val config = requireNotNull(settings).configuration as GoExecutionConfiguration
                     check(manager.selectedConfiguration === settings && config.kind == kind && !config.shareIntent)
-                    check(config.directory == dir.toString() && config.target == "example.invalid/nested" &&
+                    check(config.directory == dir.toString() && config.target == expectedPackage &&
                         config.local.pickedPackage == GoPickedPackage(config.target, dir.toString(), ""))
                 }
                 await("context action $id terminated", 180) { exit.get() != null }
                 check(exit.get() == 0 && launched.get() != null && Files.isRegularFile(marker))
+                if (gutter) check(Files.readString(marker) == "GO_ACCEPTANCE_RUN")
                 // The filter belongs to the actual handler and uses the resolved launch cwd.
                 edt {
                     val process = handler.get() as GoNativeExecution
@@ -8497,6 +8623,8 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                 check(exit == 0 && Files.readString(base.resolve("run-marker.txt")) == "GO_ACCEPTANCE_RUN")
                 rows.add(mapOf("phase" to "unique-root", "kind" to "PACKAGE", "exit" to exit, "marker" to "GO_ACCEPTANCE_RUN", "cwd" to "project"))
             })
+            runContextAction("OpenIDETools.GoRunPackage", base.resolve("main.go"), base, base.resolve("run-marker.txt"),
+                GoExecutionKind.BUILD, gutter = true, expectedPackage = "example.invalid/acceptance")
             create(nested, "nested"); create(outside, "outside")
             val testSource = nested.resolve("context_test.go")
             Files.writeString(testSource, "package main\nimport (\"os\";\"testing\")\nfunc TestContext(t *testing.T){if err:=os.WriteFile(\"test-context.txt\",[]byte(\"ok\"),0600);err!=nil{t.Fatal(err)}}\n")

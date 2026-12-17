@@ -1,3 +1,9 @@
+## Go Tools — R29.Final.1 (CI_PENDING)
+
+- Replace deprecated module-manifest editor navigation with `OpenFileDescriptor.navigate(true)`; retain four-warning policy.
+- Native editor Run popup for main, tests and benchmarks, standard icons, guarded exact RunManager configuration reuse, source-scoped session test results from actual native process events.
+- Physically exercise gutter and popup in existing I44/I50, observe native process and result icons, retain failure diagnostics. Exact SDK and graphical acceptance pending; F01 remains open.
+
 ## Go Tools — R29.2e (CI_PENDING)
 
 - Add native manifest-context Download, Tidy, Verify, Vendor, Workspace Sync/Vendor and module/workspace graph actions. Use the existing one-shot Run lifecycle with saved Go environment and exact active-manifest checks.
