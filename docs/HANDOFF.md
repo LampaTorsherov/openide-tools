@@ -56,3 +56,9 @@ R29.2e applied by owner, CI started; result/SHA not supplied yet. R29.2c.2 and 2
 
 - Final.4 `92d25c4626061aecdf1511179cbb0ead2b4b1c68`: Build and both host lanes PASS (50143828503), Native 7/7 PASS (50143848448). Dark 100% (50143855553) and Light 150% (50143863947) both failed at `:go-tools:compileAcceptanceChecksKotlin` in `GoAcceptanceStartup.kt:4229` (`Unresolved reference 'configuration'`); all 196 GUI cases NOT_RUN.
 - Restore the accidentally dropped local `settings` binding in `runCapabilityBoundary`. The existing generic EDT helper returns the fixture's `RunnerAndConfigurationSettings`, used for inspection and cleanup. No production changes, acceptance assertion changes or additional cases. Rerun both targeted GUI profiles; exact companion compilation and runtime still pending. Final.4 remains OPEN.
+
+### R29.Final.4.3 — effective foreign file-type acceptance (CI_PENDING, OPEN)
+
+- Final.4.2 `fac8eda9f5993adc68b329f1d43d38b5b4e2387a`: Build/host PASS (50151067473); Light 150% all 97/98 (50151091083), only I58 failed at the actual Go file-type guard before Enter on the custom `.go` fixture. I44, U02 and U28 PASS. Dark 100% and Native for this SHA are not in the supplied archive.
+- Upstream `idea/263.7307.200` `TextMateFileType.isMyFileType` explicitly treats PlainText as eligible for TextMate substitution. The recorded association was registered and removed, but cannot establish a foreign actual file type for the known `.go` grammar.
+- Keep ordinary Plain Text; associate the second `.go` fixture with the installed native JSON type, assert the registered and effective types independently, keep physical Enter and absence of Go decorations, remove the exact temporary association in cleanup. No production changes or assertion relaxation. Exact SDK compilation/runtime pending; T07 and remaining Final.4 obligations stay OPEN.

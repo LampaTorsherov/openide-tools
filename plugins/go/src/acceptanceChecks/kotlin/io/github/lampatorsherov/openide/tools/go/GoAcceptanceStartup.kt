@@ -1924,12 +1924,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 "excludeInclude" to true))
         } finally { edt { (selected ?: nativeUsageView()?.takeIf { it !== previous })?.close() } }
         // The global adapters must leave other actual file types alone, even
-        // if a user explicitly associates a .go filename with plain text.
+        // if a user explicitly associates a .go filename with another language.
+        // PlainText is a TextMate fallback, not an effective override of a known grammar.
         val typeManager = com.intellij.openapi.fileTypes.FileTypeManager.getInstance()
         val plainType = com.intellij.openapi.fileTypes.PlainTextFileType.INSTANCE
+        val jsonType = typeManager.getFileTypeByExtension("json")
+        check(jsonType.name == "JSON") { "Native JSON file type is required: ${jsonType.name}" }
         val foreignEvidence = mutableListOf<Map<String, Any?>>()
         for ((filename, content) in listOf("r29_foreign.txt" to "plain text",
-            "r29_foreign_association.go" to "package main\n// plain text")) {
+            "r29_foreign_association.go" to """{"foreign": true}""")) {
             val foreignPath = root.resolve("project").resolve(filename)
             val custom = filename.endsWith(".go")
             val matcher = com.intellij.openapi.fileTypes.ExactFileNameMatcher(filename)
@@ -1939,8 +1942,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             var associated = false
             try {
                 if (custom) edt {
-                    typeManager.associate(plainType, matcher)
+                    typeManager.associate(jsonType, matcher)
                     associated = true
+                    check(typeManager.getFileTypeByFileName(filename) === jsonType) {
+                        "Explicit association was not registered for $filename"
+                    }
                 }
                 foreign = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(foreignPath)).also {
                     OpenFileDescriptor(project, it).navigate(true)
@@ -1950,8 +1956,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     FileEditorManager.getInstance(project).selectedTextEditor?.let { FileDocumentManager.getInstance().getFile(it.document) } == foreignFile
                 } }
                 val other = edt { requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor).also {
-                    check(!isGoFile(foreignFile) && !isGoTextMateSource(foreignFile))
-                    if (custom) check(foreignFile.fileType === plainType)
+                    val expectedType = if (custom) jsonType else plainType
+                    val actualType = foreignFile.fileType
+                    check(actualType === expectedType) {
+                        "$filename: actual=${actualType.name}, expected=${expectedType.name}, " +
+                            "registered=${typeManager.getFileTypeByFileName(filename).name}"
+                    }
+                    check(!isGoFile(foreignFile) && !isGoTextMateSource(foreignFile)) {
+                        "Go adapter accepted foreign file $filename (${actualType.name})"
+                    }
                     it.caretModel.moveToOffset(it.document.textLength); it.contentComponent.requestFocusInWindow()
                 } }
                 await("foreign editor focus $filename", 10) { edt { other.contentComponent.isFocusOwner } }
@@ -1992,7 +2005,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         }
                         FileEditorManager.getInstance(project).closeFile(foreignFile)
                     }
-                    if (associated) typeManager.removeAssociation(plainType, matcher)
+                    if (associated) typeManager.removeAssociation(jsonType, matcher)
                     OpenFileDescriptor(project, file).navigate(true)
                 }
                 Files.deleteIfExists(foreignPath)
