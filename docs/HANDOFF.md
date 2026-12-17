@@ -13,3 +13,5 @@
 The original research brief and prior handoff checkpoints are preserved in [history](history/README.md), not current instructions. Requirements override historical design proposals.
 
 - R29.2c `aae84e7`: Build/host/Native green, UI 38/38, I44 alone failed at gutter publication (locator and selected subtest reached). R29.2c.1 candidate fixes transient RPC caching and graph/URI readiness; I44 now captures raw evidence before cleanup. Run Build/host, Native and Dark 100% all, then continue D/E only after evidence. No acceptance infrastructure changes.
+
+- R29.2c.1 `ad16b9e`: Build/host, Native and UI green; Integration 58/60. I44 actual gopls command includes `{"source":"codelens"}` metadata as second argument; old decoder rejects both. R29.2c.2 fixes the shared decoder and adds direct regression checks. I04 startup/indexing barrier added without relaxing dialog guard; target runtime pending. Run Build/host, Native and Dark 100% integration before E/F.

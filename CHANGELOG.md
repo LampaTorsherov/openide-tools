@@ -1,3 +1,8 @@
+## Go Tools — R29.2c.2 (CI_PENDING)
+
+- Decode the actual gopls CodeLens source-metadata envelope in gutter, test chooser and native command handling. Add pure regression checks for the exact failed I44 response and malformed arguments.
+- `ad16b9e`: Build/host, Native 7/7, UI 38/38; Integration 58/60 (I44 envelope rejection and I04 transient open dialog during scanning). Await native startup/smart mode and non-modal dispatch in I04; keep its dialog guard. Target runtime pending.
+
 ## Go Tools — R29.2c.1 (CI_PENDING)
 
 - Recompute editor run markers when package observations settle, distinguish unavailable symbol/CodeLens RPC from empty results and allow one bounded retry. Validate CodeLens URI by local file identity. Preserve actual gutter action assertion and capture failure evidence before fixture cleanup.

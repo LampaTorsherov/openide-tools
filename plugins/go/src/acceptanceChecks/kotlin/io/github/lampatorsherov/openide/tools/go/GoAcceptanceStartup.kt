@@ -383,7 +383,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             // A Swing window disappearing is not necessarily the end of its
             // platform modal invocation. Observe non-modal dispatch before the next UI case.
             if (id.startsWith("U")) awaitNonModal()
-            val remaining = ui { GoAcceptanceModalGuard.newDialogs(baseline).map { it.title } }
+            val remaining = ui { GoAcceptanceModalGuard.newDialogs(baseline).map {
+                "${it.javaClass.name}(title=${it.title.orEmpty()}, modal=${it.modalityType}, bounds=${it.bounds})"
+            } }
             check(remaining.isEmpty()) { "Acceptance case left open dialogs: $remaining" }
             check(modalLaunches.all { it.task.isDone }) { "Acceptance case left pending dialog invocations" }
         } catch (e: Throwable) {
@@ -505,8 +507,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun gopls() {
         openGoSource()
         var state: Map<String, Any?>? = null
-        await("gopls initialized", 150) {
+        await("gopls initialized and native startup/indexing complete", 150) {
             state = edt {
+                if (!project.isInitialized || !com.intellij.openapi.startup.StartupManager.getInstance(project).postStartupActivityPassed() ||
+                    com.intellij.openapi.project.DumbService.isDumb(project)) return@edt null
                 val clients = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
                 val client = clients.singleOrNull() ?: return@edt null
                 val result = client.initializeResult ?: return@edt null
@@ -515,6 +519,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
             state != null
         }
+        // An initialized language server can precede native scanning/indexing;
+        // let the associated modal progress dispatch unwind before the case guard.
+        awaitNonModal()
         writeJson(traces.resolve("$activeCase.json"), requireNotNull(state))
         screenshot("$activeCase-editor", null)
     }

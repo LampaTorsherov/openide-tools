@@ -48,3 +48,7 @@ No new acceptance framework, speculative API substitutions or unapproved release
 ### R29.2c.1 — gutter readiness candidate
 
 `aae84e7`: Build/host PASS, Native 7/7, Integration 59/60, Dark 100% UI 38/38. I44 locator and selected subtest completed; timeout on published TestAcceptance gutter action, multi-package action not reached. Candidate separates RPC failure from empty results, bounded retry, graph publication invalidation, canonical file identity and pre-cleanup failure evidence. CI_PENDING; root cause of this particular timeout unconfirmed. W12=0, W09=26, no SEVERE in the primary log.
+
+### R29.2c.2 — CodeLens envelope correction
+
+`ad16b9e`: Build/host PASS, Native 7/7, Integration 58/60, UI 38/38. I44 raw evidence proves the valid gopls CodeLens carries an additional source-metadata argument; shared decoder now accepts that current protocol envelope and rejects malformed alternatives. I04 initialized gopls successfully but failed the open-dialog guard during initial scanning; wait for native startup/smart mode and non-modal dispatch, without weakening the guard. Root cause of the exact transient dialog is unconfirmed. GoExecutionDxChecks PASS locally; target CI_PENDING. W09=25 lines, W12=0, no SEVERE in primary log. Multi-package rerun still not reached in IDE acceptance.

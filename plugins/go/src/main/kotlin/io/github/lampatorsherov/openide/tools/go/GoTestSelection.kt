@@ -1,5 +1,6 @@
 package io.github.lampatorsherov.openide.tools.go
 
+import com.google.gson.JsonElement
 import java.util.Base64
 
 /** Identities from go test -json, not the presentation names in the SM tree. */
@@ -75,4 +76,39 @@ internal fun validateGoTestShards(shards: List<GoTestShard>, targets: List<Strin
         "Selected tests no longer match their packages; clear the per-package selection or restore the targets"
     }
     shards.forEach { require(goSinglePackageTarget(listOf(it.pkg.name))); it.pattern }
+}
+
+/** gopls appends source metadata to CodeLens command arguments and strips it
+ * again before dispatch (server/code_lens.go and server/command.go). Keep the
+ * typed run_tests payload separate from that envelope. */
+internal data class GoTestLensSelection(val uri: String, val mode: GoTestMode, val names: List<String>)
+
+internal fun goDecodeTestLens(arguments: List<JsonElement>): GoTestLensSelection? {
+    if (arguments.size !in 1..2) return null
+    if (arguments.size == 2) {
+        val metadata = arguments[1].takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        if (metadata.entrySet().none { (key, value) ->
+                key == "source" && value.isJsonPrimitive && value.asJsonPrimitive.isString && value.asString.isNotEmpty()
+            }) return null
+    }
+    val payload = arguments[0].takeIf { it.isJsonObject }?.asJsonObject ?: return null
+    fun strings(value: JsonElement): List<String>? {
+        if (value.isJsonNull) return emptyList()
+        if (!value.isJsonArray || value.asJsonArray.any { !it.isJsonPrimitive || !it.asJsonPrimitive.isString }) return null
+        return value.asJsonArray.map { it.asString }
+    }
+    var uri: String? = null
+    var tests = emptyList<String>()
+    var benchmarks = emptyList<String>()
+    for ((key, value) in payload.entrySet()) when (key) {
+        "URI" -> uri = value.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+        "Tests" -> tests = strings(value) ?: return null
+        "Benchmarks" -> benchmarks = strings(value) ?: return null
+    }
+    val fileUri = uri?.takeIf { it.isNotEmpty() } ?: return null
+    return when {
+        tests.isNotEmpty() && benchmarks.isEmpty() -> GoTestLensSelection(fileUri, GoTestMode.TEST, tests)
+        benchmarks.isNotEmpty() && tests.isEmpty() -> GoTestLensSelection(fileUri, GoTestMode.BENCHMARK, benchmarks)
+        else -> null
+    }?.takeIf { goExactTestPattern(it.names) != null }
 }

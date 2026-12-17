@@ -1,5 +1,10 @@
 package io.github.lampatorsherov.openide.tools.go
 
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonNull
+import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 import java.nio.file.Path
 
 /** Pure checks for context selection and native console position parsing. */
@@ -81,6 +86,23 @@ object GoExecutionDxChecks {
         check(GoProjectConfiguration(resolutionFlags = listOf("-race=false")).packageFlags == listOf("-race=false"))
         check(runCatching { GoProjectConfiguration(resolutionFlags = listOf("-race", "-race=false")) }.isFailure)
         check(runCatching { validateGoRunOverrides(GoExecutionKind.TEST, listOf("-race=false")) }.isFailure)
+        // Actual gopls v0.25.0 I44 response: command payload + source metadata.
+        fun obj(vararg values: Pair<String, JsonElement>) = JsonObject().apply { values.forEach { (key, value) -> add(key, value) } }
+        fun array(vararg values: String) = JsonArray().apply { values.forEach { add(JsonPrimitive(it)) } }
+        val uri = "file:///tmp/project/main_test.go"
+        val payload = obj("URI" to JsonPrimitive(uri), "Tests" to array("TestAcceptance"), "Benchmarks" to JsonNull.INSTANCE)
+        val metadata = obj("source" to JsonPrimitive("codelens"))
+        val expected = GoTestLensSelection(uri, GoTestMode.TEST, listOf("TestAcceptance"))
+        check(goDecodeTestLens(listOf(payload, metadata)) == expected)
+        check(goDecodeTestLens(listOf(payload)) == expected) // ordinary command, not a CodeLens
+        val benchmark = obj("URI" to JsonPrimitive(uri), "Tests" to JsonNull.INSTANCE, "Benchmarks" to array("BenchmarkA", "BenchmarkB"))
+        check(goDecodeTestLens(listOf(benchmark, metadata)) == GoTestLensSelection(uri, GoTestMode.BENCHMARK, listOf("BenchmarkA", "BenchmarkB")))
+        for (invalid in listOf(emptyList(), listOf(metadata), listOf(payload, payload), listOf(payload, metadata, metadata),
+            listOf(payload, JsonNull.INSTANCE), listOf(payload, obj("source" to JsonPrimitive(1))),
+            listOf(payload, obj("source" to JsonPrimitive(""))), listOf(metadata, payload),
+            listOf(obj("URI" to JsonPrimitive(uri), "Tests" to JsonPrimitive("TestAcceptance")), metadata),
+            listOf(obj("URI" to JsonPrimitive(uri), "Tests" to array("TestA"), "Benchmarks" to array("BenchmarkA")), metadata),
+            listOf(obj("Tests" to array("TestA")), metadata))) check(goDecodeTestLens(invalid) == null)
         println("GoExecutionDxChecks: PASS")
     }
 }

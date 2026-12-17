@@ -1,6 +1,7 @@
 package io.github.lampatorsherov.openide.tools.go
 
 import com.google.gson.Gson
+import com.google.gson.JsonElement
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.ide.trustedProjects.TrustedProjects
@@ -67,26 +68,12 @@ internal fun goQueryRunMarkers(editor: com.intellij.openapi.editor.Editor, view:
     return GoRunMarkersQuery(GoRunMarkersSnapshot(view, client, file, target, symbols.take(512)))
 }
 
-internal data class GoTestLensSelection(val mode: GoTestMode, val names: List<String>)
-
 private fun goTestLensSelection(command: Command, client: LspClient, file: VirtualFile): GoTestLensSelection? {
     if (command.command != "gopls.run_tests") return null
-    val args = command.arguments?.singleOrNull() ?: return null
-    val data = Gson().toJsonTree(args).takeIf { it.isJsonObject }?.asJsonObject ?: return null
-    fun strings(key: String): List<String>? {
-        val value = data.get(key) ?: return emptyList()
-        if (value.isJsonNull) return emptyList()
-        if (!value.isJsonArray || value.asJsonArray.any { !it.isJsonPrimitive || !it.asJsonPrimitive.isString }) return null
-        return value.asJsonArray.map { it.asString }
-    }
-    if (!goUriNamesFile(client, data.get("URI")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString, file)) return null
-    val tests = strings("Tests") ?: return null
-    val benchmarks = strings("Benchmarks") ?: return null
-    return when {
-        tests.isNotEmpty() && benchmarks.isEmpty() -> GoTestLensSelection(GoTestMode.TEST, tests)
-        benchmarks.isNotEmpty() && tests.isEmpty() -> GoTestLensSelection(GoTestMode.BENCHMARK, benchmarks)
-        else -> null
-    }?.takeIf { goExactTestPattern(it.names) != null }
+    val args = command.arguments ?: return null
+    if (args.size !in 1..2) return null
+    val selection = goDecodeTestLens(args.map { it as? JsonElement ?: Gson().toJsonTree(it) }) ?: return null
+    return selection.takeIf { goUriNamesFile(client, it.uri, file) }
 }
 
 /** If the platform also presents server test CodeLens, use the same execution
