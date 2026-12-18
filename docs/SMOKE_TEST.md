@@ -21,69 +21,44 @@ gh workflow run integration-tests.yml --ref dev -f profile=partial -f suite=all 
 
 `suite=all|integration|ui`, `scale=1.0|1.5|2.0|all`, `theme=dark|light|both`. Partial selects the Cartesian product; defaults are all/dark/1.0. UI-only Light 200% is `-f suite=ui -f scale=2.0 -f theme=light`. There is no single-case workflow selection. A partial run never certifies the final matrix, even with six profiles.
 
-R29.1: Build/host, Native and affected integration after cleanup/lifecycle; UI at 100% and 200% both themes after UI work. R29.2: focused execution/editor/module integration and UI, then one full final matrix. Pick the narrowest existing relevant lane, do not develop additional infrastructure just to filter tests.
+## Final.6
 
-## Final acceptance
-
-```sh
-gh workflow run native-tests.yml --ref dev &&
-gh workflow run integration-tests.yml --ref dev -f profile=matrix
-```
-
-Build normally ran on push; if missing, dispatch `gh workflow run build.yml --ref dev`. All three must match the exact same full SHA. Full mode ignores partial inputs: Dark/Light × 100/150/200%, 98 GUI cases per profile at R28 baseline (60 Integration, 38 UI), 588 GUI + seven Native = 595 executions, 105 unique cases. Use actual registry counts after R29 changes. Max two GUI jobs in parallel, fail-fast disabled. Each profile is independently validated; missing/failed/NOT_RUN cases are not PASS. A green matrix is not complete original-plan or release acceptance.
-
-## Download and verify
-
-On completion, from the checkout of the exact candidate (including failed runs):
+From the exact candidate checkout, push the commit to `dev` and run the [collector](../tools/acceptance/r29-final-6-ci.sh) once. It requires Bash, git, authenticated gh and zip. Python 3 enables local reconciliation. Use `DEST` to override the default Termux directory `~/home/Download`.
 
 ```bash
-(
-set -e
-REPO=LampaTorsherov/openide-tools
-SHA=$(git rev-parse HEAD)
-NAME="r29-${SHA:0:7}"
-WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
-for WF in build native-tests integration-tests; do
-    RUN=$(gh run list -R "$REPO" --workflow "$WF.yml" --commit "$SHA" --limit 1 --json databaseId --jq '.[0].databaseId')
-    test -n "$RUN"
-    DIR="$WORK/$NAME/$WF/run-$RUN"
-    mkdir -p "$DIR"
-    gh run view "$RUN" -R "$REPO" --json databaseId,headSha,status,conclusion,jobs,url,event,displayTitle > "$DIR/run.json"
-    gh run view "$RUN" -R "$REPO" --log > "$DIR/workflow.log"
-    gh run download "$RUN" -R "$REPO" -p '*report*' -D "$DIR" || true
-done
-python3 -B tools/acceptance/final_r28.py --reports "$WORK/$NAME" --revision "$SHA" || true
-cd "$WORK"
-zip -qr "$HOME/home/Download/$NAME.zip" "$NAME"
-echo "DONE: $HOME/home/Download/$NAME.zip"
-)
+bash tools/acceptance/r29-final-6-ci.sh run
 ```
 
-Select the actual full-matrix run if a later partial run exists for the same SHA; the example chooses the latest matching workflow. A partial-only triage needs only that workflow's report and log. The `|| true` is for packaging failure evidence, not accepting failed validation. Offline `final_r28.py` reconciles Build/Native/matrix raw evidence; the CI matrix summary alone does not certify the other lanes. For GUI triage, `matrix.py --reports <integration-run-directory> --revision <full-sha>` validates the six profiles. Prefer same-run failed-job reruns for infrastructure failures; new SHA means new final evidence.
+Build runs on push. The script starts Native and one `integration-tests.yml` run with `profile=matrix`. It waits for the full six-profile job and collects the Build, Native and GUI runs matching the commit. The matrix runs Linux amd64 Dark/Light at 100%, 150% and 200% with at most two GUI jobs in parallel.
 
-## Product smoke and UI review
+- Use `wait` to resume after interruption without dispatching anything.
+- Use `download` for completed runs only. Both modes accept an optional commit after the mode. An incomplete archive can be useful for diagnosing failures.
+- If the automatic Build is missing, dispatch `gh workflow run build.yml --ref dev` while the branch still points to the candidate.
+- To dispatch manually, use `gh workflow run native-tests.yml --ref dev` and `gh workflow run integration-tests.yml --ref dev -f profile=matrix`, then use `wait`.
 
-Install the CI-built inner Go Tools ZIP into the pinned IDE. There is no migration obligation before the owner explicitly reinstates backward compatibility; use a fresh disposable profile when validating new storage/IDs. Do not install the companion into the user's IDE.
+## Verify evidence
 
-Use screenshots/geometry and real scenarios for normal controls, narrow/wide and DPI/theme differences, Apply/Cancel, keyboard traversal and physical click behavior. A short owner check is useful only for genuinely subjective UI or unsupported automation. Do not ask the owner to repeat the automated suite by hand. Preserve actual assertions and native event delivery when changing layout; don't fix acceptance by programmatic bypass or weakening checks. For current regression targets see the R29 plan and `tools/acceptance/cases.json`.
+The archive has one `<workflow>/run-<id>/` per selected workflow. Each contains `run.json`, the workflow log when available and named artifact directories. Build includes the installable distribution under `go-tools/`. Preserve failed archives. For an infrastructure retry prefer a rerun of the failed jobs on the same SHA.
 
-R29.Final.1 targeted gate: Build/host, Native and partial `suite=all`, `scale=1.0`, `theme=dark`. Inspect existing I44 and I50 success screenshots `I44-test-neutral-gutter`, `I44-test-neutral-popup`, `I44-test-pass-gutter`, `I44-test-fail-gutter`, `I44-benchmark-gutter`, `I44-benchmark-popup`, `I50-main-gutter`, `I50-main-popup` (PNG); actual native process exit/selection and repeated configuration identity in I44 traces. On missing main marker inspect `I50-main-gutter-failure.json` and `I50-main-before-cleanup.png`. No claim of success until generated and inspected. Keep final six-profile visual gate separate.
+If local reconciliation was skipped, extract the ZIP and run the existing validator from the matching checkout. Set REPORTS to the directory containing build, native-tests and integration-tests.
 
-R29.Final.3: same targeted gate. I44 first executes the existing test through the physical gutter, then creates the external fixture in the initialized session. On missing marker inspect `*-readiness-failure.json` and `*-readiness-failure.png` before cleanup, with `idea.log` (especially gopls metadata). The diagnostic RPCs do not retry the assertion. Startup-time file creation is not certified by this check.
+```bash
+REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
+python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
+```
 
-R29.Final.2: same targeted gate as Final.1. On I44/I50 popup failure inspect `*-click-failure.json` and `*-click-failure.png` (actual pressed/released components, hit renderer, target, focus, menu items), as well as previous LSP/graph diagnostics. The physical click is never repeated; actual process and configuration assertions remain mandatory.
+Require `success=true` and `validatedPass=595`. The current registry has 105 unique scenarios. Each profile runs 60 integration and 38 UI cases. Six profiles produce 588 executions, plus 7 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
 
-R29.Final.4.6: I39 opens real module and active workspace diagram tabs. Inspect `I39-*-GoModGraph-diagram.png`, `I39-*-GoWorkGraph-diagram.png` and `-direct` screenshots; check compact nodes, visible arrows, toolbar controls, Light/Dark and HiDPI. No Run tab is expected for graph actions. For explicit manual comparison use go.mod context menu Diagrams → Show Diagram (Ctrl+Alt+Shift+U), search/zoom/fit/direct toggle/refresh, double-click currently observed module sources. Large graph limit is explicit; no truncated graph.
+## Visual review
 
-For Final.4.7 inspect I39 screenshots ending in `GoModGraph-diagram.png` and `GoWorkGraph-diagram.png`, then `-direct.png` and `-fit.png` for both. The small fixture must show every node label, a visible edge and usable hit targets. Inspect U03 `-native-code-vision.png` and `-native-actions-on-save.png` and I37 `-startup-test-gutter.png` on Dark 100% and Light 150%/200%.
+For each profile open `integration-tests/run-<id>/go-integration-report-all-scale-<scale>-<theme>/screenshots/`. Compare controls, focus, clipping, popup placement and selection. Check the matching `execution-traces/`, `geometry/` and `logs/idea.log` in the same artifact.
 
-R29.Final.4.8 adds I39 zoom and search checks for both go.mod and go.work. In the small fixture, initial, direct and fitted views must show every node with at least ten contrasting interior text rows and at least 90% graph zoom. Check the recorded labelRows and scale for each capture. After Zoom Out, Find Next should select the exact version at 1:1 in the visible area. Inspect the two `-search.png` screenshots. For large graphs, check that the first view contains a main module and Fit Content still offers an overview.
+| Area | Screenshot names or patterns |
+|---|---|
+| Main Run | `I50-native-run-context-selection-main-gutter.png`, `I50-native-run-context-selection-main-popup.png` |
+| Tests | `I44-native-test-result-tree-test-{neutral,pass,fail}-gutter.png`, `I44-native-test-result-tree-test-neutral-popup.png`, `I44-native-test-result-tree-{pass,fail}-tree.png` |
+| Benchmark | `I44-native-test-result-tree-benchmark-{gutter,popup}.png` |
+| Graph | `I39-workspace-mvs-replacement-{GoModGraph,GoWorkGraph}-{diagram,direct,fit,zoom-out,before-search,search}.png` |
+| Forms | `U02-project-structure-registered-*`, `U03-global-settings-*`, `U04-run-build-native-*`, `U05-run-test-native-expanded-main-top.png`, `U08-populated-project-*`, `U15-*`, `U36-*` |
 
-Final.4.9 requires the I39 module and workspace screenshots ending in `-zoom-out.png`, `-before-search.png` and `-search.png`. Both intermediate zooms must keep the graph inside the viewport. The search must restore 1.0x, select the exact dependency version and show its full bounds. Check the matching JSON traces for translation, visible area, selected node, bounds and text rows. A failed stage saves evidence before editor cleanup.
-
-Final.4.10 repeats Build/host, Native and all cases on Dark 100%, Light 150% and Light 200%. Check I44 pass/fail execution JSON for `testSourceDiscoveryMillis` and `testDeclarationCounts`. Both runs must locate the parent declaration of the nested test in the correct file at the exact line and column. Keep the physical gutter, selection, result icon and rerun checks. On failure compare the execution screenshot and trace with the same interval of idea.log. Retain the I39 module and workspace search checks.
-
-Final.5 repeats Build, both host checks, Native and all scenarios on Dark 100%, Light 150% and Light 200%. Check I58 foreign file type restoration and the absence of Go-attributed IDE errors in each log. Inspect U05-run-test-native-expanded-main-top.png for the full Directory label at 150% and check U04 target reachability. I44 also exercises missing-source invalidation with an unrelated package and sibling control on a detached state copy. Retain the prior graph and physical gutter checks. A passing partial run leaves the full matrix open.
-
-Final.5.1 targets Build/host, Native and Dark 100% all. Check agreement-checks.log, the geometry self-check, I04-gopls.json and I04-gopls-editor.png. When an offer overlaps the case boundary, require the bootstrap decline log and companion closure log. An absent offer needs no decline. An unknown, duplicate or unclosed offer must still fail. Retain the full matrix for Final.6.
+Check I04 bootstrap and modal cleanup, I44 declaration discovery and I58 write access. Verify that Find Next restores 1.0x and selects the dependency at v1.0.0 for the module and v1.2.0 for the workspace fixture. Review [remaining criteria](R29_CORRECTION_PLAN.md) before recording the outcome. Install only the production Go Tools ZIP in a disposable profile for any additional smoke check.

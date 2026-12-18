@@ -18,26 +18,24 @@ Manifest-context operations use the existing one-shot native Go execution profil
 
 ## Execution
 
-Native RunManager Build/Run/Test/Go Tool configurations, Go execution plans with argument lists (not shell concatenation), effective working directory and environment, native console and SM test event tree. Before Launch and normal execution share the existing engine; lifecycle correctness is an R29 item. Local execution is independent of Remote Tools. Portable/shared vs local configuration state must not leak machine paths or sensitive environment. Delve discovery/configuration is present; native debugger implementation, coverage/profiling/trace and remote execution are not delivered in this cycle.
+Native RunManager Build/Run/Test/Go Tool configurations, Go execution plans with argument lists (not shell concatenation), effective working directory and environment, native console and SM test event tree. Before Launch uses a one-shot profile with the same execution engine. The SM locator resolves nested test events to an unambiguous current parent declaration. Failed-test selection preserves package and subtest identity across shards. Local execution is independent of Remote Tools. Portable/shared vs local configuration state must not leak machine paths or sensitive environment. Delve discovery/configuration is present; native debugger implementation, coverage/profiling/trace and remote execution are not delivered in this cycle.
+
+### Run gutter and test state
+
+The editor derives main, test and benchmark targets from the existing gopls session and current package membership. Native gutter menus and Run from Context share the verified selection. Matching configurations can be reused. Editor rendering and shortcut lookup perform no filesystem or RPC work.
+
+Execution collects optional declaration locations for up to 64 test files with one shared 1.5 s RPC budget. An unavailable location does not block the test process. A completed top-level result invalidates the previous icon for that test in the exact package and workspace. Only a verified current source can provide a replacement. The bounded workspace store retains up to 4096 entries keyed by package, directory, workspace, file URL and declaration. The SHA-256 fingerprint covers saved declaration-file contents. It does not cover every package input. SM history remains independent.
 
 ## Forms and presentation
 
-Native settings/wizard/fragments, Go-specific project pages and draft/observation state. GoForm focus ownership (H17.1): nearest showing form handles non-temporary keyboard traversal FOCUS_GAINED, revealing selected row/cell/caret or normal control through nested viewports. Mouse/programmatic focus must not move pointer targets; explicit validation navigation may reveal fields. H17.2: unfocused comment/advanced JSON text updates do not scroll an unrelated control off screen; focused editing retains caret reveal. No special DPI branch. UI consolidation is planned, not implemented yet; native dense layout and minimal clicks are the R29 target.
+Native settings/wizard/fragments, Go-specific project pages and draft/observation state. GoForm focus ownership (H17.1): nearest showing form handles non-temporary keyboard traversal FOCUS_GAINED, revealing selected row/cell/caret or normal control through nested viewports. Mouse/programmatic focus must not move pointer targets; explicit validation navigation may reveal fields. H17.2: unfocused comment/advanced JSON text updates do not scroll an unrelated control off screen; focused editing retains caret reveal. No special DPI branch. Target and Output selectors reserve space for their longest label and use the full row when stacked.
 
 ## Acceptance and delivery
 
-Separate opt-in companion plugin (`acceptanceChecks` with friend paths) and native/product fixtures; none belongs in production. Python runner owns disposable state, timeout/process cleanup and report validation; companion owns actual IDE actions and AWT/Swing evidence. Native/GUI are manually dispatched, Build/host automated. No independent GoLand installation/license required. See [runner](../tools/acceptance/README.md) and [smoke procedure](SMOKE_TEST.md). R29.1a removes obsolete production engineering probes; existing regression assertions remain.
+Separate opt-in companion plugin (`acceptanceChecks` with friend paths) and native/product fixtures; none belongs in production. Python runner owns disposable state, timeout/process cleanup and report validation; companion owns actual IDE actions and AWT/Swing evidence. Native/GUI are manually dispatched, Build/host automated. No independent GoLand installation/license required. See [runner](../tools/acceptance/README.md) and [smoke procedure](SMOKE_TEST.md). Build checks both production distributions for descriptor and action integrity and checks Go Tools for forbidden test and engineering classes.
 
 CI compiles/packages on the exact vendor SDK. API presence, source checks, compile, packaging, host, native and real IDE runtime are distinct evidence. Back compat is not considered until explicitly reinstated; do not preserve old formats or IDs solely for migration. Exact SDK and platform boundaries, safety and accepted functional contracts are not relaxed. No release/merge without owner approval.
 
 ## Remote Tools
 
 Independent early-stage EEL/NIO/SSH/WSL research; no actual remote project implementation asserted. SSH first, WSL separately. No local mirror substitute or proprietary dependencies. Deferred until the Go feature release; separate from R29.
-
-### Run gutter (R29.Final.1 candidate)
-
-Run markers continue to consume the single gopls semantic session and current exact package/file membership. Native editor renders and dispatches its action group; the Run action revalidates the snapshot and invokes the existing native execution configuration path. Matching selected/unique configurations are reused without changing user options. A bounded EDT-owned session presentation cache consumes only terminal native test events with existing source anchors and exact package/workspace/file identity. It refreshes affected current editor snapshots without semantic RPC, leaves SM history untouched and invalidates on source change. No custom popup, second semantic frontend, runner or watcher. Exact target acceptance pending.
-
-### Run gutter (R29.Final.4.5 candidate)
-
-Native configuration producers share the verified current editor marker snapshot and configuration intent. The last-result presentation cache is project workspace state, bounded and keyed by exact package/workspace/file/test identity plus SHA-256 of saved declaration-file contents. Existing workers compute the digest; no disk reads or LSP requests from shortcut lookup or rendering. SM remains independent. This is historical presentation, not an assertion that changed package inputs would pass. Exact SDK and reopen evidence pending.

@@ -1,6 +1,14 @@
 # API audit — evidence and compatibility history
 
-Current baseline: see [STATUS](STATUS.md) and [API](API.md). R29 API work is listed in [R29](R29_CORRECTION_PLAN.md). Four known production compiler warnings remain pinned to the exact SDK; the ten companion warnings are cleanup targets. Old entries below preserve their original source/compile/runtime status, including CI_PENDING; they do not indicate that R28 graphical acceptance is still pending. Recheck exact target signatures before changing an API. No new suppression or reflection solely to silence warnings.
+See [API](API.md) for current contracts and [STATUS](STATUS.md) for run evidence.
+
+## R29.Final.6
+
+Final.5.1 compiled and packaged both plugins on the pinned SDK. Build checks reported the three known visibility diagnostics and the project-open copy deprecation. Host checks had no Kotlin warnings. Dark 100% passed the native menu, test locator, diagram, file-type restoration and bootstrap checks. The final matrix is pending. Final.6 changes documentation and evidence collection only.
+
+## Historical investigations
+
+The entries below record decisions and test status at their original revisions. Later entries supersede earlier proposals, including the gutter state change from session storage to scoped workspace storage.
 
 ## R28-H.17.1 — bounded focus reveal (CI_PENDING)
 

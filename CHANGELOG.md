@@ -1,3 +1,11 @@
+## Go Tools — R29.Final.6 (full matrix pending)
+
+- Final.5.1 `7005c88` passed Build, both host checks, Native 7/7 and Dark 100% 98/98. The delayed promotion appeared after I04. The CI companion and bootstrap checks passed.
+- Updated installation, execution, module diagram and verification instructions. Archived the earlier R29 checkpoints and retained the original item criteria.
+- Collect a single full matrix, Native and Build with the directory structure used by the existing validator. Include the Go Tools distribution and retain failed evidence. No changes to the plugins, scenarios or workflows.
+
+## Historical checkpoints
+
 ## Go Tools — R29.Final.4.4 (CI_PENDING, OPEN)
 
 - Final.4.3 `4d1d145`: Build/host and both targeted GUI profiles passed (196/196); same-SHA Native not supplied.
