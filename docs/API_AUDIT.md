@@ -516,3 +516,9 @@ The upstream [mxGraphComponent implementation](https://www.javatips.net/api/jgra
 ### R29.Final.4.10 — native test source discovery
 
 The existing synchronous gopls documentSymbol request uses the whole milliseconds remaining in one monotonic 1.5 s launch budget. File lookup and read access precede the timeout calculation. A missing or ambiguous declaration still provides no SM location. No new platform API, additional request or change to editor CodeLens deadlines.
+
+### R29.Final.5 — file-type writes and test results
+
+I58 ran on EDT but FileTypeManager.associate and removeAssociation notified ProjectRootManagerImpl without write access. Both calls now use the same platform WriteAction.run contract already used by the companion. Cleanup restores the original filename mapping even if editor cleanup fails. The existing report checks IDE-attributed errors for Go Tools and its CI companion, including numbered idea.log rotations. It does not infer plugin ownership from a frame in another component's stack.
+
+The native process posts top-level completions for identified packages to the EDT under its existing trust, stop and infrastructure guards. The bounded result store invalidates a prior entry by package, directory, workspace and name before checking a replacement declaration. No path resolution or hashing is added on EDT. Subtest identity and SM location lookup remain unchanged.

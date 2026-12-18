@@ -143,8 +143,18 @@ Final.4.9 computes the origin and scale together for every view change. I39 veri
 
 At `b53282d7207fd108d8c02f2cd613b46c8f80e022`, Build and both host checks passed (50254453053), Native passed 7/7 (50254456200). Dark 100% (50254462243) and Light 200% (50254472261) passed 98/98 each. Light 150% (50254467325) passed 97/98. No infrastructure failures. I39 passed on both manifests in all three profiles. Find Next restored 1.0x and selected the expected dependency at v1.0.0 in the module and v1.2.0 in the workspace.
 
-### R29.Final.4.10 (CI pending)
+### R29.Final.4.10 (targeted scenarios passed, I58 logged IDE errors)
 
 I44 reached the deliberate failing subtest but lacked the declaration of TestR28TreeFailure. The IDE logged a 350 ms GoRunnableSymbolsKt timeout during package reload at 08:20:41.276. The handler publishes a single pre-launch source map, so waiting for the SM tree cannot restore an omitted declaration. The old trace does not identify which file timed out.
 
 Use the remaining shared 1.5 s discovery budget for each documentSymbol request. Keep the 64-file cap, session and source guards, ambiguity rejection and optional navigation. Check remaining time on the host and capture discovery duration and declaration counts in execution traces. Repeat the three targeted profiles before the final matrix. Exact SDK and GUI verification pending.
+
+At `df7478aba9ac0d1d2074cf8ec9c7dbf28203ca6d` Build and both host jobs passed (50281097168), Native passed 7/7 (50281100694). Dark 100% (50281108290), Light 150% (50281114574) and Light 200% (50281119940) each reported 98/98. I44 found five declarations in each run. Source discovery for pass/fail took 4/202, 1/1 and 3/182 ms respectively. None of these samples crossed the old 350 ms limit. I39 passed on both manifests. The partial runs skipped the six-profile job.
+
+### R29.Final.5 (audit candidate, CI pending)
+
+All three IDE logs contain two write-access failures attributed to the CI companion in I58. The original reporter accepted all cases. Replaying the revised reporter over these logs flags exactly those six events. The Light 150% JreHiDpiUtil startup diagnostic and Dark 100% status-bar VFS shutdown warning originate in platform frames. No suppression added. The four known compiler diagnostics remain. Missing gopls metadata appears during manifest and workspace transitions, not I44.
+
+Reviewed the native Run popups (main, test, benchmark), gutter states, SM tree, workspace search, Project Structure Build, Actions on Save and test configuration samples in these profiles. U05 Light 150% truncated Directory despite free row space. Target and Output now reserve label and arrow width and fill a stacked row. A completed test also invalidates its old scoped icon when discovery cannot supply a new source. Only current declarations with a saved fingerprint can publish a replacement.
+
+Pending target SDK and GUI checks. A detached state round-trip does not verify an IDE restart. Settings page coverage does not demonstrate automatic on-save editing. Other grouping modes, all Project View entry points and arbitrary third-party language associations remain outside the observed sample. The final six-profile run, visual review and documentation closeout are still open.

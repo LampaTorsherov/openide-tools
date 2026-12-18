@@ -249,9 +249,33 @@ def result(id, status, seconds=0, error=None):
     return {'id': id, 'status': status, 'seconds': elapsed, 'error': error}
 
 
+# Message-bus listeners can fail without throwing into the scenario. Restrict
+# attribution to the IDE's own plugin diagnostic, never arbitrary stack frames.
+_GO_SEVERE = re.compile(
+    r'^\d{4}-\d{2}-\d{2} .*?\s(?:SEVERE|ERROR) - [^\r\n]*? - Plugin to blame: '
+    r'(Go Tools(?: CI Acceptance \(test only\))?) version:'
+)
+
+
+def go_plugin_errors(report):
+    errors = []
+    for path in sorted((report / 'logs').glob('idea.log*')):
+        if path.name != 'idea.log' and not re.fullmatch(r'idea\.log\.\d+', path.name):
+            continue
+        try:
+            with path.open(encoding='utf-8', errors='replace') as stream:
+                for line_no, line in enumerate(stream, 1):
+                    match = _GO_SEVERE.match(line)
+                    if match:
+                        errors.append(f'{path.name}:{line_no}: IDE attributed an error to {match[1]}')
+        except OSError as error:
+            errors.append(f'{path.name}: {error}')
+    return errors
+
+
 def read_ide(report, suite):
     expected = expected_cases(suite, include_cold=False)
-    records, errors = {}, []
+    records, errors = {}, go_plugin_errors(report)
     system = None
     try:
         run_id = json_file(report / 'runner.json').get('runId')

@@ -2021,11 +2021,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             check(!Files.exists(foreignPath))
             Files.writeString(foreignPath, content)
             var foreign: VirtualFile? = null
+            val originalType = if (custom) edt { typeManager.getFileTypeByFileName(filename) } else null
             var associated = false
             try {
                 if (custom) edt {
-                    typeManager.associate(jsonType, matcher)
-                    associated = true
+                    check(originalType !== jsonType) { "Fixture already associated with JSON: $filename" }
+                    com.intellij.openapi.application.WriteAction.run<RuntimeException> {
+                        typeManager.associate(jsonType, matcher)
+                        associated = true
+                    }
                     check(typeManager.getFileTypeByFileName(filename) === jsonType) {
                         "Explicit association was not registered for $filename"
                     }
@@ -2090,19 +2094,32 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 foreignEvidence.add(mapOf("file" to filename, "type" to edt { foreignFile.fileType.name }, "nativeEnter" to true, "goDecorations" to false))
                 screenshot("$activeCase-foreign-${if (custom) "association" else if (filename.endsWith(".txt")) "plain" else "json"}", null)
             } finally {
-                edt {
-                    foreign?.let { foreignFile ->
-                        FileDocumentManager.getInstance().getCachedDocument(foreignFile)?.let { document ->
-                            WriteCommandAction.runWriteCommandAction(project, Runnable { document.setText(content) })
-                            FileDocumentManager.getInstance().saveDocument(document)
+                try {
+                    edt {
+                        try {
+                            foreign?.let { foreignFile ->
+                                FileDocumentManager.getInstance().getCachedDocument(foreignFile)?.let { document ->
+                                    WriteCommandAction.runWriteCommandAction(project, Runnable { document.setText(content) })
+                                    FileDocumentManager.getInstance().saveDocument(document)
+                                }
+                                FileEditorManager.getInstance(project).closeFile(foreignFile)
+                            }
+                        } finally {
+                            if (associated) {
+                                com.intellij.openapi.application.WriteAction.run<RuntimeException> {
+                                    typeManager.removeAssociation(jsonType, matcher)
+                                }
+                                check(typeManager.getFileTypeByFileName(filename) === originalType) {
+                                    "File type not restored for $filename"
+                                }
+                            }
                         }
-                        FileEditorManager.getInstance(project).closeFile(foreignFile)
+                        OpenFileDescriptor(project, file).navigate(true)
                     }
-                    if (associated) typeManager.removeAssociation(jsonType, matcher)
-                    OpenFileDescriptor(project, file).navigate(true)
+                } finally {
+                    Files.deleteIfExists(foreignPath)
+                    edt { LocalFileSystem.getInstance().refreshAndFindFileByNioFile(foreignPath.parent)?.refresh(false, false) }
                 }
-                Files.deleteIfExists(foreignPath)
-                edt { LocalFileSystem.getInstance().refreshAndFindFileByNioFile(foreignPath.parent)?.refresh(false, false) }
             }
         }
         writeJson(traces.resolve("$activeCase-foreign.json"), mapOf("runId" to runId, "files" to foreignEvidence))
@@ -5384,6 +5401,16 @@ func r29NotRunnable() {}
                 check(restored.result(target, mainTest, "TestR29GutterFresh", fingerprint) == null)
                 check(restored.result(target, fixtureTest, "TestR29GutterFresh", null) == null)
                 check(restored.result(target, fixtureTest, "TestR29GutterFresh", "0".repeat(64)) == null)
+                // A missing anchor after a completed rerun invalidates only
+                // the executed identity in the exact workspace and package.
+                val pkg = GoPickedPackage(target.importPath, target.directory.toString(), target.workspace?.toString().orEmpty())
+                val outcome = mapOf(GoTestIdentity(pkg.name, "TestR29GutterFresh") to GoRunTestResult.FAILED)
+                restored.publish(mapOf(pkg.name to pkg.copy(directory = multiDir.toString())), emptyMap(), outcome)
+                check(restored.result(target, fixtureTest, "TestR29GutterFresh", fingerprint) == GoRunTestResult.PASSED)
+                restored.publish(mapOf(pkg.name to pkg), emptyMap(), outcome)
+                check(restored.result(target, fixtureTest, "TestR29GutterFresh", fingerprint) == null)
+                check(restored.result(target, fixtureTest, "TestR28TreeFailure", fingerprint) == GoRunTestResult.FAILED)
+                check(stored.result(target, fixtureTest, "TestR29GutterFresh", fingerprint) == GoRunTestResult.PASSED)
             }
             Files.deleteIfExists(base.resolve("benchmark-marker.txt"))
             runPublished("gutter-benchmark", 0, emptySet(), expectedMode = GoTestMode.BENCHMARK) {
@@ -10243,6 +10270,13 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                 fun inViewport(c: JComponent): Boolean = c.visibleRect.width >= minOf(c.width, 16) && c.visibleRect.height >= minOf(c.height, 16) && c.width > 0 && c.height > 0
                 val target = find<JTextField>(dialog) { it.accessibleContext.accessibleName in setOf("Go target input", "Go target directory", "Go command input") }.single()
                 check(inViewport(target)) { "Primary target below first viewport" }
+                if (kind != GoExecutionKind.TOOL) {
+                    val selector = find<JComboBox<*>>(dialog) { it.itemCount > 0 && it.getItemAt(0) is GoTargetKind }.single()
+                    val label = selector.getFontMetrics(selector.font).stringWidth(GoTargetKind.DIRECTORY.title)
+                    check(inViewport(selector) && selector.width >= label + com.intellij.util.ui.JBUI.scale(44)) {
+                        "Target selector too narrow for Directory: ${selector.width}, label=$label"
+                    }
+                }
                 if (kind == GoExecutionKind.BUILD) {
                     val run = find<JCheckBox>(dialog) { it.text == "Run after build" }.single()
                     check(inViewport(run)) { "Run after build below first viewport" }

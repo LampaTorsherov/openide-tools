@@ -738,13 +738,22 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
             if (required) { fragment.setRemovable(false); fragment.setCanBeHidden(false) }
             goFragments[id] = fragment
         }
+        // The native combo preferred width can elide Directory at fractional scale.
+        // Leave room for the arrow and padding inline, use the row when stacked.
+        fun pathField(selector: JComboBox<*>, value: JComponent) = GoAdaptivePair(selector, value,
+            gap = { com.intellij.util.ui.JBUI.scale(6) },
+            minimumSecond = { com.intellij.util.ui.JBUI.scale(140) },
+            firstColumn = {
+                val metrics = selector.getFontMetrics(selector.font)
+                (0 until selector.itemCount).maxOf { metrics.stringWidth(selector.getItemAt(it).toString()) } +
+                    com.intellij.util.ui.JBUI.scale(52)
+            })
         targetCards.add(GoValueAction(target, targetPicker, com.intellij.util.ui.JBUI::scale), "text"); targetCards.add(targetDirectory, "directory")
         targetPicker.addActionListener { chooseTarget() }
         target.emptyText.text = if (tool) "Example: version or mod tidy" else "Import path, pattern or quoted source files"
         fragment("go.target", "Go target", required = true) {
             if (tool) field("Go command", targetCards, "Arguments after go; no shell")
-            else field("Target", GoAdaptivePair(targetKind, targetCards, gap = { com.intellij.util.ui.JBUI.scale(6) },
-                minimumSecond = { com.intellij.util.ui.JBUI.scale(140) }, naturalFirst = true),
+            else field("Target", pathField(targetKind, targetCards),
                 "Directory: one build package or recursive tests. Files: non-test sources in one directory.")
             field("Working directory", directory, "Compile directory for packages; base for relative directory or file targets.")
             field("Resolved directory", resolvedDirectory, "Actual Go command directory and base for relative output.")
@@ -769,8 +778,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
             }
             fragment("go.build", "Build options", selected = { it.flags.isNotBlank() || it.output.isNotBlank() || it.outputKind != GoOutputKind.FILE || it.replaceOutput }) {
                 field("Go flags", flags, "Use -name=value. Set resolution flags in Go Project Structure.")
-                field("Output", GoAdaptivePair(outputKind, output, gap = { com.intellij.util.ui.JBUI.scale(6) },
-                    minimumSecond = { com.intellij.util.ui.JBUI.scale(140) }, naturalFirst = true),
+                field("Output", pathField(outputKind, output),
                     "Empty uses native build-only output or an owned temporary binary.")
                 full(withGoHelp(replaceOutput, "Local consent applies to the confirmed destination and unchanged regular files. Target or output changes require confirmation again."))
             }

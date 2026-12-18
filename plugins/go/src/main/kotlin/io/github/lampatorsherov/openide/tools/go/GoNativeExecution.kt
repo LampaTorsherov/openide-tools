@@ -361,7 +361,7 @@ internal class GoNativeExecution(private val project: Project, private val prepa
                     val packages = testPackages
                     val sources = testSources
                     val results = completed.asSequence().filter { identity ->
-                        '/' !in identity.name && sources[identity.pkg]?.containsKey(identity.name) == true
+                        '/' !in identity.name && identity.pkg in packages
                     }.associateWith { identity ->
                         when (identity) {
                             in failures -> GoRunTestResult.FAILED

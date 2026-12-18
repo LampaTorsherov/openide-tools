@@ -361,3 +361,9 @@ Delve/XDebugger/xdbg (реализация отладки), golangci-lint, cover
 - JGraphX 4.2.2 (`com.github.vlsi.mxgraph:jgraphx`, BSD; license bundled) provides layout/rendering. Reference: JetBrains GoLand 2026.3 Go Modules documentation. Compact nodes, bottom-up hierarchy, grid, native toolbar, zoom/fit, search, direct-only view, explicit refresh, navigation only from current exact source observations. No GoLand/Pro or yFiles dependency.
 - Diagram limit 2000 nodes/12000 edges; above it report an explicit limit, never truncate. Hierarchical layout for <=250 nodes/1500 edges, otherwise deterministic breadth-first placement, retaining all edges. Explicit CLI can still print complete large graphs. Theme/colors captured on load/refresh; no claim of live theme update or complete yFiles feature parity.
 - I39 tests actual opened editor, required graph edge, direct/full toggle, fit and absence of native console execution. Product checks cover version identity, duplicates, cycles, isolated roots and malformed/oversize input. Final.4.9 passed Build, Native and I39 on Dark 100%, Light 150% and Light 200%. Exact visual equivalence requires reference and IDE acceptance.
+
+### R29.Final.5 — проверка кода, UI и журналов (CI_PENDING)
+
+- На `df7478a` все 294 целевых GUI-сценария прошли. Во всех трёх профилях I58 нарушал требование write action при смене и восстановлении типа файла. Исправлены оба вызова, итоговый отчёт учитывает атрибуцию ошибок IDE плагину и тестовому компоненту.
+- F01/F04: при новом результате без доступного объявления сбрасывать устаревшую иконку только в том же пакете и workspace. F08: устранить обрезание Directory на Light 150% и проверить доступность селектора в U04/U05.
+- Повторить целевые проверки. Границы проверки F01, F09/F10, F14–F16, T07 и U12 отражены в STATUS. Полная матрица и T08–T10 остаются открытыми.

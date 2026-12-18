@@ -878,3 +878,5 @@ Observed `6d9627affa4122b7684df663d6a5794de4345c13`: Build 49489694614 and Nativ
 - R29.Final.4.9 (CI pending) preserves the diagram origin during zoom, Actual Size and Find Next. I39 records zoomed and selected graph states before closing the editor.
 
 - R29.Final.4.10 (CI pending) lets native test navigation use the remaining 1.5 s discovery budget when gopls reloads a package. Adds budget checks and I44 source discovery timing and counts.
+
+- R29.Final.5 (CI pending) clears outdated gutter results after a completed test with no usable source, widens Run target and output selectors, and corrects I58 file-type writes. Reports now reject IDE errors explicitly attributed to Go Tools or the CI companion.

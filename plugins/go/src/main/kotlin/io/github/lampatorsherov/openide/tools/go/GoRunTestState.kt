@@ -98,6 +98,15 @@ internal class GoRunTestState(private val project: Project) : PersistentStateCom
         if (project.isDisposed) return
         val next = LinkedHashMap(entries)
         val changed = hashSetOf<String>()
+        // A completed test supersedes its previous icon even when gopls cannot
+        // supply a fresh anchor, or the declaration moved to another file.
+        // Only a verified current source below may install a new icon.
+        next.keys.removeIf { key ->
+            val selected = packages[key.pkg.name] == key.pkg &&
+                GoTestIdentity(key.pkg.name, key.name) in results
+            if (selected) changed.add(key.fileUrl)
+            selected
+        }
         for ((identity, outcome) in results) {
             if ('/' in identity.name) continue
             val pkg = packages[identity.pkg] ?: continue
@@ -105,7 +114,6 @@ internal class GoRunTestState(private val project: Project) : PersistentStateCom
             val source = test.source
             if (!source.current() || !isGoTextMateSource(source.file)) continue
             val key = Key(pkg, source.url, identity.name)
-            next.remove(key)
             val fingerprint = test.fingerprint
             if (outcome != null && fingerprint != null) next[key] = Entry(fingerprint, outcome)
             changed.add(source.url)

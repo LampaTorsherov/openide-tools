@@ -1175,6 +1175,22 @@ class ReportTests(unittest.TestCase):
         self.write('runner.json', {'runId': 'fixture-run', 'suite': 'integration', 'error': 'launcher failed'})
         self.assertFalse(self.evaluate('integration')['success'])
 
+    def test_ide_error_attributed_to_go_fails_even_with_green_cases(self):
+        self.fill_ide('integration')
+        logs = self.root / 'logs'
+        logs.mkdir(exist_ok=True)
+        prefix = '2026-12-18 11:09:03,865 [ 382222] SEVERE - #c.i.u.m.i.MessageBusImpl - '
+        (logs / 'idea.log').write_text(prefix + 'Plugin to blame: Other Plugin version: 1\n' +
+                                       prefix + 'Must be not computed before that call\n' +
+                                       'Plugin to blame: Go Tools version: 1\n')
+        self.assertTrue(self.evaluate('integration')['success'])
+        (logs / 'idea.log.1').write_text(prefix + 'Plugin to blame: Go Tools CI Acceptance (test only) version: 1\n')
+        (logs / 'idea.log').write_text(prefix.replace('SEVERE', 'ERROR') + 'Plugin to blame: Go Tools version: 1\n')
+        summary = self.evaluate('integration')
+        self.assertFalse(summary['success'])
+        self.assertEqual(0, summary['fail'])
+        self.assertEqual(2, len(summary['infrastructureErrors']))
+
     def test_stale_case_and_missing_ui_evidence_do_not_pass(self):
         self.fill_ide('all')
         self.write('cases/I05-build.json', {'runId': 'stale', 'id': 'I05-build', 'status': 'PASS', 'seconds': 1})
