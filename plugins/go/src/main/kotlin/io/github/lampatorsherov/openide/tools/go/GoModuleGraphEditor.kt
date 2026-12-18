@@ -84,8 +84,13 @@ class GoModuleGraphEditorProvider : FileEditorProvider, DumbAware {
 }
 
 private data class DiagramColors(val background: Color, val grid: Color, val fill: String, val foreground: String,
-                                 val border: String, val root: String, val font: Font,
-                                 val width: Int, val height: Int, val gap: Int) {
+                                 val border: String, val root: String, val font: Font) {
+    // Size graph geometry from the font JGraphX actually paints. Scaling
+    // the gaps independently with JBUI forced tiny labels on HiDPI.
+    val width = 7 * font.size
+    val height = 2 * font.size
+    val gap = 3 * font.size
+
     companion object {
         fun capture(): DiagramColors {
             fun color(key: String, fallback: Color) = UIManager.getColor(key) ?: fallback
@@ -99,8 +104,7 @@ private data class DiagramColors(val background: Color, val grid: Color, val fil
             val grid = Color((bg.red * 11 + fg.red) / 12, (bg.green * 11 + fg.green) / 12,
                 (bg.blue * 11 + fg.blue) / 12)
             return DiagramColors(bg, grid, hex(color("Panel.background", bg)), hex(fg),
-                hex(line), hex(selection), font,
-                JBUI.scale(96), JBUI.scale(25), JBUI.scale(36))
+                hex(line), hex(selection), font)
         }
     }
 }
@@ -154,7 +158,7 @@ private fun buildDiagram(data: GoModuleGraph, colors: DiagramColors, check: () -
                 val root = id in data.roots
                 val style = "rounded=0;fillColor=${colors.fill};strokeColor=${if (root) colors.root else colors.border};" +
                     "strokeWidth=${if (root) 2 else 1};fontColor=${colors.foreground};fontSize=${colors.font.size};fontFamily=${colors.font.family};" +
-                    "align=left;verticalAlign=middle;spacingLeft=6;overflow=hidden;" +
+                    "align=left;verticalAlign=middle;spacingLeft=${colors.font.size / 2};overflow=hidden;" +
                     "fontStyle=${if (root) 1 else 0};"
                 // The complete identity is always available as the model value,
                 // tooltip and search target. Distinct versions never collapse.
@@ -162,7 +166,7 @@ private fun buildDiagram(data: GoModuleGraph, colors: DiagramColors, check: () -
                 val width = (font.getStringBounds(id, fontContext).width + colors.gap / 2)
                     .coerceIn(colors.width.toDouble(), (colors.width * 16).toDouble())
                 vertices[id] = graph.insertVertex(parent, null, id, x,
-                    (colors.gap + (maxDepth - depth) * (colors.height + colors.gap * 2)).toDouble(),
+                    (colors.gap + (maxDepth - depth) * (colors.height + colors.gap)).toDouble(),
                     width, colors.height.toDouble(), style)
                 x += width + colors.gap
             }
@@ -177,7 +181,7 @@ private fun buildDiagram(data: GoModuleGraph, colors: DiagramColors, check: () -
         if (data.nodes.size <= 250 && data.edges.size <= 1500) {
             check()
             mxHierarchicalLayout(graph, SwingConstants.SOUTH).apply {
-                setInterRankCellSpacing((colors.gap * 2).toDouble())
+                setInterRankCellSpacing(colors.gap.toDouble())
                 setIntraCellSpacing(colors.gap.toDouble())
                 execute(parent)
             }
@@ -230,7 +234,7 @@ internal class GoModuleGraphEditor(private val project: Project, private val gra
         action("Zoom In", icon("zoomIn")) { zoom(1.2) }
         action("Zoom Out", icon("zoomOut")) { zoom(1.0 / 1.2) }
         action("Actual Size", icon("actualSize")) { canvas?.zoomTo(1.0, true) }
-        action("Fit Content", icon("fitContent"), perform = ::fit)
+        action("Fit Content", icon("fitContent")) { fit(initial = false) }
         group.addSeparator()
         action("Refresh", AllIcons.Actions.Refresh, true) { reload() }
         val native = ActionManager.getInstance().createActionToolbar("GoModuleDiagram", group, true)
@@ -402,13 +406,13 @@ internal class GoModuleGraphEditor(private val project: Project, private val gra
                 val size = view.viewport.extentSize
                 if (size.width <= 0 || size.height <= 0) return
                 view.viewport.removeComponentListener(this)
-                if (!disposed && canvas === view) fit()
+                if (!disposed && canvas === view) fit(initial = true)
             }
         }
         view.viewport.addComponentListener(firstLayout)
         if (view.viewport.width > 0 && view.viewport.height > 0) {
             view.viewport.removeComponentListener(firstLayout)
-            fit()
+            fit(initial = true)
         }
     }
 
@@ -418,7 +422,7 @@ internal class GoModuleGraphEditor(private val project: Project, private val gra
         view.zoomTo((scale * factor).coerceIn(0.08, 3.0), true)
     }
 
-    private fun fit() {
+    private fun fit(initial: Boolean) {
         val view = canvas ?: return
         val transform = view.graph.view
         val bounds = view.graph.graphBounds
@@ -430,15 +434,26 @@ internal class GoModuleGraphEditor(private val project: Project, private val gra
         val height = bounds.height / transform.scale
         val x = bounds.x / transform.scale - transform.translate.x
         val y = bounds.y / transform.scale - transform.translate.y
-        val margin = JBUI.scale(16).toDouble()
-        val scale = minOf((extent.width - 2 * margin) / width, (extent.height - 2 * margin) / height)
+        val margin = status.font.size.toDouble()
+        val overview = minOf((extent.width - 2 * margin) / width, (extent.height - 2 * margin) / height)
             .coerceIn(0.08, 1.0)
+        // Open a large diagram at a readable scale next to a main module.
+        // Explicit Fit Content is still allowed to show a smaller overview.
+        val focusRoot = initial && overview < 0.9
+        val scale = if (focusRoot) 1.0 else overview
         transform.scaleAndTranslate(scale,
             maxOf(margin, (extent.width - width * scale) / 2) / scale - x,
             maxOf(margin, (extent.height - height * scale) / 2) / scale - y)
         view.viewport.viewPosition = java.awt.Point()
         view.graphControl.revalidate()
         view.graphControl.repaint()
+        if (focusRoot) {
+            val result = diagram ?: return
+            val root = result.vertices.getValue(result.data.roots.first())
+            SwingUtilities.invokeLater {
+                if (!disposed && canvas === view && transform.scale == scale) view.scrollCellToVisible(root, true)
+            }
+        }
     }
 
     private fun findNext() {
@@ -451,6 +466,7 @@ internal class GoModuleGraphEditor(private val project: Project, private val gra
         val index = matches.indexOfFirst { it.value == result.graph.selectionCell }
         val match = matches[(index + 1) % matches.size]
         result.graph.setSelectionCell(match.value)
+        if (result.graph.view.scale < 0.9) view.zoomTo(1.0, false)
         view.scrollCellToVisible(match.value, true)
         status.text = "${(index + 1) % matches.size + 1}/${matches.size} — ${match.key}"
     }

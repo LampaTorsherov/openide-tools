@@ -3045,21 +3045,29 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val editor = edt { requireNotNull(manager.selectedEditor as? GoModuleGraphEditor) }
                 val initial = edt { requireNotNull(editor.data) }
                 check(source in initial.roots && dependency in initial.nodes)
+                fun diagramButton(text: String) = find<com.intellij.openapi.actionSystem.impl.ActionButton>(editor.getComponent()) {
+                    it.action.templatePresentation.text == text && it.isShowing && it.isEnabled
+                }.singleOrNull()
                 fun captureDiagram(suffix: String, expected: GoModuleGraph) {
                     val label = "$activeCase-$id-$suffix"
                     var observed: GoAcceptanceDiagram? = null
+                    var rows = emptyMap<String, Int>()
                     try {
                         await("$id $suffix visible module labels and dependency edge", 15) {
                             val sample = ui {
+                                if (diagramButton("Fit Content") == null) return@ui null
                                 GoAcceptanceDiagram.inspect(editor.getComponent(), expected, GoGraphEdge(source, dependency))
                             } ?: return@await false
                             observed = sample
-                            sample.painted(robot.createScreenCapture(sample.viewport))
+                            val image = robot.createScreenCapture(sample.viewport)
+                            rows = sample.labelRows(image)
+                            // This four-rank fixture fits even at 200% UI scale.
+                            sample.scale >= 0.9 && rows.values.all { it >= 10 } && sample.edgePainted(image)
                         }
                     } finally {
                         screenshot(label, null)
                         writeJson(traces.resolve("$label.json"), mapOf("runId" to runId,
-                            "viewport" to observed?.viewport?.toString(), "scale" to observed?.scale,
+                            "viewport" to observed?.viewport?.toString(), "scale" to observed?.scale, "labelRows" to rows,
                             "edge" to observed?.edge?.toString(), "nodes" to observed?.cells?.mapValues { it.value.toString() }))
                     }
                 }
@@ -3072,12 +3080,36 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 captureDiagram("direct", initial.direct())
                 clickComponent(toggle)
                 await("$id all requirements", 30) { edt { !toggle.isSelected && editor.data == initial } }
-                fun fitButton() = find<com.intellij.openapi.actionSystem.impl.ActionButton>(editor.getComponent()) {
-                    it.action.templatePresentation.text == "Fit Content" && it.isShowing && it.isEnabled
-                }.singleOrNull()
-                await("$id enabled diagram fit action", 15) { edt { fitButton() != null } }
-                clickComponent(edt { requireNotNull(fitButton()) })
+                fun canvas() = find<com.mxgraph.swing.mxGraphComponent>(editor.getComponent()) { true }.singleOrNull()
+                fun zoomOut() {
+                    await("$id zoom ready", 15) { edt {
+                        val view = canvas() ?: return@edt false
+                        view.viewport.width > 0 && view.graph.view.scale >= 0.9 && diagramButton("Zoom Out") != null
+                    } }
+                    clickComponent(edt { requireNotNull(diagramButton("Zoom Out")) })
+                    await("$id zoomed out", 15) { ui {
+                        val view = canvas() ?: return@ui false
+                        view.graph.view.scale < 0.9 && diagramButton("Fit Content") != null
+                    } }
+                }
+                // Ensure Fit changes the scale even when the opening view already fit.
+                zoomOut()
+                clickComponent(edt { requireNotNull(diagramButton("Fit Content")) })
                 captureDiagram("fit", initial)
+                zoomOut()
+                val next = ui {
+                    find<JTextField>(editor.getComponent()) { it.isEditable }.single().text = dependency
+                    find<JButton>(editor.getComponent()) { it.text == "Find Next" }.single()
+                }
+                clickComponent(next)
+                await("$id readable search result", 15) { ui {
+                    val view = canvas() ?: return@ui false
+                    val cell = view.graph.selectionCell as? com.mxgraph.model.mxCell ?: return@ui false
+                    val state = view.graph.view.getState(cell) ?: return@ui false
+                    cell.value == dependency && view.graph.view.scale == 1.0 &&
+                        view.graphControl.visibleRect.contains(state.rectangle)
+                } }
+                screenshot("$activeCase-$id-search", null)
                 check(!launched.get() && edt { RunManager.getInstance(project).allSettings.toSet() == runSettings }) {
                     "Graph created a native console execution or Run Configuration"
                 }

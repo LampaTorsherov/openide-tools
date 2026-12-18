@@ -128,3 +128,9 @@ Increment on top of cumulative Final.4.5 (or apply cumulative 4.6 on 4d1d145). F
 At `b6affc6`, Native passed 7/7. Build 50234810062 failed in both host compilations (missing graph source) and the plugin product check (escaped line separators). Dark 100% and Light 150%/200% each ran 98 cases with 97 passing, U03 timing out on the Go page and an additional I37 evidence error. I39 passed its model checks while all 12 module/workspace captures showed only the grid.
 
 Final.4.7 corrects the host input list and product fixtures. It normalizes layout coordinates, centers the diagram after viewport layout and checks actual screen content. U03 selects the Code Vision category in Inlay Hints. I37 checks the startup marker and matches the phase against the creation trace. All three archived I37 samples validate locally. Repeat Build, Native and the same three GUI profiles on the new revision. Rendering, settings navigation and parity remain open pending inspection.
+
+### R29.Final.4.8 (CI pending)
+
+Final.4.7 `000ae5cd09be8e5388e2a6ebec18a9424a094755` passed Build and both host checks (50245135722), Native 7/7 (50245149842), Dark 100% (50245157522), Light 150% (50245164956) and Light 200% (50245173283). Each GUI run passed 98/98 with zero infrastructure errors. I37 and U03 passed. All 18 I39 images show nodes and edges. In the full graph, the height of the text measured by contrasting pixel rows fell from 13 to 9 to 4 as the UI scale increased. Light 200% fit the graph at 0.382x even with only four ranks.
+
+Final.4.8 ties geometry to the drawn font, reduces rank spacing and keeps large graphs readable on open. I39 checks text, zoom, fit and search. Target SDK, graphical verification and the final six-profile run remain open.

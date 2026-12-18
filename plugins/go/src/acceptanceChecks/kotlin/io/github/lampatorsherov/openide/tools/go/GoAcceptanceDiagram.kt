@@ -56,20 +56,26 @@ internal data class GoAcceptanceDiagram(
         }
     }
 
-    /** Light and dark themes both have low-contrast grid lines. Require text
-     * inside each node (excluding the outline), and ink on the edge itself. */
-    fun painted(image: BufferedImage): Boolean {
-        fun contrast(box: Rectangle): Int {
-            var low = 255
-            var high = 0
-            for (y in box.y until box.y + box.height) for (x in box.x until box.x + box.width) {
-                val rgb = image.getRGB(x - viewport.x, y - viewport.y)
-                val light = ((rgb shr 16 and 255) + (rgb shr 8 and 255) * 2 + (rgb and 255)) / 4
-                low = minOf(low, light)
-                high = maxOf(high, light)
-            }
-            return high - low
+    /** Count rows with visible text inside each box, ignoring outlines and
+     * the lower contrast of the grid. A single dark pixel also survives
+     * a zoom that leaves a module name only four pixels tall. */
+    fun labelRows(image: BufferedImage): Map<String, Int> = cells.mapValues { (_, box) ->
+        (box.y + 3 until box.y + box.height - 3).count { y ->
+            contrast(image, box.x + 3, y, box.width - 6, 1) >= 50
         }
-        return contrast(edge) >= 30 && cells.values.all { contrast(Rectangle(it).apply { grow(-3, -3) }) >= 50 }
+    }
+
+    fun edgePainted(image: BufferedImage) = contrast(image, edge.x, edge.y, edge.width, edge.height) >= 30
+
+    private fun contrast(image: BufferedImage, x: Int, y: Int, width: Int, height: Int): Int {
+        var low = 255
+        var high = 0
+        for (row in y until y + height) for (column in x until x + width) {
+            val rgb = image.getRGB(column - viewport.x, row - viewport.y)
+            val light = ((rgb shr 16 and 255) + (rgb shr 8 and 255) * 2 + (rgb and 255)) / 4
+            low = minOf(low, light)
+            high = maxOf(high, light)
+        }
+        return high - low
     }
 }

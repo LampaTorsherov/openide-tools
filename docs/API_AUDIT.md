@@ -504,3 +504,7 @@ Acceptance-only ordering and diagnostics using existing native gutter, graph and
 ### R29.Final.4.7
 
 The diagram uses JGraphX 4.2.2 [view transforms](https://jgraph.github.io/mxgraph/java/docs/com/mxgraph/view/mxGraphView.html) and Swing viewport layout. The CI companion samples [cell states](https://jgraph.github.io/mxgraph/java/docs/com/mxgraph/view/mxCellState.html), screen pixels and hit targets. U03 uses the existing settings opener for [Inlay Hints](https://www.jetbrains.com/help/idea/inlay-hints.html) and Swing tree selection. No new OpenIDE extension points. Target compilation and runtime verification pending.
+
+### R29.Final.4.8
+
+Final.4.7 compiled and ran the JGraphX editor and companion on IC-263.7307.200.5. Final.4.8 reuses the same view transform, selection and scrolling APIs. No additional dependencies or platform extension points.
