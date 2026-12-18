@@ -207,6 +207,7 @@ internal class GoModuleGraphEditor(private val project: Project, private val gra
     private val controls = mutableListOf<JComponent>()
     private var diagram: Diagram? = null
     private var canvas: mxGraphComponent? = null
+    private var viewRevision = 0L
     internal var data: GoModuleGraph? = null
         private set
     private var loaded: GoModuleGraph? = null
@@ -233,8 +234,8 @@ internal class GoModuleGraphEditor(private val project: Project, private val gra
         }
         action("Zoom In", icon("zoomIn")) { zoom(1.2) }
         action("Zoom Out", icon("zoomOut")) { zoom(1.0 / 1.2) }
-        action("Actual Size", icon("actualSize")) { canvas?.zoomTo(1.0, true) }
-        action("Fit Content", icon("fitContent")) { fit(initial = false) }
+        action("Actual Size", icon("actualSize")) { positionGraph(requestedScale = 1.0) }
+        action("Fit Content", icon("fitContent")) { positionGraph() }
         group.addSeparator()
         action("Refresh", AllIcons.Actions.Refresh, true) { reload() }
         val native = ActionManager.getInstance().createActionToolbar("GoModuleDiagram", group, true)
@@ -406,23 +407,26 @@ internal class GoModuleGraphEditor(private val project: Project, private val gra
                 val size = view.viewport.extentSize
                 if (size.width <= 0 || size.height <= 0) return
                 view.viewport.removeComponentListener(this)
-                if (!disposed && canvas === view) fit(initial = true)
+                if (!disposed && canvas === view) positionGraph(initial = true)
             }
         }
         view.viewport.addComponentListener(firstLayout)
         if (view.viewport.width > 0 && view.viewport.height > 0) {
             view.viewport.removeComponentListener(firstLayout)
-            fit(initial = true)
+            positionGraph(initial = true)
         }
     }
 
     private fun zoom(factor: Double) {
         val view = canvas ?: return
         val scale = view.graph.view.scale
-        view.zoomTo((scale * factor).coerceIn(0.08, 3.0), true)
+        positionGraph(requestedScale = (scale * factor).coerceIn(0.08, 3.0))
     }
 
-    private fun fit(initial: Boolean) {
+    /** Null scale means Fit Content. The SOUTH layout can have negative Y.
+     * mxGraphComponent.zoomTo resets translation outside page mode, so set
+     * scale and origin together for every operation, including search. */
+    private fun positionGraph(requestedScale: Double? = null, initial: Boolean = false, target: Any? = null) {
         val view = canvas ?: return
         val transform = view.graph.view
         val bounds = view.graph.graphBounds
@@ -440,18 +444,34 @@ internal class GoModuleGraphEditor(private val project: Project, private val gra
         // Open a large diagram at a readable scale next to a main module.
         // Explicit Fit Content is still allowed to show a smaller overview.
         val focusRoot = initial && overview < 0.9
-        val scale = if (focusRoot) 1.0 else overview
-        transform.scaleAndTranslate(scale,
-            maxOf(margin, (extent.width - width * scale) / 2) / scale - x,
-            maxOf(margin, (extent.height - height * scale) / 2) / scale - y)
-        view.viewport.viewPosition = java.awt.Point()
+        val scale = requestedScale ?: if (focusRoot) 1.0 else overview
+        val left = maxOf(margin, (extent.width - width * scale) / 2)
+        val top = maxOf(margin, (extent.height - height * scale) / 2)
+        // Keep the viewport center on the same part of a scrollable graph.
+        val rect = view.viewport.viewRect
+        val ratio = scale / transform.scale
+        val centerX = left + (rect.centerX - bounds.x) * ratio
+        val centerY = top + (rect.centerY - bounds.y) * ratio
+        val focus = if (focusRoot) diagram?.let { it.vertices.getValue(it.data.roots.first()) } else target
+        val revision = ++viewRevision
+        transform.scaleAndTranslate(scale, left / scale - x, top / scale - y)
         view.graphControl.revalidate()
         view.graphControl.repaint()
-        if (focusRoot) {
-            val result = diagram ?: return
-            val root = result.vertices.getValue(result.data.roots.first())
-            SwingUtilities.invokeLater {
-                if (!disposed && canvas === view && transform.scale == scale) view.scrollCellToVisible(root, true)
+        // The scroll range changes during Swing layout. Only the newest
+        // operation on the current canvas may move the viewport afterwards.
+        SwingUtilities.invokeLater {
+            if (disposed || canvas !== view || revision != viewRevision) return@invokeLater
+            val viewport = view.viewport
+            if (focus != null) {
+                view.scrollCellToVisible(focus, true)
+            } else if (requestedScale != null) {
+                val size = viewport.viewSize
+                val area = viewport.extentSize
+                viewport.viewPosition = java.awt.Point(
+                    (centerX - area.width / 2.0).toInt().coerceIn(0, maxOf(0, size.width - area.width)),
+                    (centerY - area.height / 2.0).toInt().coerceIn(0, maxOf(0, size.height - area.height)))
+            } else {
+                viewport.viewPosition = java.awt.Point()
             }
         }
     }
@@ -466,8 +486,8 @@ internal class GoModuleGraphEditor(private val project: Project, private val gra
         val index = matches.indexOfFirst { it.value == result.graph.selectionCell }
         val match = matches[(index + 1) % matches.size]
         result.graph.setSelectionCell(match.value)
-        if (result.graph.view.scale < 0.9) view.zoomTo(1.0, false)
-        view.scrollCellToVisible(match.value, true)
+        val scale = view.graph.view.scale
+        positionGraph(requestedScale = if (scale < 0.9) 1.0 else scale, target = match.value)
         status.text = "${(index + 1) % matches.size + 1}/${matches.size} — ${match.key}"
     }
 

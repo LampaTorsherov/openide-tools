@@ -134,3 +134,9 @@ Final.4.7 corrects the host input list and product fixtures. It normalizes layou
 Final.4.7 `000ae5cd09be8e5388e2a6ebec18a9424a094755` passed Build and both host checks (50245135722), Native 7/7 (50245149842), Dark 100% (50245157522), Light 150% (50245164956) and Light 200% (50245173283). Each GUI run passed 98/98 with zero infrastructure errors. I37 and U03 passed. All 18 I39 images show nodes and edges. In the full graph, the height of the text measured by contrasting pixel rows fell from 13 to 9 to 4 as the UI scale increased. Light 200% fit the graph at 0.382x even with only four ranks.
 
 Final.4.8 ties geometry to the drawn font, reduces rank spacing and keeps large graphs readable on open. I39 checks text, zoom, fit and search. Target SDK, graphical verification and the final six-profile run remain open.
+
+### R29.Final.4.9 (CI pending)
+
+At `11578bdd1402461cf646be0db884911421da2c89`, Build and both host checks passed (50250086948), Native passed 7/7 (50250089881). Dark 100% (50250095180), Light 150% (50250099719) and Light 200% (50250104433) each passed 97/98 with no infrastructure errors. All nine module captures showed 1.0x scale and 13–14 text rows. I39 timed out on the module search after Zoom Out in all profiles. The workspace graph checks were never reached. The failure screenshot followed diagram disposal, so the exact selection and transform at timeout are unknown.
+
+Final.4.9 computes the origin and scale together for every view change. I39 verifies the intermediate zoom and preserves transform, selection and screen evidence during search. Recheck both manifests in the three targeted profiles. Exact SDK and GUI verification pending.

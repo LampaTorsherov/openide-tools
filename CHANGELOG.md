@@ -874,3 +874,5 @@ Observed `6d9627affa4122b7684df663d6a5794de4345c13`: Build 49489694614 and Nativ
 - R29.Final.4.7 (CI pending) corrects the diagram origin, centering and contrast, includes the graph parser in both host checks, and fixes the graph test inputs. I39 checks painted nodes and an edge. I37 validates the startup trace and U03 navigates through Inlay Hints.
 
 - R29.Final.4.8 (CI pending) sizes module diagram nodes and rank gaps from the label font. Large graphs open near a main module. Find Next restores readable zoom from an overview. I39 checks label height, Zoom Out, Fit Content and search on both manifests.
+
+- R29.Final.4.9 (CI pending) preserves the diagram origin during zoom, Actual Size and Find Next. I39 records zoomed and selected graph states before closing the editor.

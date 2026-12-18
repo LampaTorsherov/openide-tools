@@ -767,6 +767,17 @@ class ReportTests(unittest.TestCase):
         (self.root / f'execution-traces/{case}-workspace-observed.json').unlink()
         self.assertFalse(self.evaluate('integration')['success'])
 
+    def test_i39_requires_zoom_and_search_captures_for_both_manifests(self):
+        self.fill_ide('integration')
+        for action in ('GoModGraph', 'GoWorkGraph'):
+            for stage in ('zoom-out', 'before-search', 'search'):
+                shot = self.root / 'screenshots' / f'{hf.MVS}-{action}-{stage}.png'
+                original = shot.read_bytes()
+                shot.unlink()
+                self.assertFalse(self.evaluate('integration')['success'], shot.name)
+                shot.write_bytes(original)
+        self.assertTrue(self.evaluate('integration')['success'])
+
     def test_r28_h_workspace_vendor_requires_separate_physical_sources_and_retained_members(self):
         self.fill_ide('integration')
         self.assertTrue(self.evaluate('integration')['success'])

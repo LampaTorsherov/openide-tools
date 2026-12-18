@@ -508,3 +508,7 @@ The diagram uses JGraphX 4.2.2 [view transforms](https://jgraph.github.io/mxgrap
 ### R29.Final.4.8
 
 Final.4.7 compiled and ran the JGraphX editor and companion on IC-263.7307.200.5. Final.4.8 reuses the same view transform, selection and scrolling APIs. No additional dependencies or platform extension points.
+
+### R29.Final.4.9
+
+The upstream [mxGraphComponent implementation](https://www.javatips.net/api/jgraphx-master/src/com/mxgraph/swing/mxGraphComponent.java) resets translation in zoomTo outside page mode and schedules scrollbar updates later. The graph layout may have negative coordinates. Use the existing mxGraphView.scaleAndTranslate path for all scales and scroll after Swing layout, guarded by the active canvas and view revision. No new platform dependencies.

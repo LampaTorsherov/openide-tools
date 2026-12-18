@@ -197,7 +197,7 @@
 | F13 | P2 | Проверить отмену stale navigation при смене вкладки/редактора/проекта и изменении документа; не применять устаревшие результаты. |
 | F14 | P1 | Нативные контекстные действия Download/Tidy/Verify/Vendor/Workspace Sync с правильным target и понятными результатами; переиспользовать server command/Go Tool pipeline. Tidy/vendor/upgrade только по явному действию. |
 | F15–F16 | P2 | Версии и обновление зависимости через configured Go toolchain; переход из dependency list к manifest/source. Действия respect effective env, trust, cancellation, local replace/vendor/workspace. |
-| F17 | P3 — Final.4.7 прошла три профиля, проверка читаемости Final.4.8 ожидает CI | По решению владельца визуальный граф включён в Final.4. Отдельная read-only вкладка платформы, нативный toolbar, JGraphX (BSD), реальные requirement edges из `go mod graph`. Нет собственного Go resolver; пиксельный паритет с GoLand не принят. |
+| F17 | P3 — Final.4.8 подтвердила читаемость go.mod, поиск после уменьшения масштаба ожидает проверки в Final.4.9 | По решению владельца визуальный граф включён в Final.4. Отдельная read-only вкладка платформы, нативный toolbar, JGraphX (BSD), реальные requirement edges из `go mod graph`. Нет собственного Go resolver; пиксельный паритет с GoLand не принят. |
 
 Сверять GoLand по официальным feature docs, например [find usages](https://www.jetbrains.com/help/go/find-usages.html), [Go modules](https://www.jetbrains.com/help/go/go-modules.html). Сначала проверять native LSP/SDK поведение, затем фиксировать конкретный gap; невозможность API — документированный BLOCKED, а не суррогат функции. Сохранять общую архитектуру, сетевую политику и ограничения точного SDK.
 

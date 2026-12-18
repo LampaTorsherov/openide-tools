@@ -47,7 +47,8 @@ SCREENSHOTS = {
     PROXY: tuple(p + '-completed' for p in PROXY_RUNS) + ('inconsistent-vendor-completed', 'completed'),
     MVS: tuple(f'{p}-{c}-completed' for p in MVS_PHASES for c in ('a', 'b')) +
          tuple(f'{p}-{c}-navigation' for p in MVS_NAV_PHASES for c in ('a', 'b')) +
-         tuple(f'{action}-{view}' for action in ('GoModGraph', 'GoWorkGraph') for view in ('diagram', 'direct', 'fit')) + ('completed',),
+         tuple(f'{action}-{view}' for action in ('GoModGraph', 'GoWorkGraph')
+               for view in ('diagram', 'direct', 'zoom-out', 'fit', 'before-search', 'search')) + ('completed',),
 }
 
 
