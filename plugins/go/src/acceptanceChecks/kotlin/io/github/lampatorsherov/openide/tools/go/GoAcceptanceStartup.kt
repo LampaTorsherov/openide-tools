@@ -6498,7 +6498,9 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
 
     private fun awaitWorkspacePreview(existing: Set<Window>): Dialog {
         var result: Dialog? = null
-        await("workspace edit preview or rejection", 90) { edt {
+        // A new modal can open between edt's two dispatches and defer the lookup
+        // until that same dialog closes. Inspect Swing directly as in awaitDialog.
+        await("workspace edit preview or rejection", 90) { ui {
             val dialogs = Window.getWindows().filterIsInstance<Dialog>().filter { it !in existing && it.isShowing && it.isModal }
             val rejection = dialogs.singleOrNull { it.title == "Go Workspace" }
             if (rejection != null) {

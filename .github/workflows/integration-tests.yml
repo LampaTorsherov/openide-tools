@@ -159,10 +159,7 @@ jobs:
       - name: Build unchanged product distribution and separate CI companion
         timeout-minutes: 12
         shell: bash
-        run: |
-          set -euo pipefail
-          xvfb-run -a gradle --no-daemon --no-build-cache --console=plain --warning-mode=all \
-            -PgoAcceptanceChecks=true :go-tools:buildPlugin :go-tools:goAcceptancePlugin :go-tools:goAcceptanceGeometryChecks 2>&1 | tee build/acceptance-report/gradle.log
+        run: bash tools/acceptance/build-linux.sh
       - name: Run actual IDE in a fresh virtual desktop
         timeout-minutes: 27
         env:

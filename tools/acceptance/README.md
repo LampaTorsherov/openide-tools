@@ -1,6 +1,6 @@
 # Go Tools automated acceptance
 
-R29.Final.6 uses the [same-revision collector](r29-final-6-ci.sh) and existing validation scripts. See [current status](../../docs/STATUS.md), [commands](../../docs/SMOKE_TEST.md) and [historical R28-G lessons](../../docs/history/ACCEPTANCE-through-R28.md).
+R29.Final.6.1 uses the [same-revision collector](r29-final-6-ci.sh) and existing validation scripts. See [current status](../../docs/STATUS.md), [commands](../../docs/SMOKE_TEST.md) and [historical R28-G lessons](../../docs/history/ACCEPTANCE-through-R28.md).
 
 ## Architecture and evidence
 

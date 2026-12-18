@@ -1,6 +1,6 @@
 # Go Tools handoff
 
-R29.Final.6 is ready for full acceptance. The last verified partial revision was `7005c8845bcf9ae29215366f01094f3fabb50f82`. See [status](STATUS.md) for what it covered and [history](history/HANDOFF-through-R29-Final-5-1.md) for earlier investigations.
+R29.Final.6.1 needs a new full run. Final.6 (`47f57ce`) failed U10 on Dark 150% and hit Maven Central HTTP 429 before Dark 200% started. See [status](STATUS.md) for what it covered and [history](history/HANDOFF-through-R29-Final-5-1.md) for earlier investigations.
 
 1. Use [the final procedure](SMOKE_TEST.md) on the candidate pushed to `dev`. Collect Build, Native and one full matrix on its exact SHA. A partial run has a skipped six-profile job.
 2. Reconcile the raw evidence using `tools/acceptance/final_r28.py`. Preserve failing logs and screenshots. Investigate affected cases before changing code or repeating jobs.

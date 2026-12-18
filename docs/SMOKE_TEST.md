@@ -21,7 +21,11 @@ gh workflow run integration-tests.yml --ref dev -f profile=partial -f suite=all 
 
 `suite=all|integration|ui`, `scale=1.0|1.5|2.0|all`, `theme=dark|light|both`. Partial selects the Cartesian product; defaults are all/dark/1.0. UI-only Light 200% is `-f suite=ui -f scale=2.0 -f theme=light`. There is no single-case workflow selection. A partial run never certifies the final matrix, even with six profiles.
 
-## Final.6
+## Final.6.1
+
+Check the U10 remove entry and preview traces for a physical press, release and action. The diff must precede the manifest change. Verify Undo/Redo and the final workspace state. Inspect startup logs for JreHiDpiUtil and I31 for truncated LSP responses during shutdown.
+
+The Linux GUI build retries once after 60 seconds only for Maven Central HTTP 429 resolving the Go plugin compile classpath. Review `gradle-429.log` if present and the final `gradle.log`. No scenario is retried.
 
 From the exact candidate checkout, push the commit to `dev` and run the [collector](../tools/acceptance/r29-final-6-ci.sh) once. It requires Bash, git, authenticated gh and zip. Python 3 enables local reconciliation. Use `DEST` to override the default Termux directory `~/home/Download`.
 

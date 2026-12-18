@@ -1,4 +1,11 @@
-## Go Tools — R29.Final.6 (full matrix pending)
+## Go Tools — R29.Final.6.1 (CI pending)
+
+- Observe the U10 workspace diff and rejection dialogs directly on the Swing event thread across the modal transition. Preserve physical clicks, assertions and time limits.
+- Retry the Linux GUI build once on a Maven Central HTTP 429 resolving the compile classpath. Keep the failed log and propagate the second result. No production changes.
+
+## Go Tools — R29.Final.6 (incomplete)
+
+- `47f57ce` passed Build, both hosts and Native 7/7. GUI had 489 passes, one U10 timeout and 98 unstarted cases due to HTTP 429.
 
 - Final.5.1 `7005c88` passed Build, both host checks, Native 7/7 and Dark 100% 98/98. The delayed promotion appeared after I04. The CI companion and bootstrap checks passed.
 - Updated installation, execution, module diagram and verification instructions. Archived the earlier R29 checkpoints and retained the original item criteria.
