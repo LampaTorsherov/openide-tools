@@ -3,6 +3,13 @@ package io.github.lampatorsherov.openide.tools.go
 import com.google.gson.JsonElement
 import java.util.Base64
 
+/** One monotonic budget across all packages. Package reloads can occupy most of
+ * it on the first document. Never give the next file a fresh deadline. */
+internal class GoTestSourceBudget(private val start: Long = System.nanoTime()) {
+    fun remainingMillis(now: Long = System.nanoTime()): Int =
+        ((1_500_000_000L - (now - start)) / 1_000_000L).coerceIn(0L, 1500L).toInt()
+}
+
 /** Identities from go test -json, not the presentation names in the SM tree. */
 internal data class GoTestIdentity(val pkg: String, val name: String) {
     fun url(): String = "gotest://${encode(pkg)}/${encode(name)}"

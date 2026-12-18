@@ -1,6 +1,6 @@
 # Current status — Go Tools
 
-Updated 2026-12-17. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a acceptance reported PASS by owner; R29.1b Build/Native/Integration passed at `a705054`, UI regressions found; R29.1b.1 UI 113/114 at `644e287`; R29.1b.2 Dark 100% all 98/98, Light 200% UI 37/38; R29.1b.3 Light 200% UI 38/38 at `ff74efa`; R29.1c `99655ac`: Build/host PASS, GUI 211/212, Native compile error; R29.1c.1 PASS; R29.2b.3 accepted at `418d7be`, R29.2c.2 reported green by owner; R29.2d reported green by owner; R29.2e Module Parity candidate CI_PENDING. Historical candidate notes and superseded instructions: [history](history/README.md).
+Updated 2026-12-18. Active work: [R29 final corrective plan](R29_CORRECTION_PLAN.md), R29.1a acceptance reported PASS by owner; R29.1b Build/Native/Integration passed at `a705054`, UI regressions found; R29.1b.1 UI 113/114 at `644e287`; R29.1b.2 Dark 100% all 98/98, Light 200% UI 37/38; R29.1b.3 Light 200% UI 38/38 at `ff74efa`; R29.1c `99655ac`: Build/host PASS, GUI 211/212, Native compile error; R29.1c.1 PASS; R29.2b.3 accepted at `418d7be`, R29.2c.2 reported green by owner; R29.2d reported green by owner; R29.2e Module Parity candidate CI_PENDING. Historical candidate notes and superseded instructions: [history](history/README.md).
 
 ## R28 baseline
 
@@ -135,8 +135,16 @@ Final.4.7 `000ae5cd09be8e5388e2a6ebec18a9424a094755` passed Build and both host 
 
 Final.4.8 ties geometry to the drawn font, reduces rank spacing and keeps large graphs readable on open. I39 checks text, zoom, fit and search. Target SDK, graphical verification and the final six-profile run remain open.
 
-### R29.Final.4.9 (CI pending)
+### R29.Final.4.9 (I39 passed, I44 failed on Light 150%)
 
 At `11578bdd1402461cf646be0db884911421da2c89`, Build and both host checks passed (50250086948), Native passed 7/7 (50250089881). Dark 100% (50250095180), Light 150% (50250099719) and Light 200% (50250104433) each passed 97/98 with no infrastructure errors. All nine module captures showed 1.0x scale and 13–14 text rows. I39 timed out on the module search after Zoom Out in all profiles. The workspace graph checks were never reached. The failure screenshot followed diagram disposal, so the exact selection and transform at timeout are unknown.
 
 Final.4.9 computes the origin and scale together for every view change. I39 verifies the intermediate zoom and preserves transform, selection and screen evidence during search. Recheck both manifests in the three targeted profiles. Exact SDK and GUI verification pending.
+
+At `b53282d7207fd108d8c02f2cd613b46c8f80e022`, Build and both host checks passed (50254453053), Native passed 7/7 (50254456200). Dark 100% (50254462243) and Light 200% (50254472261) passed 98/98 each. Light 150% (50254467325) passed 97/98. No infrastructure failures. I39 passed on both manifests in all three profiles. Find Next restored 1.0x and selected the expected dependency at v1.0.0 in the module and v1.2.0 in the workspace.
+
+### R29.Final.4.10 (CI pending)
+
+I44 reached the deliberate failing subtest but lacked the declaration of TestR28TreeFailure. The IDE logged a 350 ms GoRunnableSymbolsKt timeout during package reload at 08:20:41.276. The handler publishes a single pre-launch source map, so waiting for the SM tree cannot restore an omitted declaration. The old trace does not identify which file timed out.
+
+Use the remaining shared 1.5 s discovery budget for each documentSymbol request. Keep the 64-file cap, session and source guards, ambiguity rejection and optional navigation. Check remaining time on the host and capture discovery duration and declaration counts in execution traces. Repeat the three targeted profiles before the final matrix. Exact SDK and GUI verification pending.

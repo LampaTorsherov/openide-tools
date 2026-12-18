@@ -29,7 +29,9 @@ import com.intellij.psi.search.GlobalSearchScope
 internal data class GoTestSource(val source: GoTargetSource, val line: Int, val column: Int, val fingerprint: String? = null)
 
 /** Bounded, optional source discovery. Never turn a source-navigation failure into a run failure. */
-internal fun goCollectTestSources(project: Project, pkg: GoPickedPackage, names: List<String>, deadline: Long = System.nanoTime() + 1_500_000_000L): Map<String, GoTestSource> {
+internal fun goCollectTestSources(
+    project: Project, pkg: GoPickedPackage, names: List<String>, time: GoTestSourceBudget, allowed: () -> Boolean
+): Map<String, GoTestSource> {
     val client = goRunningClient(project) ?: return emptyMap()
     if (names.size > 64) return emptyMap()
     val directory = goAbsoluteHostPath(pkg.directory) ?: return emptyMap()
@@ -37,8 +39,7 @@ internal fun goCollectTestSources(project: Project, pkg: GoPickedPackage, names:
     val ambiguous = hashSetOf<String>()
     for (name in names.distinct()) {
         if (!name.endsWith("_test.go") || '/' in name || '\\' in name) continue
-        val timeout = ((deadline - System.nanoTime()) / 1_000_000).coerceAtMost(350).toInt()
-        if (timeout <= 0 || !goSessionCurrent(project, client)) return emptyMap()
+        if (!allowed() || time.remainingMillis() == 0 || !goSessionCurrent(project, client)) return emptyMap()
         val file = LocalFileSystem.getInstance().findFileByNioFile(directory.resolve(name)) ?: return emptyMap()
         val source = ReadAction.computeBlocking<GoTargetSource?, RuntimeException> {
             if (!isGoTextMateSource(file)) null else GoTargetSource(file, file.url, file.modificationStamp,
@@ -48,9 +49,12 @@ internal fun goCollectTestSources(project: Project, pkg: GoPickedPackage, names:
         // go test JSON events identify executed tests. For navigation we need
         // only declaration anchors; requesting typed run_tests CodeLens here
         // repeats package loading before execution, especially for new files.
-        val symbols = runCatching { goDocumentFunctions(client, client.getDocumentIdentifier(file), timeout) }
-            .getOrNull() ?: return emptyMap()
-        if (!source.current() || !goSessionCurrent(project, client)) return emptyMap()
+        val identifier = client.getDocumentIdentifier(file)
+        // Charge VFS and read-action wait time before starting the one RPC.
+        val timeout = time.remainingMillis()
+        if (timeout == 0 || !allowed()) return emptyMap()
+        val symbols = runCatching { goDocumentFunctions(client, identifier, timeout) }.getOrNull() ?: return emptyMap()
+        if (!allowed() || !source.current() || !goSessionCurrent(project, client)) return emptyMap()
         val fingerprint = goRunSourceFingerprint(file)
         if (!source.current() || !goSessionCurrent(project, client)) return emptyMap()
         for (symbol in symbols) {

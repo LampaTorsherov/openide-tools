@@ -2339,7 +2339,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             runCatching { screenshot("$traceLabel-execution-failure", null) }
             throw e
         } finally {
+            val testRun = (handler.get() as? GoNativeExecution)?.takeIf { kind == GoExecutionKind.TEST }
             writeJson(traces.resolve("$traceLabel.json"), mapOf("runId" to runId, "kind" to kind.name, "exitCode" to exit.get(),
+                "testSourceDiscoveryMillis" to testRun?.testSourceDiscoveryMillis,
+                "testDeclarationCounts" to testRun?.testSources?.mapValues { it.value.size },
                 "buildOnly" to buildOnly, "handler" to handler.get()?.javaClass?.name,
                 "beforeLaunchRequested" to beforeTasks.isNotEmpty(), "preparationMarkerPresent" to Files.isRegularFile(directory.resolve("prepare-marker.txt")),
                 "executionMarkerPresent" to Files.isRegularFile(marker),
@@ -5239,7 +5242,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     val handler = descriptor.processHandler as? GoNativeExecution ?: error("Expected native Go test handler")
                     check(handler.selectedTests(testIdentity) == listOf(testIdentity))
                     check(handler.selectedTests() == if (expectedExit == 0) emptyList() else listOf(testIdentity))
-                    val testSource = requireNotNull(handler.testSources[pkg.name]?.get(expectedName)) { "Missing declaration anchor for $expectedName" }
+                    val declarations = handler.testSources[pkg.name]
+                    val testSource = requireNotNull(declarations?.get(expectedName)) {
+                        "Missing declaration anchor for $expectedName after ${handler.testSourceDiscoveryMillis} ms, " +
+                            "packageKnown=${pkg.name in handler.testPackages}, declarations=${declarations?.keys}"
+                    }
                     check(testSource.source.current() && testSource.source.file.toNioPath() == expectedFile &&
                         testSource.line == expectedLine && testSource.column == 5) { "Incorrect declaration anchor for $expectedName: $testSource" }
                     val location = child.getLocation(project, com.intellij.psi.search.GlobalSearchScope.allScope(project))

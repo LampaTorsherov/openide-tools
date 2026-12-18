@@ -512,3 +512,7 @@ Final.4.7 compiled and ran the JGraphX editor and companion on IC-263.7307.200.5
 ### R29.Final.4.9
 
 The upstream [mxGraphComponent implementation](https://www.javatips.net/api/jgraphx-master/src/com/mxgraph/swing/mxGraphComponent.java) resets translation in zoomTo outside page mode and schedules scrollbar updates later. The graph layout may have negative coordinates. Use the existing mxGraphView.scaleAndTranslate path for all scales and scroll after Swing layout, guarded by the active canvas and view revision. No new platform dependencies.
+
+### R29.Final.4.10 — native test source discovery
+
+The existing synchronous gopls documentSymbol request uses the whole milliseconds remaining in one monotonic 1.5 s launch budget. File lookup and read access precede the timeout calculation. A missing or ambiguous declaration still provides no SM location. No new platform API, additional request or change to editor CodeLens deadlines.

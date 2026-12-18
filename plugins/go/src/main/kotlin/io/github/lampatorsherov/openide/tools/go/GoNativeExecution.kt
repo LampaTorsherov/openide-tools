@@ -71,6 +71,8 @@ internal class GoNativeExecution(private val project: Project, private val prepa
         private set
     @Volatile var testCwd: Path? = null
         private set
+    @Volatile var testSourceDiscoveryMillis: Long = 0
+        private set
     @Volatile var testSources: Map<String, Map<String, GoTestSource>> = emptyMap()
         private set
     private val completed = java.util.concurrent.ConcurrentHashMap.newKeySet<GoTestIdentity>()
@@ -209,17 +211,20 @@ internal class GoNativeExecution(private val project: Project, private val prepa
                 testCwd = plan.cwd
                 // Navigation is optional and bounded across the entire run, not
                 // per package. Rerun identities do not depend on gopls availability.
-                val deadline = System.nanoTime() + 1_500_000_000L
+                val startedAt = System.nanoTime()
+                val time = GoTestSourceBudget(startedAt)
                 var budget = 64
                 val sources = linkedMapOf<String, Map<String, GoTestSource>>()
                 for ((name, item) in packages) {
                     if (!allowed()) { finish(1); return@launch }
                     val files = item.second.distinct()
                     if (files.isEmpty() || files.size > budget) continue
-                    if (System.nanoTime() >= deadline) break
+                    if (time.remainingMillis() == 0) break
                     budget -= files.size
-                    sources[name] = runCatching { goCollectTestSources(project, item.first, files, deadline) }.getOrDefault(emptyMap())
+                    sources[name] = runCatching { goCollectTestSources(project, item.first, files, time, ::allowed) }.getOrDefault(emptyMap())
                 }
+                testSourceDiscoveryMillis = (System.nanoTime() - startedAt) / 1_000_000L
+                if (!allowed()) { finish(1); return@launch }
                 testSources = sources.toMap()
             }
             if (plan.testShards.isEmpty()) compile(plan, platform) else runTestShards(plan, 0, 0)
