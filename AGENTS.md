@@ -1,6 +1,6 @@
 # Agent instructions — OpenIDE Tools
 
-Read `docs/STATUS.md`, `docs/R29_CORRECTION_PLAN.md`, `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md` and the relevant `docs/API_AUDIT.md` entries before editing. Use `docs/SMOKE_TEST.md` and `tools/acceptance/README.md` for current acceptance, and the linked historical R28-G lessons when changing CI. The R29 plan is the active corrective work. Historical logs are evidence, not current instructions. Requirements override historical design proposals. Keep documentation and CHANGELOG current with code; do not create redundant process documents.
+Read `docs/STATUS.md`, `docs/R29_CORRECTION_PLAN.md`, `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md` and the relevant `docs/API_AUDIT.md` entries before editing. Use `docs/SMOKE_TEST.md` and `tools/acceptance/README.md` for current acceptance, and the linked historical R28-G lessons when changing CI. The R29 plan records completed corrective work on `2755517`. Historical logs are evidence, not current instructions. Requirements override historical design proposals. Keep documentation and CHANGELOG current with code; do not create redundant process documents.
 
 ## Constraints
 

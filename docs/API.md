@@ -23,4 +23,4 @@ References for actual implementation investigation:
 - [gopls](https://go.dev/gopls/) and [settings](https://go.dev/gopls/settings).
 - [IntelliJ community sources](https://github.com/JetBrains/intellij-community), [OpenIDE source](https://gitflic.ru/project/openide/openide), and local SDK inventory via `tools/audit-sdk.py`.
 
-Update this map and API audit when R29 changes a real contract. Record target compile/runtime evidence separately; no speculative API claims or duplicate implementation to fill gaps.
+Update this map and API audit when a platform contract changes. Record target compile/runtime evidence separately; no speculative API claims or duplicate implementation to fill gaps.

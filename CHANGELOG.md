@@ -1,4 +1,7 @@
-## Go Tools — R29.Final.6.1 (CI pending)
+## Go Tools — R29.Final.6.1 (R29 closed, 2026-12-18)
+
+- Verified `2755517` across Build 50316712398 (including Ubuntu and Windows), Native 50316723555 (7/7) and Integration/UI 50316729977 (588/588). Independent reconciliation passed 595/595. [Evidence, visual review and limits](docs/STATUS.md).
+- All six profiles passed U10, including the removal preview. Dark 200% ran all 98 cases. Maven Central did not rate-limit this run. No release or merge decision is implied.
 
 - Observe the U10 workspace diff and rejection dialogs directly on the Swing event thread across the modal transition. Preserve physical clicks, assertions and time limits.
 - Retry the Linux GUI build once on a Maven Central HTTP 429 resolving the compile classpath. Keep the failed log and propagate the second result. No production changes.

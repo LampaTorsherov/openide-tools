@@ -1,10 +1,32 @@
 # Go Tools status
 
-**2026-12-18 · R29.Final.6.1 · CI pending**
+**2026-12-18 · R29 closed · Final.6.1 passed 595/595**
 
 Go Tools `0.2.0-dev.36.2.4` targets OpenIDE `IC-263.7307.200.5` on Java 25. Final.6.1 changes only CI and documentation. The U10 companion inspects the preview in one Swing dispatch. The Linux GUI build can recover from one Maven Central rate limit before IDE startup. See [procedure](SMOKE_TEST.md).
 
-## Final.6 evidence
+## Accepted revision
+
+`2755517f8389174aa0656b0f2d67f146125f4f45` · [R29 decisions](R29_CORRECTION_PLAN.md). All three workflows used this commit. Replaying `tools/acceptance/final_r28.py` against the extracted evidence reproduced the supplied summary exactly. No results were carried over.
+
+| Workflow | Evidence |
+|---|---|
+| [Build 50316712398](https://github.com/LampaTorsherov/openide-tools/actions/runs/50316712398) | Plugin build and both host jobs (Ubuntu, Windows) passed. Four [known diagnostics](API.md) in the plugin build. |
+| [Native 50316723555](https://github.com/LampaTorsherov/openide-tools/actions/runs/50316723555) | 7/7 |
+| [Integration/UI 50316729977](https://github.com/LampaTorsherov/openide-tools/actions/runs/50316729977) | Linux amd64, Dark and Light at 100%, 150% and 200%. Each ran 60/60 integration and 38/38 UI cases. The matrix gate passed with 588 passes, zero failures and zero missing cases. |
+
+The registry covers 105 distinct scenarios. The six GUI profiles and Native account for 595 executions. No GUI job needed the Maven Central retry. Recovery from HTTP 429 remains covered by isolated tests.
+
+**Distribution** · `go-tools-0.2.0-dev.36.2.4.zip` from Build 50316712398. SHA-256 `199732653e0ac8bfc972309eb4681732175f7f8959179f898eadf461cc9580f0`. Verified the descriptor, action classes, absence of engineering and acceptance classes, JGraphX 4.2.2 and its bundled license against source. Comparing uncompressed JAR entries with Final.6 found only a manifest change.
+
+### Review findings
+
+- U10 recorded one press, release and action for each of eight clicks per profile. All six workspace traces preserved the original state on cancel, restored it on undo, reapplied the replacement on redo and returned to the original state on removal.
+- Sampled the [visual checklist](SMOKE_TEST.md#visual-review) across all six profiles from 4,524 screenshots. Reviewed I04 startup, I44/I50 gutter markers and menus, SM results, I58 usages, both I39 graphs, Project Structure, Settings, package and SDK selection, Run configurations and U10 diffs. The Directory label fits both 150% themes. No blocking overlap was observed in the sample.
+- All 12 I39 searches started below 1.0x, restored 1.0x and selected a fully visible dependency at v1.0.0 for modules or v1.2.0 for workspaces. In I58 the native usage view distinguished same-line offsets, excluded and restored a result and found the new reference on rerun.
+- Scanned six main and 36 cold-start `idea.log` files. No ERROR or SEVERE records, invalid roots, auto-dispose warnings, missing content IDs, project-parent warnings or resolution timing messages. The previous JreHiDpiUtil and malformed LSP response events did not recur. All six I04 traces had one gopls client.
+- gopls reported missing metadata during I24 (29 matching lines), I27 (61), I54 (46) and U23 (26). These fixtures change manifest compatibility, workspace membership or resolution state. No matches occurred in I44. Workspace loading messages were confined to I23 and I29 during module transitions. The scenarios passed. Counts include repeated log and exception lines. Keep these diagnostics visible.
+
+## Earlier evidence · Final.6
 
 `47f57cebebea34701b637541c8e5812f2d8b85ec` · **incomplete**. Independent reconciliation matched the collected summary. The final gate credited 0/595 because the matrix was incomplete.
 
@@ -20,7 +42,7 @@ Sampled I44/I50 gutter states and menus, I39 diagrams and U02/U03/U04/U05/U08/U1
 
 Review two SEVERE events on the next run. Dark 150% logged JreHiDpiUtil during platform startup. Light 100% logged a truncated LSP response immediately after gopls shutdown began in I31. I31 passed. Missing package metadata occurred in I24, I27, I39, I54 and U23, with none in I44. No logging filters added.
 
-## Previous targeted run
+## Earlier evidence · Final.5.1
 
 `7005c8845bcf9ae29215366f01094f3fabb50f82` (Final.5.1)
 
@@ -33,11 +55,11 @@ Review two SEVERE events on the next run. Dark 150% logged JreHiDpiUtil during p
 
 I04 finished before the delayed Pro offer appeared. The bootstrap declined the offer. Its Swing checks and the companion geometry tests passed. This run did not reproduce the original overlap. I58 passed with no SEVERE records in idea.log. Missing gopls metadata appeared in I24, I27, I54 and U23 during manifest, workspace and notification scenarios. No such entry occurred in I44.
 
-The supplied Dark 100% report contains 654 screenshots. Sample review covered the I04 editor, I44/I50 Run menus and result icons, both I39 graph searches and the U05 test configuration. The Directory label fits at 100%. Recheck fractional scaling in the final matrix.
+The supplied Dark 100% report contains 654 screenshots. Sample review covered the I04 editor, I44/I50 Run menus and result icons, both I39 graph searches and the U05 test configuration. The Directory label fits at 100%. The final review above covers fractional scaling.
 
-## Remaining verification
+## Coverage limits and release scope
 
-Follow the [final procedure](SMOKE_TEST.md) on one full revision. The registry has 105 distinct scenarios and requires 595 executions. Confirm the raw reports, distribution contents, runtime logs and [visual checklist](R29_CORRECTION_PLAN.md) before closing R29. The original 92-row R28 traceability plan and release approval have separate criteria.
+R29 closes the agreed corrective scope. The original 92-row R28 traceability plan and release approval have separate criteria.
 
 - Scoped test results have detached persistence checks. A full IDE restart, changes to other package inputs and the exact gopls initialization race have limited coverage.
 - Native settings pages have rendering evidence. Automatic formatting and import optimization on save, alternate usage groupings, every Project View action and arbitrary third-party file types have incomplete runtime coverage.

@@ -2,13 +2,15 @@
 
 See [API](API.md) for current contracts and [STATUS](STATUS.md) for run evidence.
 
-## R29.Final.6.1 (CI pending)
+## R29.Final.6.1 (verified on `2755517`)
+
+All six U10 runs confirmed physical input and manifest transitions. I58 passed without write-access errors. In 42 IDE logs, the previous HiDPI initialization and truncated LSP response errors did not recur. Build retained the four [pinned diagnostics](API.md). The companion added no compiler warnings. See [final evidence](STATUS.md) for runtime warning context.
 
 In U10 on `47f57ce`, the companion timed out in `edt` while the removal diff was already visible. Between the Swing dispatch and the platform dispatch the modal state can change. A task bound to the previous state can then wait for the very dialog it must confirm. Use the existing single Swing dispatch (`ui`, as in `awaitDialog`) for window, label and button inspection. Model writes still use the platform dispatcher. No new API or product change.
 
 ## R29.Final.6
 
-Final.5.1 compiled and packaged both plugins on the pinned SDK. Build checks reported the three known visibility diagnostics and the project-open copy deprecation. Host checks had no Kotlin warnings. Dark 100% passed the native menu, test locator, diagram, file-type restoration and bootstrap checks. The final matrix is pending. Final.6 changes documentation and evidence collection only.
+Final.5.1 compiled and packaged both plugins on the pinned SDK. Build checks reported the three known visibility diagnostics and the project-open copy deprecation. Host checks had no Kotlin warnings. Dark 100% passed the native menu, test locator, diagram, file-type restoration and bootstrap checks. Final.6 changed documentation and evidence collection only. Its matrix was incomplete due to the U10 timeout and a dependency download failure.
 
 ## Historical investigations
 

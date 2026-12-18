@@ -21,7 +21,9 @@ gh workflow run integration-tests.yml --ref dev -f profile=partial -f suite=all 
 
 `suite=all|integration|ui`, `scale=1.0|1.5|2.0|all`, `theme=dark|light|both`. Partial selects the Cartesian product; defaults are all/dark/1.0. UI-only Light 200% is `-f suite=ui -f scale=2.0 -f theme=light`. There is no single-case workflow selection. A partial run never certifies the final matrix, even with six profiles.
 
-## Final.6.1
+## Reproducing the Final.6.1 checks
+
+[Final.6.1 passed on `2755517`](STATUS.md). The commands below are for a new candidate or an independent review of its evidence. Use the actual extracted directory name. The standalone Final.6.1 collector produced `r29-final-6-1-2755517`, while the repository collector uses the `r29-final-6-` prefix.
 
 Check the U10 remove entry and preview traces for a physical press, release and action. The diff must precede the manifest change. Verify Undo/Redo and the final workspace state. Inspect startup logs for JreHiDpiUtil and I31 for truncated LSP responses during shutdown.
 
@@ -65,4 +67,4 @@ For each profile open `integration-tests/run-<id>/go-integration-report-all-scal
 | Graph | `I39-workspace-mvs-replacement-{GoModGraph,GoWorkGraph}-{diagram,direct,fit,zoom-out,before-search,search}.png` |
 | Forms | `U02-project-structure-registered-*`, `U03-global-settings-*`, `U04-run-build-native-*`, `U05-run-test-native-expanded-main-top.png`, `U08-populated-project-*`, `U15-*`, `U36-*` |
 
-Check I04 bootstrap and modal cleanup, I44 declaration discovery and I58 write access. Verify that Find Next restores 1.0x and selects the dependency at v1.0.0 for the module and v1.2.0 for the workspace fixture. Review [remaining criteria](R29_CORRECTION_PLAN.md) before recording the outcome. Install only the production Go Tools ZIP in a disposable profile for any additional smoke check.
+Check I04 bootstrap and modal cleanup, I44 declaration discovery and I58 write access. Verify that Find Next restores 1.0x and selects the dependency at v1.0.0 for the module and v1.2.0 for the workspace fixture. Compare with the [R29 results](R29_CORRECTION_PLAN.md) before recording the outcome. Install only the production Go Tools ZIP in a disposable profile for any additional smoke check.
