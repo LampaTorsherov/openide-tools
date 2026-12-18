@@ -500,3 +500,7 @@ Acceptance-only ordering and diagnostics using existing native gutter, graph and
 ### R29.Final.4.6 — visual module graph
 
 `FileEditorProvider` / `FileEditor` / `LightVirtualFile` / `OpenFileDescriptor` and `ActionManager.createActionToolbar` are public upstream platform contracts, not the proprietary Diagram/yFiles engine. Source contract checked against current JetBrains upstream; exact fork compile/runtime still CI_PENDING. Added pinned JGraphX 4.2.2 BSD dependency, license in META-INF/licenses/jgraphx.txt, no runtime download. New renderer/model exclusively for explicit CLI snapshots. No new suppressions, periodic refresh, or unsafe cache path synthesis.
+
+### R29.Final.4.7
+
+The diagram uses JGraphX 4.2.2 [view transforms](https://jgraph.github.io/mxgraph/java/docs/com/mxgraph/view/mxGraphView.html) and Swing viewport layout. The CI companion samples [cell states](https://jgraph.github.io/mxgraph/java/docs/com/mxgraph/view/mxCellState.html), screen pixels and hit targets. U03 uses the existing settings opener for [Inlay Hints](https://www.jetbrains.com/help/idea/inlay-hints.html) and Swing tree selection. No new OpenIDE extension points. Target compilation and runtime verification pending.

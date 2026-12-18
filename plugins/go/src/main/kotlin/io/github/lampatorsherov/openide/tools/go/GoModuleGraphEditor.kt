@@ -35,6 +35,8 @@ import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Font
 import java.awt.font.FontRenderContext
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
@@ -90,12 +92,14 @@ private data class DiagramColors(val background: Color, val grid: Color, val fil
             fun hex(c: Color) = "#%06x".format(c.rgb and 0xffffff)
             val bg = color("EditorPane.background", color("TextField.background", Color.WHITE))
             val fg = color("Label.foreground", Color.BLACK)
-            val selection = color("List.selectionBackground", Color(90, 130, 180))
+            val selection = color("Link.activeForeground", Color(64, 128, 210))
+            val line = Color((bg.red * 3 + fg.red * 5) / 8, (bg.green * 3 + fg.green * 5) / 8,
+                (bg.blue * 3 + fg.blue * 5) / 8)
             val font = UIManager.getFont("Label.font") ?: Font("Dialog", Font.PLAIN, JBUI.scale(13))
             val grid = Color((bg.red * 11 + fg.red) / 12, (bg.green * 11 + fg.green) / 12,
                 (bg.blue * 11 + fg.blue) / 12)
             return DiagramColors(bg, grid, hex(color("Panel.background", bg)), hex(fg),
-                hex(color("Separator.foreground", fg)), hex(selection), font,
+                hex(line), hex(selection), font,
                 JBUI.scale(96), JBUI.scale(25), JBUI.scale(36))
         }
     }
@@ -180,6 +184,12 @@ private fun buildDiagram(data: GoModuleGraph, colors: DiagramColors, check: () -
         }
         check()
     } finally { graph.model.endUpdate() }
+    // SOUTH may put entire ranks above the origin. Normalize before creating
+    // the Swing control so even its initial preferred size covers the graph.
+    graph.view.validate()
+    val bounds = graph.graphBounds
+    val margin = colors.gap / 2.0
+    graph.view.scaleAndTranslate(1.0, margin - bounds.x, margin - bounds.y)
     return Diagram(data, graph, vertices)
 }
 
@@ -219,7 +229,7 @@ internal class GoModuleGraphEditor(private val project: Project, private val gra
         }
         action("Zoom In", icon("zoomIn")) { zoom(1.2) }
         action("Zoom Out", icon("zoomOut")) { zoom(1.0 / 1.2) }
-        action("Actual Size", icon("actualSize")) { canvas?.zoomActual() }
+        action("Actual Size", icon("actualSize")) { canvas?.zoomTo(1.0, true) }
         action("Fit Content", icon("fitContent"), perform = ::fit)
         group.addSeparator()
         action("Refresh", AllIcons.Actions.Refresh, true) { reload() }
@@ -385,8 +395,20 @@ internal class GoModuleGraphEditor(private val project: Project, private val gra
         content.revalidate(); content.repaint()
         controls.forEach { it.isEnabled = true }
         status.text = "${result.data.nodes.size} modules · ${result.data.edges.size} requirements — double-click a module to navigate"
-        SwingUtilities.invokeLater {
-            if (!disposed && canvas === view) fit()
+        // The editor can be attached before its first non-zero viewport layout.
+        // Fit once, then leave subsequent zoom and scroll changes to the user.
+        val firstLayout = object : ComponentAdapter() {
+            override fun componentResized(e: ComponentEvent) {
+                val size = view.viewport.extentSize
+                if (size.width <= 0 || size.height <= 0) return
+                view.viewport.removeComponentListener(this)
+                if (!disposed && canvas === view) fit()
+            }
+        }
+        view.viewport.addComponentListener(firstLayout)
+        if (view.viewport.width > 0 && view.viewport.height > 0) {
+            view.viewport.removeComponentListener(firstLayout)
+            fit()
         }
     }
 
@@ -398,13 +420,25 @@ internal class GoModuleGraphEditor(private val project: Project, private val gra
 
     private fun fit() {
         val view = canvas ?: return
+        val transform = view.graph.view
         val bounds = view.graph.graphBounds
-        val scale = view.graph.view.scale
         val extent = view.viewport.extentSize
         if (bounds.width <= 0 || bounds.height <= 0 || extent.width <= 0 || extent.height <= 0) return
-        val fit = minOf(extent.width / (bounds.width / scale + JBUI.scale(48)),
-            extent.height / (bounds.height / scale + JBUI.scale(48)))
-        view.zoomTo(fit.coerceIn(0.08, 1.0), true)
+        // Bounds include the previous scale and translation. Undo both so
+        // repeated fits and fits after scrolling always use model coordinates.
+        val width = bounds.width / transform.scale
+        val height = bounds.height / transform.scale
+        val x = bounds.x / transform.scale - transform.translate.x
+        val y = bounds.y / transform.scale - transform.translate.y
+        val margin = JBUI.scale(16).toDouble()
+        val scale = minOf((extent.width - 2 * margin) / width, (extent.height - 2 * margin) / height)
+            .coerceIn(0.08, 1.0)
+        transform.scaleAndTranslate(scale,
+            maxOf(margin, (extent.width - width * scale) / 2) / scale - x,
+            maxOf(margin, (extent.height - height * scale) / 2) / scale - y)
+        view.viewport.viewPosition = java.awt.Point()
+        view.graphControl.revalidate()
+        view.graphControl.repaint()
     }
 
     private fun findNext() {

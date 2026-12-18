@@ -122,3 +122,9 @@ R29.2d reported green by owner (no new SHA/raw artifacts supplied). F14 explicit
 ### R29.Final.4.6 (CI_PENDING)
 
 Increment on top of cumulative Final.4.5 (or apply cumulative 4.6 on 4d1d145). F17 visual module/workspace diagram replaces native console graph per owner request. Native editor tab, native action toolbar, version-preserving requirement graph; pinned BSD JGraphX. I39 now asserts graph editor/direct filter/fit; screenshot suffixes `GoModGraph-diagram`, `GoWorkGraph-diagram` and `-direct`. Source/CLI fixture checked; exact SDK compilation, package dependency verification, and real GUI not yet run. No claim of 1:1 GoLand visual parity or final R29 closure.
+
+### R29.Final.4.7 (CI pending)
+
+At `b6affc6`, Native passed 7/7. Build 50234810062 failed in both host compilations (missing graph source) and the plugin product check (escaped line separators). Dark 100% and Light 150%/200% each ran 98 cases with 97 passing, U03 timing out on the Go page and an additional I37 evidence error. I39 passed its model checks while all 12 module/workspace captures showed only the grid.
+
+Final.4.7 corrects the host input list and product fixtures. It normalizes layout coordinates, centers the diagram after viewport layout and checks actual screen content. U03 selects the Code Vision category in Inlay Hints. I37 checks the startup marker and matches the phase against the creation trace. All three archived I37 samples validate locally. Repeat Build, Native and the same three GUI profiles on the new revision. Rendering, settings navigation and parity remain open pending inspection.

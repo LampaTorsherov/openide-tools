@@ -3045,13 +3045,31 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val editor = edt { requireNotNull(manager.selectedEditor as? GoModuleGraphEditor) }
                 val initial = edt { requireNotNull(editor.data) }
                 check(source in initial.roots && dependency in initial.nodes)
-                screenshot("$activeCase-$id-diagram", null)
+                fun captureDiagram(suffix: String, expected: GoModuleGraph) {
+                    val label = "$activeCase-$id-$suffix"
+                    var observed: GoAcceptanceDiagram? = null
+                    try {
+                        await("$id $suffix visible module labels and dependency edge", 15) {
+                            val sample = ui {
+                                GoAcceptanceDiagram.inspect(editor.getComponent(), expected, GoGraphEdge(source, dependency))
+                            } ?: return@await false
+                            observed = sample
+                            sample.painted(robot.createScreenCapture(sample.viewport))
+                        }
+                    } finally {
+                        screenshot(label, null)
+                        writeJson(traces.resolve("$label.json"), mapOf("runId" to runId,
+                            "viewport" to observed?.viewport?.toString(), "scale" to observed?.scale,
+                            "edge" to observed?.edge?.toString(), "nodes" to observed?.cells?.mapValues { it.value.toString() }))
+                    }
+                }
+                captureDiagram("diagram", initial)
                 val toggle = edt { find<JCheckBox>(editor.getComponent()) { it.text == "Direct only" && it.isShowing }.single() }
                 clickComponent(toggle)
                 await("$id direct requirements", 30) { edt {
                     toggle.isSelected && editor.data == initial.direct()
                 } }
-                screenshot("$activeCase-$id-direct", null)
+                captureDiagram("direct", initial.direct())
                 clickComponent(toggle)
                 await("$id all requirements", 30) { edt { !toggle.isSelected && editor.data == initial } }
                 fun fitButton() = find<com.intellij.openapi.actionSystem.impl.ActionButton>(editor.getComponent()) {
@@ -3059,6 +3077,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 }.singleOrNull()
                 await("$id enabled diagram fit action", 15) { edt { fitButton() != null } }
                 clickComponent(edt { requireNotNull(fitButton()) })
+                captureDiagram("fit", initial)
                 check(!launched.get() && edt { RunManager.getInstance(project).allSettings.toSet() == runSettings }) {
                     "Graph created a native console execution or Run Configuration"
                 }
@@ -8509,27 +8528,35 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         }
         // Inspect the platform-owned pages, not another Go-specific clone of
         // their controls. Record actual rendered labels for the visual audit.
+        fun labels(component: Component): List<String> = GoAcceptanceGeometry.descendants(component).mapNotNull {
+            when (it) {
+                is JLabel -> it.text
+                is AbstractButton -> it.text
+                is com.intellij.ui.SimpleColoredComponent -> it.getCharSequence(true).toString()
+                else -> null
+            }?.takeIf { text -> text.isNotBlank() }
+        }.toList()
+        fun rowLabels(tree: JTree, row: Int): List<String> {
+            val path = tree.getPathForRow(row) ?: return emptyList()
+            return labels(tree.cellRenderer.getTreeCellRendererComponent(tree, path.lastPathComponent,
+                tree.isRowSelected(row), tree.isExpanded(row), tree.model.isLeaf(path.lastPathComponent), row, false))
+        }
+        fun visionRow(dialog: Dialog): Pair<JTree, Int>? {
+            for (tree in find<JTree>(dialog) { true }) {
+                for (row in 0 until tree.rowCount) {
+                    if (rowLabels(tree, row).any { it.trim().equals("Code Vision", ignoreCase = true) }) return tree to row
+                }
+            }
+            return null
+        }
         fun nativeLabels(dialog: Dialog): List<String> {
-            fun labels(component: Component): List<String> = GoAcceptanceGeometry.descendants(component).mapNotNull {
-                when (it) {
-                    is JLabel -> it.text
-                    is AbstractButton -> it.text
-                    is com.intellij.ui.SimpleColoredComponent -> it.getCharSequence(true).toString()
-                    else -> null
-                }?.takeIf { text -> text.isNotBlank() }
-            }.toList()
             val values = mutableListOf<String>()
             for (component in GoAcceptanceGeometry.descendants(dialog).filter { it.isShowing }) {
                 when (component) {
                     is JLabel -> component.text?.let(values::add)
                     is AbstractButton -> component.text?.let(values::add)
                     is com.intellij.ui.SimpleColoredComponent -> values.add(component.getCharSequence(true).toString())
-                    is JTree -> for (row in 0 until component.rowCount) {
-                        val path = component.getPathForRow(row) ?: continue
-                        values.addAll(labels(component.cellRenderer.getTreeCellRendererComponent(component,
-                            path.lastPathComponent, false, component.isExpanded(row),
-                            component.model.isLeaf(path.lastPathComponent), row, false)))
-                    }
+                    is JTree -> for (row in 0 until component.rowCount) values.addAll(rowLabels(component, row))
                     is JTable -> for (row in 0 until component.rowCount) for (col in 0 until component.columnCount) {
                         values.addAll(labels(component.prepareRenderer(component.getCellRenderer(row, col), row, col)))
                     }
@@ -8537,18 +8564,32 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             }
             return values.filter { it.isNotBlank() }.distinct()
         }
-        fun nativePage(name: String, expected: List<String>, suffix: String) {
+        fun nativePage(name: String, expected: List<String>, suffix: String, vision: Boolean = false) {
             fun hasLabels(dialog: Dialog) = nativeLabels(dialog).let { values ->
                 expected.all { label -> values.any { it.contains(label, ignoreCase = true) } }
             }
-            withRegisteredSettings(name, { hasLabels(it) }) { dialog ->
-                check(ui { hasLabels(dialog) })
-                writeJson(traces.resolve("$activeCase-$suffix.json"), mapOf("runId" to runId,
-                    "page" to name, "labels" to ui { nativeLabels(dialog) }))
-                screenshot("$activeCase-$suffix", null)
+            withRegisteredSettings(name, { if (vision) visionRow(it) != null else hasLabels(it) }) { dialog ->
+                if (vision) {
+                    // Code Vision is a category inside Inlay Hints. Opening it
+                    // as a top-level Configurable left the Go page selected.
+                    ui {
+                        val (tree, row) = requireNotNull(visionRow(dialog))
+                        val path = requireNotNull(tree.getPathForRow(row))
+                        tree.expandPath(path)
+                        tree.selectionPath = path
+                        tree.scrollPathToVisible(path)
+                    }
+                }
+                try {
+                    await("rendered $name controls", 15) { ui { hasLabels(dialog) } }
+                } finally {
+                    writeJson(traces.resolve("$activeCase-$suffix.json"), mapOf("runId" to runId,
+                        "page" to name, "labels" to ui { nativeLabels(dialog) }))
+                    screenshot("$activeCase-$suffix", null)
+                }
             }
         }
-        nativePage("Code Vision", listOf("Go usages", "Go implementations"), "native-code-vision")
+        nativePage("Inlay Hints", listOf("Go usages", "Go implementations"), "native-code-vision", vision = true)
         nativePage("Actions on Save", listOf("Reformat code", "Optimize imports"), "native-actions-on-save")
     }
 

@@ -43,10 +43,11 @@ SCREENSHOTS = {
     OVERRIDES: ('secondary-completed', 'goflags-conflict-completed', 'completed'),
     STOP: ('running', 'stop-completed', 'completed'),
     BEFORE_FAILURE: ('completed',),
-    LIFECYCLE: ('completed',),
+    LIFECYCLE: ('startup-test-gutter', 'completed'),
     PROXY: tuple(p + '-completed' for p in PROXY_RUNS) + ('inconsistent-vendor-completed', 'completed'),
     MVS: tuple(f'{p}-{c}-completed' for p in MVS_PHASES for c in ('a', 'b')) +
-         tuple(f'{p}-{c}-navigation' for p in MVS_NAV_PHASES for c in ('a', 'b')) + ('completed',),
+         tuple(f'{p}-{c}-navigation' for p in MVS_NAV_PHASES for c in ('a', 'b')) +
+         tuple(f'{action}-{view}' for action in ('GoModGraph', 'GoWorkGraph') for view in ('diagram', 'direct', 'fit')) + ('completed',),
 }
 
 
@@ -157,7 +158,8 @@ def fixture(case, host='Linux'):
         return proxy_fixture()
     if case == LIFECYCLE:
         return dict(burst=dict(requests=8, transitions=['RESOLVING', 'RESOLVED'], sameClient=True,
-                    nativeEvents=[], rootEvents=0, current=True), restart=restart_fixture(MAIN_DECLARATION))
+                    nativeEvents=[], rootEvents=0, current=True), restart=restart_fixture(MAIN_DECLARATION),
+                    startupMarker=True, phaseBeforeCreation=[])
     if case == ROOT:
         return dict(phases=root_phases(), builds=[dict(phase=p, exit=0, size=12345, runtimeMarker=False) for p in ('root', 'subdir')], restoredBytes=True)
     if case == MODULES:
@@ -234,7 +236,12 @@ def valid_evidence(case, data, host):
         return same(actual, expected)
     if case == LIFECYCLE:
         burst = actual.get('burst')
-        if set(actual) != {'burst', 'restart'} or not isinstance(burst, dict):
+        if set(actual) != set(expected) or not isinstance(burst, dict) or actual['startupMarker'] is not True:
+            return False
+        # The old client can already be detached before a replacement is registered.
+        phases = actual['phaseBeforeCreation']
+        if not isinstance(phases, list) or not all(
+                isinstance(p, str) and re.fullmatch(r'[^:\s]+:initialized=(?:true|false)', p) for p in phases):
             return False
         transitions = burst.get('transitions')
         if (not isinstance(transitions, list) or not transitions or not all(isinstance(t, str) for t in transitions)
@@ -314,6 +321,15 @@ def valid_evidence(case, data, host):
 
 def valid_execution_traces(case, proof, directory, run_id):
     """Cross-check aggregate assertions with the actual per-execution console/exit traces."""
+    if case == LIFECYCLE:
+        try:
+            trace = json.loads((directory / f'{case}-startup-file.json').read_text(encoding='utf-8'))
+            return (isinstance(trace, dict) and trace.get('runId') == run_id
+                    and same(trace.get('phaseBeforeCreation'), proof['phaseBeforeCreation'])
+                    and isinstance(trace.get('file'), str)
+                    and PureWindowsPath(trace['file']).parts[-2:] == ('project', 'r29_restart_test.go'))
+        except (OSError, ValueError, TypeError, KeyError):
+            return False
     if case in (PROXY, MVS):
         # Check the independent observation files and actual native handler/console.
         try:

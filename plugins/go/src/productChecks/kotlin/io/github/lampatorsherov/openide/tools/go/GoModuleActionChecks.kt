@@ -30,7 +30,7 @@ object GoModuleActionChecks {
             example.invalid/a@v1.0.0 example.invalid/a@v1.1.0
             example.invalid/a@v1.1.0 example.invalid/a@v1.0.0
             example.invalid/main example.invalid/a@v1.0.0
-        """.trimIndent(), "example.invalid/main\\nexample.invalid/isolated\\n")
+        """.trimIndent(), "example.invalid/main\r\nexample.invalid/isolated\r\n")
         check(graph.roots == setOf("example.invalid/main", "example.invalid/isolated"))
         check(graph.nodes.size == 5 && graph.edges.size == 4)
         check(graph.direct().nodes.size == 4 && graph.direct().edges.size == 2)
@@ -39,7 +39,9 @@ object GoModuleActionChecks {
         check(runCatching { parseGoModuleGraph("one two three", "one") }.isFailure)
         check(runCatching { parseGoModuleGraph("", "") }.isFailure)
         check(runCatching { parseGoModuleGraph("one two", "one@v1.0.0") }.isFailure)
-        check(runCatching { parseGoModuleGraph((1..2001).joinToString("\\n") { "root module$it" }, "root") }.isFailure)
+        val atLimit = (1..1999).joinToString("\n") { "root module$it" }
+        check(parseGoModuleGraph(atLimit, "root").nodes.size == 2000)
+        check(runCatching { parseGoModuleGraph("$atLimit\nroot extra", "root") }.exceptionOrNull() is GoGraphLimitException)
         println("Go module action policy and diagram model checks PASS")
     }
 }

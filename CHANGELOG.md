@@ -870,3 +870,5 @@ Observed `6d9627affa4122b7684df663d6a5794de4345c13`: Build 49489694614 and Nativ
 - Revalidate module action trust; extend existing native lifecycle, run, module, language isolation and registered Settings acceptance. Includes Final.4.4; exact SDK and GUI pending. Not a release or closure claim.
 
 - R29.Final.4.6 (CI_PENDING): replace the module/workspace graph console output with a GoLand-inspired native editor diagram, pinned BSD JGraphX renderer, versioned requirement edges, native toolbar, search, navigation, direct-only filter and cancellable refresh. Extend I39 and product graph checks; exact SDK/GUI acceptance pending.
+
+- R29.Final.4.7 (CI pending) corrects the diagram origin, centering and contrast, includes the graph parser in both host checks, and fixes the graph test inputs. I39 checks painted nodes and an edge. I37 validates the startup trace and U03 navigates through Inlay Hints.

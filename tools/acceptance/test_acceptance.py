@@ -176,6 +176,9 @@ class ReportTests(unittest.TestCase):
                     elif path.endswith('-r28-h.json'):
                         proof = hf.fixture(id)
                         self.write(path, dict(proof, runId='fixture-run'))
+                        if id == hf.LIFECYCLE:
+                            self.write(f'execution-traces/{id}-startup-file.json', dict(runId='fixture-run',
+                                phaseBeforeCreation=[], file='/tmp/project/r29_restart_test.go'))
                         if id in (hf.PROXY, hf.MVS):
                             for row in proof['phases']:
                                 self.write(f"execution-traces/{id}-{row['phase']}-observed.json", dict(runId='fixture-run', observation=row))
@@ -1043,7 +1046,19 @@ class ReportTests(unittest.TestCase):
         self.fill_ide('all')
         case = hf.LIFECYCLE
         path = f'execution-traces/{case}-r28-h.json'
-        for mutate in (lambda d: d['burst'].update(requests=1),
+        startup = f'execution-traces/{case}-startup-file.json'
+        phase = ['Running:initialized=true']
+        self.write(path, dict(hf.fixture(case), runId='fixture-run', phaseBeforeCreation=phase))
+        self.assertFalse(self.evaluate('all')['success'])
+        self.write(startup, dict(runId='fixture-run', phaseBeforeCreation=phase, file=r'C:\tmp\project\r29_restart_test.go'))
+        self.assertTrue(self.evaluate('all')['success'])
+        self.write(startup, dict(runId='fixture-run', phaseBeforeCreation=[], file='/tmp/project/r29_restart_test.go'))
+        for mutate in (lambda d: d.pop('startupMarker'),
+                       lambda d: d.update(startupMarker=False),
+                       lambda d: d.pop('phaseBeforeCreation'),
+                       lambda d: d.update(phaseBeforeCreation=['invalid']),
+                       lambda d: d.update(phaseBeforeCreation=''),
+                       lambda d: d['burst'].update(requests=1),
                        lambda d: d['burst'].update(nativeEvents=['removed', 'added']),
                        lambda d: d['burst'].update(rootEvents=1),
                        lambda d: d['burst'].update(transitions=['RESOLVED']),
