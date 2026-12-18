@@ -74,6 +74,7 @@ object GoAcceptanceGeometryChecks {
         checkVisualQuality()
         checkViewportWidthBinding()
         checkModalRecovery()
+        checkDelayedOfferBoundary()
         GoAcceptanceButtonInputChecks.run()
         GoAcceptanceFocusRevealChecks.run()
         println("Go acceptance geometry self-check PASS")
@@ -131,6 +132,46 @@ object GoAcceptanceGeometryChecks {
                 val failed = GoAcceptanceVisualQuality.inspect(window, 1.0).violations
                 check(failed.any { "contrast" in it } && failed.any { "misalignment" in it } && failed.any { "spacing" in it }) { failed.toString() }
             } finally { window.dispose() }
+        }
+    }
+
+    /** A caption alone, a stale receipt and a still-visible offer must all fail. */
+    private fun checkDelayedOfferBoundary() {
+        SwingUtilities.invokeAndWait {
+            val owner = JFrame("Boundary fixture")
+            val dialog = JDialog(owner, "Offer", true)
+            val later = JButton("Не сейчас")
+            val other = JDialog(owner, "Unrelated", false)
+            val key = "go.acceptance.upgrade.declined"
+            try {
+                dialog.contentPane.add(later)
+                dialog.pack()
+                val baseline = GoAcceptanceModalGuard.visibleWindows()
+                val inspect = java.util.concurrent.FutureTask(java.util.concurrent.Callable {
+                    try {
+                        val dialogs = GoAcceptanceModalGuard.newDialogs(baseline)
+                        val offer = checkNotNull(GoAcceptanceModalGuard.pendingOffer(dialogs))
+                        check(offer.first === dialog && offer.second === later)
+                        check(GoAcceptanceModalGuard.pendingOffer(dialogs + other) == null)
+                        later.putClientProperty(key, dialog)
+                        check(!GoAcceptanceModalGuard.declineComplete(offer))
+                        offer
+                    } finally {
+                        dialog.dispose()
+                    }
+                })
+                SwingUtilities.invokeLater(inspect)
+                dialog.isVisible = true
+                check(inspect.isDone)
+                val offer = inspect.get()
+                later.putClientProperty(key, null)
+                check(!GoAcceptanceModalGuard.declineComplete(offer))
+                later.putClientProperty(key, other)
+                check(!GoAcceptanceModalGuard.declineComplete(offer))
+                later.putClientProperty(key, dialog)
+                check(GoAcceptanceModalGuard.declineComplete(offer))
+                check(GoAcceptanceModalGuard.newDialogs(baseline).isEmpty())
+            } finally { dialog.dispose(); other.dispose(); owner.dispose() }
         }
     }
 

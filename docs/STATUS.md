@@ -151,10 +151,18 @@ Use the remaining shared 1.5 s discovery budget for each documentSymbol request.
 
 At `df7478aba9ac0d1d2074cf8ec9c7dbf28203ca6d` Build and both host jobs passed (50281097168), Native passed 7/7 (50281100694). Dark 100% (50281108290), Light 150% (50281114574) and Light 200% (50281119940) each reported 98/98. I44 found five declarations in each run. Source discovery for pass/fail took 4/202, 1/1 and 3/182 ms respectively. None of these samples crossed the old 350 ms limit. I39 passed on both manifests. The partial runs skipped the six-profile job.
 
-### R29.Final.5 (audit candidate, CI pending)
+### R29.Final.5 (Dark 100% I04 failed)
 
 All three IDE logs contain two write-access failures attributed to the CI companion in I58. The original reporter accepted all cases. Replaying the revised reporter over these logs flags exactly those six events. The Light 150% JreHiDpiUtil startup diagnostic and Dark 100% status-bar VFS shutdown warning originate in platform frames. No suppression added. The four known compiler diagnostics remain. Missing gopls metadata appears during manifest and workspace transitions, not I44.
 
 Reviewed the native Run popups (main, test, benchmark), gutter states, SM tree, workspace search, Project Structure Build, Actions on Save and test configuration samples in these profiles. U05 Light 150% truncated Directory despite free row space. Target and Output now reserve label and arrow width and fill a stacked row. A completed test also invalidates its old scoped icon when discovery cannot supply a new source. Only current declarations with a saved fingerprint can publish a replacement.
 
 Pending target SDK and GUI checks. A detached state round-trip does not verify an IDE restart. Settings page coverage does not demonstrate automatic on-save editing. Other grouping modes, all Project View entry points and arbitrary third-party language associations remain outside the observed sample. The final six-profile run, visual review and documentation closeout are still open.
+
+At `1a15be54328d89c55a10b3403256030894491680` Dark 100% reported 97/98, no missing cases and no infrastructure errors. I39/I44/I50/I58 and U04/U05 passed. There were no SEVERE records in the supplied idea.log. Other lanes were reported green by the owner. Only the Dark 100% archive was supplied.
+
+### R29.Final.5.1 (CI pending)
+
+I04 recorded one initialized gopls v0.25.0 client. The editor capture shows no offer. The subsequent desktop failure capture shows the delayed OpenIDE Pro promotion matching the dialog bounds recorded by the case guard. The bootstrap logged its decline before failure recovery completed. The two independent EDT observations raced.
+
+The companion now waits only when one new modal has a candidate decline button. Success requires proof from the existing bootstrap on that exact button, closure of the same dialog, and a fresh empty dialog check. No change to Go Tools, gopls startup, consent controls or action selection. Target SDK and GUI checks pending.

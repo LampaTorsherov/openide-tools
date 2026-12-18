@@ -522,3 +522,7 @@ The existing synchronous gopls documentSymbol request uses the whole millisecond
 I58 ran on EDT but FileTypeManager.associate and removeAssociation notified ProjectRootManagerImpl without write access. Both calls now use the same platform WriteAction.run contract already used by the companion. Cleanup restores the original filename mapping even if editor cleanup fails. The existing report checks IDE-attributed errors for Go Tools and its CI companion, including numbered idea.log rotations. It does not infer plugin ownership from a frame in another component's stack.
 
 The native process posts top-level completions for identified packages to the EDT under its existing trust, stop and infrastructure guards. The bounded result store invalidates a prior entry by package, directory, workspace and name before checking a replacement declaration. No path resolution or hashing is added on EDT. Subtest identity and SM location lookup remain unchanged.
+
+### R29.Final.5.1 — delayed offer at a case boundary
+
+Test-only Swing synchronization. After invoking the already recognized decline button, the bootstrap stores the exact Dialog reference on that JButton. The companion reads this property on EDT and requires reference identity and disappearance. A localized caption only permits up to three seconds for confirmation. It cannot authorize interaction or waive the new-dialog guard. No IDE API, production or EULA changes.

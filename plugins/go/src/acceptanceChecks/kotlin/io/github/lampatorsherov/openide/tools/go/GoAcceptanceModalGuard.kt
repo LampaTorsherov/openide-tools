@@ -6,6 +6,7 @@ import java.awt.Window
 import java.util.concurrent.Callable
 import java.util.concurrent.FutureTask
 import javax.swing.AbstractButton
+import javax.swing.JButton
 import javax.swing.SwingUtilities
 
 /** Test-only failure recovery. Confined to EDT; never used by product UI. */
@@ -16,6 +17,22 @@ internal object GoAcceptanceModalGuard {
     }
 
     fun newDialogs(existing: Set<Window>): List<Dialog> = visibleWindows().filterIsInstance<Dialog>().filter { it !in existing }
+
+    // Only the bootstrap can authorize a decline. A matching caption merely
+    // identifies a candidate for synchronization, never permission to click.
+    fun pendingOffer(dialogs: List<Dialog>): Pair<Dialog, JButton>? {
+        check(SwingUtilities.isEventDispatchThread())
+        val dialog = dialogs.singleOrNull()?.takeIf { it.isShowing && it.isModal } ?: return null
+        val later = GoAcceptanceGeometry.descendants(dialog).filterIsInstance<JButton>()
+            .singleOrNull { it.isShowing && it.text?.trim() == "Не сейчас" } ?: return null
+        return dialog to later
+    }
+
+    fun declineComplete(offer: Pair<Dialog, JButton>): Boolean {
+        check(SwingUtilities.isEventDispatchThread())
+        val (dialog, button) = offer
+        return !dialog.isShowing && button.getClientProperty("go.acceptance.upgrade.declined") === dialog
+    }
 
     fun disarm(button: AbstractButton) {
         check(SwingUtilities.isEventDispatchThread())

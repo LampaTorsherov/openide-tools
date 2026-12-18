@@ -118,6 +118,29 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         check(modalLaunches.all { it.task.isDone }) { "Acceptance dialog invocation survived recovery" }
     }
 
+    private fun verifyCaseDialogs(baseline: Set<Window>) {
+        fun describe(dialogs: List<Dialog>) = dialogs.map {
+            "${it.javaClass.name}(title=${it.title.orEmpty()}, modal=${it.modalityType}, bounds=${it.bounds})"
+        }
+        val offer = ui {
+            val dialogs = GoAcceptanceModalGuard.newDialogs(baseline)
+            if (dialogs.isEmpty()) return@ui null
+            checkNotNull(GoAcceptanceModalGuard.pendingOffer(dialogs)) {
+                "Acceptance case left open dialogs: ${describe(dialogs)}"
+            }
+        } ?: return
+        // The delayed offer can open between the last non-modal dispatch
+        // and this case boundary. Never dismiss it or replay the scenario.
+        await("bootstrap decline and closure of the exact promotion dialog", 3) {
+            ui { GoAcceptanceModalGuard.declineComplete(offer) }
+        }
+        ui {
+            val remaining = GoAcceptanceModalGuard.newDialogs(baseline)
+            check(remaining.isEmpty()) { "Acceptance case left open dialogs: ${describe(remaining)}" }
+        }
+        println("GO ACCEPTANCE $activeCase observed bootstrap promotion decline and closure")
+    }
+
     private fun awaitNonModal() {
         val barrier = FutureTask(Callable { Unit })
         ApplicationManager.getApplication().invokeLater(barrier, ModalityState.nonModal())
@@ -383,10 +406,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             // A Swing window disappearing is not necessarily the end of its
             // platform modal invocation. Observe non-modal dispatch before the next UI case.
             if (id.startsWith("U")) awaitNonModal()
-            val remaining = ui { GoAcceptanceModalGuard.newDialogs(baseline).map {
-                "${it.javaClass.name}(title=${it.title.orEmpty()}, modal=${it.modalityType}, bounds=${it.bounds})"
-            } }
-            check(remaining.isEmpty()) { "Acceptance case left open dialogs: $remaining" }
+            verifyCaseDialogs(baseline)
             check(modalLaunches.all { it.task.isDone }) { "Acceptance case left pending dialog invocations" }
         } catch (e: Throwable) {
             failure = e

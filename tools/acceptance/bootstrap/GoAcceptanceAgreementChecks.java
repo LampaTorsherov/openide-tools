@@ -89,6 +89,11 @@ public final class GoAcceptanceAgreementChecks {
         if (error[0] != null) throw new AssertionError(error[0]);
         if (purchases.get() != 0 || declines.get() != (known && !duplicate ? 1 : 0))
             throw new AssertionError("Wrong promotion interaction");
+        Object receipt = later.getClientProperty("go.acceptance.upgrade.declined");
+        if (receipt != (known && !duplicate ? dialog : null) ||
+                trial.getClientProperty("go.acceptance.upgrade.declined") != null ||
+                key.getClientProperty("go.acceptance.upgrade.declined") != null)
+            throw new AssertionError("Decline proof must belong only to the exact recognized offer");
     }
 
     private static void check(boolean correctTitle, boolean correctBody) {

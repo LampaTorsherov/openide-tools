@@ -136,7 +136,13 @@ public final class GoAcceptanceAgreement {
             }
         }
         if (matches.size() != 1) return false;
-        matches.get(0).doClick(0);
+        JButton button = matches.get(0);
+        Window offer = SwingUtilities.getWindowAncestor(button);
+        if (!(offer instanceof Dialog dialog) || !dialog.isShowing() || !dialog.isModal()) return false;
+        button.doClick(0);
+        // Keep proof on this exact button, even if it was detached by doClick.
+        // The companion must also observe the original dialog disappear.
+        button.putClientProperty("go.acceptance.upgrade.declined", dialog);
         return true;
     }
 
