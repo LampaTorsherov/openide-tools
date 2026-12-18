@@ -492,3 +492,11 @@ Acceptance-only ordering and diagnostics using existing native gutter, graph and
 ### R29.Final.2 physical gutter acceptance (CI_PENDING)
 
 - [Comparable pinned EditorGutterComponentEx](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/platform-impl/src/com/intellij/openapi/editor/ex/EditorGutterComponentEx.java) exposes `getCenterPoint` and `getGutterRenderer(Point)`. Companion-only hit verification with existing Swing geometry helper and Robot; no new production dependency. A scoped AWT mouse listener records actual target/renderer for failure evidence and is removed in finally. No direct dispatch or retry of physical click. Exact fork compile/runtime pending. Final.1 Build/host and Native green; main/test marker visuals and two native test popup executions observed, two popup timeout failures remain.
+
+### R29.Final.4.5 (CI_PENDING)
+
+- Native configuration producers use `LazyRunConfigurationProducer` and `ConfigurationContext`; comparable public platform APIs, exact fork compilation pending. Project workspace persistence uses `PersistentStateComponent`/`StoragePathMacros.WORKSPACE_FILE`, with detached immutable snapshots. No new private production API or suppression. Existing acceptance-only Swing hit testing and native action dispatch expanded; no new platform watcher or RPC.
+
+### R29.Final.4.6 — visual module graph
+
+`FileEditorProvider` / `FileEditor` / `LightVirtualFile` / `OpenFileDescriptor` and `ActionManager.createActionToolbar` are public upstream platform contracts, not the proprietary Diagram/yFiles engine. Source contract checked against current JetBrains upstream; exact fork compile/runtime still CI_PENDING. Added pinned JGraphX 4.2.2 BSD dependency, license in META-INF/licenses/jgraphx.txt, no runtime download. New renderer/model exclusively for explicit CLI snapshots. No new suppressions, periodic refresh, or unsafe cache path synthesis.

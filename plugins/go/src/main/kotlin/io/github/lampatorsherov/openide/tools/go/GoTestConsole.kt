@@ -26,7 +26,7 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.psi.PsiManager
 import com.intellij.psi.search.GlobalSearchScope
 
-internal data class GoTestSource(val source: GoTargetSource, val line: Int, val column: Int)
+internal data class GoTestSource(val source: GoTargetSource, val line: Int, val column: Int, val fingerprint: String? = null)
 
 /** Bounded, optional source discovery. Never turn a source-navigation failure into a run failure. */
 internal fun goCollectTestSources(project: Project, pkg: GoPickedPackage, names: List<String>, deadline: Long = System.nanoTime() + 1_500_000_000L): Map<String, GoTestSource> {
@@ -51,9 +51,11 @@ internal fun goCollectTestSources(project: Project, pkg: GoPickedPackage, names:
         val symbols = runCatching { goDocumentFunctions(client, client.getDocumentIdentifier(file), timeout) }
             .getOrNull() ?: return emptyMap()
         if (!source.current() || !goSessionCurrent(project, client)) return emptyMap()
+        val fingerprint = goRunSourceFingerprint(file)
+        if (!source.current() || !goSessionCurrent(project, client)) return emptyMap()
         for (symbol in symbols) {
             val position = symbol.selectionRange.start
-            if (sources.put(symbol.name, GoTestSource(source, position.line, position.character)) != null) ambiguous.add(symbol.name)
+            if (sources.put(symbol.name, GoTestSource(source, position.line, position.character, fingerprint)) != null) ambiguous.add(symbol.name)
         }
     }
     ambiguous.forEach(sources::remove)

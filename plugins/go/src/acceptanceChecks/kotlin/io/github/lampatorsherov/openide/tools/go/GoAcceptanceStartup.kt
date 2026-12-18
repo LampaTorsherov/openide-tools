@@ -762,7 +762,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     /** Exercise the native manager's explicit restart API once, preserving editor
      * demand. This is not a physical status-widget click or a process PID count. */
-    private fun restartObserved(file: VirtualFile, call: Int, declaration: Int, length: Int, widgetRestart: Boolean = false): Map<String, Any> {
+    private fun restartObserved(file: VirtualFile, call: Int, declaration: Int, length: Int, widgetRestart: Boolean = false, afterDispatch: (() -> Unit)? = null): Map<String, Any> {
         val manager = LspClientManager.getInstance(project)
         val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
         val editors = FileEditorManager.getInstance(project)
@@ -802,6 +802,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     manager.stopAndRestartClientsIfNeeded(provider)
                 }
             }
+            afterDispatch?.invoke()
             await("explicit native restart reconciled", 150) { edt {
                 val now = manager.getClients(provider).singleOrNull()
                 now != null && now !== old && now.initializeResult != null && lifecycle.isReconciled(now) &&
@@ -908,9 +909,29 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             check(call >= 12 && target >= 5)
             call to target
         }
-        val restart = restartObserved(file, call, target, "value".length)
-        writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "burst" to burst, "restart" to restart))
-        screenshot("$activeCase-completed", null)
+        val startupPath = root.resolve("project/r29_restart_test.go")
+        check(!Files.exists(startupPath))
+        var startupFile: VirtualFile? = null
+        try {
+            var phase = emptyList<String>()
+            val restart = restartObserved(file, call, target, "value".length, afterDispatch = {
+                phase = edt { manager.getClients(provider).map { "${it.state}:initialized=${it.initializeResult != null}" } }
+                Files.writeString(startupPath, "package main\nimport \"testing\"\nfunc TestR29Restart(t *testing.T) {}\n")
+                startupFile = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(startupPath)) }
+                writeJson(traces.resolve("$activeCase-startup-file.json"), mapOf("runId" to runId,
+                    "phaseBeforeCreation" to phase, "file" to startupPath.toString()))
+            })
+            awaitEditorSession()
+            clickRunGutter(requireNotNull(startupFile), "TestR29Restart", "Run TestR29Restart", "startup-test", launch = false)
+            writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "burst" to burst,
+                "restart" to restart, "startupMarker" to true, "phaseBeforeCreation" to phase))
+            screenshot("$activeCase-completed", null)
+        } finally {
+            edt { startupFile?.let { FileEditorManager.getInstance(project).closeFile(it) } }
+            Files.deleteIfExists(startupPath)
+            edt { LocalFileSystem.getInstance().refreshAndFindFileByNioFile(startupPath.parent)?.refresh(false, false) }
+            openGoSource()
+        }
     }
 
     /** L19-04: require both actual refreshes to resolve, without replacing the
@@ -989,11 +1010,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     }
 
     /** Same cacheable, selected-editor DataContext as the proven I10 action.
-     * Each action is dispatched once, never retried until the expected text appears. */
-    private fun editorAction(id: String, file: VirtualFile, editor: Editor, requireHistoryAvailable: Boolean = true) {
+     * Physical mode uses the active native keymap; each action is dispatched once. */
+    private fun editorAction(id: String, file: VirtualFile, editor: Editor, requireHistoryAvailable: Boolean = true,
+                             physical: Boolean = false) {
         await("editor focus before $id", 10) { edt { editor.contentComponent.isFocusOwner } }
-        if (id == IdeActions.ACTION_UNDO || id == IdeActions.ACTION_REDO || id == "ReformatCode") {
-            if (id != "ReformatCode" && requireHistoryAvailable) await("native $id available for the selected FileEditor", 10) { edt {
+        val historyAction = id == IdeActions.ACTION_UNDO || id == IdeActions.ACTION_REDO
+        if (physical || historyAction || id == "ReformatCode") {
+            if (historyAction && requireHistoryAvailable) await("native $id available for the selected FileEditor", 10) { edt {
                 val selected = FileEditorManager.getInstance(project).selectedEditor as? com.intellij.openapi.fileEditor.TextEditor
                 val undo = com.intellij.openapi.command.undo.UndoManager.getInstance(project)
                 selected?.editor === editor && editor.contentComponent.isFocusOwner &&
@@ -1389,7 +1412,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         prepareEditorFixtureSession("documentation")
         val existing = edt { editorPopups(editor).toSet() }
         try {
-            editorAction("QuickJavaDoc", file, editor)
+            editorAction("QuickJavaDoc", file, editor, physical = true)
             var rendered = ""
             await("native Quick Documentation body", 30) { edt {
                 rendered = visibleHtmlPanes().map { it.document.getText(0, it.document.length) }
@@ -1672,15 +1695,17 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
                     editor.contentComponent.requestFocusInWindow()
                 }
-                editorAction("ParameterInfo", file, editor)
+                editorAction("ParameterInfo", file, editor, physical = true)
                 var rendered = ""
                 await("native Parameter Info active $name", 30) { edt {
                     rendered = visibleHtmlPanes().firstNotNullOfOrNull { pane ->
                         val document = pane.document as javax.swing.text.html.HTMLDocument
                         val value = document.getText(0, document.length)
                         val start = value.indexOf(name)
-                        value.takeIf { start >= 0 && value.contains("left") && value.contains("right") &&
-                            javax.swing.text.StyleConstants.isBold(document.getCharacterElement(start).attributes) }
+                        val inactive = value.indexOf(if (name == "left") "right" else "left")
+                        value.takeIf { start >= 0 && inactive >= 0 &&
+                            javax.swing.text.StyleConstants.isBold(document.getCharacterElement(start).attributes) &&
+                            !javax.swing.text.StyleConstants.isBold(document.getCharacterElement(inactive).attributes) }
                     }.orEmpty()
                     rendered.isNotEmpty()
                 } }
@@ -1920,8 +1945,64 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 view.usages.filterIsInstance<com.intellij.usages.UsageInfoAdapter>().flatMap { it.mergedInfos.asList() }
                     .filter { it.virtualFile == file }.map { it.navigationOffset }.containsAll(targets)
             })
+            // The native tree groups usages by file. Record actual displayed
+            // paths rather than inferring grouping from the flat Usage set.
+            var groupedPaths = emptyList<List<String>>()
+            await("native grouped usage tree", 15) { edt {
+                val tree = find<JTree>(view.component) { it.isShowing && it.accessibleContext.accessibleName == "Usages" }.singleOrNull()
+                    ?: return@edt false
+                groupedPaths = (0 until tree.rowCount).mapNotNull { row -> tree.getPathForRow(row)?.path?.map { it.toString() } }
+                groupedPaths.any { path -> path.size >= 3 && path.dropLast(1).any { it.contains(file.name) } }
+            } }
+            val changed = text + "\nfunc r29ThirdUse() int { return r28Used() }\n"
+            val third = changed.lastIndexOf("r28Used()")
+            var rerunOffsets = emptyList<Int>()
+            try {
+                editFixture(editor, text, changed, "func r28Used")
+                edt { FileDocumentManager.getInstance().saveDocument(editor.document) }
+                prepareEditorFixtureSession("usages-rerun")
+                // Observe the existing semantic lens before clicking Rerun:
+                // the LSP change has reached the server, not just the editor.
+                await("three current usages before native rerun", 60) { edt {
+                    val line = editor.document.getLineNumber(declaration)
+                    (editor.inlayModel.getBlockElementsInRange(0, editor.document.textLength) +
+                        editor.inlayModel.getAfterLineEndElementsInRange(0, editor.document.textLength))
+                        .filter { it.isValid && editor.document.getLineNumber(it.offset) == line }
+                        .mapNotNull { it.getUserData(CodeVisionListData.KEY) }
+                        .any { data -> data.visibleLens.filterIsInstance<ClickableTextCodeVisionEntry>()
+                            .any { it.providerId == "openide.go.usages" && it.text == "3 usages" } }
+                } }
+                val am = ActionManager.getInstance()
+                fun rerunButton() = find<com.intellij.openapi.actionSystem.impl.ActionButton>(view.component) {
+                    it.isShowing && it.isEnabled && am.getId(it.action) == "UsageView.Rerun"
+                }.singleOrNull()
+                await("enabled native Rerun Search toolbar action", 15) { edt { rerunButton() != null } }
+                screenshot("$activeCase-native-rerun-before", null)
+                clickComponent(edt { requireNotNull(rerunButton()) })
+                await("native rerun contains the newly added reference", 45) { edt {
+                    val current = nativeUsageView() ?: return@edt false
+                    if (current === previous || current.isSearchInProgress || !current.component.isShowing) return@edt false
+                    rerunOffsets = current.usages.filterIsInstance<com.intellij.usages.UsageInfoAdapter>()
+                        .flatMap { it.mergedInfos.asList() }.filter { it.virtualFile == file }
+                        .map { it.navigationOffset }.distinct().sorted()
+                    rerunOffsets.containsAll(targets + third)
+                } }
+                screenshot("$activeCase-native-rerun-after", null)
+            } catch (failure: Throwable) {
+                runCatching { screenshot("$activeCase-native-rerun-failure", null) }
+                runCatching { writeJson(traces.resolve("$activeCase-native-rerun-failure.json"),
+                    mapOf("runId" to runId, "before" to offsets, "after" to rerunOffsets, "expectedNewOffset" to third)) }
+                throw failure
+            } finally {
+                edt { nativeUsageView()?.takeIf { it !== previous && it !== view }?.close() }
+                if (edt { editor.document.text == changed }) {
+                    editFixture(editor, changed, text, "func r28Used")
+                    edt { FileDocumentManager.getInstance().saveDocument(editor.document) }
+                    prepareEditorFixtureSession("usages-rerun-restored")
+                }
+            }
             writeJson(traces.resolve("$activeCase-r29-usages.json"), mapOf("runId" to runId, "nativeOffsets" to offsets,
-                "excludeInclude" to true))
+                "excludeInclude" to true, "groupedPaths" to groupedPaths, "rerunOffsets" to rerunOffsets, "newReference" to third))
         } finally { edt { (selected ?: nativeUsageView()?.takeIf { it !== previous })?.close() } }
         // The global adapters must leave other actual file types alone, even
         // if a user explicitly associates a .go filename with another language.
@@ -1932,6 +2013,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         check(jsonType.name == "JSON") { "Native JSON file type is required: ${jsonType.name}" }
         val foreignEvidence = mutableListOf<Map<String, Any?>>()
         for ((filename, content) in listOf("r29_foreign.txt" to "plain text",
+            "r29_foreign.json" to """{"foreign": true}""",
             "r29_foreign_association.go" to """{"foreign": true}""")) {
             val foreignPath = root.resolve("project").resolve(filename)
             val custom = filename.endsWith(".go")
@@ -1956,7 +2038,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     FileEditorManager.getInstance(project).selectedTextEditor?.let { FileDocumentManager.getInstance().getFile(it.document) } == foreignFile
                 } }
                 val other = edt { requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor).also {
-                    val expectedType = if (custom) jsonType else plainType
+                    val expectedType = if (filename.endsWith(".txt")) plainType else jsonType
                     val actualType = foreignFile.fileType
                     check(actualType === expectedType) {
                         "$filename: actual=${actualType.name}, expected=${expectedType.name}, " +
@@ -1989,13 +2071,24 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     throw failure
                 }
                 edt {
+                    check(LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
+                        .none { it.descriptor.isSupportedFile(foreignFile) })
+                    check(GoEditorDecorations.runSelection(other, other.caretModel.offset) == null)
+                    for (id in listOf("OpenIDETools.GoRunPackage", "OpenIDETools.GoTestPackage",
+                        "OpenIDETools.GoDependencyVersions", "OpenIDETools.GoModTidy")) {
+                        val action = requireNotNull(ActionManager.getInstance().getAction(id))
+                        val context = DataManager.getInstance().getDataContext(other.contentComponent)
+                        val event = AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null)
+                        action.update(event)
+                        check(!event.presentation.isEnabled || !event.presentation.isVisible) { "$id accepted foreign editor $filename" }
+                    }
                     check(other.inlayModel.getBlockElementsInRange(0, other.document.textLength).none {
                         it.getUserData(CodeVisionListData.KEY)?.visibleLens?.any { entry -> entry.providerId.startsWith("openide.go.") } == true
                     })
                     check(other.markupModel.allHighlighters.none { it.isValid && it.gutterIconRenderer?.tooltipText?.startsWith("Run ") == true })
                 }
                 foreignEvidence.add(mapOf("file" to filename, "type" to edt { foreignFile.fileType.name }, "nativeEnter" to true, "goDecorations" to false))
-                screenshot("$activeCase-foreign-${if (custom) "association" else "plain"}", null)
+                screenshot("$activeCase-foreign-${if (custom) "association" else if (filename.endsWith(".txt")) "plain" else "json"}", null)
             } finally {
                 edt {
                     foreign?.let { foreignFile ->
@@ -2726,7 +2819,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     }
                 }
                 check(edt { ActionManager.getInstance().getAction("GotoDeclaration") is GoDeclarationOrUsages })
-                editorAction("GotoDeclaration", source, editor)
+                editorAction("GotoDeclaration", source, editor, physical = true)
                 await("MVS physical declaration $label", 30) { edt {
                     val selected = manager.selectedTextEditor
                     selected != null && FileDocumentManager.getInstance().getFile(selected.document) == target &&
@@ -2817,6 +2910,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val connection = project.messageBus.connect()
             val existing = visibleWindows()
             val runSettings = edt { RunManager.getInstance(project).allSettings.toSet() }
+            val openBefore = edt { FileEditorManager.getInstance(project).openFiles.toSet() }
             try {
                 connection.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
                     override fun processStarted(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
@@ -2845,7 +2939,39 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     action.actionPerformed(event)
                 }
                 if (selectVersion) {
-                    val task = postModal(invokeAction)
+                    val file = edt { requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(path)).also {
+                        OpenFileDescriptor(project, it).navigate(true)
+                    } }
+                    await("module manifest editor selected", 15) { edt {
+                        FileEditorManager.getInstance(project).selectedTextEditor?.let { FileDocumentManager.getInstance().getFile(it.document) } == file
+                    } }
+                    val editor = edt { requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor).also {
+                        it.caretModel.moveToOffset(0); it.scrollingModel.scrollToCaret(ScrollType.CENTER)
+                        it.contentComponent.requestFocusInWindow()
+                    } }
+                    await("module manifest editor focused", 10) { edt { editor.contentComponent.isFocusOwner } }
+                    val point = edt {
+                        val component = editor.contentComponent
+                        val p = editor.offsetToXY(0)
+                        p.x += 8; p.y += editor.lineHeight / 2
+                        check(component.visibleRect.contains(p))
+                        SwingUtilities.convertPointToScreen(p, component)
+                        p
+                    }
+                    val beforeItems = edt { Window.getWindows().filter { it.isShowing }.flatMap { find<JMenuItem>(it) { true } }.toSet() }
+                    fun menuItem(label: String) = (Window.getWindows().filter { it.isShowing }.flatMap { find<JMenuItem>(it) { it.isShowing } } +
+                        MenuSelectionManager.defaultManager().selectedPath.filterIsInstance<JPopupMenu>().flatMap { find<JMenuItem>(it) { it.isShowing } })
+                        .distinct().singleOrNull { it !in beforeItems && it.text == label && it.isEnabled }
+                    robot.mouseMove(point.x, point.y)
+                    robot.mousePress(InputEvent.BUTTON3_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON3_DOWN_MASK)
+                    robot.waitForIdle()
+                    await("native Go Modules editor popup", 15) { edt { menuItem("Go Modules") != null } }
+                    val submenu = edt { requireNotNull(menuItem("Go Modules")) }
+                    val hover = edt { submenu.locationOnScreen.also { it.translate(submenu.width / 2, submenu.height / 2) } }
+                    robot.mouseMove(hover.x, hover.y)
+                    await("native Change Dependency Version submenu", 15) { edt { menuItem("Change Dependency Version…") != null } }
+                    screenshot("$activeCase-$id-editor-popup", null)
+                    clickComponent(edt { requireNotNull(menuItem("Change Dependency Version…")) })
                     fun select(title: String, value: String, button: String, seconds: Long = 30) {
                         val dialog = awaitDialog(title, existing, seconds)
                         activeDialog = dialog
@@ -2859,7 +2985,6 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         click(confirm)
                     }
                     select("Choose Go Dependency", "$module  ${versions[0]}", "Check Versions")
-                    task.get(30, TimeUnit.SECONDS)
                     select("Change $module (${versions[0]})", versions[2], "Run Go Get", 150)
                     awaitNonModal()
                     activeDialog = null
@@ -2880,7 +3005,69 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     handler.get()?.takeUnless { it.isProcessTerminated }?.let { running ->
                         edt { running.destroyProcess() }; check(running.waitFor(15000))
                     }
-                } finally { connection.disconnect(); activeDialog = null }
+                } finally {
+                    connection.disconnect(); activeDialog = null
+                    if (selectVersion) edt {
+                        val editors = FileEditorManager.getInstance(project)
+                        editors.openFiles.filter { it !in openBefore }.forEach(editors::closeFile)
+                    }
+                }
+            }
+        }
+        fun runGraph(id: String, path: Path, source: String, dependency: String) {
+            val manager = FileEditorManager.getInstance(project)
+            val openBefore = edt { manager.openFiles.toSet() }
+            val runSettings = edt { RunManager.getInstance(project).allSettings.toSet() }
+            val launched = AtomicBoolean(false)
+            val connection = project.messageBus.connect()
+            try {
+                connection.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
+                    override fun processStarted(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
+                        if (env.runProfile is GoOneShotToolProfile) launched.set(true)
+                    }
+                })
+                edt {
+                    val action = requireNotNull(ActionManager.getInstance().getAction("OpenIDETools.$id"))
+                    val file = requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(path))
+                    val event = AnActionEvent.createEvent(action, SimpleDataContext.builder()
+                        .add(CommonDataKeys.PROJECT, project).add(CommonDataKeys.VIRTUAL_FILE, file).build(),
+                        null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null)
+                    action.update(event)
+                    check(event.presentation.isEnabledAndVisible)
+                    action.actionPerformed(event)
+                }
+                await("$id visual dependency graph", 180) { edt {
+                    val editor = manager.selectedEditor as? GoModuleGraphEditor
+                    val graph = editor?.data
+                    editor != null && graph != null && GoGraphEdge(source, dependency) in graph.edges &&
+                        find<JComponent>(editor.getComponent()) { it.name == "Go Module Graph Canvas" && it.isShowing }.size == 1
+                } }
+                val editor = edt { requireNotNull(manager.selectedEditor as? GoModuleGraphEditor) }
+                val initial = edt { requireNotNull(editor.data) }
+                check(source in initial.roots && dependency in initial.nodes)
+                screenshot("$activeCase-$id-diagram", null)
+                val toggle = edt { find<JCheckBox>(editor.getComponent()) { it.text == "Direct only" && it.isShowing }.single() }
+                clickComponent(toggle)
+                await("$id direct requirements", 30) { edt {
+                    toggle.isSelected && editor.data == initial.direct()
+                } }
+                screenshot("$activeCase-$id-direct", null)
+                clickComponent(toggle)
+                await("$id all requirements", 30) { edt { !toggle.isSelected && editor.data == initial } }
+                fun fitButton() = find<com.intellij.openapi.actionSystem.impl.ActionButton>(editor.getComponent()) {
+                    it.action.templatePresentation.text == "Fit Content" && it.isShowing && it.isEnabled
+                }.singleOrNull()
+                await("$id enabled diagram fit action", 15) { edt { fitButton() != null } }
+                clickComponent(edt { requireNotNull(fitButton()) })
+                check(!launched.get() && edt { RunManager.getInstance(project).allSettings.toSet() == runSettings }) {
+                    "Graph created a native console execution or Run Configuration"
+                }
+                maintenance.add(mapOf("id" to id, "view" to "diagram", "roots" to initial.roots,
+                    "nodes" to initial.nodes.size, "edges" to initial.edges.size, "observedEdge" to true))
+            } finally {
+                connection.disconnect()
+                edt { manager.openFiles.filter { it !in openBefore && it is GoModuleGraphFile }.forEach(manager::closeFile) }
+                writeJson(traces.resolve("$activeCase-module-actions.json"), mapOf("runId" to runId, "actions" to maintenance))
             }
         }
         fun awaitIndependentVersions(first: String, second: String) {
@@ -2970,7 +3157,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val mod = a.resolve("go.mod")
             runMaintenance("GoModDownload", mod, "Download Go Dependencies")
             runMaintenance("GoModVerify", mod, "Verify Go Dependencies", marker = "all modules verified")
-            runMaintenance("GoModGraph", mod, "Show Go Module Graph", marker = "example.invalid/${a.fileName} $module@${versions[0]}")
+            runGraph("GoModGraph", mod, "example.invalid/${a.fileName}", "$module@${versions[0]}")
             runMaintenance("GoModTidy", mod, "Tidy Go Module")
             awaitIndependentVersions(versions[0], versions[1])
             runMaintenance("GoDependencyVersions", mod, "Go Get: $module@${versions[2]}", selectVersion = true)
@@ -2990,6 +3177,26 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 await("dependency observation opened selected manifest", 30) { edt {
                     manager.selectedFiles.any { goSameHostFile(it.toNioPath(), target) }
                 } }
+                screenshot("$activeCase-dependency-manifest", null)
+                val view = com.intellij.ide.projectView.ProjectView.getInstance(project)
+                val window = edt { requireNotNull(com.intellij.openapi.wm.ToolWindowManager.getInstance(project).getToolWindow("Project")) }
+                val wasVisible = edt { window.isVisible }
+                try {
+                    edt {
+                        window.show()
+                        val snapshot = sync.snapshot
+                        goDependencyNavigationActions(project, GoObservationKey("dependency", a, listOf(module)), snapshot)
+                            .single { it.first == "Show dependency sources" }.second()
+                    }
+                    await("dependency observation selected actual source root", 30) { edt {
+                        val tree = view.currentProjectViewPane?.tree ?: return@edt false
+                        val selection = tree.selectionPath ?: return@edt false
+                        val selected = DataManager.getInstance().getDataContext(tree).getData(CommonDataKeys.VIRTUAL_FILE)
+                        tree.isShowing && selection.path.any { it.toString().contains("External Libraries") } &&
+                            selected?.isDirectory == true && goSameHostFile(selected.toNioPath(), target.parent)
+                    } }
+                    screenshot("$activeCase-dependency-source-tree", null)
+                } finally { edt { if (!wasVisible) window.hide() } }
             } finally { edt { manager.openFiles.filter { it !in previouslyOpen }.forEach { manager.closeFile(it) } } }
             runMaintenance("GoModVendor", mod, "Vendor Go Module")
             check(Files.readString(a.resolve("vendor/modules.txt")).contains("$module ${versions[2]}"))
@@ -2999,7 +3206,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             runMaintenance("GoModVendor", mod, "Vendor Go Module", expectedExit = 1, marker = "Use Vendor Go Workspace")
             runMaintenance("GoWorkSync", work, "Sync Go Workspace")
             check(Files.readString(b.resolve("go.mod")).contains("require $module ${versions[2]}"))
-            runMaintenance("GoWorkGraph", work, "Show Go Workspace Graph", marker = "example.invalid/${b.fileName} $module@${versions[2]}")
+            runGraph("GoWorkGraph", work, "example.invalid/${b.fileName}", "$module@${versions[2]}")
             runMaintenance("GoWorkVendor", work, "Vendor Go Workspace")
             check(Files.readString(workspaceVendor.resolve("modules.txt")).contains("$module ${versions[2]}"))
             check(maintenancePrimary.all { (path, bytes) -> if (bytes == null) !Files.exists(path) else Files.readAllBytes(path).contentEquals(bytes) }) {
@@ -3421,8 +3628,111 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             prepareEditorFixtureSession("test-modes-cleanup"); openGoSource(); awaitEditorSession()
             editorFixtureRestorationFailed = false
         }
+        nativeTestTuning()
         writeJson(traces.resolve("$activeCase-r28-h.json"), mapOf("runId" to runId, "phases" to phases))
         screenshot("$activeCase-completed", null)
+    }
+
+    /** F08: prove typed options and project Race with actual native test
+     * processes. Build constraints are evaluated by Go, not the IDE model. */
+    private fun nativeTestTuning() {
+        val base = root.resolve("project").toRealPath()
+        val fixture = base.resolve("r29-test-tuning")
+        val proof = fixture.resolve("tuning-proof.txt")
+        val baseline = edt { GoSettings.coreDraft(project) }
+        val effectiveFlags = edt { GoSettings.projectConfiguration(project).resolutionFlags }
+        // The accepted full desktop matrix is Linux x64. Keep Count/Timeout
+        // coverage on other desktop hosts without assuming a C toolchain there.
+        val raceHost = System.getProperty("os.name").startsWith("Linux", true) &&
+            System.getProperty("os.arch") in setOf("amd64", "x86_64")
+        val phases = mutableListOf<Map<String, Any>>()
+        check(!Files.exists(fixture, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        Files.createDirectory(fixture)
+        editorFixtureRestorationFailed = true
+        try {
+            Files.writeString(fixture.resolve("tuning_test.go"), """
+                package tuning
+                import ("fmt"; "os"; "testing"; "time")
+                func TestR29Tuning(t *testing.T) {
+                    deadline, ok := t.Deadline()
+                    remaining := time.Until(deadline)
+                    if !ok || remaining < 25*time.Second || remaining > 30*time.Second {
+                        t.Fatalf("unexpected test deadline: %v, %v", remaining, ok)
+                    }
+                    f, err := os.OpenFile("tuning-proof.txt", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+                    if err != nil { t.Fatal(err) }
+                    _, err = fmt.Fprintf(f, "%t\n", raceEnabled)
+                    if closeErr := f.Close(); closeErr != nil { t.Fatal(closeErr) }
+                    if err != nil { t.Fatal(err) }
+                }
+            """.trimIndent() + "\n")
+            Files.writeString(fixture.resolve("race_on_test.go"),
+                "//go:build race\n\npackage tuning\nconst raceEnabled = true\n")
+            Files.writeString(fixture.resolve("race_off_test.go"),
+                "//go:build !race\n\npackage tuning\nconst raceEnabled = false\n")
+            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+            fun configure(race: Boolean) {
+                val flags = effectiveFlags.filterNot { goFlagName(it) == "race" } + if (race) "-race" else "-race=false"
+                val env = if (raceHost) baseline.local.environment + ("CGO_ENABLED" to "1") else baseline.local.environment
+                val draft = baseline.copy(local = baseline.local.copy(resolutionFlags = flags, environment = env))
+                edt {
+                    val old = GoSettings.coreDraft(project)
+                    if (old != draft) GoSettings.applyProjectCore(project, draft, old)
+                    check(GoSettings.projectConfiguration(project).resolutionFlags == flags)
+                }
+                prepareEditorFixtureSession("test-tuning-$race")
+                openGoSource(); awaitEditorSession()
+            }
+            fun options(cfg: GoExecutionConfiguration) {
+                cfg.targetKind = GoTargetKind.PACKAGE; cfg.target = "./r29-test-tuning"
+                cfg.pattern = "^TestR29Tuning$"; cfg.flags = ""; cfg.arguments = ""
+                cfg.testCount = "2"; cfg.testTimeout = "30s"
+            }
+            for (race in if (raceHost) listOf(false, true) else listOf(false)) {
+                configure(race)
+                Files.deleteIfExists(proof)
+                execute(GoExecutionKind.TEST, traceLabel = "$activeCase-tuning-$race", customize = { cfg ->
+                    options(cfg); cfg.captureIntent(cfg.local, resetMissingBinding = true)
+                }, verify = { exit, console ->
+                    val rows = Files.readAllLines(proof)
+                    check(rows == List(2) { race.toString() }) { "Wrong actual count or race build constraint: $rows" }
+                    check(Regex("testStarted name='TestR29Tuning'").findAll(console).count() == 2 &&
+                        Regex("testFinished name='TestR29Tuning'").findAll(console).count() == 2 &&
+                        "##teamcity[testFailed" !in console) { "Incorrect repeated native test events" }
+                    phases.add(mapOf("phase" to "typed", "exit" to exit, "count" to rows.size,
+                        "timeout" to "30s", "race" to race, "actualBuildTags" to rows))
+                })
+            }
+            // Effective GOFLAGS is checked only after the actual toolchain
+            // preflight. Both typed owners must reject a duplicate there.
+            Files.deleteIfExists(proof)
+            for (flag in listOf("-count=3", "-timeout=45s")) {
+                execute(GoExecutionKind.TEST, traceLabel = "$activeCase-tuning-conflict-${goFlagName(flag)}",
+                    expectedExit = 1, expectedConsoleMarker = "Count or timeout is set twice", customize = { cfg ->
+                        options(cfg)
+                        cfg.captureIntent(cfg.local.copy(environment = cfg.local.environment + ("GOFLAGS" to flag)),
+                            resetMissingBinding = true)
+                    }, verify = { exit, console ->
+                        check("Count or timeout is set twice" in console && !Files.exists(proof))
+                        phases.add(mapOf("phase" to "effective-conflict", "flag" to flag, "exit" to exit, "childRan" to false))
+                    })
+            }
+        } finally {
+            try { check(fixture.toFile().deleteRecursively()) }
+            finally {
+                edt {
+                    val current = GoSettings.coreDraft(project)
+                    if (current != baseline) GoSettings.applyProjectCore(project, baseline, current)
+                    requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true)
+                }
+            }
+            prepareEditorFixtureSession("test-tuning-cleanup"); openGoSource(); awaitEditorSession()
+            check(edt { GoSettings.coreDraft(project) == baseline })
+            editorFixtureRestorationFailed = false
+        }
+        writeJson(traces.resolve("$activeCase-r29-native-tuning.json"), mapOf("runId" to runId, "phases" to phases,
+            "raceScope" to if (raceHost) "Linux x64: enabled and disabled" else "disabled only: C toolchain not assumed",
+            "settingsRestored" to true, "fixtureRemoved" to !Files.exists(fixture)))
     }
 
     /** C18-09: the native directory target runs ./...; a package target
@@ -4985,6 +5295,30 @@ func r29NotRunnable() {}
             }
             clickRunGutter(fixtureTest, "TestR28TreeFailure", "Run TestR28TreeFailure", "test-fail",
                 com.intellij.icons.AllIcons.RunConfigurations.TestState.Red2, launch = false)
+            // The native executor shortcut must resolve the same exact test
+            // from the published semantic snapshot, not run the previously selected config.
+            runPublished("native-context-shortcut", 0, setOf(GoTestIdentity(rootPackage, "TestR29GutterFresh/nested"))) {
+                val editor = edt { requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor).also {
+                    check(FileDocumentManager.getInstance().getFile(it.document) == fixtureTest)
+                    it.caretModel.moveToOffset(it.document.text.indexOf("func TestR29GutterFresh(") + 6)
+                    it.scrollingModel.scrollToCaret(ScrollType.CENTER)
+                    it.contentComponent.requestFocusInWindow()
+                } }
+                editorAction("RunClass", fixtureTest, editor, physical = true)
+            }
+            // Round-trip the native persistent component's detached state and
+            // check that package, file and fingerprint are part of lookup identity.
+            val fingerprint = requireNotNull(goRunSourceFingerprint(fixtureTest))
+            edt {
+                val target = requireNotNull(goContextTarget(project, fixtureTest, true, requireSource = true))
+                val stored = project.getService(GoRunTestState::class.java)
+                val restored = GoRunTestState(project).also { it.loadState(stored.getState()) }
+                check(restored.result(target, fixtureTest, "TestR29GutterFresh", fingerprint) == GoRunTestResult.PASSED)
+                check(restored.result(target, fixtureTest, "TestR28TreeFailure", fingerprint) == GoRunTestResult.FAILED)
+                check(restored.result(target, mainTest, "TestR29GutterFresh", fingerprint) == null)
+                check(restored.result(target, fixtureTest, "TestR29GutterFresh", null) == null)
+                check(restored.result(target, fixtureTest, "TestR29GutterFresh", "0".repeat(64)) == null)
+            }
             Files.deleteIfExists(base.resolve("benchmark-marker.txt"))
             runPublished("gutter-benchmark", 0, emptySet(), expectedMode = GoTestMode.BENCHMARK) {
                 clickRunGutter(fixtureTest, "BenchmarkR29Gutter", "Run benchmark BenchmarkR29Gutter", "benchmark", icons)
@@ -8173,6 +8507,49 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             val problems = captureTabs("$activeCase-registered", dialog)
             check(problems.isEmpty()) { problems.joinToString("\n") }
         }
+        // Inspect the platform-owned pages, not another Go-specific clone of
+        // their controls. Record actual rendered labels for the visual audit.
+        fun nativeLabels(dialog: Dialog): List<String> {
+            fun labels(component: Component): List<String> = GoAcceptanceGeometry.descendants(component).mapNotNull {
+                when (it) {
+                    is JLabel -> it.text
+                    is AbstractButton -> it.text
+                    is com.intellij.ui.SimpleColoredComponent -> it.getCharSequence(true).toString()
+                    else -> null
+                }?.takeIf { text -> text.isNotBlank() }
+            }.toList()
+            val values = mutableListOf<String>()
+            for (component in GoAcceptanceGeometry.descendants(dialog).filter { it.isShowing }) {
+                when (component) {
+                    is JLabel -> component.text?.let(values::add)
+                    is AbstractButton -> component.text?.let(values::add)
+                    is com.intellij.ui.SimpleColoredComponent -> values.add(component.getCharSequence(true).toString())
+                    is JTree -> for (row in 0 until component.rowCount) {
+                        val path = component.getPathForRow(row) ?: continue
+                        values.addAll(labels(component.cellRenderer.getTreeCellRendererComponent(component,
+                            path.lastPathComponent, false, component.isExpanded(row),
+                            component.model.isLeaf(path.lastPathComponent), row, false)))
+                    }
+                    is JTable -> for (row in 0 until component.rowCount) for (col in 0 until component.columnCount) {
+                        values.addAll(labels(component.prepareRenderer(component.getCellRenderer(row, col), row, col)))
+                    }
+                }
+            }
+            return values.filter { it.isNotBlank() }.distinct()
+        }
+        fun nativePage(name: String, expected: List<String>, suffix: String) {
+            fun hasLabels(dialog: Dialog) = nativeLabels(dialog).let { values ->
+                expected.all { label -> values.any { it.contains(label, ignoreCase = true) } }
+            }
+            withRegisteredSettings(name, { hasLabels(it) }) { dialog ->
+                check(ui { hasLabels(dialog) })
+                writeJson(traces.resolve("$activeCase-$suffix.json"), mapOf("runId" to runId,
+                    "page" to name, "labels" to ui { nativeLabels(dialog) }))
+                screenshot("$activeCase-$suffix", null)
+            }
+        }
+        nativePage("Code Vision", listOf("Go usages", "Go implementations"), "native-code-vision")
+        nativePage("Actions on Save", listOf("Reformat code", "Optimize imports"), "native-actions-on-save")
     }
 
     /** Native declaration routing into the observed effective SDK, not a path

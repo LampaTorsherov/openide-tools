@@ -1,3 +1,8 @@
+## Go Tools — R29.Final.4.4 (CI_PENDING, OPEN)
+
+- Final.4.3 `4d1d145`: Build/host and both targeted GUI profiles passed (196/196); same-SHA Native not supplied.
+- Exercise actual typed test Count/Timeout, Race build tags in the Linux x64 native runner and duplicate effective GOFLAGS rejection; verify actual native keyboard documentation/parameter actions, grouped Find Usages tree and physical rerun after a new reference. Restore temporary state; no production changes or additional cases.
+
 ## Go Tools — R29.Final.3 (CI_PENDING)
 
 - Final.2 `7683368`: Build/host, Native 7/7, Integration 59/60, UI 38/38; I50 physical main gutter accepted. I44 fresh test gutter missing, gopls reported no package metadata after fixture creation during initial workspace loading.
@@ -858,3 +863,10 @@ Observed `6d9627affa4122b7684df663d6a5794de4345c13`: Build 49489694614 and Nativ
 
 - Final.4 `92d25c4626061aecdf1511179cbb0ead2b4b1c68`: Build and both host lanes PASS (50143828503), Native 7/7 PASS (50143848448). Dark 100% (50143855553) and Light 150% (50143863947) both failed at `:go-tools:compileAcceptanceChecksKotlin` in `GoAcceptanceStartup.kt:4229` (`Unresolved reference 'configuration'`); all 196 GUI cases NOT_RUN.
 - Restore the accidentally dropped local `settings` binding in `runCapabilityBoundary`. The existing generic EDT helper returns the fixture's `RunnerAndConfigurationSettings`, used for inspection and cleanup. No production changes, acceptance assertion changes or additional cases. Rerun both targeted GUI profiles; exact companion compilation and runtime still pending. Final.4 remains OPEN.
+
+### R29.Final.4.5 (candidate)
+
+- Native Run from Context uses the verified gutter snapshot and existing Go execution configuration intent. Persist bounded, scoped historical test outcomes in workspace state, keyed by saved source fingerprint.
+- Revalidate module action trust; extend existing native lifecycle, run, module, language isolation and registered Settings acceptance. Includes Final.4.4; exact SDK and GUI pending. Not a release or closure claim.
+
+- R29.Final.4.6 (CI_PENDING): replace the module/workspace graph console output with a GoLand-inspired native editor diagram, pinned BSD JGraphX renderer, versioned requirement edges, native toolbar, search, navigation, direct-only filter and cancellable refresh. Extend I39 and product graph checks; exact SDK/GUI acceptance pending.

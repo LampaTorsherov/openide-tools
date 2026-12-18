@@ -97,6 +97,11 @@ class GoEditorDecorations : EditorFactoryListener {
                 } else install(editor)?.changed(false, discardTargets)
             }
         }
+        /** Native Run from Context consumes the same already published LSP
+         * declaration snapshot. Never query gopls from an action update. */
+        internal fun runSelection(editor: Editor, offset: Int): GoRunSelection? =
+            if (supported(editor)) editor.getUserData(stateKey)?.runSelection(offset) else null
+
         internal fun testResultsChanged(project: Project, files: Set<String>) {
             if (!project.isDisposed) EditorFactory.getInstance().allEditors.filter { it.project === project }.forEach { editor ->
                 if (FileDocumentManager.getInstance().getFile(editor.document)?.url in files) editor.getUserData(stateKey)?.refreshRunIcons()
@@ -152,7 +157,7 @@ class GoEditorDecorations : EditorFactoryListener {
         private val markers = ArrayList<Marker>()
         private val runMarkers = ArrayList<RangeHighlighter>()
         private var runView: GoCodeVision.View? = null
-        private var runSnapshot: GoRunMarkersSnapshot? = null
+        @Volatile private var runSnapshot: GoRunMarkersSnapshot? = null
         private var runPending = false
         private var runRetried = false
         private val scroll = VisibleAreaListener { event ->
@@ -404,6 +409,25 @@ class GoEditorDecorations : EditorFactoryListener {
             if (!editor.isDisposed) runMarkers.filter { it.isValid }.forEach { editor.markupModel.removeHighlighter(it) }
             runMarkers.clear(); runView = null; runSnapshot = null
         }
+        fun runSelection(offset: Int): GoRunSelection? {
+            val snapshot = runSnapshot ?: return null
+            val project = editor.project ?: return null
+            val document = editor.document
+            if (closed || editor.isDisposed || project.isDisposed ||
+                offset !in 0..document.textLength || document.modificationStamp != snapshot.view.stamp ||
+                project.getService(GoVisionRevision::class.java).value != snapshot.view.revision ||
+                !goSessionCurrent(project, snapshot.client) ||
+                FileDocumentManager.getInstance().getFile(document) != snapshot.file) return null
+            val line = document.getLineNumber(offset)
+            val symbol = snapshot.symbols.singleOrNull { it.position.line == line } ?: return null
+            val start = goUtf16Offset(symbol.position.line, symbol.position.character, document.lineCount,
+                document::getLineStartOffset, document::getLineEndOffset) ?: return null
+            if (!GoDecorationAnchor.matches(document.charsSequence, start, symbol.name) ||
+                goContextTarget(project, snapshot.file, symbol.mode != null, requireSource = true) != snapshot.target ||
+                runSnapshot !== snapshot) return null
+            return GoRunSelection(snapshot.target, symbol.mode != null, symbol.mode ?: GoTestMode.TEST,
+                listOfNotNull(symbol.name.takeIf { symbol.mode != null }))
+        }
         fun refreshRunIcons() {
             val snapshot = runSnapshot ?: return
             if (!active() || !snapshot.view.sameSource(GoCodeVision.capture(editor))) return
@@ -434,7 +458,7 @@ class GoEditorDecorations : EditorFactoryListener {
                     else -> "Run Go application"
                 }
                 val state = if (symbol.mode == GoTestMode.TEST)
-                    project.getServiceIfCreated(GoRunTestState::class.java)?.result(snapshot.target, snapshot.file, symbol.name) else null
+                    project.getService(GoRunTestState::class.java).result(snapshot.target, snapshot.file, symbol.name, snapshot.fingerprint) else null
                 val icon = when (state) {
                     GoRunTestResult.PASSED -> AllIcons.RunConfigurations.TestState.Green2
                     GoRunTestResult.FAILED -> AllIcons.RunConfigurations.TestState.Red2

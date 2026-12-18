@@ -20,7 +20,7 @@ import org.eclipse.lsp4j.TextDocumentIdentifier
 
 internal data class GoRunnableSymbol(val name: String, val mode: GoTestMode?, val position: Position)
 internal data class GoRunMarkersSnapshot(val view: GoCodeVision.View, val client: LspClient, val file: VirtualFile,
-                                        val target: GoContextPackage, val symbols: List<GoRunnableSymbol>)
+                                        val target: GoContextPackage, val symbols: List<GoRunnableSymbol>, val fingerprint: String?)
 
 internal data class GoRunMarkersQuery(val snapshot: GoRunMarkersSnapshot? = null, val retryable: Boolean = false)
 
@@ -65,7 +65,8 @@ internal fun goQueryRunMarkers(editor: com.intellij.openapi.editor.Editor, view:
     // timeout as an authoritative empty set of runnable declarations.
     val symbols = goRunnableSymbols(client, file, tests, if (tests) 1500 else 500)
         ?: return GoRunMarkersQuery(retryable = true)
-    return GoRunMarkersQuery(GoRunMarkersSnapshot(view, client, file, target, symbols.take(512)))
+    val fingerprint = if (tests && symbols.any { it.mode == GoTestMode.TEST }) goRunSourceFingerprint(file) else null
+    return GoRunMarkersQuery(GoRunMarkersSnapshot(view, client, file, target, symbols.take(512), fingerprint))
 }
 
 private fun goTestLensSelection(command: Command, client: LspClient, file: VirtualFile): GoTestLensSelection? {

@@ -27,6 +27,7 @@
         <lang.syntaxHighlighterFactory language="OpenIDEGoManifest" implementationClass="io.github.lampatorsherov.openide.tools.go.GoManifestHighlighterFactory"/>
         <projectViewNestingRulesProvider implementation="io.github.lampatorsherov.openide.tools.go.GoManifestNesting"/>
         <fileIconProvider implementation="io.github.lampatorsherov.openide.tools.go.GoFileIconProvider" order="first"/>
+        <fileEditorProvider implementation="io.github.lampatorsherov.openide.tools.go.GoModuleGraphEditorProvider"/>
         <notificationGroup id="Go Tools" displayType="BALLOON"/>
         <postStartupActivity implementation="io.github.lampatorsherov.openide.tools.go.GoSdkStartupActivity"/>
         <additionalLibraryRootsProvider implementation="io.github.lampatorsherov.openide.tools.go.GoAdditionalLibraries"/>
@@ -43,6 +44,8 @@
         <config.codeVisionGroupSettingProvider implementation="io.github.lampatorsherov.openide.tools.go.GoImplementationsVisionGroup"/>
         <stepsBeforeRunProvider implementation="io.github.lampatorsherov.openide.tools.go.GoBeforeRunTaskProvider"/>
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoBuildType"/>
+        <runConfigurationProducer implementation="io.github.lampatorsherov.openide.tools.go.GoBuildContextProducer"/>
+        <runConfigurationProducer implementation="io.github.lampatorsherov.openide.tools.go.GoTestContextProducer"/>
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoTestType"/>
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoCommandType"/>
     </extensions>
@@ -85,8 +88,14 @@
             <action id="OpenIDETools.GoWorkSync" class="io.github.lampatorsherov.openide.tools.go.GoWorkSyncAction" text="Sync Workspace" description="Run go work sync in the selected active workspace"/>
             <action id="OpenIDETools.GoWorkVendor" class="io.github.lampatorsherov.openide.tools.go.GoWorkVendorAction" text="Vendor Workspace" description="Run go work vendor in the selected active workspace"/>
             <action id="OpenIDETools.GoDependencyVersions" class="io.github.lampatorsherov.openide.tools.go.GoDependencyVersionsAction" text="Change Dependency Version…" description="Check versions with the configured Go toolchain and explicitly run go get"/>
-            <action id="OpenIDETools.GoModGraph" class="io.github.lampatorsherov.openide.tools.go.GoModGraphAction" text="Show Module Graph" description="Run go mod graph in the selected module context"/>
-            <action id="OpenIDETools.GoWorkGraph" class="io.github.lampatorsherov.openide.tools.go.GoWorkGraphAction" text="Show Workspace Graph" description="Run go mod graph in the selected active workspace"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </group>
+        <group id="OpenIDETools.GoDiagrams" text="Diagrams" popup="true" compact="true">
+            <action id="OpenIDETools.GoModGraph" class="io.github.lampatorsherov.openide.tools.go.GoModGraphAction" text="Show Diagram" description="Show the Go module requirement graph">
+                <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift U"/>
+            </action>
+            <action id="OpenIDETools.GoWorkGraph" class="io.github.lampatorsherov.openide.tools.go.GoWorkGraphAction" text="Show Workspace Diagram" description="Show the active Go workspace requirement graph"/>
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
             <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
         </group>

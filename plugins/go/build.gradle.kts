@@ -27,6 +27,7 @@ repositories {
 // of published JetBrains test artifacts (the pinned OpenIDE SDK is a local fork).
 val nativeChecks = providers.gradleProperty("goNativeChecks").map(String::toBoolean).orElse(false).get()
 dependencies {
+    implementation("com.github.vlsi.mxgraph:jgraphx:4.2.2")
     intellijPlatform {
         local(sdk.absolutePath)
         bundledPlugin("com.intellij.platform.testRunner")

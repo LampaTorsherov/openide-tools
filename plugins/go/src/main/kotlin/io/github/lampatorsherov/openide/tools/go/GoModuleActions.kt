@@ -131,8 +131,32 @@ class GoModVerifyAction : GoModuleMaintenanceAction(GoModuleOperation.VERIFY)
 class GoModVendorAction : GoModuleMaintenanceAction(GoModuleOperation.VENDOR)
 class GoWorkSyncAction : GoModuleMaintenanceAction(GoModuleOperation.WORK_SYNC)
 class GoWorkVendorAction : GoModuleMaintenanceAction(GoModuleOperation.WORK_VENDOR)
-class GoModGraphAction : GoModuleMaintenanceAction(GoModuleOperation.GRAPH)
-class GoWorkGraphAction : GoModuleMaintenanceAction(GoModuleOperation.WORK_GRAPH)
+open class GoGraphAction internal constructor(private val workspace: Boolean) : DumbAwareAction() {
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+    override fun update(e: AnActionEvent) {
+        e.presentation.isEnabledAndVisible = moduleActionTarget(e, workspace) != null
+    }
+    override fun actionPerformed(e: AnActionEvent) {
+        val project = e.project ?: return
+        val manifest = moduleActionTarget(e, workspace) ?: return
+        openGoModuleGraph(project, manifest, workspace)
+    }
+}
+class GoModGraphAction : GoGraphAction(false)
+class GoWorkGraphAction : GoGraphAction(true)
+
+internal fun loadGoModuleGraph(project: Project, manifest: Path, workspace: Boolean,
+                               check: () -> Unit): GoModuleGraph {
+    val context = moduleCommandContext(project, manifest, workspace, false, check)
+    val graph = runGo(context.invocation.executable, context.directory, context.invocation.environment,
+        listOf("mod", "graph"), check)
+    // An isolated main module may have no outgoing edge. Ask Go for the active
+    // main module identities rather than inferring them from edge direction.
+    val roots = runGo(context.invocation.executable, context.directory, context.invocation.environment,
+        listOf("list", "-m"), check)
+    check()
+    return parseGoModuleGraph(graph, roots, check)
+}
 
 private data class GoVersionCandidate(val module: String, val version: String, val context: Path, val workspace: Path?)
 
@@ -248,7 +272,7 @@ class GoDependencyVersionsAction : DumbAwareAction() {
 /** Resolve row actions from the live observation, not escaped table text. The
  * modal Settings page does not itself mutate manifests or launch tools. */
 internal fun goDependencyNavigationActions(project: Project, key: GoObservationKey, expected: GoProjectSnapshot): List<Pair<String, () -> Unit>> {
-    if (key.kind != "dependency" || project.isDisposed) return emptyList()
+    if (key.kind != "dependency" || project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return emptyList()
     val sync = project.getServiceIfCreated(GoLibrarySynchronizer::class.java) ?: return emptyList()
     val snapshot = sync.snapshot
     if (snapshot !== expected) return emptyList()
@@ -256,18 +280,18 @@ internal fun goDependencyNavigationActions(project: Project, key: GoObservationK
     val dependency = context.dependencies.singleOrNull { it.module.path == key.subject.singleOrNull() } ?: return emptyList()
     if (!sync.packagesCurrent()) return emptyList()
     fun navigate(path: Path, directory: Boolean) {
-        if (project.isDisposed || sync.snapshot !== snapshot || !sync.packagesCurrent()) {
+        if (project.isDisposed || !TrustedProjects.isProjectTrusted(project) || sync.snapshot !== snapshot || !sync.packagesCurrent()) {
             moduleNotice(project, "Dependency observations changed; refresh and retry."); return
         }
         val app = com.intellij.openapi.application.ApplicationManager.getApplication()
         app.executeOnPooledThread {
-            if (project.isDisposed || sync.snapshot !== snapshot || !sync.packagesCurrent()) return@executeOnPooledThread
+            if (project.isDisposed || !TrustedProjects.isProjectTrusted(project) || sync.snapshot !== snapshot || !sync.packagesCurrent()) return@executeOnPooledThread
             // Refresh only the exact observed path, never its surrounding tree.
             val fs = com.intellij.openapi.vfs.LocalFileSystem.getInstance()
             val file = (fs.findFileByNioFile(path) ?: fs.refreshAndFindFileByNioFile(path))
                 ?.takeIf { it.isValid && it.isInLocalFileSystem && it.isDirectory == directory }
             app.invokeLater({
-                if (project.isDisposed || sync.snapshot !== snapshot || !sync.packagesCurrent()) return@invokeLater
+                if (project.isDisposed || !TrustedProjects.isProjectTrusted(project) || sync.snapshot !== snapshot || !sync.packagesCurrent()) return@invokeLater
                 if (file == null || !file.isValid) moduleNotice(project, "The selected dependency path is unavailable. Refresh observations.")
                 else if (directory) com.intellij.ide.projectView.ProjectView.getInstance(project).select(null, file, true)
                 else com.intellij.openapi.fileEditor.OpenFileDescriptor(project, file).navigate(true)

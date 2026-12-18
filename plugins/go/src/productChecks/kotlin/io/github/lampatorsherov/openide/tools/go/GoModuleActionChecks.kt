@@ -10,8 +10,8 @@ object GoModuleActionChecks {
         check(!goModuleManifestTarget(Path.of("go.mod"), false))
         check(!goModuleManifestTarget(module.resolveSibling("go.sum"), false))
         check(GoModuleOperation.entries.map { it.arguments } == listOf(listOf("mod", "download"), listOf("mod", "tidy"),
-            listOf("mod", "verify"), listOf("mod", "vendor"), listOf("work", "sync"), listOf("work", "vendor"), listOf("mod", "graph"), listOf("mod", "graph")))
-        check(GoModuleOperation.entries.filter { it.workspace }.toSet() == setOf(GoModuleOperation.WORK_SYNC, GoModuleOperation.WORK_VENDOR, GoModuleOperation.WORK_GRAPH))
+            listOf("mod", "verify"), listOf("mod", "vendor"), listOf("work", "sync"), listOf("work", "vendor")))
+        check(GoModuleOperation.entries.filter { it.workspace }.toSet() == setOf(GoModuleOperation.WORK_SYNC, GoModuleOperation.WORK_VENDOR))
         check(goModuleVersionOperand("example.invalid/module/v2", "v2.1.0") == "example.invalid/module/v2@v2.1.0")
         check(goModuleVersionOperand("example.invalid/module", "v0.0.0-20240101010101-0123456789ab") != null)
         check(goModuleVersionOperand("example.invalid/module", "v2.0.0+incompatible") != null)
@@ -24,6 +24,22 @@ object GoModuleActionChecks {
         check(!goModuleActionFlagsAllowed(listOf("-modfile=/tmp/other.mod"), false))
         check(!goModuleActionFlagsAllowed(listOf("--modfile", "other.mod"), true))
         check(goModuleActionFlagsAllowed(listOf("-mod=readonly", "-tags=dev"), true))
-        println("Go module action policy checks PASS")
+        val graph = parseGoModuleGraph("""
+            example.invalid/main example.invalid/a@v1.0.0
+            example.invalid/main go@1.27.0
+            example.invalid/a@v1.0.0 example.invalid/a@v1.1.0
+            example.invalid/a@v1.1.0 example.invalid/a@v1.0.0
+            example.invalid/main example.invalid/a@v1.0.0
+        """.trimIndent(), "example.invalid/main\\nexample.invalid/isolated\\n")
+        check(graph.roots == setOf("example.invalid/main", "example.invalid/isolated"))
+        check(graph.nodes.size == 5 && graph.edges.size == 4)
+        check(graph.direct().nodes.size == 4 && graph.direct().edges.size == 2)
+        check("example.invalid/a@v1.1.0" !in graph.direct().nodes)
+        check(parseGoModuleGraph("", "example.invalid/empty").nodes == setOf("example.invalid/empty"))
+        check(runCatching { parseGoModuleGraph("one two three", "one") }.isFailure)
+        check(runCatching { parseGoModuleGraph("", "") }.isFailure)
+        check(runCatching { parseGoModuleGraph("one two", "one@v1.0.0") }.isFailure)
+        check(runCatching { parseGoModuleGraph((1..2001).joinToString("\\n") { "root module$it" }, "root") }.isFailure)
+        println("Go module action policy and diagram model checks PASS")
     }
 }

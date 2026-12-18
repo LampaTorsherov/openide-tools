@@ -14,7 +14,7 @@ One native platform LSP client for gopls, sole Go semantic authority. TextMate/l
 
 ## Explicit module maintenance
 
-Manifest-context operations use the existing one-shot native Go execution profile, with exact active manifest/workspace preflight and saved project SDK/environment. Version discovery is an explicit bounded Go CLI query, followed by user selection and exact `go get`; never a separate proxy client, automatic upgrade or vendor/replacement override. Current dependency observations provide source/manifest navigation only, not a new graph resolver. `go mod graph` supplies actual edges in the native console. No broadened watcher scope or project-root traversal.
+Manifest-context operations use the existing one-shot native Go execution profile, with exact active manifest/workspace preflight and saved project SDK/environment. Version discovery is an explicit bounded Go CLI query, followed by user selection and exact `go get`; never a separate proxy client, automatic upgrade or vendor/replacement override. Current dependency observations provide source/manifest navigation only, not a new graph resolver. `go mod graph` supplies actual edges for an ephemeral native editor diagram (F17); `go list -m` supplies active roots. JGraphX is presentation-only; the existing bounded CLI path and exact current observation navigation remain authoritative. No broadened watcher scope or project-root traversal.
 
 ## Execution
 
@@ -37,3 +37,7 @@ Independent early-stage EEL/NIO/SSH/WSL research; no actual remote project imple
 ### Run gutter (R29.Final.1 candidate)
 
 Run markers continue to consume the single gopls semantic session and current exact package/file membership. Native editor renders and dispatches its action group; the Run action revalidates the snapshot and invokes the existing native execution configuration path. Matching selected/unique configurations are reused without changing user options. A bounded EDT-owned session presentation cache consumes only terminal native test events with existing source anchors and exact package/workspace/file identity. It refreshes affected current editor snapshots without semantic RPC, leaves SM history untouched and invalidates on source change. No custom popup, second semantic frontend, runner or watcher. Exact target acceptance pending.
+
+### Run gutter (R29.Final.4.5 candidate)
+
+Native configuration producers share the verified current editor marker snapshot and configuration intent. The last-result presentation cache is project workspace state, bounded and keyed by exact package/workspace/file/test identity plus SHA-256 of saved declaration-file contents. Existing workers compute the digest; no disk reads or LSP requests from shortcut lookup or rendering. SM remains independent. This is historical presentation, not an assertion that changed package inputs would pass. Exact SDK and reopen evidence pending.

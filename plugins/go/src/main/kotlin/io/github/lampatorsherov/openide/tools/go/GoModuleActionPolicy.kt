@@ -9,9 +9,7 @@ internal enum class GoModuleOperation(val title: String, val workspace: Boolean,
     VERIFY("Verify Go Dependencies", false, listOf("mod", "verify")),
     VENDOR("Vendor Go Module", false, listOf("mod", "vendor")),
     WORK_SYNC("Sync Go Workspace", true, listOf("work", "sync")),
-    WORK_VENDOR("Vendor Go Workspace", true, listOf("work", "vendor")),
-    GRAPH("Show Go Module Graph", false, listOf("mod", "graph")),
-    WORK_GRAPH("Show Go Workspace Graph", true, listOf("mod", "graph"));
+    WORK_VENDOR("Vendor Go Workspace", true, listOf("work", "vendor"));
     val manifestName get() = if (workspace) "go.work" else "go.mod"
 }
 
