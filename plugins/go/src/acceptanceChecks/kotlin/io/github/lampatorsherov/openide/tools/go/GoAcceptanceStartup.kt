@@ -4952,10 +4952,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 check(debugRunner is GoDebugRunner)
                 val fuzz = (cfg.clone() as GoExecutionConfiguration).apply { testMode = GoTestMode.FUZZ }
                 val recursive = (cfg.clone() as GoExecutionConfiguration).apply { targetKind = GoTargetKind.DIRECTORY }
-                val rejectsFuzz = !debugRunner.canRun("Debug", fuzz)
+                fuzz.pattern = ".*"
+                val rejectsFuzzPattern = !debugRunner.canRun("Debug", fuzz)
+                fuzz.pattern = "FuzzR28/seed#0"
+                val debugCorpus = debugRunner.canRun("Debug", fuzz) &&
+                    goDebugTestArgs(goTestOptions(fuzz.testMode, fuzz.pattern, false, "1x"), emptyList()) ==
+                        listOf("-test.run=^FuzzR28$/^seed#0$")
                 val rejectsDirectory = !debugRunner.canRun("Debug", recursive)
-                check(rejectsFuzz && rejectsDirectory)
-                proof = data + mapOf("debugRunner" to true, "rejectsFuzz" to rejectsFuzz, "rejectsDirectory" to rejectsDirectory)
+                check(rejectsFuzzPattern && debugCorpus && rejectsDirectory)
+                proof = data + mapOf("debugRunner" to true, "rejectsFuzzPattern" to rejectsFuzzPattern, "debugCorpus" to debugCorpus, "rejectsDirectory" to rejectsDirectory)
                 screenshot("$activeCase-test-options", null)
             }
             val unchanged = edt { com.intellij.openapi.util.JDOMUtil.writeElement(runXml(cfg)) == original }

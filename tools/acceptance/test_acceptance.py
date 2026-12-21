@@ -1052,7 +1052,7 @@ class ReportTests(unittest.TestCase):
         self.write(path, dict(f2.fixture(case), runId='fixture-run'))
         case = 'U25-run-capability-boundary'; path = f'execution-traces/{case}-r28-f2.json'
         for key, wrong in [('targets', ['PACKAGE', 'DIRECTORY', 'FILES']), ('unsupportedControls', ['PTY']),
-                           ('delveVisible', False), ('debugRunner', False), ('rejectsFuzz', False), ('rejectsDirectory', False), ('originalUnchanged', False)]:
+                           ('delveVisible', False), ('debugRunner', False), ('rejectsFuzzPattern', False), ('debugCorpus', False), ('rejectsDirectory', False), ('originalUnchanged', False)]:
             proof = f2.fixture(case); proof[key] = wrong; self.write(path, dict(proof, runId='fixture-run'))
             self.assertFalse(self.evaluate('ui')['success'])
         self.write(path, dict(f2.fixture(case), runId='fixture-run'))

@@ -104,6 +104,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
         super.startNotify()
         worker {
             attempt {
+                debug?.startLifecycle()
                 if (!allowed()) { finish(1); return@attempt }
                 if (debug?.direct != null) {
                     finish(debug.runDirect(::allowed))
@@ -278,11 +279,13 @@ internal class GoNativeExecution(private val project: Project, private val debug
             val owned = GoBuildArtifact.create(plan.cwd, "", platform.executableSuffix)
             artifact = owned
             val test = plan.kind == GoExecutionKind.TEST
+            val args = if (test) goDebugTestArgs(plan.testOptions, plan.arguments) else plan.arguments
+            if (test && plan.testOptions.any { goFlagName(it) == "fuzz" })
+                notifyTextAvailable("Debug replays the seed corpus and saved inputs only. Use Run for fuzzing.\n", ProcessOutputTypes.SYSTEM)
             launch(plan.go(goDebugCompile(test, plan.flags, owned.file, plan.targets))) { exit ->
                 if (exit != 0 || !allowed()) { finish(if (exit == 0) 1 else exit); return@launch }
                 val binary = owned.fresh()
                 require(goRunnableArtifact(binary)) { "Debug requires a runnable Go executable" }
-                val args = if (test) goDebugTestArgs(plan.testOptions, plan.arguments) else plan.arguments
                 finish(debug.runBinary(binary, plan.runtimeCwd, args, plan.runtimeEnvironment, ::allowed))
             }
             return
@@ -384,6 +387,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
     private fun finish(code: Int) {
         if (!finished.compareAndSet(false, true)) return
         inputAllowed = false
+        debug?.endLifecycle()
         try { artifact?.close() }
         catch (_: Exception) { notifyTextAvailable("Could not completely remove the IDE-owned Go temporary artifact.\n", ProcessOutputTypes.STDERR) }
         finally {
@@ -416,5 +420,6 @@ internal class GoNativeExecution(private val project: Project, private val debug
     }
     override fun detachProcessImpl() = destroyProcessImpl()
     override fun detachIsDefault() = false
-    override fun getProcessInput(): OutputStream? = if (inputAllowed) active.get()?.processInput else null
+    override fun getProcessInput(): OutputStream? =
+        if (debug != null) debug.stdin else if (inputAllowed) active.get()?.processInput else null
 }

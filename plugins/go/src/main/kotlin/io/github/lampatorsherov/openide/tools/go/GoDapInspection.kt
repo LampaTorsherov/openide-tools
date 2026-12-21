@@ -14,7 +14,7 @@ internal fun goCoreLaunch(binary: Path, core: Path): JsonObject {
 private val delveCommand = Regex("""^\s*(call|dlv)\s+\S""")
 internal fun goCoreExpression(expression: String) = !delveCommand.containsMatchIn(expression)
 
-internal fun goCoreThread(threads: List<JsonObject>, reported: Int): Int {
+internal fun goSelectedThread(threads: List<JsonObject>, reported: Int): Int {
     // Delve reports 1 on entry even if goroutine 1 has already exited.
     val available = threads.filter { it.number("id") > 0 }
     return (available.firstOrNull { it.text("name").startsWith("* ") }

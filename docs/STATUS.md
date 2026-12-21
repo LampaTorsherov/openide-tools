@@ -1,5 +1,16 @@
 # Go Tools status
 
+## 2026-12-21 · dev.40 · D4 candidate
+
+Based on `a385935`. [Debugger controls](../README.md#debugger-controls), [attach and source paths](../README.md#attach-and-source-paths), input and lifecycle handling. D5 retains [runtime acceptance](SMOKE_TEST.md#d5-runtime-checks) and the Final gate remains 614 executions on one revision.
+
+- Linux amd64, IC-263.7307.200.5, Java 25. Both plugin checks, production ZIPs and the acceptance companion passed the separate build rerun with 38 tasks executed. Distribution validation passed with the four known SDK warnings. Native passed 8/8, with both JUnit suites reconciled and zero skipped cases. The acceptance tooling passed 113 tests and the CI tooling passed 23.
+- Go 1.27.5 host checks passed without the live Delve environment variable, including real single-seed replay. Loopback tests covered disconnect without termination, an unresponsive request, loss of connection and input bounds. The first CLI run failed because Git could not identify the scratch parent during VCS stamping. An isolated Git root for temporary fixtures fixed the environment.
+- Delve 1.27.2 passed checkGoCore on a disposable QEMU Linux core with six goroutines. A separate probe using the Kotlin client attached twice to the same local multi-client headless Delve on the core. Each time it stopped, resolved main.hold through nested source mappings and received a disconnect acknowledgement. An independent noDebug launch verified stdin before and after startup, Unicode output and EOF. The private dump was removed.
+- **Live launch blocked.** The real host main check stopped at a rejected launch. Direct dlv exec reported operation not permitted. The live main/test gate, interactive debugging, live PID and forwarded targets, Windows and IDE UI acceptance remain open. A prior packaging attempt was interrupted under memory pressure. A combined build packaged the plugins and companion but the separate Swing geometry self-test failed to start without an X11 display. Local Xvfb could not create its lock and sockets. No CI dispatch or matrix run.
+
+Local `go-tools-0.2.0-dev.40.zip` SHA-256 `9ac2cb36d8e010a875e98644ab59c1adf4b7d39d954fcb7426505ec7f4a5e208`.
+
 ## 2026-12-21 · dev.39 · D3 candidate
 
 [Registers, paged read-only memory, disassembly](../README.md#registers-memory-and-disassembly) and [local core inspection](../README.md#inspect-a-core-dump). I63 now checks register/PC agreement, memory contents and immutable rows before the D2 assignment. The matrix remains 63 Integration + 38 UI on six Linux profiles and 8 Native once, **614 executions**. [Runtime acceptance](SMOKE_TEST.md#delve-acceptance) stays with D5.

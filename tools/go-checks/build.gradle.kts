@@ -11,7 +11,7 @@ kotlin.sourceSets.named("main") {
     kotlin.srcDirs(goPlugin.dir("src/main/kotlin"), goPlugin.dir("src/productChecks/kotlin"))
     // Explicit pure source boundary; a native import cannot silently turn this into an IDE test.
     val pure = listOf("GoAutoImportPolicy", "GoChoiceFields", "GoConsolePosition", "GoContextRunPolicy", "GoDecorationAnchor", "GoDependencyRoots", "GoDiagnostics",
-        "GoDelve", "GoDap", "GoDapBreakpoints", "GoDapInspection", "GoExecutionPlan", "GoHostEnvironment", "GoHoverSpan", "GoIndent", "GoInlayResponse",
+        "GoDelve", "GoDap", "GoDapBreakpoints", "GoDapInspection", "GoDebugOptions", "GoExecutionPlan", "GoHostEnvironment", "GoHoverSpan", "GoIndent", "GoInlayResponse",
         "GoLibrarySyncState", "GoLifecycleState", "GoLocalBootstrap", "GoManifestLex", "GoModuleActionPolicy", "GoModuleGraph", "GoNavigationLogic", "GoNewFilePolicy",
         "GoNewProjectPolicy", "GoRunUiPolicy", "GoPackagePresentation", "GoObservationPolicy", "GoSettingsPolicy", "GoPresentation", "GoProjectConfiguration", "GoSdkHome", "GoStagedOwnership", "GoSemanticKind",
         "GoTargetPolicy", "GoVisionBatch", "GoWorkspaceModel", "GoTestEvents", "GoTestSelection")

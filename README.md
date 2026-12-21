@@ -2,7 +2,7 @@
 
 Go Tools adds Go project support, editing, builds, tests and debugging to open-source OpenIDE. Remote Tools is a separate experimental plugin. Go Tools works independently.
 
-**Development build** `0.2.0-dev.39` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. R29 is closed. Release approval is separate.
+**Development build** `0.2.0-dev.40` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. R29 is closed. Release approval is separate.
 
 ## Install
 
@@ -21,10 +21,23 @@ Go Tools adds Go project support, editing, builds, tests and debugging to open-s
 ## Debug Go with Delve
 
 - In a trusted local project choose **Debug** beside main, a test or a benchmark, or use the standard Debug executor on a runnable Go Build or single-package Go Test configuration. Check **Settings → Go → Optional tools — Delve**. The local run override takes precedence over project and application settings. A missing or invalid tool fails Debug without blocking Run, tests or gopls.
-- Debug uses a fresh temporary binary with optimizations and inlining disabled. It leaves the configured output untouched. Choose Package for tests. Recursive directory tests, multi-package patterns, failed-test shards, fuzzing, build-only and Go Tool configurations use Run. Remove conflicting `-gcflags` and symbol stripping flags before debugging.
+- Debug uses a fresh temporary binary with optimizations and inlining disabled. It leaves the configured output untouched. Choose Package for tests. Recursive directory tests, multi-package patterns, failed-test shards, fuzz mutation, build-only and Go Tool configurations use Run. Remove conflicting `-gcflags` and symbol stripping flags before debugging.
 - Set Go line breakpoints and conditions in the editor. Use the Debug window for goroutines, frames, scopes, watches, expression evaluation, stepping, Run to Cursor, Pause, Resume and Stop. Test Debug uses the debugger console. Use ordinary Run for the SM test tree.
-- **Run → Debug Go Binary or Attach…** opens a session-only form for a precompiled executable, core dump, local PID or an existing headless Delve server reached through a trusted loopback port. Supply a local source root and its build-host counterpart when paths differ. Create a secure tunnel separately for remote hosts. Use a multi-client server if the target must survive disconnection. A single-client server can terminate the program it launched. A paused multi-client target can remain paused.
+- **Run → Debug Go Binary or Attach…** opens a session-only form for a precompiled executable, core dump, local PID or an existing headless Delve server reached through a trusted loopback port. Use **Add mapping** for each local source root and its corresponding build or remote prefix. Create a secure tunnel separately for remote hosts. Use a multi-client server if the target must survive disconnection. A single-client server can terminate the program it launched. A paused multi-client target can remain paused.
 - [Acceptance and limits](docs/STATUS.md) cover this development candidate. Coverage, profiling, Go Trace, golangci-lint and remote projects remain outside this build. See [requirements](docs/REQUIREMENTS.md) and [architecture](docs/ARCHITECTURE.md).
+
+### Debugger controls
+
+- In **Settings → Go → Tools → Debugger**, choose Stop on entry, package globals, system goroutine filtering, registers, stack depth and the string byte limit. Changes take effect in the next session. Globals can make expanding scopes slower.
+- For local executable and test launches, type a line in the Debug console and press Enter. This uses a pipe. Programs that require a terminal may behave differently. Attach leaves the process's existing input alone.
+- When paused, hover over a Go name or a selector such as `request.ID` in the selected frame's source. Automatic selection excludes calls and indexing. Use Evaluate for longer expressions. With inline values enabled in the IDE, expand **Locals** to show matching locals on the paused line of a saved file. Source edits can invalidate the positions.
+- In a **Go Test** configuration select **Package → Fuzz**. Set Pattern to a function name such as `FuzzRead` or a single case such as `FuzzRead/seed#0` or `FuzzRead/abc123`. **Debug** replays the seed corpus or selected input in the test binary. It ignores fuzz duration and starts no mutation workers. Use **Run** for generated cases. Broad fuzz patterns are unavailable in Debug.
+
+### Attach and source paths
+
+Choose **Run → Debug Go Binary or Attach…**. For a local process, enter its PID or use **Choose…** to search a snapshot by executable name or PID. Confirm the intended target before attaching. For headless Delve, enter the local end of a trusted tunnel to an existing target. No local dlv is required for this mode. Select **Stop on entry** to inspect before continuing. At an early program stop Go may have no stack yet. Set a breakpoint and resume.
+
+Mappings are session-only. Add up to 16 pairs, with the most specific prefixes first on both sides. For example, map `C:\work\app` to `/src/app`. Use the exact prefix recorded in the binary, including a module prefix for a trimmed build. A dropped connection is never retried automatically. Check the server state before reconnecting.
 
 ### Advanced breakpoints and Set Value
 

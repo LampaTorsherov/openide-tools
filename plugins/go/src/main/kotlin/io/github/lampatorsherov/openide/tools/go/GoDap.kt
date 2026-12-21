@@ -56,16 +56,29 @@ internal class GoDap(private val event: (String, JsonObject) -> Unit) : AutoClos
     private var sequence = 0
     private val pending = AtomicReference<CompletableFuture<JsonObject>?>()
     private val closed = AtomicBoolean()
+    private val stopping = AtomicBoolean()
+    private val lost = AtomicBoolean()
+    private val banner = CompletableFuture<Int>()
     private val initialized = CompletableFuture<Unit>()
 
-    fun local(executable: String, directory: Path, environment: Map<String, String>) {
+    /** Keep an idle connection usable for disconnect. Bound the remaining wait for an
+     * in-flight operation even if the adapter no longer reads or responds. */
+    fun cancel() {
+        if (!stopping.compareAndSet(false, true)) return
+        banner.cancel(false)
+        initialized.cancel(false)
+        pending.get()?.orTimeout(1, TimeUnit.SECONDS)
+    }
+
+    fun local(executable: String, directory: Path, environment: Map<String, String>, stdin: GoDebugInput? = null) {
+        check(!stopping.get())
         val process = ProcessBuilder(executable, "dap", "--listen=127.0.0.1:0").apply {
             directory(directory.toFile())
             environment().apply { clear(); putAll(environment) }
             redirectError(ProcessBuilder.Redirect.DISCARD)
         }.start()
         child = process
-        val banner = CompletableFuture<Int>()
+        stdin?.connect(process.outputStream)
         Thread.ofVirtual().name("Go Delve startup").start {
             try {
                 process.inputStream.buffered().use { input ->
@@ -88,6 +101,7 @@ internal class GoDap(private val event: (String, JsonObject) -> Unit) : AutoClos
     /** Remote headless sessions use an existing local tunnel. No remote shell or external listener. */
     fun connect(port: Int) {
         require(port in 1..65535)
+        check(!stopping.get())
         socket.connect(InetSocketAddress("127.0.0.1", port), 4000)
         socket.tcpNoDelay = true
         Thread.ofVirtual().name("Go Delve DAP reader").start {
@@ -105,6 +119,7 @@ internal class GoDap(private val event: (String, JsonObject) -> Unit) : AutoClos
                     }
                 }
             } catch (_: Exception) {
+                lost.set(true)
                 pending.get()?.completeExceptionally(EOFException())
                 initialized.completeExceptionally(EOFException())
                 if (!closed.get()) event("disconnected", JsonObject())
@@ -116,6 +131,8 @@ internal class GoDap(private val event: (String, JsonObject) -> Unit) : AutoClos
         val reply = CompletableFuture<JsonObject>()
         check(!closed.get() && pending.compareAndSet(null, reply))
         try {
+            if (lost.get()) throw EOFException()
+            if (stopping.get() && command != "disconnect") throw java.util.concurrent.CancellationException()
             val seq = ++sequence
             val message = dapObject("seq" to seq, "type" to "request", "command" to command, "arguments" to args)
             // Bound writes as well as reads, including an unresponsive forwarded connection.
@@ -129,8 +146,8 @@ internal class GoDap(private val event: (String, JsonObject) -> Unit) : AutoClos
         } finally { pending.compareAndSet(reply, null) }
     }
 
-    fun initialize(attach: Boolean, args: JsonObject): JsonObject {
-        args.addProperty("showRegisters", true)
+    fun initialize(attach: Boolean, args: JsonObject, options: GoDebugOptions = GoDebugOptions()): JsonObject {
+        options.configure(args)
         val capabilities = request("initialize", dapObject("adapterID" to "go", "clientID" to "OpenIDE",
             "linesStartAt1" to true, "columnsStartAt1" to true, "pathFormat" to "path",
             "supportsVariableType" to true, "supportsVariablePaging" to true, "supportsMemoryReferences" to true))
@@ -139,13 +156,17 @@ internal class GoDap(private val event: (String, JsonObject) -> Unit) : AutoClos
         return capabilities
     }
 
-    fun disconnect(terminate: Boolean) {
-        try { request("disconnect", dapObject("terminateDebuggee" to terminate), 3) }
-        finally { close() }
+    fun disconnect(terminate: Boolean): Boolean {
+        try {
+            if (!socket.isConnected || socket.isClosed || lost.get()) return false
+            request("disconnect", dapObject("terminateDebuggee" to terminate), 3)
+            return true
+        } finally { close() }
     }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        cancel()
         runCatching { socket.close() }
         child?.let { if (!it.waitFor(2, TimeUnit.SECONDS)) goStopBoundedProcess(it) }
     }
@@ -158,11 +179,67 @@ internal fun goDebugCompile(test: Boolean, flags: List<String>, binary: Path, ta
 }
 
 internal fun goDebugTestArgs(options: List<String>, arguments: List<String>): List<String> =
-    options.map {
-        require(goFlagName(it) in setOf("run", "bench", "count", "timeout")) { "Unsupported test option for Debug" }
-        "-test." + it.removePrefix("-")
+    options.mapNotNull {
+        when (goFlagName(it)) {
+            "run", "bench", "count", "timeout" -> "-test." + it.removePrefix("-")
+            // Debug replays the corpus in the test binary. Mutation starts independent worker processes.
+            "fuzz" -> "-test.run=" + goDebugCorpusPattern(it.substringAfter('=', ""))
+            "fuzztime" -> null
+            else -> throw IllegalArgumentException("Unsupported test option for Debug")
+        }
     } + arguments
 
 internal fun goDapLaunch(binary: Path, cwd: Path, arguments: List<String>) = dapObject(
     "mode" to "exec", "program" to binary.toString(), "args" to arguments,
     "cwd" to cwd.toString(), "outputMode" to "remote")
+
+/** The IDE reads ProcessHandler.processInput once when attaching its console, before compilation.
+ * Only the dedicated writer touches the pipe. Never block the EDT or the DAP command worker. */
+internal class GoDebugInput : OutputStream() {
+    private val queue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(65)
+    private val end = ByteArray(0)
+    private var ended = false
+    private var connected = false
+
+    override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+    @Synchronized override fun write(b: ByteArray, off: Int, len: Int) {
+        java.util.Objects.checkFromIndexSize(off, len, b.size)
+        if (ended) throw IOException("Go debug input closed")
+        if (len == 0) return
+        if (len > 8192 || queue.remainingCapacity() <= 1) throw IOException("Go debug input buffer full")
+        queue.add(b.copyOfRange(off, off + len))
+    }
+
+    @Synchronized fun connect(pipe: OutputStream) {
+        check(!connected)
+        connected = true
+        Thread.ofVirtual().name("Go debug input").start {
+            try {
+                pipe.use {
+                    while (true) {
+                        val bytes = queue.take()
+                        if (bytes === end) break
+                        it.write(bytes)
+                        it.flush()
+                    }
+                }
+            } catch (_: IOException) {
+                // A target can exit or close stdin independently.
+            } finally { abort() }
+        }
+    }
+
+    @Synchronized override fun close() {
+        if (!ended) {
+            ended = true
+            queue.add(end)
+        }
+    }
+
+    @Synchronized fun abort() {
+        ended = true
+        queue.clear()
+        queue.add(end)
+    }
+}

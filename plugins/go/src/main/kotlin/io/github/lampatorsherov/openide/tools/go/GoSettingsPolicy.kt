@@ -3,7 +3,8 @@ package io.github.lampatorsherov.openide.tools.go
 import java.util.Locale
 
 internal val goSettingsOptions = linkedMapOf(
-    "Tools" to listOf("Go executable", "gopls executable", "SDK", "Delve", "Installation help", "Default toolchain policy", "Default dependency mode", "GOWORK"),
+    "Tools" to listOf("Go executable", "gopls executable", "SDK", "Delve", "Debugger", "Stop on entry",
+        "Show package globals", "Hide system goroutines", "Show registers", "Stack depth", "String limit", "Installation help", "Default toolchain policy", "Default dependency mode", "GOWORK"),
     "Build" to listOf("Build defaults", "GOOS", "GOARCH", "CGO_ENABLED", "Build tags", "Resolution flags", "Build-only flags", "Additional build environment"),
     "Environment" to listOf("Environment variables", "Local overrides"),
     "Editor" to listOf("Use stricter gofumpt formatting", "Semantic highlighting", "Local import prefixes", "Optimize unused imports on the fly", "Show module maintenance actions in go.mod", "Interface implementation gutter markers", "Code Vision"),

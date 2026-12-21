@@ -2,7 +2,7 @@
 
 ## Dark 100% regression after 4339eeb
 
-Run the partial all suite on Dark 1.0. D3 requires 101/101. Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go module context` in the console. Inspect the I61/I62 breakpoint and step images for the actual debug source. Require U02 to show current modules and toolchains without a manual refresh.
+Run the partial all suite on Dark 1.0. D4 requires 101/101. Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go module context` in the console. Inspect the I61/I62 breakpoint and step images for the actual debug source. Require U02 to show current modules and toolchains without a manual refresh.
 
 Target OpenIDE IC-263.7307.200.5 / Java 25. The current baseline and evidence are in [STATUS](STATUS.md); the R29 changes and acceptance criteria are in [R29](R29_CORRECTION_PLAN.md). Old per-candidate recipes are historical: [history](history/README.md).
 
@@ -35,6 +35,8 @@ D2 adds I63. Require a conditional stop on line 5, modification through the Loca
 
 D3 extends I63 on Linux amd64. Before assignment require a read-only RIP and a read-only Memory row for the five fixture bytes `47 6f 20 44 33`. The real Run action must open Go Disassembly with a marked instruction at RIP, nonempty machine bytes and instruction text. Check the disassembly screenshot, `pcMatchesRegister`, `memoryHex` and `readOnly`. Missing D3 evidence fails I63. The test records only synthetic bytes and a comparison result.
 
+D4 keeps the same case count. U25 must accept a single Fuzz seed, preserve the configuration, reject a broad fuzz regex and reject directory Debug. The host checks run the selected seed with a real Go test binary. Real Delve main requires console input after Continue to exit successfully. Preserve the existing live test, assignment and exit checks. A noDebug pipe check cannot satisfy the live gate.
+
 ### Disposable core fixture
 
 The opt-in `checkGoCore` task uses an existing local dump. It is separate from the mandatory live launch checks. On an isolated Linux amd64 host with Go, Delve, Gradle and qemu-x86_64 installed, run the following from the repository root. The fixture intentionally aborts inside QEMU. Use a private temporary directory with local crash handling. Never upload dumps or run this against user data.
@@ -59,6 +61,13 @@ Require a stop, a valid goroutine, a main.hold frame, register values, instructi
 ### D5 runtime checks
 
 Use a disposable project.
+
+- Set and reset the debugger controls. Verify invalid numeric limits block Apply. Check Stop on entry with and without Go frames, stack limits, long strings, globals, register visibility and system goroutines. Change settings while paused and verify that the active session keeps its original options.
+- In a local main reading two lines, send Unicode before launch and after a stop. Check output, EOF and cancellation with blocked input. Confirm there is no Debug stdin for PID, forwarded or core targets.
+- Expand Locals and compare inline values on the paused line with Evaluate and hover for an identifier and a selector. Check strings, comments, shadowing, editing, Set Value, switching frames and resume. Check that hovering over a call does not execute it.
+- Debug one Fuzz seed and a saved failure by name. Check that unrelated tests and mutation workers never start. Run must still fuzz. Debug a benchmark separately.
+- Test manual and selected PID, an exited process, a reused PID when a start time is available, unavailable port, a forwarded multi-client server, a detached paused target and a reconnect by user action. Verify breakpoints and frame paths with nested rules. Reject shadowed mappings, incomplete pairs and missing local roots.
+- Close the project or withdraw trust during build, startup and a pause. Stop during a stalled request, kill the adapter and drop a forwarded connection. Confirm private output cleanup, a single termination, no automatic reconnect and no leaked targets or credentials.
 
 - Open a matching binary and core through the target dialog. Inspect a frame with mapped source. Check that Resume, Step, Run to Cursor, Set Value, data breakpoints and call/dlv evaluation cannot change the snapshot. Stop and reopen. Check same-file, missing, unreadable and incompatible inputs.
 - Inspect a long byte slice across a 256-byte boundary and an empty or unavailable value. Try disassembly paging, Current PC and an invalid address. Verify actions disappear without the capability or a suspended frame. Resume or stop while an inspection is queued and check for stale UI.

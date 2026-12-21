@@ -1,7 +1,13 @@
 package io.github.lampatorsherov.openide.tools.go
 
 import com.google.gson.JsonObject
+import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.editor.Document
+import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.util.ThreeState
 import com.intellij.ui.ColoredTextContainer
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.xdebugger.XDebuggerUtil
@@ -15,7 +21,11 @@ internal class GoDebugContext(val owner: GoDebugProcess, val thread: Int, thread
     private val active = GoDebugStack(this, thread, threads.firstOrNull { it.number("id") == thread }?.text("name").orEmpty())
     private val stacks = listOf(active) + threads.filter { it.number("id") != thread }
         .map { GoDebugStack(this, it.number("id"), it.text("name")) }
-    init { active.load(dap, 0) }
+    init {
+        // Before the runtime creates goroutines Delve may advertise a dummy thread
+        // and reject stackTrace. Keep the suspension usable for Resume and Stop.
+        try { active.load(dap, 0) } catch (_: GoDapRejected) { active.unavailable = true }
+    }
     override fun getActiveExecutionStack() = active
     override fun getExecutionStacks(): Array<XExecutionStack> = stacks.toTypedArray()
 }
@@ -25,17 +35,24 @@ internal class GoDebugStack(private val context: GoDebugContext, private val thr
     private val frames = mutableListOf<GoDebugFrame>()
     @Volatile private var top: GoDebugFrame? = null
     private var complete = false
+    var unavailable = false
     override fun getTopFrame() = top
     fun load(dap: GoDap, from: Int) {
         if (complete || from < frames.size) return
-        val page = dap.request("stackTrace", dapObject("threadId" to thread, "startFrame" to frames.size, "levels" to 64))
-        val data = page.items("stackFrames")
+        val limit = context.owner.stackDepth
+        val count = minOf(64, limit - frames.size)
+        val page = dap.request("stackTrace", dapObject("threadId" to thread, "startFrame" to frames.size, "levels" to count))
+        val data = page.items("stackFrames").take(count)
         frames += data.map { GoDebugFrame(context, thread, it) }
         top = frames.firstOrNull()
         val total = page.number("totalFrames")
-        complete = data.isEmpty() || frames.size >= 4096 || if (total > 0) frames.size >= total else data.size < 64
+        complete = data.isEmpty() || frames.size >= limit || if (total > 0) frames.size >= total else data.size < count
     }
     override fun computeStackFrames(firstFrameIndex: Int, container: XStackFrameContainer) {
+        if (unavailable) {
+            container.errorOccurred("No Go stack at this stop. Resume to a Go breakpoint or select another goroutine.")
+            return
+        }
         context.owner.inspect(context, container::errorOccurred) { dap ->
             var start = firstFrameIndex
             while (!container.isObsolete) {
@@ -68,8 +85,25 @@ internal class GoDebugFrame(val context: GoDebugContext, val thread: Int, frame:
             if (node.isObsolete) return@inspect
             val scopes = dap.request("scopes", dapObject("frameId" to id)).items("scopes")
             val children = XValueChildrenList()
-            for (scope in scopes) children.add(scope.text("name"), GoDebugValue(context, scope))
+            for (scope in scopes) {
+                val label = scope.text("name")
+                val locals = if (label == "Locals" || label.startsWith("Locals (")) this else null
+                children.add(label, GoDebugValue(context, scope, locals = locals))
+            }
             node.addChildren(children, true)
+        }
+    }
+    fun inlineNames(): GoInlineNames? {
+        val source = position ?: return null
+        return ReadAction.computeBlocking<GoInlineNames?, RuntimeException> {
+            val doc = FileDocumentManager.getInstance().getCachedDocument(source.file) ?: return@computeBlocking null
+            if (source.line !in 0 until doc.lineCount || FileDocumentManager.getInstance().isDocumentUnsaved(doc))
+                return@computeBlocking null
+            val start = doc.getLineStartOffset(source.line)
+            val end = doc.getLineEndOffset(source.line)
+            if (end - start > 4096) return@computeBlocking null
+            val state = goDocumentIndent(doc).stateAt(doc.charsSequence, start) ?: return@computeBlocking null
+            GoInlineNames(this, doc, doc.modificationStamp, start, goInlineNames(doc.getText(TextRange(start, end)), state))
         }
     }
     fun evaluate(dap: GoDap, expression: String): JsonObject {
@@ -78,6 +112,15 @@ internal class GoDebugFrame(val context: GoDebugContext, val thread: Int, frame:
     }
     override fun getEvaluator() = object : XDebuggerEvaluator() {
         override fun isCodeFragmentEvaluationSupported() = false
+        override fun getExpressionRangeAtOffset(project: Project, document: Document, offset: Int, sideEffectsAllowed: Boolean): TextRange? {
+            val source = position ?: return null
+            if (project != context.owner.session.project || FileDocumentManager.getInstance().getFile(document) != source.file ||
+                context.owner.session.currentStackFrame !== this@GoDebugFrame) return null
+            val text = document.charsSequence
+            val span = goDebugHover(text, offset) ?: return null
+            if (GoIndent.isProtected(goDocumentIndent(document).stateAt(text, span.start), true)) return null
+            return TextRange(span.start, span.end)
+        }
         override fun evaluate(expression: String, callback: XEvaluationCallback, expressionPosition: XSourcePosition?) {
             context.owner.inspect(context, callback::errorOccurred) { dap ->
                 callback.evaluated(GoDebugValue(context, this@GoDebugFrame.evaluate(dap, expression)))
@@ -86,7 +129,25 @@ internal class GoDebugFrame(val context: GoDebugContext, val thread: Int, frame:
     }
 }
 
-internal class GoDebugValue(private val context: GoDebugContext, private val data: JsonObject, private val parent: Int = 0) : XValue() {
+internal class GoInlineNames(val frame: GoDebugFrame, private val document: Document, private val stamp: Long,
+                             private val start: Int, private val names: Map<String, Int>) {
+    fun position(name: String): XSourcePosition? {
+        val offset = names[name] ?: return null
+        val session = frame.context.owner.session
+        if (session.currentStackFrame !== frame || session.suspendContext !== frame.context || document.modificationStamp != stamp)
+            return null
+        val file = frame.sourcePosition?.file ?: return null
+        return XDebuggerUtil.getInstance().createPositionByOffset(file, start + offset)
+    }
+}
+
+internal class GoDebugValue(private val context: GoDebugContext, private val data: JsonObject, private val parent: Int = 0,
+                            private val locals: GoDebugFrame? = null, private val inlineNames: GoInlineNames? = null) : XValue() {
+    override fun computeInlineDebuggerData(callback: XInlineDebuggerDataCallback): ThreeState {
+        val position = inlineNames?.position(data.text("name")) ?: return ThreeState.NO
+        callback.computed(position)
+        return ThreeState.YES
+    }
     private val reference = data.number("variablesReference")
     private val memory = data.text("memoryReference").takeIf { it.isNotBlank() && context.owner.canReadMemory }
     private val indexed = data.number("indexedVariables")
@@ -137,7 +198,12 @@ internal class GoDebugValue(private val context: GoDebugContext, private val dat
                 if (filter.isNotEmpty()) args.addProperty("filter", filter)
                 if (filter == "indexed") { args.addProperty("start", start); args.addProperty("count", minOf(100, indexed - start)) }
                 val variables = dap.request("variables", args).items("variables")
-                for (value in variables) children.add(value.text("name"), GoDebugValue(context, value, editableParent))
+                val names = locals?.inlineNames()
+                for (value in variables) {
+                    val name = value.text("name")
+                    children.add(name, GoDebugValue(context, value, editableParent,
+                        inlineNames = if (value.text("evaluateName") == name) names else null))
+                }
                 if (filter == "indexed") start += variables.size
             }
             if (indexed > 0) {

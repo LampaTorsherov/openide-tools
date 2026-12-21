@@ -330,6 +330,13 @@ func FuzzValue(f *testing.F) { f.Add("seed"); f.Fuzz(func(t *testing.T,s string)
         check(testExit == 0 && "\"Test\":\"TestValue\"" in testOutput)
         val (benchExit, benchOutput) = command(listOf(go, "test", "-json", "-run=^$", "-bench=BenchmarkValue", "-benchtime=1x", "."))
         check(benchExit == 0 && "BenchmarkValue" in benchOutput && "\"Test\":\"TestValue\"" !in benchOutput)
+        GoBuildArtifact.create(module, "", suffix).use { owned ->
+            check(command(listOf(go) + goDebugCompile(true, emptyList(), owned.file, listOf("."))).first == 0)
+            val argv = goDebugTestArgs(goTestOptions(GoTestMode.FUZZ, "FuzzValue/seed#0", false, "1x"), listOf("-test.v"))
+            val (exit, output) = command(listOf(owned.fresh().toString()) + argv)
+            check(exit == 0 && "PASS: FuzzValue/seed#0" in output && "TestValue" !in output && "fuzz:" !in output)
+        }
+        println("Real Go debug corpus replay PASS")
         val (fuzzExit, fuzzOutput) = command(listOf(go, "test", "-json", "-fuzz=FuzzValue", "-fuzztime=1x", "-parallel=1", "."))
         check(fuzzExit == 0 && "FuzzValue" in fuzzOutput)
         GoBuildArtifact.create(module, root.resolve("retained-test$suffix").toString(), ".test$suffix").use { owned ->

@@ -348,6 +348,12 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
     }
     private val gopls = JBTextField(40)
     private val delve = GoDelveEditor(null) { "" }
+    private val entry = JBCheckBox("Stop on entry")
+    private val globals = JBCheckBox("Show package globals")
+    private val hideSystem = JBCheckBox("Hide system goroutines")
+    private val registers = JBCheckBox("Show registers")
+    private val depth = JBTextField(8)
+    private val stringBytes = JBTextField(8)
     private val goPicker = executablePicker(go)
     private val goplsPicker = executablePicker(gopls)
     private val local = JBTextField(40)
@@ -400,6 +406,14 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
         })
         full(status)
         heading("Optional tools — Delve"); full(delve)
+        heading("Debugger")
+        full(GoComment("Changes apply to the next Delve session. You can override Stop on entry when attaching."))
+        full(entry)
+        full(globals)
+        full(hideSystem)
+        full(registers)
+        field("Stack depth", depth, "1–4096 frames")
+        field("String limit", stringBytes, "1–65536 bytes per string")
         heading("Application defaults")
         field("Default toolchain policy", defaults.toolchain)
         field("Default dependency mode", defaults.dependencyMode)
@@ -456,14 +470,16 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
         "gofumpt" to GoSettings.enabled("gofumpt").toString(), "semanticTokens" to GoSettings.enabled("semanticTokens").toString(),
         "markers" to GoSettings.enabled("markers").toString(), "moduleActions" to GoSettings.enabled("moduleActions").toString(),
         "autoUnusedImports" to GoSettings.autoUnusedImports().toString()
-    ) + hints.keys.associate { "hint.$it" to GoSettings.hintEnabled(it).toString() }
+    ) + GoDebugOptions.read(GoSettings::get).fields() + hints.keys.associate { "hint.$it" to GoSettings.hintEnabled(it).toString() }
     private fun editedFields(): Map<String, String> = linkedMapOf(
         "go" to go.text.trim(), "gopls" to gopls.text.trim(), "dlv" to delve.selection,
         "local" to local.text.trim(), "advanced" to advanced.text,
         "gofumpt" to strict.isSelected.toString(), "semanticTokens" to tokens.isSelected.toString(),
         "markers" to markers.isSelected.toString(), "moduleActions" to moduleActions.isSelected.toString(),
         "autoUnusedImports" to autoUnusedImports.isSelected.toString()
-    ) + hints.map { (key, box) -> "hint.$key" to box.isSelected.toString() }.toMap()
+    ) + mapOf("debug.entry" to entry.isSelected.toString(), "debug.globals" to globals.isSelected.toString(),
+        "debug.hideSystem" to hideSystem.isSelected.toString(), "debug.registers" to registers.isSelected.toString(),
+        "debug.depth" to depth.text.trim(), "debug.stringBytes" to stringBytes.text.trim()) + hints.map { (key, box) -> "hint.$key" to box.isSelected.toString() }.toMap()
     override fun isModified() = if (recovery.active) recovery.modified else defaults.editing() || runCatching { defaults.readLocal() != defaultBaseline }.getOrDefault(true) || editedFields() != globalBaseline
     override fun reset() {
         generation++
@@ -474,6 +490,12 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
             return
         }
         globalBaseline = storedFields()
+        entry.isSelected = globalBaseline.getValue("debug.entry").toBoolean()
+        globals.isSelected = globalBaseline.getValue("debug.globals").toBoolean()
+        hideSystem.isSelected = globalBaseline.getValue("debug.hideSystem").toBoolean()
+        registers.isSelected = globalBaseline.getValue("debug.registers").toBoolean()
+        depth.text = globalBaseline.getValue("debug.depth")
+        stringBytes.text = globalBaseline.getValue("debug.stringBytes")
         defaults.reset(GoProjectCoreDraft("", true, defaultBaseline, GoConfigurationLayer(), ""))
         go.text = GoSettings.get("go"); gopls.text = configuredGopls().orEmpty(); delve.selection = GoSettings.get("dlv")
         local.text = GoSettings.get("local"); strict.isSelected = GoSettings.enabled("gofumpt")
@@ -503,6 +525,10 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
         val selectedGo = desired.getValue("go")
         val selectedGopls = desired.getValue("gopls")
         try {
+            if (desired.getValue("debug.depth").toIntOrNull() !in 1..4096)
+                throw GoDraftValidation("Debugger", depth, IllegalArgumentException("Enter a stack depth from 1 to 4096"))
+            if (desired.getValue("debug.stringBytes").toIntOrNull() !in 1..65536)
+                throw GoDraftValidation("Debugger", stringBytes, IllegalArgumentException("Enter a string limit from 1 to 65536 bytes"))
             try { GoSettings.semanticObject(desired.getValue("advanced")) }
             catch (e: IllegalArgumentException) { throw GoDraftValidation("Environment", advanced, e) }
             for ((key, field) in listOf("go" to go, "gopls" to gopls, "dlv" to delve)) if (desired.getValue(key).isNotBlank() && !validLocalToolPath(desired.getValue(key)))

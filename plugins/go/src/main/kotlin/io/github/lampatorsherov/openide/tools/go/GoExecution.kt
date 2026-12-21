@@ -769,7 +769,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
                     field("Count", testCount, "Empty inherits Go defaults; a positive integer repeats each test.")
                     field("Timeout", testTimeout, "Go duration, e.g. 2m. 0 disables the timeout. Empty inherits.")
                     full(GoComment("Race detector follows Project Structure → Build to keep package resolution consistent."))
-                    full(includeTests); field("Fuzz duration", fuzzTime, "Go duration or iteration count")
+                    full(includeTests); field("Fuzz duration", fuzzTime, "Run generates inputs for this duration or count. Debug replays seeds and saved inputs only. Use a Fuzz name or FuzzName/case.")
                     field("Test binary arguments", args, "Arguments after -args; mode-owned flags cannot be repeated")
                 }
             } else {

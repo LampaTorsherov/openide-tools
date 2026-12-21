@@ -1,5 +1,11 @@
 # API audit — evidence and compatibility history
 
+## dev.40 · Delve D4
+
+Reviewed [XDebuggerEvaluator](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/evaluation/XDebuggerEvaluator.java) and [XValue](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/frame/XValue.java). On IC-263.7307.200.5, XValueNodeImpl consults computeInlineDebuggerData and ConsoleViewRunningState captures processInput at attachment. Keep the stream stable during compilation. Use no internal console API.
+
+Checked Delve 1.27.2 [server](https://github.com/go-delve/delve/blob/v1.27.2/service/dap/server.go), [command startup](https://github.com/go-delve/delve/blob/v1.27.2/cmd/dlv/cmds/commands.go), [native redirection](https://github.com/go-delve/delve/blob/v1.27.2/pkg/proc/native/proc.go) and [path matching](https://github.com/go-delve/delve/blob/v1.27.2/pkg/locspec/locations.go). The local DAP server starts in foreground mode. Remote output redirection keeps inherited input. A remote attach halts the existing target for configuration. Stop on entry may report thread 1 before a Go stack exists. Explicit stackTrace levels override stackTraceDepth, so the client caps paging too. A multi-client disconnect without termination leaves the target state unchanged. A single-client server may kill its own launch.
+
 ## dev.39 · Delve D3
 
 Checked IC-263.7307.200.5 signatures and upstream [XDebugProcess](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/XDebugProcess.java), [XDebugSessionImpl](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-impl/src/com/intellij/xdebugger/impl/XDebugSessionImpl.kt) and [XCompositeNode](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/frame/XCompositeNode.java). The session consults checkCanPerformCommands before clearing the pause. checkCanInitBreakpoints gates registration. The process also guards its own requests. tooManyChildren accepts -1 for an unknown count and a continuation.

@@ -36,6 +36,12 @@ Register values come from the selected frame's Registers scope. The session nego
 
 Core mode opens two distinct, readable local files through a transient profile. The adapter launches in core mode with stopOnEntry. The process skips breakpoint setup, blocks execution, mutation and command evaluation, and disconnects without terminating a target. It prefers Delve's selected goroutine when available. Ordinary watches, source substitution and frame inspection share the live session path.
 
+Debug preferences use the existing application draft and are frozen for each session. The direct target can override Stop on entry. The local picker only enumerates processes on demand, shows PID and executable basename, and retains a start instant when available to detect PID reuse. Target details and ordered mapping pairs remain transient. Delve applies first-match prefix substitution both ways. The worker checks only the local directories.
+
+A process handler exposes a stable input stream before compilation for local exec only. A bounded queue feeds a single virtual thread writing to the private adapter's stdin. DAP framing uses the socket separately. Closing input drains accepted blocks and sends EOF. Cancellation discards pending input. Trust loss and project close cover preparation and compilation. Stop wakes an idle session, cancels startup waits and shortens an outstanding request to at most one further second. Disconnect uses a separate deadline when the transport is usable. There is no automatic reconnect.
+
+Hover uses a bounded lexical range and the document's existing lexical state cache. XDebugger evaluates the selection in the chosen Delve frame. Inline positions are limited to unshadowed direct Locals children with matching evaluate names on the paused line. No extra evaluation, document writes, semantic index or editor polling. Debug maps an exact fuzz target and optional case to an anchored test run in the existing private test executable. Normal Run keeps Go's fuzz engine.
+
 ### Run gutter and test state
 
 The editor derives main, test and benchmark targets from the existing gopls session and current package membership. Native gutter menus and Run from Context share the verified selection. Matching configurations can be reused. Editor rendering and shortcut lookup perform no filesystem or RPC work.

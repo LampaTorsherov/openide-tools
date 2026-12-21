@@ -18,11 +18,12 @@ class BuildTests(unittest.TestCase):
     def output(kind='plugins'):
         output = ''.join(f'> Task :{task}\n' for task in TASKS[kind])
         output += 'Go DAP registers, memory, disassembly and core guards PASS\n'
+        output += 'Go DAP attach, cancellation, console and editor checks PASS\n'
         output += 'Go DAP advanced breakpoints and assignment PASS\n'
         output += 'Go DAP framing and debug selection PASS\n'
         output += 'R28 D26-03 diagnostic grouping and deterministic ordering PASS\n'
         if kind == 'host':
-            output += 'Go real Delve DAP main PASS\nGo real Delve DAP test PASS\n'
+            output += 'Real Go debug corpus replay PASS\nGo real Delve DAP main PASS\nGo real Delve DAP test PASS\n'
             output += ''.join(f'R28 CP03-T {case} PASS\n' for case in
                               ('default', 'empty', 'config-override', 'explicit-absolute', 'explicit-relative', 'off', 'authoritative GOENV'))
             output += 'R28 I32 real Go ancestor workspace lookup identity PASS\n'
@@ -93,7 +94,7 @@ class BuildTests(unittest.TestCase):
             log = self.output(kind)
             if kind == 'host':
                 log += 'Go Delve native executable fixtures PASS (not real dlv)\n'
-            for marker in (line for line in log.splitlines() if line.startswith(('R28 ', 'Go real Delve', 'Go DAP'))):
+            for marker in (line for line in log.splitlines() if line.startswith(('R28 ', 'Real Go debug corpus', 'Go real Delve', 'Go DAP'))):
                 for invalid in (log.replace(marker + '\n', ''), log + marker + '\n'):
                     with self.subTest(kind=kind, marker=marker), self.assertRaises(ValueError):
                         check_log(kind, invalid)

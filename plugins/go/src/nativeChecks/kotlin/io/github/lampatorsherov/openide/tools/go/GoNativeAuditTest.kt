@@ -126,7 +126,10 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         assertNull(runner(test))
         test.target = "."
         test.testMode = GoTestMode.FUZZ
+        test.pattern = ".*"
         assertNull(runner(test))
+        test.pattern = "FuzzRead/seed#0"
+        assertTrue(runner(test) is GoDebugRunner)
     }
 
     fun testBeforeLaunchStateRoundTrip() {
@@ -166,6 +169,13 @@ class GoNativeAuditTest : BasePlatformTestCase() {
             assertEquals(enabled, checkbox.isSelected)
             assertFalse(config.isModified())
             assertEquals(saved, GoSettings.get("semanticTokens"))
+            val entry = children(component).filterIsInstance<javax.swing.JCheckBox>().single { it.text == "Stop on entry" }
+            val before = GoSettings.get("debug.entry")
+            entry.doClick()
+            assertTrue(config.isModified())
+            config.reset()
+            assertFalse(config.isModified())
+            assertEquals(before, GoSettings.get("debug.entry"))
             val tabs = children(component).filterIsInstance<javax.swing.JTabbedPane>().single()
             config.enableSearch("advanced gopls JSON")!!.run()
             assertEquals("Advanced", tabs.getTitleAt(tabs.selectedIndex))

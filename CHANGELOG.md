@@ -1,3 +1,9 @@
+## Go Tools — dev.40 · Delve D4 (2026-12-21)
+
+- Added local Debug console input, hover evaluation of names and selectors, inline locals on the paused line, and Delve preferences for new sessions.
+- Added a PID chooser, Stop on entry and ordered source mapping pairs. Bounded cancellation during startup and outstanding requests. Extended trust and project close handling through the build phase.
+- Added single-package fuzz corpus replay and updated U25, Native and host checks. See [status](docs/STATUS.md) for evidence and remaining D5 checks.
+
 ## Go Tools — dev.39 · Delve D3 (2026-12-21)
 
 - Added read-only registers and paged hex/ASCII memory to Variables and a Go Disassembly action with frame PC, instruction bytes, source lines and address navigation.

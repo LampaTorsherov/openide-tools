@@ -71,7 +71,7 @@ object GoDapChecks {
             val stopped = java.util.concurrent.CompletableFuture<Int>()
             GoDap { name, body -> if (name == "stopped") stopped.complete(body.number("threadId")) }.use { dap ->
                 dap.connect(server.localPort)
-                dap.initialize(true, dapObject("mode" to "remote"))
+                dap.initialize(true, goAttachArgs(null))
                 dap.request("configurationDone")
                 check(stopped.get(3, TimeUnit.SECONDS) == 7)
                 val failure = runCatching { dap.request("evaluate") }.exceptionOrNull()
@@ -85,7 +85,8 @@ object GoDapChecks {
                 check(!page.more && page.rows.single().let { it.first == "0xff" && it.second.startsWith("41 00 ff") && it.second.endsWith("|A..|") })
                 val rows = dap.disassemble("0xff", -8)
                 check(rows.size == 2 && rows.first().bytes == "90" && rows.last().source == "main.go:5")
-                dap.disconnect(false)
+                dap.cancel()
+                check(dap.disconnect(false))
             }
             done.get(5, TimeUnit.SECONDS)
         }
@@ -93,6 +94,7 @@ object GoDapChecks {
 
     @JvmStatic fun main(args: Array<String>) {
         transport()
+        GoDebugSessionChecks.run()
         fun page(n: Int) = goMemoryPage(dapObject("address" to "0xff",
             "data" to java.util.Base64.getEncoder().encodeToString(ByteArray(n))))
         check(page(257).more && page(257).rows.size == 16 && page(257).rows.last().first == "0x1ef")
@@ -100,7 +102,7 @@ object GoDapChecks {
         check(runCatching { page(258) }.exceptionOrNull() is GoDapRejected)
         check(runCatching { goMemoryPage(dapObject("data" to "!")) }.exceptionOrNull() is GoDapRejected)
         check(runCatching { goInstructions(JsonObject()) }.exceptionOrNull() is GoDapRejected)
-        check(goCoreThread(listOf(dapObject("id" to 9)), 1) == 9)
+        check(goSelectedThread(listOf(dapObject("id" to 9)), 1) == 9)
         check(goCoreExpression("len(sample)") && !goCoreExpression("  call foo()") && !goCoreExpression("dlv\tconfig"))
         val probe = Files.createTempFile("go-core-test", ".bin")
         try {
@@ -140,7 +142,9 @@ object GoDapChecks {
             for (test in listOf(false, true)) {
                 val file = dir.resolve(if (test) "probe_test.go" else "main.go")
                 val entry = if (test) "import \"testing\"\nfunc TestOnly(t *testing.T) {" else "import \"fmt\"\nfunc main() {"
-                val print = if (test) "println(x)" else "fmt.Println(x)"
+                val print = if (test) "println(x)" else """fmt.Println(x)
+ var answer string
+ if _, err := fmt.Scanln(&answer); err != nil || answer != "stdin-ok" { panic("missing console input") }"""
                 val extra = if (test) "func TestWrong(t *testing.T) { t.Fatal() }" else ""
                 Files.writeString(file, "package main\n$entry\n x := 41\n x++\n $print\n}\n$extra\n")
                 val binary = dir.resolve("debug.exe")
@@ -158,7 +162,8 @@ object GoDapChecks {
                             check(event.first !in listOf("terminated", "disconnected", "exited", "stopped")) { "Expected $name, got ${event.first}" }
                         }
                     }
-                    dap.local(dlv, dir, System.getenv())
+                    val stdin = if (test) null else GoDebugInput()
+                    dap.local(dlv, dir, System.getenv(), stdin)
                     val argv = if (test) goDebugTestArgs(listOf("-run=^TestOnly$"), emptyList()) else emptyList()
                     val caps = dap.initialize(false, goDapLaunch(binary, dir, argv))
                     check(caps.supports("supportsSetVariable") && caps.supports("supportsFunctionBreakpoints"))
@@ -187,6 +192,8 @@ object GoDapChecks {
                     check(second.number("line") == 6)
                     check(dap.request("evaluate", dapObject("frameId" to second.number("id"), "expression" to "x")).text("result") == "61")
                     dap.request("continue", dapObject("threadId" to thread))
+                    stdin?.write("stdin-ok\n".toByteArray())
+                    stdin?.close()
                     check(await("exited").number("exitCode") == 0)
                     await("terminated")
                     dap.disconnect(true)
@@ -210,7 +217,7 @@ object GoCoreChecks {
             check(caps.supports("supportsReadMemoryRequest") && caps.supports("supportsDisassembleRequest"))
             dap.request("configurationDone")
             val threads = dap.request("threads").items("threads")
-            val selected = goCoreThread(threads, entry.get(10, TimeUnit.SECONDS))
+            val selected = goSelectedThread(threads, entry.get(10, TimeUnit.SECONDS))
             check(threads.any { it.number("id") == selected })
             val frame = threads.firstNotNullOf { thread ->
                 dap.request("stackTrace", dapObject("threadId" to thread.number("id"), "levels" to 64))

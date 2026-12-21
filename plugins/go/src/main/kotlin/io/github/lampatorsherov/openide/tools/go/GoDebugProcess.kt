@@ -45,6 +45,12 @@ private data class GoLine(val breakpoint: GoBreakpoint?, val path: String, val l
 internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDebugProcess(session) {
     val direct = state.direct
     private val project = session.project
+    private val options = GoDebugOptions.read(GoSettings::get).let {
+        if (direct == null) it else it.copy(stopOnEntry = direct.stopOnEntry)
+    }
+    val stackDepth get() = options.stackDepth
+    val stdin = if (direct == null || direct.mode == GoDebugMode.BINARY) GoDebugInput() else null
+    private var lifecycle: com.intellij.util.messages.MessageBusConnection? = null
     private val handler = GoNativeExecution(project, this) { check -> checkNotNull(state.config).preparePlan(checkCanceled = check) }
         .also { ProcessTerminatedListener.attach(it) }
     private val commands = LinkedBlockingDeque<() -> Unit>(1024)
@@ -126,8 +132,31 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
     override fun getEditorsProvider(): XDebuggerEditorsProvider = GoDebugEditors
     override fun getEvaluator() = session.currentStackFrame?.evaluator
     override fun stop() { if (!handler.isProcessTerminated && !handler.isProcessTerminating) handler.destroyProcess() }
+    fun startLifecycle() {
+        val connection = ApplicationManager.getApplication().messageBus.connect()
+        lifecycle = connection
+        connection.subscribe(TrustedProjectsListener.TOPIC, object : TrustedProjectsListener {
+            override fun onProjectUntrusted(project: Project) {
+                if (project === this@GoDebugProcess.project) stop()
+            }
+        })
+        connection.subscribe(ProjectManager.TOPIC, object : ProjectManagerListener {
+            override fun projectClosing(project: Project) {
+                if (project === this@GoDebugProcess.project) stop()
+            }
+        })
+    }
+
+    fun endLifecycle() {
+        stdin?.abort()
+        lifecycle?.disconnect()
+        lifecycle = null
+    }
+
     fun cancel() {
-        canceled.set(true)
+        if (!canceled.compareAndSet(false, true)) return
+        stdin?.abort()
+        dap.cancel()
         commands.clear()
         commands.offerFirst { }
     }
@@ -171,36 +200,32 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
             val launch = goCoreLaunch(Path.of(target.target), Path.of(target.coreFile))
             return runSession(Path.of(checkNotNull(project.basePath)), env, false, launch, allowed)
         }
-        val args = if (target.mode == GoDebugMode.PID) dapObject("mode" to "local", "processId" to target.target.toInt())
-            else dapObject("mode" to "remote")
+        val pid = if (target.mode == GoDebugMode.PID) target.target.toInt() else null
+        if (pid != null && target.processStart != null) {
+            val current = ProcessHandle.of(pid.toLong()).orElse(null)
+            require(current?.info()?.startInstant()?.orElse(null) == target.processStart) {
+                "The chosen process exited or its PID was reused. Choose the process again."
+            }
+        }
+        val args = goAttachArgs(pid)
         return runSession(Path.of(checkNotNull(project.basePath)), env, true, args, allowed)
     }
 
     private fun runSession(cwd: Path, env: Map<String, String>, attach: Boolean, args: JsonObject, allowed: () -> Boolean): Int {
         if (!allowed()) return 1
         val target = direct
-        if (target != null && target.localRoot.isNotBlank()) {
-            require(Files.isDirectory(Path.of(target.localRoot))) { "Check the local source root" }
-            args.add("substitutePath", com.google.gson.JsonArray().apply {
-                add(dapObject("from" to target.localRoot, "to" to target.serverRoot))
-            })
-        }
-        val connection = ApplicationManager.getApplication().messageBus.connect()
+        if (target != null) args.addSourceMappings(target.mappings)
+        val remote = target?.mode == GoDebugMode.REMOTE
+        var connected = false
         try {
-            connection.subscribe(TrustedProjectsListener.TOPIC, object : TrustedProjectsListener {
-                override fun onProjectUntrusted(project: Project) {
-                    if (project === this@GoDebugProcess.project) stop()
-                }
-            })
-            connection.subscribe(ProjectManager.TOPIC, object : ProjectManagerListener {
-                override fun projectClosing(project: Project) {
-                    if (project === this@GoDebugProcess.project) stop()
-                }
-            })
             if (!allowed()) return 1
-            if (target?.mode == GoDebugMode.REMOTE) dap.connect(target.target.toInt()) else dap.local(executable, cwd, env)
+            if (remote) dap.connect(checkNotNull(target).target.toInt()) else dap.local(executable, cwd, env, stdin)
+            connected = true
             if (!allowed()) return 1
-            capabilities = dap.initialize(attach, args)
+            capabilities = dap.initialize(attach, args, options)
+            if (attach && allowed()) output(if (remote)
+                "Attached to headless Delve. Stop disconnects. A multi-client target keeps its current state.\n"
+                else "Attached to local process. Stop detaches without terminating the process.\n")
             if (!allowed()) return 1
             if (!isCore) {
                 advanced.sync(dap, capabilities, true)
@@ -214,16 +239,28 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
             }
             return exitCode
         } catch (e: GoDapRejected) {
-            output("${e.message}. Check the target, debug symbols and debugger permissions.\n", true)
+            if (allowed()) output("${e.message}. " + when {
+                remote -> "Check that the forwarded server already has a debug target.\n"
+                attach -> "Check the PID, process ownership and debugger permissions.\n"
+                isCore -> "Check the core format and matching executable.\n"
+                else -> "Check the executable, debug symbols and debugger permissions.\n"
+            }, true)
         } catch (_: Exception) {
-            if (allowed()) output("Delve session failed. Check the adapter version, connection and target.\n", true)
+            if (allowed() && !canceled.get()) output(when {
+                remote && !connected -> "Cannot reach headless Delve. Check the local tunnel and port.\n"
+                remote -> "Headless Delve connection failed. Check the server and target state before reconnecting.\n"
+                !connected -> "Delve could not start its local DAP server. Check the executable and permissions.\n"
+                else -> "Delve session interrupted. Check the adapter, debug symbols and target.\n"
+            }, true)
         } finally {
-            connection.disconnect()
+            stdin?.abort()
             canceled.set(true)
             paused = null
             watchpoints = emptyList()
             commands.clear()
-            runCatching { dap.disconnect(!attach && !isCore) }
+            val confirmed = runCatching { dap.disconnect(!attach && !isCore) }.getOrDefault(false)
+            if (attach && connected && !finished && !confirmed)
+                output("Detach was not confirmed. Check the target state.\n", true)
         }
         return 1
     }
@@ -321,9 +358,11 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
         clearCursor()
         if (body.text("reason") == "exception") output("Delve stopped on an exception: ${body.text("description")}\n", true)
         val threads = dap.request("threads").items("threads")
-        val id = if (isCore) goCoreThread(threads, body.number("threadId"))
-            else body.number("threadId").takeIf { it > 0 } ?: threads.first().number("id")
+        val reported = body.number("threadId")
+        val id = if (isCore || body.text("reason") == "entry" || reported <= 0)
+            goSelectedThread(threads, reported) else reported
         val context = GoDebugContext(this, id, threads, dap)
+        if (canceled.get()) return
         paused = context
         val pos = context.activeExecutionStack.topFrame?.sourcePosition
         val hit = if (body.text("reason") != "breakpoint" || pos == null) advancedHit else synchronized(lines) {
@@ -341,7 +380,7 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
 
     fun inspect(context: GoDebugContext, failure: (String) -> Unit, query: (GoDap) -> Unit) {
         enqueue {
-            if (context !== paused) failure("Execution has resumed")
+            if (context !== paused || canceled.get()) failure("Execution has resumed")
             else try { query(dap) }
             catch (_: GoDapRejected) { failure("Delve could not resolve this value or frame") }
         }
