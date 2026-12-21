@@ -15,6 +15,14 @@ func increment(n int) int {
 	return n
 }
 
+// Delve single-steps the instruction at a software breakpoint on resume.
+// Keep every watched store in a separate frame from the line breakpoints.
+//
+//go:noinline
+func store(value int) {
+	Watched = value
+}
+
 // Keep the next software breakpoint away from the instruction immediately
 // after the muted hardware write trap on amd64.
 func checkMuted() {
@@ -44,12 +52,12 @@ func main() {
 	go worker(ready, done)
 	<-ready
 	x := 41
-	x = increment(x) // call
-	Watched = x      // write1
-	Watched++        // write2
+	x = increment(x)   // call
+	store(x)           // write1
+	store(Watched + 1) // write2
 	checkMuted()
-	Watched++            // write3
-	Watched++            // write4
+	store(Watched + 1)   // write3
+	store(Watched + 1)   // write4
 	fmt.Println(Watched) // finish
 	close(done)
 }
