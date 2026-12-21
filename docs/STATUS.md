@@ -1,5 +1,11 @@
 # Go Tools status
 
+## 2026-12-21 · Coverage planned after Delve D5
+
+The owner reported successful Build, partial acceptance and the full D5 matrix after the host fixture fixes. The final SHA and collected report were not supplied for independent reconciliation. Preserve the 650-execution baseline.
+
+The [Coverage plan](COVERAGE_PLAN.md) supersedes the preliminary C0–C7 outline. Implementation has not started. Next is C1, covering the exact SDK audit and shared core for test and application profiles.
+
 ## 2026-12-21 · dev.41 · D5 candidate
 
 The owner reported successful D4 acceptance after the fix for constant folding on top of `34ab218`. Its CI artifacts and resulting commit ID were not supplied. The local base is the archived `a385935` with D4 and the host fix reapplied. Only the version, engineering checks and documentation changed in D5.

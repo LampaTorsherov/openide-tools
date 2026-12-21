@@ -58,6 +58,7 @@ Choose **Run → Debug Go Binary or Attach… → Core dump**. Select the matchi
 
 ## Development
 
+- [Go Coverage plan · C1–C5 and Final](docs/COVERAGE_PLAN.md)
 - [Build and acceptance](docs/SMOKE_TEST.md) and [runner](tools/acceptance/README.md)
 - [Status](docs/STATUS.md), [R29 checklist](docs/R29_CORRECTION_PLAN.md) and [handoff](docs/HANDOFF.md)
 - [API contracts](docs/API.md), [audit](docs/API_AUDIT.md), [changelog](CHANGELOG.md) and [history](docs/history/README.md)
