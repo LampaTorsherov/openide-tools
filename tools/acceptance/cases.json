@@ -57,7 +57,9 @@
     "I57-before-launch-cancel",
     "I58-same-line-usages",
     "I59-custom-semantic-scheme",
-    "I60-sdk-library-editor"
+    "I60-sdk-library-editor",
+    "I61-delve-main",
+    "I62-delve-test"
   ],
   "ui": [
     "U01-environment",

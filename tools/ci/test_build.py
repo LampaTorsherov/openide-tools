@@ -17,8 +17,10 @@ class BuildTests(unittest.TestCase):
     @staticmethod
     def output(kind='plugins'):
         output = ''.join(f'> Task :{task}\n' for task in TASKS[kind])
+        output += 'Go DAP framing and debug selection PASS\n'
         output += 'R28 D26-03 diagnostic grouping and deterministic ordering PASS\n'
         if kind == 'host':
+            output += 'Go real Delve DAP main PASS\nGo real Delve DAP test PASS\n'
             output += ''.join(f'R28 CP03-T {case} PASS\n' for case in
                               ('default', 'empty', 'config-override', 'explicit-absolute', 'explicit-relative', 'off', 'authoritative GOENV'))
             output += 'R28 I32 real Go ancestor workspace lookup identity PASS\n'
@@ -89,7 +91,7 @@ class BuildTests(unittest.TestCase):
             log = self.output(kind)
             if kind == 'host':
                 log += 'Go Delve native executable fixtures PASS (not real dlv)\n'
-            for marker in (line for line in log.splitlines() if line.startswith('R28 ')):
+            for marker in (line for line in log.splitlines() if line.startswith(('R28 ', 'Go real Delve', 'Go DAP'))):
                 for invalid in (log.replace(marker + '\n', ''), log + marker + '\n'):
                     with self.subTest(kind=kind, marker=marker), self.assertRaises(ValueError):
                         check_log(kind, invalid)
@@ -122,11 +124,18 @@ class BuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out:
             folder = Path(out)
             namespace = 'io/github/lampatorsherov/openide/tools/go/'
-            def write(extra=None, menu=False):
+            def write(extra=None, menu=False, debugger=True):
                 data = io.BytesIO()
                 group = '<group text="Go Tools Engineering Diagnostics"/>' if menu else ''
                 with zipfile.ZipFile(data, 'w') as jar:
-                    jar.writestr('META-INF/plugin.xml', f'<idea-plugin><id>{PLUGIN_IDS["go"]}</id><actions><action class="d.A"/>{group}</actions></idea-plugin>')
+                    extensions = ''
+                    for tag, name in [('programRunner', 'GoDebugRunner'), ('xdebugger.breakpointType', 'GoLineBreakpointType')]:
+                        extensions += f'<{tag} implementation="{namespace.replace("/", ".")}{name}"/>'
+                        if debugger:
+                            jar.writestr(namespace + name + '.class', b'fake')
+                    jar.writestr('META-INF/plugin.xml', f'<idea-plugin><id>{PLUGIN_IDS["go"]}</id>'
+                                 f'<depends>com.intellij.modules.xdebugger</depends><extensions>{extensions}</extensions>'
+                                 f'<actions><action class="d.A"/>{group}</actions></idea-plugin>')
                     jar.writestr('d/A.class', b'fake')
                     jar.writestr(namespace + 'GoSettings.class', b'fake')
                     if extra:
@@ -141,6 +150,9 @@ class BuildTests(unittest.TestCase):
                     write(name)
                     with self.assertRaisesRegex(ValueError, 'Engineering/test classes'):
                         check_plugin(folder, PLUGIN_IDS['go'])
+            write(debugger=False)
+            with self.assertRaisesRegex(ValueError, 'Go Debug registration'):
+                check_plugin(folder, PLUGIN_IDS['go'])
             write(menu=True)
             with self.assertRaisesRegex(ValueError, 'Engineering menu'):
                 check_plugin(folder, PLUGIN_IDS['go'])

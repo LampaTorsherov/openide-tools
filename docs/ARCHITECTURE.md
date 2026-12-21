@@ -1,6 +1,6 @@
 # Architecture — current boundaries
 
-Target: exact OpenIDE IC-263.7307.200.5, Java 25. Kotlin/JVM, Gradle monorepo. Separate plugin ZIPs: Go Tools (`io.github.lampatorsherov.go.tools`) and Remote Tools (`io.github.lampatorsherov.openide.tools.remote`). The [requirements](REQUIREMENTS.md) are product targets, [STATUS](STATUS.md) records execution evidence, and [R29](R29_CORRECTION_PLAN.md) records open changes. Earlier design/candidate descriptions are in [architecture history](history/ARCHITECTURE-through-R28.md).
+Target: exact OpenIDE IC-263.7307.200.5, Java 25. Kotlin/JVM, Gradle monorepo. Separate plugin ZIPs: Go Tools (`io.github.lampatorsherov.go.tools`) and Remote Tools (`io.github.lampatorsherov.openide.tools.remote`). The [requirements](REQUIREMENTS.md) are product targets, [STATUS](STATUS.md) records execution evidence, and [R29](R29_CORRECTION_PLAN.md) records completed corrections. Earlier design/candidate descriptions are in [architecture history](history/ARCHITECTURE-through-R28.md).
 
 ## Project and toolchain
 
@@ -18,7 +18,15 @@ Manifest-context operations use the existing one-shot native Go execution profil
 
 ## Execution
 
-Native RunManager Build/Run/Test/Go Tool configurations, Go execution plans with argument lists (not shell concatenation), effective working directory and environment, native console and SM test event tree. Before Launch uses a one-shot profile with the same execution engine. The SM locator resolves nested test events to an unambiguous current parent declaration. Failed-test selection preserves package and subtest identity across shards. Local execution is independent of Remote Tools. Portable/shared vs local configuration state must not leak machine paths or sensitive environment. Delve discovery/configuration is present; native debugger implementation, coverage/profiling/trace and remote execution are not delivered in this cycle.
+Native RunManager Build/Run/Test/Go Tool configurations, Go execution plans with argument lists (not shell concatenation), effective working directory and environment, native console and SM test event tree. Before Launch uses a one-shot profile with the same execution engine. The SM locator resolves nested test events to an unambiguous current parent declaration. Failed-test selection preserves package and subtest identity across shards. Local execution is independent of Remote Tools. Portable/shared vs local configuration state must not leak machine paths or sensitive environment. Coverage, profiling, trace and remote project execution are separate work.
+
+### Debug
+
+The standard Debug executor selects GoDebugRunner. A frozen configuration keeps Before Launch, project trust, tool selection, effective Go environment, target validation and native cancellation. GoNativeExecution compiles to private staging with `go build` or `go test -c`. Debug skips output publication. Only a fresh runnable native artifact can reach Delve. The test binary receives translated `-test.*` options and runs from the resolved package directory. The explicit binary and attach action supplies a transient profile without storing machine-specific fields.
+
+GoDebugProcess bridges XDebugger to one DAP session. A dedicated reader completes the single outstanding request and dispatches events. The worker serializes commands and breakpoint replacement per source. Frame and variable references belong to one suspension. A new stop invalidates old requests. Frames use VFS source positions. Delve owns path substitution, conditions, evaluation and goroutine state. The adapter limits frames to 8 MiB, queues at most 1024 commands, and enforces request deadlines. There is no idle polling. Project closing, loss of trust and Stop wake the session worker.
+
+Local launch uses a private `dlv dap --listen=127.0.0.1:0` process. Stop requests termination for launched binaries and detachment for attached targets. Remote attach connects to a user-provided loopback port, without a local debugger or plugin-managed SSH. Remote server lifecycle depends on its launch mode. Remote Tools remains independent.
 
 ### Run gutter and test state
 

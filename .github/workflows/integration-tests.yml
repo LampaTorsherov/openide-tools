@@ -89,6 +89,8 @@ jobs:
           key: ${{ steps.toolchain-fixture-cache.outputs.cache-primary-key }}
       - name: Validate launcher and report contracts
         run: python3 -B -m unittest discover -s tools/acceptance -p 'test_*.py' -v
+      - uses: ./.github/actions/delve-fixture
+        if: inputs.profile == 'matrix' || inputs.suite != 'ui'
       - name: Install pinned gopls for CI fixtures only
         timeout-minutes: 8
         uses: ./.github/actions/gopls-fixture

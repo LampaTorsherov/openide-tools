@@ -21,11 +21,12 @@ import h13_fixtures as h13
 import h14_fixtures as h14
 import h15_fixtures as h15
 import h16_fixtures as h16
+import delve_fixtures as delve
 import cold_starts as cold
 from h_fixtures import SCREENSHOTS as H_SCREENSHOTS, valid_evidence as valid_h_evidence, valid_execution_traces as valid_h_execution_traces
 
 HERE = Path(__file__).resolve().parent
-NATIVE_CASES = ['testDocumentLexicalInvalidation', 'testAdaptiveNativeFieldLayout',
+NATIVE_CASES = ['testGoDebugRegistration', 'testDocumentLexicalInvalidation', 'testAdaptiveNativeFieldLayout',
                 'testLiveDefaultRunTemplateApplyAndDetachedRoundTrip',
                 'testBeforeLaunchStateRoundTrip', 'testGlobalSettingsDraftDoesNotPublish',
                 'testEnvironmentDraftOperationPreservesValue', 'testMixedProjectGuardLeavesNativeModuleModel']
@@ -34,6 +35,7 @@ NATIVE_CASES = ['testDocumentLexicalInvalidation', 'testAdaptiveNativeFieldLayou
 # Feature coverage is intentionally narrower than product capability or the 92-case R28 plan.
 # A feature outside this registry has no PASS inferred from a related scenario.
 FEATURE_CASES = {
+    'delve-native-launch-step-evaluate': list(delve.CASES),
     "native-same-line-usage-selection": [h16.USAGES],
     "live-custom-semantic-color-scheme": [h16.SCHEME],
     "native-sdk-editor-external-libraries": [h16.SDK],
@@ -77,7 +79,7 @@ FEATURE_CASES = {
     'external-only-editor-sdk-switch-and-restoration-native-navigation-hover-completion': ['I27-external-editor-workspace-change'],
     'native-resolution-notification-action-routing-dismissal-and-recovery': ['U23-resolution-notifications'],
     'actual-icon-loader-rendering-and-file-provider-mapping': ['U24-native-icon-sheet'],
-    'native-test-editor-capability-boundary-no-debug-runner': ['U25-run-capability-boundary'],
+    'native-test-editor-debug-capability-boundary': ['U25-run-capability-boundary'],
     'root-manifest-deletion-recovery-and-root-subdir-build': ['I28-root-manifest-recovery'],
     'independent-module-failure-move-and-primary-build': ['I29-independent-module-isolation'],
     'native-file-library-multiple-and-foreign-build': ['I30-build-targets'],
@@ -211,6 +213,9 @@ REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-h15.json',
     *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
     for case, screenshots in h15.SCREENSHOTS.items()})
 
+REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-delve.json',
+                                 f'screenshots/{case}-breakpoint.png', f'screenshots/{case}-step.png',
+                                 f'screenshots/{case}-completed.png'] for case in delve.CASES})
 REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-h16.json',
     *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
     for case, screenshots in h16.SCREENSHOTS.items()})
@@ -415,6 +420,8 @@ def read_ide(report, suite):
                     valid = valid and h13.valid_evidence(id, data) and h13.valid_traces(id, data, evidence.parent, run_id)
                 elif id in h14.SCREENSHOTS:
                     valid = valid and h14.valid_evidence(id, data) and h14.valid_traces(data, evidence.parent, run_id, id)
+                elif id in delve.CASES:
+                    valid = valid and delve.valid_evidence(id, data)
                 elif id in h16.SCREENSHOTS:
                     valid = valid and h16.valid_evidence(id, data)
                 elif id in h15.SCREENSHOTS:

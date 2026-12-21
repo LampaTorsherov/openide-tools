@@ -78,6 +78,34 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         scope?.close()
     }
 
+    fun testGoDebugRegistration() {
+        val lookup = com.intellij.xdebugger.XDebuggerUtil.getInstance()
+        val type = requireNotNull(lookup.findBreakpointType(GoLineBreakpointType::class.java))
+        assertEquals("openide.go.line", type.id)
+        assertFalse(type.canPutAt(myFixture.configureByText("plain.txt", "package main").virtualFile, 0, project))
+        fun config(type: Class<out com.intellij.execution.configurations.ConfigurationType>): GoExecutionConfiguration {
+            val factory = ConfigurationTypeUtil.findConfigurationType(type).configurationFactories.single()
+            return RunManager.getInstance(project).createConfiguration("Debug fixture", factory).configuration as GoExecutionConfiguration
+        }
+        fun runner(cfg: GoExecutionConfiguration) = com.intellij.execution.runners.ProgramRunner.getRunner("Debug", cfg)
+        val build = config(GoBuildType::class.java)
+        assertTrue(runner(build) is GoDebugRunner)
+        build.buildOnly = true
+        assertNull(runner(build))
+        assertNull(runner(config(GoCommandType::class.java)))
+        val test = config(GoTestType::class.java)
+        test.targetKind = GoTargetKind.PACKAGE
+        test.target = "."
+        assertTrue(runner(test) is GoDebugRunner)
+        test.testMode = GoTestMode.BENCHMARK
+        assertTrue(runner(test) is GoDebugRunner)
+        test.target = "./..."
+        assertNull(runner(test))
+        test.target = "."
+        test.testMode = GoTestMode.FUZZ
+        assertNull(runner(test))
+    }
+
     fun testBeforeLaunchStateRoundTrip() {
         val id = java.util.UUID.randomUUID().toString()
         for (enabled in listOf(false, true)) for (inherit in listOf(false, true)) {

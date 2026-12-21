@@ -1,6 +1,6 @@
 # Requirements — approved scope v2
 
-Target: open-source OpenIDE 2026.3 IC-263.7307.200.5, source a827d8b3eb8f5, Java 25. Windows amd64 client, Linux amd64 SSH target; WSL is an additional environment, never required for SSH. Two independently installable plugins. GoLand 2026.3 is the functional/DX reference, not a closed implementation dependency. Historical design proposals are superseded by this document wherever decisions changed. The current corrective scope is [R29](R29_CORRECTION_PLAN.md); target scope is not an implementation claim. User approved the full v2 scope with corrections on 2026-12-10.
+Target: open-source OpenIDE 2026.3 IC-263.7307.200.5, source a827d8b3eb8f5, Java 25. Windows amd64 client, Linux amd64 SSH target; WSL is an additional environment, never required for SSH. Two independently installable plugins. GoLand 2026.3 is the functional/DX reference, not a closed implementation dependency. Historical design proposals are superseded by this document wherever decisions changed. The completed corrective scope is [R29](R29_CORRECTION_PLAN.md); target scope is not an implementation claim. User approved the full v2 scope with corrections on 2026-12-10.
 
 ## Go Tools: required product behavior
 
@@ -75,6 +75,6 @@ Pre-release compatibility decision (reaffirmed 2026-12-16): **backward compatibi
 
 ### dev.36.2 integration clarification (user decision)
 
-Optional Delve remains configured in application/project/wizard/run structures and can be manually selected, detected and explicitly checked. Missing/unusable Delve never blocks ordinary Run or LSP. Installation help suggests the user-run command; no auto-install. Debug/XDebugger implementation remains later scope; future Debug availability depends on usable Delve. The graphical R28 campaign passed at 52bc406; see STATUS for actual evidence limits. W21 and the original R28 plan are historical target contracts, not claims of complete coverage or release acceptance.
+Optional Delve remains configured in application/project/wizard/run structures and can be manually selected, detected and explicitly checked. Missing/unusable Delve never blocks ordinary Run or LSP. Installation help suggests the user-run command; no auto-install. The subsequent Delve integration uses XDebugger. Local Debug needs a usable Delve. A connection to an existing external DAP session needs the server instead. The graphical R28 campaign passed at 52bc406; see STATUS for actual evidence limits. W21 and the original R28 plan are historical target contracts, not claims of complete coverage or release acceptance.
 
 - Filesystem scope: automatically discovered manifests never authorize recursive observation of their arbitrary parent directories or a volume root. Keep Go workspace lookup semantics, probe external candidate paths on activation/execution/refresh, and restrict LSP workspace folders to project and actual module trees. No extra watcher, periodic polling or volume-root recursive Go query.

@@ -21,7 +21,18 @@ gh workflow run integration-tests.yml --ref dev -f profile=partial -f suite=all 
 
 `suite=all|integration|ui`, `scale=1.0|1.5|2.0|all`, `theme=dark|light|both`. Partial selects the Cartesian product; defaults are all/dark/1.0. UI-only Light 200% is `-f suite=ui -f scale=2.0 -f theme=light`. There is no single-case workflow selection. A partial run never certifies the final matrix, even with six profiles.
 
-## Reproducing the Final.6.1 checks
+## Delve acceptance
+
+Build/host installs Delve 1.27.2 only on the CI hosts. Require the real main and test DAP checks on Linux and Windows, including actual variables, expression evaluation, a step and normal exit. The Native suite checks registered runner eligibility and the breakpoint type. GUI integration uses the same pinned adapter. A denied debugger launch fails the check. Preserve the runner and IDE logs.
+
+For a focused run use `profile=partial`, `suite=all`, Dark 100%. Check the Debug items in I44/I50, the eligibility and unchanged configuration in U25, and both I61/I62. Each of the latter must stop on line 5 with x=41, step to line 6 with x=42, expose at least one execution stack, resume and write 42 with exit 0. I62 includes a failing unselected test. Inspect `execution-traces/I6*-delve.json` and the breakpoint, step and completed screenshots.
+
+Additional runtime checks in a disposable project:
+
+1. Set a missing run-local Delve path. Confirm Debug reports the failure and Run still executes. Clear the override, set a conditional breakpoint, mute and restore it, expand locals, evaluate a watch and stop during execution. Check that the adapter and private binary disappear.
+2. Launch a debug binary with arguments and a separate working directory. Attach to a disposable local Go process and confirm Stop detaches. Check a multi-client headless server through a trusted forwarded port with different source roots. Verify source navigation and the remote process state after disconnect.
+
+## Full candidate checks
 
 [Final.6.1 passed on `2755517`](STATUS.md). The commands below are for a new candidate or an independent review of its evidence. Use the actual extracted directory name. The standalone Final.6.1 collector produced `r29-final-6-1-2755517`, while the repository collector uses the `r29-final-6-` prefix.
 
@@ -53,7 +64,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-Require `success=true` and `validatedPass=595`. The current registry has 105 unique scenarios. Each profile runs 60 integration and 38 UI cases. Six profiles produce 588 executions, plus 7 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
+Require `success=true` and `validatedPass=608`. The current registry has 108 unique scenarios. Each profile runs 62 integration and 38 UI cases. Six profiles produce 600 executions, plus 8 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
 
 ## Visual review
 
@@ -61,6 +72,7 @@ For each profile open `integration-tests/run-<id>/go-integration-report-all-scal
 
 | Area | Screenshot names or patterns |
 |---|---|
+| Debug | `I61-delve-main-{breakpoint,step,completed}.png`, `I62-delve-test-{breakpoint,step,completed}.png`, `U25-run-capability-boundary-test-options.png` |
 | Main Run | `I50-native-run-context-selection-main-gutter.png`, `I50-native-run-context-selection-main-popup.png` |
 | Tests | `I44-native-test-result-tree-test-{neutral,pass,fail}-gutter.png`, `I44-native-test-result-tree-test-neutral-popup.png`, `I44-native-test-result-tree-{pass,fail}-tree.png` |
 | Benchmark | `I44-native-test-result-tree-benchmark-{gutter,popup}.png` |

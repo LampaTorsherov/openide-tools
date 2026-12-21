@@ -4,6 +4,7 @@
     <vendor>Go Tools contributors</vendor>
     <description>Go-only local project model, native gopls editor integration and Go execution. Offline-friendly; no automatic installations.</description>
     <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.xdebugger</depends>
     <depends>com.intellij.modules.lsp</depends>
     <depends>com.intellij.platform.testRunner</depends>
     <depends optional="true" config-file="go-textmate.xml">org.jetbrains.plugins.textmate</depends>
@@ -43,6 +44,8 @@
         <codeInsight.codeVisionProvider implementation="io.github.lampatorsherov.openide.tools.go.GoImplementationsVision"/>
         <config.codeVisionGroupSettingProvider implementation="io.github.lampatorsherov.openide.tools.go.GoImplementationsVisionGroup"/>
         <stepsBeforeRunProvider implementation="io.github.lampatorsherov.openide.tools.go.GoBeforeRunTaskProvider"/>
+        <programRunner implementation="io.github.lampatorsherov.openide.tools.go.GoDebugRunner"/>
+        <xdebugger.breakpointType implementation="io.github.lampatorsherov.openide.tools.go.GoLineBreakpointType"/>
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoBuildType"/>
         <runConfigurationProducer implementation="io.github.lampatorsherov.openide.tools.go.GoBuildContextProducer"/>
         <runConfigurationProducer implementation="io.github.lampatorsherov.openide.tools.go.GoTestContextProducer"/>
@@ -101,6 +104,9 @@
         </group>
         <action id="OpenIDETools.GoRefreshLibraries" class="io.github.lampatorsherov.openide.tools.go.GoRefreshLibrariesAction" text="Refresh Go External Libraries" description="Resolve downloaded dependency sources using the configured Go environment">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoDebugTarget" class="io.github.lampatorsherov.openide.tools.go.GoDebugTargetAction" text="Debug Go Binary or Attach…" icon="AllIcons.Actions.StartDebugger">
+            <add-to-group group-id="RunMenu" anchor="last"/>
         </action>
         <action id="OpenIDETools.GoBuild" class="io.github.lampatorsherov.openide.tools.go.GoBuildAction" text="Build Go Project" description="Build the selected Go target without running it" icon="AllIcons.Actions.Compile">
             <add-to-group group-id="BuildMenu" anchor="last"/>

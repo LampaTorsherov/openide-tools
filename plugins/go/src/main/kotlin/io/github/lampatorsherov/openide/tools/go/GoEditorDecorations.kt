@@ -471,20 +471,21 @@ class GoEditorDecorations : EditorFactoryListener {
                     return goContextTarget(project, snapshot.file, symbol.mode != null, requireSource = true)
                         ?.takeIf { it == snapshot.target }
                 }
-                val action = object : DumbAwareAction(title, title, AllIcons.RunConfigurations.TestState.Run) {
+                fun action(debug: Boolean) = object : DumbAwareAction(if (debug) title.replaceFirst("Run", "Debug") else title, null,
+                    if (debug) AllIcons.Actions.StartDebugger else AllIcons.RunConfigurations.TestState.Run) {
                     override fun getActionUpdateThread() = ActionUpdateThread.EDT
                     override fun update(e: AnActionEvent) { e.presentation.isEnabled = currentTarget() != null }
                     override fun actionPerformed(e: AnActionEvent) {
                         val target = currentTarget()
                         if (target == null) { goTargetsOutdated(project, editor); return }
                         goRunContextPackage(project, target, symbol.mode != null, symbol.mode ?: GoTestMode.TEST,
-                            listOfNotNull(symbol.name.takeIf { symbol.mode != null }), reuse = true)
+                            listOfNotNull(symbol.name.takeIf { symbol.mode != null }), reuse = true, debug = debug)
                     }
                 }
                 // The native editor owns hit testing and the ActionPopupMenu. A null
                 // click action plus a non-null group requests its left-click popup.
                 highlighter.gutterIconRenderer = object : GutterIconRenderer(), DumbAware {
-                    private val actions = DefaultActionGroup(action)
+                    private val actions = DefaultActionGroup(action(false), action(true))
                     override fun getIcon() = icon
                     override fun getTooltipText() = title
                     override fun getAlignment() = GutterIconRenderer.Alignment.CENTER

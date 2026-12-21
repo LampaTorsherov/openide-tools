@@ -9,17 +9,16 @@ import javax.swing.JPanel
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 
-/** Shared optional tool editor. Detect/check is explicit, never saves intent and
- * never enables a debugger in a release with no Debug runner. */
+/** Shared optional tool editor. Detect/check is explicit, never saves intent or starts a session. */
 internal class GoDelveEditor(private val project: Project?, private val inherited: () -> String) : JPanel(BorderLayout()) {
     private val selectionField = JBTextField(34).apply { emptyText.text = "Inherit / detect installed Delve"; accessibleContext.accessibleName = "Delve executable" }
     private val picker = executablePicker(selectionField, project)
-    private val status = GoComment("Not checked · Debug integration pending.")
+    private val status = GoComment("Not checked · Required for local Debug.")
     fun disposeUi() = goDisposeBrowsePicker(picker)
     var selection: String
         get() = selectionField.text
         set(value) { selectionField.text = value; resetStatus() }
-    private fun resetStatus() { status.text = "Not checked · Debug integration pending."; status.toolTipText = null }
+    private fun resetStatus() { status.text = "Not checked · Required for local Debug."; status.toolTipText = null }
     init {
         selectionField.document.addDocumentListener(object : DocumentListener {
             override fun insertUpdate(e: DocumentEvent) = resetStatus()
@@ -54,7 +53,7 @@ internal class GoDelveEditor(private val project: Project?, private val inherite
         if (selection != initial) return
         status.toolTipText = observed.executable?.let(::goDisplayNativePath)
         status.text = when (observed.availability) {
-            GoDelveAvailability.AVAILABLE -> "Available (${if (initial.isNotBlank()) "override" else if (requested.isNotBlank()) "inherited" else "detected"}); Debug integration pending."
+            GoDelveAvailability.AVAILABLE -> "Available (${if (initial.isNotBlank()) "override" else if (requested.isNotBlank()) "inherited" else "detected"})."
             GoDelveAvailability.MISSING -> "Not found · See Help for installation."
             else -> "Check failed (${observed.availability.name.lowercase()})."
         }

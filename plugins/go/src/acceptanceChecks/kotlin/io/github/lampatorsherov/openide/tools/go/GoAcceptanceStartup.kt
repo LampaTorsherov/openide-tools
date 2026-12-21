@@ -1,6 +1,17 @@
 package io.github.lampatorsherov.openide.tools.go
 
 import com.google.gson.GsonBuilder
+import com.intellij.xdebugger.XDebugSession
+import com.intellij.xdebugger.XDebuggerManager
+import com.intellij.xdebugger.XDebuggerUtil
+import com.intellij.xdebugger.breakpoints.XLineBreakpoint
+import com.intellij.xdebugger.evaluation.EvaluationMode
+import com.intellij.xdebugger.evaluation.XDebuggerEvaluator
+import com.intellij.xdebugger.frame.XFullValueEvaluator
+import com.intellij.xdebugger.frame.XValue
+import com.intellij.xdebugger.frame.XValueNode
+import com.intellij.xdebugger.frame.XValuePlace
+import com.intellij.xdebugger.frame.presentation.XValuePresentation
 import com.intellij.codeInsight.lookup.LookupEx
 import com.intellij.codeInsight.lookup.LookupManager
 import com.intellij.codeInsight.codeVision.ui.model.ClickableTextCodeVisionEntry
@@ -220,6 +231,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("I58-same-line-usages", ::sameLineUsages)
                     case("I59-custom-semantic-scheme", ::customSemanticScheme)
                     case("I60-sdk-library-editor", ::sdkLibraryEditor)
+                    case("I61-delve-main") { debugGo(false) }
+                    case("I62-delve-test") { debugGo(true) }
                 }
             }
             if (suite == "all" || suite == "ui") {
@@ -2295,6 +2308,101 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         writeJson(traces.resolve("$activeCase-h16.json"), mapOf("runId" to runId, "phases" to phases, "originalDark" to original.isDark))
     }
 
+    private fun debugGo(test: Boolean) {
+        val dir = Files.createDirectory(root.resolve("project").resolve(if (test) "debugtest" else "debugmain"))
+        val source = dir.resolve(if (test) "debug_test.go" else "main.go")
+        val marker = dir.resolve("debug-result.txt")
+        val kind = if (test) GoExecutionKind.TEST else GoExecutionKind.BUILD
+        val imports = if (test) "; \"testing\"" else ""
+        val entry = if (test) "TestDebug(t *testing.T)" else "main()"
+        val negative = if (test) "func TestUnselected(t *testing.T) { t.Fatal() }" else ""
+        Files.writeString(source, """
+            package main
+            import ("os"; "strconv"$imports)
+            func $entry {
+                x := 41
+                x++
+                err := os.WriteFile("debug-result.txt", []byte(strconv.Itoa(x)), 0600)
+                if err != nil { panic(err) }
+            }
+            $negative
+        """.trimIndent() + "\n")
+        val file = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(source))
+        val manager = XDebuggerManager.getInstance(project)
+        val util = XDebuggerUtil.getInstance()
+        val breakpoint = edt {
+            val type = requireNotNull(util.findBreakpointType(GoLineBreakpointType::class.java))
+            check(type.canPutAt(file, 4, project))
+            com.intellij.openapi.application.WriteAction.compute<XLineBreakpoint<*>, RuntimeException> {
+                manager.breakpointManager.addLineBreakpoint(type, file.url, 4, null).also {
+                    it.conditionExpression = util.createExpression("x == 41", null, null, EvaluationMode.EXPRESSION)
+                }
+            }
+        }
+        try {
+            val lines = mutableListOf<Int>()
+            val values = mutableListOf<String>()
+            var stacks = 0
+            execute(kind, debug = true, customize = { cfg ->
+                cfg.targetKind = GoTargetKind.PACKAGE
+                cfg.directory = dir.toString()
+                if (test) cfg.pattern = "^TestDebug$"
+                cfg.captureIntent(cfg.local, resetMissingBinding = true)
+            }, onStarted = { handler ->
+                fun stopped(line: Int): XDebugSession {
+                    await("Delve suspended on line $line", 120) {
+                        check(!handler.isProcessTerminated) { "Debug process exited before line $line" }
+                        edt { manager.debugSessions.any { session ->
+                            session.debugProcess.processHandler === handler && session.isSuspended &&
+                                session.currentStackFrame?.sourcePosition?.let { it.file == file && it.line + 1 == line } == true
+                        } }
+                    }
+                    val session = edt { manager.debugSessions.single { it.debugProcess.processHandler === handler } }
+                    val frame = edt { requireNotNull(session.currentStackFrame) }
+                    lines.add(requireNotNull(frame.sourcePosition).line + 1)
+                    val value = java.util.concurrent.CompletableFuture<String>()
+                    requireNotNull(frame.evaluator).evaluate("x", object : XDebuggerEvaluator.XEvaluationCallback {
+                        override fun errorOccurred(errorMessage: String) { value.completeExceptionally(IllegalStateException(errorMessage)) }
+                        override fun evaluated(result: XValue) {
+                            result.computePresentation(object : XValueNode {
+                                override fun isObsolete() = false
+                                override fun setFullValueEvaluator(fullValueEvaluator: XFullValueEvaluator) = Unit
+                                override fun setPresentation(icon: Icon?, type: String?, text: String, hasChildren: Boolean) {
+                                    value.complete(text)
+                                }
+                                override fun setPresentation(icon: Icon?, presentation: XValuePresentation, hasChildren: Boolean) {
+                                    value.completeExceptionally(IllegalStateException("Unexpected Go presentation"))
+                                }
+                            }, XValuePlace.TREE)
+                        }
+                    }, frame.sourcePosition)
+                    values.add(value.get(15, TimeUnit.SECONDS))
+                    screenshot("$activeCase-${if (line == 5) "breakpoint" else "step"}", null)
+                    return session
+                }
+                val session = stopped(5)
+                stacks = edt { requireNotNull(session.suspendContext).executionStacks.size }
+                check(stacks > 0)
+                edt { session.stepOver(false) }
+                check(stopped(6) === session && values == listOf("41", "42"))
+                edt { session.resume() }
+            }, verify = { exit, _ ->
+                val result = Files.readString(marker)
+                check(result == "42")
+                writeJson(traces.resolve("$activeCase-delve.json"), mapOf("runId" to runId, "kind" to kind.name,
+                    "file" to file.name, "lines" to lines, "values" to values, "stacks" to stacks,
+                    "marker" to result, "exitCode" to exit))
+            })
+        } finally {
+            edt {
+                com.intellij.openapi.application.WriteAction.run<RuntimeException> { manager.breakpointManager.removeBreakpoint(breakpoint) }
+                FileEditorManager.getInstance(project).closeFile(file)
+            }
+            dir.toFile().deleteRecursively()
+            LocalFileSystem.getInstance().refreshAndFindFileByNioFile(dir.parent)?.refresh(false, true)
+        }
+    }
+
     private fun factory(kind: GoExecutionKind): ConfigurationFactory = when (kind) {
         GoExecutionKind.BUILD -> ConfigurationTypeUtil.findConfigurationType(GoBuildType::class.java)
         GoExecutionKind.TEST -> ConfigurationTypeUtil.findConfigurationType(GoTestType::class.java)
@@ -2305,7 +2413,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun execute(kind: GoExecutionKind, buildOnly: Boolean = false, before: GoBeforeRunTask? = null,
                         toolCommand: String = "version", traceLabel: String = activeCase,
                         expectedExit: Int? = 0, onStarted: ((ProcessHandler) -> Unit)? = null, beforeTasks: List<GoBeforeRunTask> = listOfNotNull(before), customize: ((GoExecutionConfiguration) -> Unit)? = null,
-                        expectedConsoleMarker: String? = null, verify: ((Int, String) -> Unit)? = null) {
+                        expectedConsoleMarker: String? = null, debug: Boolean = false, verify: ((Int, String) -> Unit)? = null) {
         val directory = root.resolve("project")
         val executable = root.resolve("build-output")
         val marker = directory.resolve(if (kind == GoExecutionKind.TEST) "test-marker.txt" else "run-marker.txt")
@@ -2352,7 +2460,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     if (env.runProfile.name == name) { handler.set(processHandler); exit.set(exitCode) }
                 }
             })
-            edt { ProgramRunnerUtil.executeConfiguration(settings, DefaultRunExecutor.getRunExecutorInstance()) }
+            edt {
+                val executor = if (debug) com.intellij.execution.executors.DefaultDebugExecutor.getDebugExecutorInstance()
+                    else DefaultRunExecutor.getRunExecutorInstance()
+                ProgramRunnerUtil.executeConfiguration(settings, executor)
+            }
             if (onStarted != null) {
                 await("$kind started", 30) { handler.get() != null }
                 onStarted(requireNotNull(handler.get()))
@@ -4689,8 +4801,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     mapOf("targets" to targets, "modes" to modes, "unsupportedControls" to forbidden, "delveVisible" to delve.isShowing)
                 }
                 val debugRunner = com.intellij.execution.runners.ProgramRunner.getRunner("Debug", cfg)
-                check(debugRunner == null) { "A runner advertises unsupported Go Debug" }
-                proof = data + mapOf("debugRunner" to false)
+                check(debugRunner is GoDebugRunner)
+                val fuzz = (cfg.clone() as GoExecutionConfiguration).apply { testMode = GoTestMode.FUZZ }
+                val recursive = (cfg.clone() as GoExecutionConfiguration).apply { targetKind = GoTargetKind.DIRECTORY }
+                val rejectsFuzz = !debugRunner.canRun("Debug", fuzz)
+                val rejectsDirectory = !debugRunner.canRun("Debug", recursive)
+                check(rejectsFuzz && rejectsDirectory)
+                proof = data + mapOf("debugRunner" to true, "rejectsFuzz" to rejectsFuzz, "rejectsDirectory" to rejectsDirectory)
                 screenshot("$activeCase-test-options", null)
             }
             val unchanged = edt { com.intellij.openapi.util.JDOMUtil.writeElement(runXml(cfg)) == original }
@@ -7874,7 +7991,8 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             robot.waitForIdle()
             await("$label native gutter popup", 15) { edt { items().any { it.text == title && it.isEnabled } } }
             val item = edt {
-                check(items().none { it.text.orEmpty().startsWith("Debug") || it.text.orEmpty().contains("Coverage") })
+                check(items().none { it.text.orEmpty().contains("Coverage") })
+                check(items().single { it.text == title.replaceFirst("Run", "Debug") }.isEnabled)
                 items().single { it.text == title && it.isEnabled }
             }
             screenshot("$activeCase-$label-popup", null)

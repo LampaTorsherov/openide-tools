@@ -1190,7 +1190,7 @@
       ],
       "otherChecks": [],
       "coverage": "PARTIAL",
-      "assessment": "Actual native Test form verifies only supported target/mode choices, no selected unsupported controls, Delve local-tool presence and no Debug runner. Conditional unsupported combinations still require scope approval and exhaustive runtime semantics/negative controls."
+      "assessment": "Actual native Test form verifies only supported target/mode choices, no selected unsupported controls, Delve local-tool presence and Debug runner eligibility for one package, excluding fuzz and recursive directory tests. Conditional unsupported combinations still require scope approval and exhaustive runtime semantics/negative controls."
     },
     {
       "id": "C18-11",

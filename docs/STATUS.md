@@ -1,5 +1,25 @@
 # Go Tools status
 
+## 2026-12-21 · dev.37 · Delve candidate, acceptance open
+
+Go Tools `0.2.0-dev.37` starts from `7adb79e`. Target OpenIDE `IC-263.7307.200.5`, Java 25. [Debug instructions](../README.md#debug-go-with-delve) · [Acceptance procedure](SMOKE_TEST.md#delve-acceptance).
+
+| Check | Local Linux amd64 result |
+|---|---|
+| Product and packaging | Both plugin checks and ZIP builds passed on the pinned SDK. The acceptance companion built separately. Distribution checks passed with the four known Kotlin diagnostics. |
+| Native | 8/8 passed. The report reconciled both JUnit suites with no skipped cases or infrastructure errors. Includes Debug runner selection and breakpoint registration. |
+| Host and tooling | Go 1.27.5 CLI checks, DAP framing, loopback protocol and argument selection passed independently of real launch. 112 acceptance tooling tests and 23 CI tooling tests passed. The CI fixture installed Delve 1.27.2 and verified its version. |
+| Real DAP | **Blocked at launch.** Delve started and answered initialize, then rejected launch. Direct `dlv exec` on a minimal Go program also failed with `fork/exec … operation not permitted`. No live breakpoint, stepping, attach or exit result is claimed. The host gate still requires real main and test runs. |
+| Remaining checks | Windows host and the six graphical profiles have not run here. I61/I62, U25, I44/I50 and the manual attach checks remain open. No R29 pass counts carry over. |
+
+Local distribution `go-tools-0.2.0-dev.37.zip` · SHA-256 `187494e6e4e5f9e6766dc078a9192bd2d36e914673fe5a6d052b12d629974056`.
+
+Full acceptance requires Build with both host jobs and **608 executions** on one revision. Six Linux profiles each run 62 integration and 38 UI scenarios, plus 8 Native checks once. The tooling tests above are separate.
+
+Debug covers runnable builds, one test or benchmark package, binaries, PID attach and a trusted loopback connection to headless Delve. Remote transport and tunnel setup remain external. Single-client disconnect can terminate a server-launched process. Debug supports Go line breakpoints with conditions and non-suspending logpoints. Function, data and instruction breakpoints, registers, disassembly, core dumps, interactive stdin, recursive or sharded tests and fuzz debugging remain outside this candidate.
+
+## Historical baseline · R29
+
 **2026-12-18 · R29 closed · Final.6.1 passed 595/595**
 
 Go Tools `0.2.0-dev.36.2.4` targets OpenIDE `IC-263.7307.200.5` on Java 25. Final.6.1 changes only CI and documentation. The U10 companion inspects the preview in one Swing dispatch. The Linux GUI build can recover from one Maven Central rate limit before IDE startup. See [procedure](SMOKE_TEST.md).

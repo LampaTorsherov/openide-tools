@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.lampatorsherov.openide.tools"
-version = "0.2.0-dev.36.2.4"
+version = "0.2.0-dev.37"
 
 val sdkHome = providers.gradleProperty("openideHome")
     .orElse(providers.environmentVariable("OPENIDE_HOME"))
@@ -30,6 +30,7 @@ dependencies {
     implementation("com.github.vlsi.mxgraph:jgraphx:4.2.2")
     intellijPlatform {
         local(sdk.absolutePath)
+        bundledModule("intellij.platform.debugger")
         bundledPlugin("com.intellij.platform.testRunner")
         bundledPlugin("org.jetbrains.plugins.textmate")
         if (nativeChecks) testFramework(TestFrameworkType.Platform)

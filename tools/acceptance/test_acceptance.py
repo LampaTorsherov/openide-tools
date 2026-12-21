@@ -29,6 +29,7 @@ import h13_fixtures as h13
 import h14_fixtures as h14
 import h15_fixtures as h15
 import h16_fixtures as h16
+import delve_fixtures as delve
 import cold_starts as cold
 
 
@@ -201,6 +202,8 @@ class ReportTests(unittest.TestCase):
                             for phase in ('secondary', 'goflags-conflict', 'rejections'):
                                 self.write(f'execution-traces/{id}-{phase}-isolation.json', dict(runId='fixture-run', configurationSame=True,
                                     graphSame=True, snapshotIdentitySame=False, clientSame=True, events=[]))
+                    elif path.endswith('-delve.json'):
+                        self.write(path, dict(delve.fixture(id), runId='fixture-run'))
                     elif path.endswith('-h16.json'):
                         self.write(path, dict(h16.fixture(id), runId='fixture-run'))
                     elif path.endswith('-h15.json'):
@@ -280,6 +283,14 @@ class ReportTests(unittest.TestCase):
                 (self.root/path/'cold-serve.log').write_text(''.join(f'{n}\n' for n in serve))
                 shot=self.root/path/'screenshots'/f'cold-{topology}-{phase}-observed.png'
                 shot.parent.mkdir(exist_ok=True); shot.write_bytes(b'test-only')
+
+    def test_delve_contracts(self):
+        for case in delve.CASES:
+            proof = delve.fixture(case)
+            self.assertTrue(delve.valid_evidence(case, proof))
+            for invalid in [dict(lines=[5, 5]), dict(values=['41', '41']), dict(exitCode=False),
+                            dict(file='wrong.go'), dict(stacks=0), dict(marker='')]:
+                self.assertFalse(delve.valid_evidence(case, dict(proof, **invalid)))
 
     def test_h16_evidence_contracts(self):
         for case in h16.SCREENSHOTS:
@@ -1029,7 +1040,7 @@ class ReportTests(unittest.TestCase):
         self.write(path, dict(f2.fixture(case), runId='fixture-run'))
         case = 'U25-run-capability-boundary'; path = f'execution-traces/{case}-r28-f2.json'
         for key, wrong in [('targets', ['PACKAGE', 'DIRECTORY', 'FILES']), ('unsupportedControls', ['PTY']),
-                           ('delveVisible', False), ('debugRunner', True), ('originalUnchanged', False)]:
+                           ('delveVisible', False), ('debugRunner', False), ('rejectsFuzz', False), ('rejectsDirectory', False), ('originalUnchanged', False)]:
             proof = f2.fixture(case); proof[key] = wrong; self.write(path, dict(proof, runId='fixture-run'))
             self.assertFalse(self.evaluate('ui')['success'])
         self.write(path, dict(f2.fixture(case), runId='fixture-run'))
@@ -1624,7 +1635,7 @@ class ReportTests(unittest.TestCase):
         with patch.object(final_r28, 'check_log') as checked:
             final = final_r28.reconcile(root, revision)
             self.assertTrue(final['success'], final['errors'])
-            self.assertEqual(595, final['validatedPass'])
+            self.assertEqual(608, final['validatedPass'])
             self.assertEqual(3, checked.call_count)
             self.assertFalse(final['r28ReleaseAccepted'])
             self.assertEqual(0, final['r28OriginalPass'])

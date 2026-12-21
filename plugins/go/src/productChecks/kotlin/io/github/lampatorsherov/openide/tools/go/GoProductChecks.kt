@@ -13,6 +13,7 @@ object GoProductChecks {
         GoRunUiChecks.main(emptyArray())
         GoSettingsUiChecks.main(emptyArray())
         GoDelveChecks.main(emptyArray())
+        GoDapChecks.main(emptyArray())
         GoVisualChecks.main(emptyArray())
         GoExecutionChecks.main(emptyArray())
         GoExecutionDxChecks.main(emptyArray())

@@ -1,0 +1,317 @@
+package io.github.lampatorsherov.openide.tools.go
+
+import com.google.gson.JsonObject
+import com.intellij.execution.process.ProcessOutputTypes
+import com.intellij.execution.process.ProcessTerminatedListener
+import com.intellij.execution.ui.ConsoleView
+import com.intellij.ide.trustedProjects.TrustedProjectsListener
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.project.ProjectManager
+import com.intellij.openapi.project.ProjectManagerListener
+import com.intellij.openapi.fileTypes.PlainTextFileType
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.openapi.vfs.VfsUtilCore
+import com.intellij.xdebugger.*
+import com.intellij.xdebugger.breakpoints.*
+import com.intellij.xdebugger.evaluation.EvaluationMode
+import com.intellij.xdebugger.evaluation.XDebuggerEditorsProvider
+import com.intellij.xdebugger.frame.XSuspendContext
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.LinkedBlockingDeque
+import java.util.concurrent.atomic.AtomicBoolean
+
+private object GoDebugEditors : XDebuggerEditorsProvider() {
+    override fun getFileType() = PlainTextFileType.INSTANCE
+    override fun createDocument(project: Project, expression: XExpression, sourcePosition: XSourcePosition?,
+                                mode: EvaluationMode, purpose: String?) = EditorFactory.getInstance().createDocument(expression.expression)
+}
+
+class GoLineBreakpointType : XLineBreakpointType<XBreakpointProperties<*>>("openide.go.line", "Go Line Breakpoints") {
+    override fun canPutAt(file: VirtualFile, line: Int, project: Project) = line >= 0 && isGoTextMateSource(file) && isLocalProject(project)
+    override fun createBreakpointProperties(file: VirtualFile, line: Int): XBreakpointProperties<*>? = null
+    override fun getEditorsProvider(breakpoint: XLineBreakpoint<XBreakpointProperties<*>>, project: Project): XDebuggerEditorsProvider = GoDebugEditors
+}
+
+private typealias GoBreakpoint = XLineBreakpoint<XBreakpointProperties<*>>
+private data class GoLine(val breakpoint: GoBreakpoint?, val path: String, val line: Int,
+                          val condition: String = "", val log: String = "")
+
+/** The session owns one event loop. XDebugger callbacks only enqueue work. Neither
+ * a suspended program nor an idle process requires a polling task. */
+internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDebugProcess(session) {
+    val direct = state.direct
+    private val project = session.project
+    private val handler = GoNativeExecution(project, this) { check -> checkNotNull(state.config).preparePlan(checkCanceled = check) }
+        .also { ProcessTerminatedListener.attach(it) }
+    private val commands = LinkedBlockingDeque<() -> Unit>(1024)
+    private val canceled = AtomicBoolean()
+    private val lines = mutableMapOf<GoBreakpoint, GoLine>()
+    private val dirty = mutableSetOf<String>()
+    private val syncQueued = AtomicBoolean()
+    private var temporary: GoLine? = null
+    private var executable = ""
+    private var exitCode = 1
+    private var finished = false
+    private var capabilities = JsonObject()
+    @Volatile private var paused: GoDebugContext? = null
+    private val dap = GoDap(::event)
+
+    override fun sessionInitialized() {
+        session.addSessionListener(object : XDebugSessionListener {
+            override fun beforeSessionResume() {
+                val frame = session.currentStackFrame as? GoDebugFrame ?: return
+                paused?.selectedThread = frame.thread
+            }
+        })
+    }
+
+    override fun doGetProcessHandler() = handler
+    override fun createConsole() = (super.createConsole() as ConsoleView).apply {
+        addMessageFilter(handler.consoleFilter)
+        attachToProcess(handler)
+    }
+    override fun getEditorsProvider(): XDebuggerEditorsProvider = GoDebugEditors
+    override fun getEvaluator() = session.currentStackFrame?.evaluator
+    override fun stop() { if (!handler.isProcessTerminated && !handler.isProcessTerminating) handler.destroyProcess() }
+    fun cancel() {
+        canceled.set(true)
+        commands.clear()
+        commands.offerFirst { }
+    }
+
+    private fun enqueue(action: () -> Unit) {
+        if (!canceled.get() && !commands.offer(action)) {
+            output("Go Debug request limit exceeded.\n", true)
+            cancel()
+        }
+    }
+
+    private fun output(text: String, error: Boolean = false) {
+        handler.notifyTextAvailable(text, if (error) ProcessOutputTypes.STDERR else ProcessOutputTypes.STDOUT)
+    }
+
+    fun resolve(selection: String, environment: Map<String, String>, allowed: () -> Boolean) {
+        val path = GoToolchain.resolve("dlv", selection, environment)
+        val checked = validateGoDelve(path ?: selection.ifBlank { null }, environment) {
+            if (!allowed()) throw java.util.concurrent.CancellationException()
+        }
+        require(checked.availability == GoDelveAvailability.AVAILABLE) {
+            "Delve unavailable (${checked.availability.name.lowercase()}). Check Settings → Go or the Debugger / Delve override."
+        }
+        executable = checkNotNull(checked.executable).toString()
+    }
+
+    fun runBinary(binary: Path, cwd: Path, args: List<String>, env: Map<String, String>, allowed: () -> Boolean) =
+        runSession(cwd, env, false, goDapLaunch(binary, cwd, args), allowed)
+
+    fun runDirect(allowed: () -> Boolean): Int {
+        val target = checkNotNull(direct)
+        val env = GoToolchain.parentEnvironment()
+        if (target.mode != GoDebugMode.REMOTE) resolve(GoSettings.delveSelection(project), env, allowed)
+        if (target.mode == GoDebugMode.BINARY) {
+            val binary = Path.of(target.target)
+            val cwd = Path.of(target.cwd)
+            require(goRunnableArtifact(binary) && Files.isDirectory(cwd)) { "Check the executable and working directory" }
+            return runBinary(binary, cwd, goParseRunArguments(target.arguments), env, allowed)
+        }
+        val args = if (target.mode == GoDebugMode.PID) dapObject("mode" to "local", "processId" to target.target.toInt())
+            else dapObject("mode" to "remote")
+        return runSession(Path.of(checkNotNull(project.basePath)), env, true, args, allowed)
+    }
+
+    private fun runSession(cwd: Path, env: Map<String, String>, attach: Boolean, args: JsonObject, allowed: () -> Boolean): Int {
+        if (!allowed()) return 1
+        val target = direct
+        if (target != null && target.localRoot.isNotBlank()) {
+            require(Files.isDirectory(Path.of(target.localRoot))) { "Check the local source root" }
+            args.add("substitutePath", com.google.gson.JsonArray().apply {
+                add(dapObject("from" to target.localRoot, "to" to target.serverRoot))
+            })
+        }
+        val connection = ApplicationManager.getApplication().messageBus.connect()
+        try {
+            connection.subscribe(TrustedProjectsListener.TOPIC, object : TrustedProjectsListener {
+                override fun onProjectUntrusted(project: Project) {
+                    if (project === this@GoDebugProcess.project) stop()
+                }
+            })
+            connection.subscribe(ProjectManager.TOPIC, object : ProjectManagerListener {
+                override fun projectClosing(project: Project) {
+                    if (project === this@GoDebugProcess.project) stop()
+                }
+            })
+            if (!allowed()) return 1
+            if (target?.mode == GoDebugMode.REMOTE) dap.connect(target.target.toInt()) else dap.local(executable, cwd, env)
+            if (!allowed()) return 1
+            capabilities = dap.initialize(attach, args)
+            if (!allowed()) return 1
+            syncBreakpoints()
+            if (!allowed()) return 1
+            dap.request("configurationDone")
+            while (!finished && allowed() && !canceled.get()) {
+                val command = commands.take()
+                if (allowed()) command()
+            }
+            return exitCode
+        } catch (e: GoDapRejected) {
+            output("${e.message}. Check the target, debug symbols and debugger permissions.\n", true)
+        } catch (_: Exception) {
+            if (allowed()) output("Delve session failed. Check the adapter version, connection and target.\n", true)
+        } finally {
+            connection.disconnect()
+            canceled.set(true)
+            paused = null
+            commands.clear()
+            runCatching { dap.disconnect(!attach) }
+        }
+        return 1
+    }
+
+    private fun event(name: String, body: JsonObject) {
+        when (name) {
+            "output" -> if (body.text("category") in setOf("stdout", "stderr", "console"))
+                output(body.text("output"), body.text("category") == "stderr")
+            "stopped" -> enqueue { stopped(body) }
+            "exited" -> enqueue { exitCode = body.get("exitCode").asInt }
+            "terminated" -> enqueue { finished = true }
+            "disconnected" -> enqueue { error("Delve connection closed") }
+        }
+    }
+
+    private val lineHandler = object : XBreakpointHandler<GoBreakpoint>(GoLineBreakpointType::class.java) {
+        override fun registerBreakpoint(breakpoint: GoBreakpoint) {
+            if (VirtualFileManager.extractProtocol(breakpoint.fileUrl) != "file") return
+            val path = VfsUtilCore.urlToPath(breakpoint.fileUrl)
+            val expression = breakpoint.logExpressionObject?.expression.orEmpty()
+            val log = if (breakpoint.suspendPolicy != SuspendPolicy.NONE) "" else
+                expression.takeIf { it.isNotBlank() }?.let { "{$it}" } ?: "Go breakpoint at line ${breakpoint.line + 1}"
+            val line = GoLine(breakpoint, path, breakpoint.line + 1, breakpoint.conditionExpression?.expression.orEmpty(), log)
+            synchronized(lines) {
+                lines.put(breakpoint, line)?.let { dirty.add(it.path) }
+                dirty.add(path)
+            }
+            changed()
+        }
+        override fun unregisterBreakpoint(breakpoint: GoBreakpoint, temporary: Boolean) {
+            synchronized(lines) { lines.remove(breakpoint)?.let { dirty.add(it.path) } }
+            changed()
+        }
+    }
+    override fun getBreakpointHandlers(): Array<XBreakpointHandler<*>> = arrayOf(lineHandler)
+    private fun changed() {
+        if (syncQueued.compareAndSet(false, true)) enqueue { syncQueued.set(false); syncBreakpoints() }
+    }
+
+    private fun syncBreakpoints(): Boolean {
+        var cursorBound = true
+        val batches = synchronized(lines) {
+            dirty.associateWith { path -> lines.values.filter { it.path == path } }.also { dirty.clear() }
+        }
+        for ((path, batch) in batches) {
+            if (canceled.get()) return false
+            val requested = batch.filter { line ->
+                val supported = (line.condition.isBlank() || capabilities.get("supportsConditionalBreakpoints")?.asBoolean == true) &&
+                    (line.log.isBlank() || capabilities.get("supportsLogPoints")?.asBoolean == true)
+                if (!supported) session.setBreakpointInvalid(checkNotNull(line.breakpoint), "This Delve version does not support the requested condition or logpoint")
+                supported
+            }.toMutableList()
+            temporary?.takeIf { it.path == path }?.let { cursor ->
+                requested.removeAll { it.line == cursor.line }
+                requested.add(cursor)
+            }
+            val specs = requested.map { line ->
+                dapObject("line" to line.line).apply {
+                    if (line.condition.isNotBlank()) addProperty("condition", line.condition)
+                    if (line.log.isNotBlank()) addProperty("logMessage", line.log)
+                }
+            }
+            val actual = dap.request("setBreakpoints", dapObject("source" to mapOf("path" to path), "breakpoints" to specs)).items("breakpoints")
+            requested.forEachIndexed { index, line ->
+                val verified = actual.getOrNull(index)?.get("verified")?.asBoolean == true
+                val bp = line.breakpoint
+                if (bp == null) cursorBound = verified
+                else if (synchronized(lines) { lines[bp] == line }) {
+                    if (verified) session.setBreakpointVerified(bp)
+                    else session.setBreakpointInvalid(bp, "Delve could not bind this Go breakpoint")
+                }
+            }
+        }
+        return cursorBound
+    }
+
+    private fun clearCursor() {
+        val cursor = temporary ?: return
+        temporary = null
+        synchronized(lines) { dirty.add(cursor.path) }
+        syncBreakpoints()
+    }
+
+    private fun stopped(body: JsonObject) {
+        val cursor = temporary
+        clearCursor()
+        if (body.text("reason") == "exception") output("Delve stopped on an exception: ${body.text("description")}\n", true)
+        val threads = dap.request("threads").items("threads")
+        val id = body.number("threadId").takeIf { it > 0 } ?: threads.first().number("id")
+        val context = GoDebugContext(this, id, threads, dap)
+        paused = context
+        val pos = context.activeExecutionStack.topFrame?.sourcePosition
+        val hit = if (body.text("reason") != "breakpoint" || pos == null) null else synchronized(lines) {
+            lines.values.firstOrNull { it.path == pos.file.path && it.line == pos.line + 1 }?.breakpoint
+        }
+        if (hit == null || cursor != null && cursor.path == pos?.file?.path && cursor.line == pos.line + 1)
+            session.positionReached(context)
+        else {
+            val log = hit.logExpressionObject?.expression?.takeIf { it.isNotBlank() }?.let { expression ->
+                runCatching { context.activeExecutionStack.topFrame?.evaluate(dap, expression)?.text("result") }.getOrNull()
+            }
+            if (!session.breakpointReached(hit, log, context)) resume(context)
+        }
+    }
+
+    fun inspect(context: GoDebugContext, failure: (String) -> Unit, query: (GoDap) -> Unit) {
+        enqueue {
+            if (context !== paused) failure("Execution has resumed")
+            else try { query(dap) }
+            catch (_: GoDapRejected) { failure("Delve could not resolve this value or frame") }
+        }
+    }
+
+    private fun move(command: String, context: XSuspendContext?, position: XSourcePosition? = null) {
+        val selected = (context as? GoDebugContext)?.selectedThread
+        enqueue {
+            val current = paused ?: return@enqueue
+            if (context != null && context !== current) return@enqueue
+            if (position != null) {
+                temporary = GoLine(null, position.file.path, position.line + 1)
+                synchronized(lines) { dirty.add(position.file.path) }
+                if (!syncBreakpoints()) {
+                    clearCursor()
+                    output("No executable Go code at the cursor.\n", true)
+                    session.positionReached(current)
+                    return@enqueue
+                }
+            }
+            paused = null
+            try { dap.request(command, dapObject("threadId" to (selected ?: current.thread))) }
+            catch (_: GoDapRejected) {
+                output("Delve rejected $command.\n", true)
+                clearCursor()
+                paused = current
+                session.positionReached(current)
+            }
+        }
+    }
+    override fun resume(context: XSuspendContext?) = move("continue", context)
+    override fun startStepOver(context: XSuspendContext?) = move("next", context)
+    override fun startStepInto(context: XSuspendContext?) = move("stepIn", context)
+    override fun startStepOut(context: XSuspendContext?) = move("stepOut", context)
+    override fun runToPosition(position: XSourcePosition, context: XSuspendContext?) = move("continue", context, position)
+    override fun startPausing() = enqueue {
+        if (paused == null) try { dap.request("pause", dapObject("threadId" to 0)) }
+        catch (_: GoDapRejected) { output("Delve could not pause execution.\n", true) }
+    }
+}

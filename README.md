@@ -1,14 +1,14 @@
 # OpenIDE Tools
 
-Go Tools adds Go project support, editing, builds and tests to open-source OpenIDE. Remote Tools is a separate experimental plugin. Go Tools works independently.
+Go Tools adds Go project support, editing, builds, tests and debugging to open-source OpenIDE. Remote Tools is a separate experimental plugin. Go Tools works independently.
 
-**Development build** `0.2.0-dev.36.2.4` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. R29 is closed. Release approval is separate.
+**Development build** `0.2.0-dev.37` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. R29 is closed. Release approval is separate.
 
 ## Install
 
 1. Download the `go-tools` artifact from a successful Build for your revision. Extract the plugin ZIP from the artifact.
 2. In the pinned IDE, choose **Settings → Plugins → Install Plugin from Disk** and select that inner ZIP. Restart when prompted.
-3. Install Go and gopls locally. Check the detected executables in **Settings → Go** or set their paths there. Optional Delve discovery does not provide a graphical debugger.
+3. Install Go and gopls locally. Check the detected executables in **Settings → Go** or set their paths there. Install Delve separately for local Debug. The plugin never installs it.
 
 ## Work with Go
 
@@ -18,7 +18,13 @@ Go Tools adds Go project support, editing, builds and tests to open-source OpenI
 - Open the **Go Modules** context menu on an applicable manifest for explicit maintenance or dependency version changes. Review the selected context before modifying dependencies.
 - For `go.mod`, choose **Diagrams → Show Diagram** (default Ctrl+Alt+Shift+U). For `go.work`, choose **Diagrams → Show Workspace Diagram**. Search, zoom, fit, show direct requirements or refresh the diagram. Nodes retain distinct versions. Double-click navigation requires a current matching observation. In workspace mode a member diagram can show the active workspace.
 
-The current scope excludes GUI debugging, coverage, profiling, Go Trace, golangci-lint integration and remote development. See [requirements](docs/REQUIREMENTS.md) and [architecture](docs/ARCHITECTURE.md).
+## Debug Go with Delve
+
+- In a trusted local project choose **Debug** beside main, a test or a benchmark, or use the standard Debug executor on a runnable Go Build or single-package Go Test configuration. Check **Settings → Go → Optional tools — Delve**. The local run override takes precedence over project and application settings. A missing or invalid tool fails Debug without blocking Run, tests or gopls.
+- Debug uses a fresh temporary binary with optimizations and inlining disabled. It leaves the configured output untouched. Choose Package for tests. Recursive directory tests, multi-package patterns, failed-test shards, fuzzing, build-only and Go Tool configurations use Run. Remove conflicting `-gcflags` and symbol stripping flags before debugging.
+- Set Go line breakpoints and conditions in the editor. Use the Debug window for goroutines, frames, scopes, watches, expression evaluation, stepping, Run to Cursor, Pause, Resume and Stop. Test Debug uses the debugger console. Use ordinary Run for the SM test tree.
+- **Run → Debug Go Binary or Attach…** opens a session-only form for a precompiled executable, local PID or an existing headless Delve server reached through a trusted loopback port. Supply a local source root and its build-host counterpart when paths differ. Create a secure tunnel separately for remote hosts. Use a multi-client server if the target must survive disconnection. A single-client server can terminate the program it launched. A paused multi-client target can remain paused.
+- [Acceptance and limits](docs/STATUS.md) cover this development candidate. Coverage, profiling, Go Trace, golangci-lint and remote projects remain outside this build. See [requirements](docs/REQUIREMENTS.md) and [architecture](docs/ARCHITECTURE.md).
 
 ## Development
 

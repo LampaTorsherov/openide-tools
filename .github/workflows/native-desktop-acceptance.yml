@@ -104,6 +104,8 @@ jobs:
           python -B tools/acceptance/toolchain_fixture.py --root $fixture --secondary-home $env:GO_ACCEPTANCE_SECONDARY_HOME
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "GO_ACCEPTANCE_TOOLCHAIN_FIXTURE=$fixture" >> $env:GITHUB_ENV
+      - uses: ./.github/actions/delve-fixture
+        if: inputs.suite != 'ui'
       - name: Install pinned gopls fixture
         timeout-minutes: 8
         uses: ./.github/actions/gopls-fixture

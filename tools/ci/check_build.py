@@ -59,8 +59,9 @@ def check_log(kind, content):
             raise ValueError('Missing, failed or skipped Gradle task: ' + task)
     if kind == 'host' and 'Go Delve native executable fixtures PASS (not real dlv)' not in lines:
         raise ValueError('Native Delve fixture did not run')
-    required = ['R28 D26-03 diagnostic grouping and deterministic ordering PASS']
+    required = ['Go DAP framing and debug selection PASS', 'R28 D26-03 diagnostic grouping and deterministic ordering PASS']
     if kind == 'host':
+        required += ['Go real Delve DAP main PASS', 'Go real Delve DAP test PASS']
         required += [f'R28 CP03-T {case} PASS' for case in
                      ('default', 'empty', 'config-override', 'explicit-absolute', 'explicit-relative', 'off', 'authoritative GOENV')]
         required.append('R28 I32 real Go ancestor workspace lookup identity PASS')
@@ -114,6 +115,13 @@ def check_plugin(folder, expected):
 
     if expected == PLUGIN_IDS['go']:
         namespace = 'io/github/lampatorsherov/openide/tools/go/'
+        plugin = descriptors[0]
+        if 'com.intellij.modules.xdebugger' not in {item.text for item in plugin.findall('depends')}:
+            raise ValueError('Missing XDebugger dependency')
+        for tag, name in [('programRunner', 'GoDebugRunner'), ('xdebugger.breakpointType', 'GoLineBreakpointType')]:
+            registered = [item.get('implementation') for item in plugin.findall('extensions/' + tag)]
+            if registered.count(namespace.replace('/', '.') + name) != 1 or namespace + name + '.class' not in classes:
+                raise ValueError('Missing or duplicate Go Debug registration: ' + name)
         engineering = {'GoBuildUiProbe', 'GoPlatformProbe', 'GoEngineeringProbe', 'GoRelationsProbe',
                        'GoRunProbe', 'GoRunProbeType', 'LocalToolProbe'}
         forbidden = []

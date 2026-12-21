@@ -306,6 +306,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         }
     }
     override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState? {
+        if (executor.id == "Debug" && supportsGoDebug()) return GoDebugState(clone() as GoExecutionConfiguration)
         if (executor.id != "Run") return null
         val frozen = clone() as GoExecutionConfiguration
         val renewal = replacementOrigin ?: frozen

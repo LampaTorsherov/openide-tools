@@ -33,7 +33,9 @@ internal fun goContextTarget(project: com.intellij.openapi.project.Project, file
 
 
 internal fun goRunContextPackage(project: com.intellij.openapi.project.Project, selected: GoContextPackage, tests: Boolean,
-                                 mode: GoTestMode = GoTestMode.TEST, functions: List<String> = emptyList(), reuse: Boolean = false) {
+                                 mode: GoTestMode = GoTestMode.TEST, functions: List<String> = emptyList(), reuse: Boolean = false, debug: Boolean = false) {
+    val executor = if (debug) com.intellij.execution.executors.DefaultDebugExecutor.getDebugExecutorInstance()
+        else DefaultRunExecutor.getRunExecutorInstance()
     val manager = RunManager.getInstance(project)
     val type = if (tests) ConfigurationTypeUtil.findConfigurationType(GoTestType::class.java)
         else ConfigurationTypeUtil.findConfigurationType(GoBuildType::class.java)
@@ -48,7 +50,7 @@ internal fun goRunContextPackage(project: com.intellij.openapi.project.Project, 
         val existing = manager.selectedConfiguration?.takeIf { it in matches } ?: matches.singleOrNull()
         if (existing != null) {
             manager.selectedConfiguration = existing
-            ProgramRunnerUtil.executeConfiguration(existing, DefaultRunExecutor.getRunExecutorInstance())
+            ProgramRunnerUtil.executeConfiguration(existing, executor)
             return
         }
     }
@@ -63,7 +65,7 @@ internal fun goRunContextPackage(project: com.intellij.openapi.project.Project, 
     settings.storeInLocalWorkspace()
     manager.setTemporaryConfiguration(settings)
     manager.selectedConfiguration = settings
-    ProgramRunnerUtil.executeConfiguration(settings, DefaultRunExecutor.getRunExecutorInstance())
+    ProgramRunnerUtil.executeConfiguration(settings, executor)
 }
 
 /** Shared configuration intent for the native gutter and context producer.

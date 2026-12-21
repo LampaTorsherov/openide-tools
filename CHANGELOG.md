@@ -1,3 +1,9 @@
+## Go Tools — dev.37 · Delve candidate (2026-12-21)
+
+- Added Debug to Go Build, single-package Test and Benchmark, and runnable gutter menus. Debug uses private build output, the selected SDK and the existing Before Launch lifecycle.
+- Added XDebugger line breakpoints, conditions, logpoints, goroutines, frames, values, watches, evaluation, stepping, pause, resume, Run to Cursor and Stop. Added session-only binary, PID and forwarded headless attach targets with source mapping.
+- Pinned CI Delve 1.27.2, extended the host and Native checks and updated U25, I44 and I50. Added I61/I62 and trace validation. The new gate requires 608 executions. [Evidence and limitations](docs/STATUS.md).
+
 ## Go Tools — R29.Final.6.1 (R29 closed, 2026-12-18)
 
 - Verified `2755517` across Build 50316712398 (including Ubuntu and Windows), Native 50316723555 (7/7) and Integration/UI 50316729977 (588/588). Independent reconciliation passed 595/595. [Evidence, visual review and limits](docs/STATUS.md).

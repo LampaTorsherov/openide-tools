@@ -33,6 +33,7 @@ jobs:
       - uses: ./.github/actions/go-sdk
         with:
           version: ${{ env.GO_HOST_VERSION }}
+      - uses: ./.github/actions/delve-fixture
       - name: Run independent Go host checks
         shell: bash
         run: |
