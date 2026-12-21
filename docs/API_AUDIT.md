@@ -1,5 +1,9 @@
 # API audit — evidence and compatibility history
 
+## dev.37 · acceptance event order
+
+Inspected ExecutionManagerImpl bytecode on IC-263.7307.200.5. For a fresh handler, the three-argument ExecutionListener.processStarting precedes ProcessHandler.startNotify and processStarted follows it. Already-started descriptors skip the first callback. The companion subscribes once at the earliest available callback, retaining processStarted for test actions. No product API change.
+
 See [API](API.md) for current contracts and [STATUS](STATUS.md) for run evidence.
 
 ## R29.Final.6.1 (verified on `2755517`)

@@ -2377,6 +2377,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         }
                     }, frame.sourcePosition)
                     values.add(value.get(15, TimeUnit.SECONDS))
+                    // Frame evaluation can complete before asynchronous editor navigation.
+                    await("Delve source editor for line $line", 15) { edt {
+                        val editors = FileEditorManager.getInstance(project)
+                        editors.selectedFiles.contains(file) && editors.selectedTextEditor?.contentComponent?.isShowing == true &&
+                            session.isSuspended && session.currentStackFrame?.sourcePosition?.let {
+                                it.file == file && it.line + 1 == line
+                            } == true
+                    } }
+                    robot.waitForIdle()
                     screenshot("$activeCase-${if (line == 5) "breakpoint" else "step"}", null)
                     return session
                 }
@@ -2398,9 +2407,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 com.intellij.openapi.application.WriteAction.run<RuntimeException> { manager.breakpointManager.removeBreakpoint(breakpoint) }
                 FileEditorManager.getInstance(project).closeFile(file)
             }
-            dir.toFile().deleteRecursively()
-            LocalFileSystem.getInstance().refreshAndFindFileByNioFile(dir.parent)?.refresh(false, true)
+            check(dir.toFile().deleteRecursively()) { "Could not remove debug fixture $dir" }
+            requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(dir.parent)).refresh(false, true)
         }
+        // Directory deletion queues an automatic refresh while the old graph still reads RESOLVED.
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        await("debug fixture removal reconciled", 180) { edt {
+            !file.isValid && !sync.packageRefreshPending() && sync.packagesCurrent() &&
+                sync.snapshot.status == GoResolutionStatus.RESOLVED && sync.snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT
+        } }
     }
 
     private fun factory(kind: GoExecutionKind): ConfigurationFactory = when (kind) {
@@ -2447,9 +2462,19 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val connection = project.messageBus.connect()
         try {
             connection.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
+                // ExecutionManager calls startNotify between processStarting and processStarted.
+                // A failed preflight can print its only diagnostic inside that interval.
+                private val observed = AtomicReference<ProcessHandler?>()
+                override fun processStarting(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
+                    if (env.runProfile.name == name) observe(processHandler)
+                }
                 override fun processStarted(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
                     if (env.runProfile.name != name) return
+                    observe(processHandler) // Already-started descriptors skip processStarting.
                     handler.set(processHandler)
+                }
+                private fun observe(processHandler: ProcessHandler) {
+                    if (!observed.compareAndSet(null, processHandler)) return
                     processHandler.addProcessListener(object : ProcessListener {
                         override fun onTextAvailable(event: ProcessEvent, outputType: Key<*>) {
                             synchronized(console) { console.append(event.text.take((65536 - console.length).coerceAtLeast(0))) }
@@ -6036,13 +6061,17 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
     private fun projectStructure() {
         val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
         val sync = project.getService(GoLibrarySynchronizer::class.java)
-        await("resolved graph before opening Settings", 180) {
-            sync.snapshot.status == GoResolutionStatus.RESOLVED && sync.snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT
-        }
-        val expected = sync.snapshot
+        val expected = java.util.concurrent.atomic.AtomicReference<GoProjectSnapshot>()
+        await("resolved graph before opening Settings", 180) { edt {
+            val graph = sync.snapshot
+            val ready = !sync.packageRefreshPending() && sync.packagesCurrent() &&
+                graph.status == GoResolutionStatus.RESOLVED && graph.nativeProjection == GoNativeProjectionStatus.CURRENT
+            if (ready) expected.set(graph)
+            ready
+        } }
         val configuration = edt { GoProjectConfigurable(project) }
         withSettings(configuration, "GoTools.ProjectStructure", { dialog -> navigation(dialog, pages) != null }) { dialog ->
-            awaitProjectObservations(dialog, expected)
+            awaitProjectObservations(dialog, requireNotNull(expected.get()))
             val nav = edt { requireNotNull(navigation(dialog, pages)) }
             val allProblems = mutableListOf<String>()
             for ((step, size) in sizes.withIndex()) {

@@ -1,5 +1,9 @@
 # Current smoke and acceptance procedure
 
+## Dark 100% regression after 4339eeb
+
+Run the partial all suite on Dark 1.0. Require 100/100. Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go module context` in the console. Inspect the I61/I62 breakpoint and step images for the actual debug source. Require U02 to show current modules and toolchains without a manual refresh.
+
 Target OpenIDE IC-263.7307.200.5 / Java 25. The current baseline and evidence are in [STATUS](STATUS.md); the R29 changes and acceptance criteria are in [R29](R29_CORRECTION_PLAN.md). Old per-candidate recipes are historical: [history](history/README.md).
 
 ## CI lanes

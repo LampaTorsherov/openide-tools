@@ -1,5 +1,13 @@
 # Go Tools status
 
+## 2026-12-21 · Dark 100% on `4339eeb` · rerun required
+
+The supplied Integration/UI summary reports **98/100**, two failures, zero skipped and zero infrastructure errors. I61 and I62 both stopped at line 5 with x=41, stepped to line 6 with x=42, wrote 42 and exited with code 0. They reported five and six stacks respectively. The I61 breakpoint image still showed the previous editor. The supplied ZIP has 187 unreadable screenshot entries. JSON records and logs were readable. This is partial Linux evidence only.
+
+- I50 rejected the ambiguous build with exit 1 and no execution marker. The recorded console was empty. The late listener could miss a fast failure. Capture output before startNotify and retain all original marker checks.
+- U02 showed stale observations despite a resolved toolchain. Package loading for debugtest was still visible during the modal dialog. Wait for automatic synchronization after deleting each debug package and require a current idle graph before opening Settings.
+- The correction affects only the acceptance companion and documentation. Repeat the same partial profile before the full matrix. Build and Native results for this revision were not included.
+
 ## 2026-12-21 · dev.37 · Delve candidate, acceptance open
 
 Go Tools `0.2.0-dev.37` starts from `7adb79e`. Target OpenIDE `IC-263.7307.200.5`, Java 25. [Debug instructions](../README.md#debug-go-with-delve) · [Acceptance procedure](SMOKE_TEST.md#delve-acceptance).

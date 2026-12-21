@@ -1,3 +1,7 @@
+## Go Tools — dev.37 · Dark 100% acceptance correction (2026-12-21)
+
+- Capture rapid preflight errors before process start. Wait for debugger source navigation, fixture removal and current package observations before opening Project Structure. Acceptance companion only. Product version unchanged.
+
 ## Go Tools — dev.37 · Delve candidate (2026-12-21)
 
 - Added Debug to Go Build, single-package Test and Benchmark, and runnable gutter menus. Debug uses private build output, the selected SDK and the existing Before Launch lifecycle.
