@@ -146,7 +146,8 @@ object GoDapChecks {
  var answer string
  if _, err := fmt.Scanln(&answer); err != nil || answer != "stdin-ok" { panic("missing console input") }"""
                 val extra = if (test) "func TestWrong(t *testing.T) { t.Fatal() }" else ""
-                Files.writeString(file, "package main\n$entry\n x := 41\n x++\n $print\n}\n$extra\n")
+                // Force a read of the debugger-edited slot. Even -N can fold x++ into a store of 42.
+                Files.writeString(file, "package main\n$entry\n x := 41; p := &x\n (*p)++\n $print\n}\n$extra\n")
                 val binary = dir.resolve("debug.exe")
                 val command = listOf(go) + goDebugCompile(test, emptyList(), binary, listOf("."))
                 val process = ProcessBuilder(command).directory(dir.toFile()).inheritIO().start()
@@ -190,7 +191,8 @@ object GoDapChecks {
                     await("stopped")
                     val second = frame()
                     check(second.number("line") == 6)
-                    check(dap.request("evaluate", dapObject("frameId" to second.number("id"), "expression" to "x")).text("result") == "61")
+                    val actual = dap.request("evaluate", dapObject("frameId" to second.number("id"), "expression" to "x")).text("result")
+                    check(actual == "61") { "Expected x=61 after setVariable and next in ${file.fileName}, got $actual" }
                     dap.request("continue", dapObject("threadId" to thread))
                     stdin?.write("stdin-ok\n".toByteArray())
                     stdin?.close()
