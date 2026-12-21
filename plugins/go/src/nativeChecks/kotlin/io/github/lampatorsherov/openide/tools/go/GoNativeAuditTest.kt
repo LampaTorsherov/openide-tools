@@ -83,6 +83,28 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         val type = requireNotNull(lookup.findBreakpointType(GoLineBreakpointType::class.java))
         assertEquals("openide.go.line", type.id)
         assertFalse(type.canPutAt(myFixture.configureByText("plain.txt", "package main").virtualFile, 0, project))
+        val manager = com.intellij.xdebugger.XDebuggerManager.getInstance(project).breakpointManager
+        val panic = requireNotNull(lookup.findBreakpointType(GoPanicBreakpointType::class.java))
+        val fatal = requireNotNull(lookup.findBreakpointType(GoThrowBreakpointType::class.java))
+        assertTrue(manager.getDefaultBreakpoints(panic).single().isEnabled)
+        assertTrue(manager.getDefaultBreakpoints(fatal).single().isEnabled)
+        assertNotNull(com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("OpenIDETools.GoWatchpoints"))
+        val function = requireNotNull(lookup.findBreakpointType(GoFunctionBreakpointType::class.java))
+        val instruction = requireNotNull(lookup.findBreakpointType(GoInstructionBreakpointType::class.java))
+        for ((targetType, value) in listOf(function to "main.finish", instruction to "0x401000")) {
+            val props = GoTargetProperties().apply { target = value }
+            val xml = com.intellij.util.xmlb.XmlSerializer.serialize(props.state)
+            val copy = GoTargetProperties().apply {
+                loadState(com.intellij.util.xmlb.XmlSerializer.deserialize(xml, GoTargetProperties::class.java))
+            }
+            com.intellij.openapi.application.WriteAction.run<RuntimeException> {
+                val point = manager.addBreakpoint(targetType, copy)
+                try {
+                    assertEquals(value, targetType.getDisplayText(point))
+                    assertTrue(point.isEnabled)
+                } finally { manager.removeBreakpoint(point) }
+            }
+        }
         fun config(type: Class<out com.intellij.execution.configurations.ConfigurationType>): GoExecutionConfiguration {
             val factory = ConfigurationTypeUtil.findConfigurationType(type).configurationFactories.single()
             return RunManager.getInstance(project).createConfiguration("Debug fixture", factory).configuration as GoExecutionConfiguration

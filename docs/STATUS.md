@@ -1,5 +1,17 @@
 # Go Tools status
 
+## 2026-12-21 · dev.38 · D2 candidate
+
+Function and instruction breakpoints, independent exception filters, session data breakpoints and Set Value. See [usage](../README.md#advanced-breakpoints-and-set-value) and [D5 checks](SMOKE_TEST.md#delve-acceptance). The current gate requires 63 integration and 38 UI cases on each of six Linux profiles and 8 Native cases once, **614 executions**. CI and live D2 acceptance are deferred to D5. No D2 runtime result is inherited from dev.37.
+
+Local Linux amd64 verification on IC-263.7307.200.5 and Java 25 passed both plugin checks, distribution validation, acceptance companion packaging, Swing geometry checks, Native 8/8, 112 acceptance tooling tests and 23 CI tooling tests. The loopback DAP fixture checked assignment and watchpoint requests. Live target behavior, including I63, remains unverified for D2. An intermediate build compiled a changed test against the earlier watchpoint signature. The final rerun executed all 38 tasks and retained the four known Kotlin warnings.
+
+Local `go-tools-0.2.0-dev.38.zip` SHA-256 `1eea78f2741f4c5fc602c9e25cd200fa1a49480c04f1a8602f05dfbf3093c126`.
+
+## 2026-12-21 · dev.37 · Dark 100% rerun on `01c41ff777cffa47237314d196fe4cce0f7b3d16`
+
+Build 50780505369 passed, including real Delve main and test on Ubuntu and Windows. Native passed 8/8. Linux Dark 100% passed 100/100, including I50 and U02. I61 and I62 reported five and six stacks, x=41 then 42 and exit 0. The supplied archive covers a single profile. The earlier failed run and local limitations are retained below.
+
 ## 2026-12-21 · Dark 100% on `4339eeb` · rerun required
 
 The supplied Integration/UI summary reports **98/100**, two failures, zero skipped and zero infrastructure errors. I61 and I62 both stopped at line 5 with x=41, stepped to line 6 with x=42, wrote 42 and exited with code 0. They reported five and six stacks respectively. The I61 breakpoint image still showed the previous editor. The supplied ZIP has 187 unreadable screenshot entries. JSON records and logs were readable. This is partial Linux evidence only.

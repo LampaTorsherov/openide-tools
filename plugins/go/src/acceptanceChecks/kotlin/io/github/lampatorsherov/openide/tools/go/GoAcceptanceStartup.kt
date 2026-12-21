@@ -7,6 +7,11 @@ import com.intellij.xdebugger.XDebuggerUtil
 import com.intellij.xdebugger.breakpoints.XLineBreakpoint
 import com.intellij.xdebugger.evaluation.EvaluationMode
 import com.intellij.xdebugger.evaluation.XDebuggerEvaluator
+import com.intellij.xdebugger.frame.XCompositeNode
+import com.intellij.xdebugger.frame.XDebuggerTreeNodeHyperlink
+import com.intellij.xdebugger.frame.XValueContainer
+import com.intellij.xdebugger.frame.XValueChildrenList
+import com.intellij.xdebugger.frame.XValueModifier
 import com.intellij.xdebugger.frame.XFullValueEvaluator
 import com.intellij.xdebugger.frame.XValue
 import com.intellij.xdebugger.frame.XValueNode
@@ -233,6 +238,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("I60-sdk-library-editor", ::sdkLibraryEditor)
                     case("I61-delve-main") { debugGo(false) }
                     case("I62-delve-test") { debugGo(true) }
+                    case("I63-delve-assignment") { debugGo(false, advanced = true) }
                 }
             }
             if (suite == "all" || suite == "ui") {
@@ -2308,14 +2314,55 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         writeJson(traces.resolve("$activeCase-h16.json"), mapOf("runId" to runId, "phases" to phases, "originalDark" to original.isDark))
     }
 
-    private fun debugGo(test: Boolean) {
-        val dir = Files.createDirectory(root.resolve("project").resolve(if (test) "debugtest" else "debugmain"))
+    /** Observe the actual XDebugger children and invoke the same modifier used by Set Value. */
+    private fun assignDebugLocal(session: XDebugSession) {
+        fun child(container: XValueContainer, name: String): XValue {
+            val result = java.util.concurrent.CompletableFuture<XValue>()
+            container.computeChildren(object : XCompositeNode {
+                override fun isObsolete() = result.isDone
+                override fun addChildren(children: XValueChildrenList, last: Boolean) {
+                    for (i in 0 until children.size()) {
+                        if (children.getName(i) == name) result.complete(children.getValue(i))
+                    }
+                    if (last && !result.isDone) setErrorMessage("No debugger child $name")
+                }
+                @Deprecated("Required by XCompositeNode. Use the overload with addNextChildren.")
+                override fun tooManyChildren(remaining: Int) = setErrorMessage("Unexpected paging in assignment fixture")
+                override fun setAlreadySorted(alreadySorted: Boolean) = Unit
+                override fun setErrorMessage(errorMessage: String) {
+                    result.completeExceptionally(IllegalStateException(errorMessage))
+                }
+                override fun setErrorMessage(errorMessage: String, link: XDebuggerTreeNodeHyperlink?) = setErrorMessage(errorMessage)
+                override fun setMessage(message: String, icon: Icon?, attributes: com.intellij.ui.SimpleTextAttributes,
+                                        link: XDebuggerTreeNodeHyperlink?) = setErrorMessage(message)
+            })
+            return result.get(15, TimeUnit.SECONDS)
+        }
+        val locals = child(edt { requireNotNull(session.currentStackFrame) }, "Locals")
+        val variable = child(locals, "x")
+        val applied = java.util.concurrent.CompletableFuture<Unit>()
+        edt {
+            val modifier = requireNotNull(variable.modifier)
+            check(modifier.initialValueEditorText == "41")
+            val value = XDebuggerUtil.getInstance().createExpression("60", null, null, EvaluationMode.EXPRESSION)
+            modifier.setValue(value, object : XValueModifier.XModificationCallback {
+                override fun valueModified() { applied.complete(Unit) }
+                override fun errorOccurred(errorMessage: String) { applied.completeExceptionally(IllegalStateException(errorMessage)) }
+            })
+        }
+        applied.get(15, TimeUnit.SECONDS)
+    }
+
+    private fun debugGo(test: Boolean, advanced: Boolean = false) {
+        val dir = Files.createDirectory(root.resolve("project").resolve(if (test) "debugtest" else if (advanced) "debugassign" else "debugmain"))
         val source = dir.resolve(if (test) "debug_test.go" else "main.go")
         val marker = dir.resolve("debug-result.txt")
         val kind = if (test) GoExecutionKind.TEST else GoExecutionKind.BUILD
         val imports = if (test) "; \"testing\"" else ""
         val entry = if (test) "TestDebug(t *testing.T)" else "main()"
-        val negative = if (test) "func TestUnselected(t *testing.T) { t.Fatal() }" else ""
+        val negative = if (test) "func TestUnselected(t *testing.T) { t.Fatal() }" else if (advanced) "func finish() { println(61) }" else ""
+        val finish = if (advanced) "; finish()" else ""
+        val expected = if (advanced) "61" else "42"
         Files.writeString(source, """
             package main
             import ("os"; "strconv"$imports)
@@ -2323,7 +2370,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 x := 41
                 x++
                 err := os.WriteFile("debug-result.txt", []byte(strconv.Itoa(x)), 0600)
-                if err != nil { panic(err) }
+                if err != nil { panic(err) }$finish
             }
             $negative
         """.trimIndent() + "\n")
@@ -2339,7 +2386,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 }
             }
         }
+        var function: com.intellij.xdebugger.breakpoints.XBreakpoint<GoTargetProperties>? = null
         try {
+            if (advanced) edt {
+                val type = requireNotNull(util.findBreakpointType(GoFunctionBreakpointType::class.java))
+                com.intellij.openapi.application.WriteAction.run<RuntimeException> {
+                    function = manager.breakpointManager.addBreakpoint(type, GoTargetProperties().apply { target = "main.finish" })
+                }
+            }
             val lines = mutableListOf<Int>()
             val values = mutableListOf<String>()
             var stacks = 0
@@ -2392,19 +2446,35 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val session = stopped(5)
                 stacks = edt { requireNotNull(session.suspendContext).executionStacks.size }
                 check(stacks > 0)
+                if (advanced) assignDebugLocal(session)
                 edt { session.stepOver(false) }
-                check(stopped(6) === session && values == listOf("41", "42"))
+                check(stopped(6) === session && values == listOf("41", expected))
                 edt { session.resume() }
+                if (advanced) {
+                    await("native function breakpoint in main.finish", 30) {
+                        check(!handler.isProcessTerminated) { "Did not stop in main.finish" }
+                        edt { session.isSuspended && session.currentStackFrame?.sourcePosition?.let {
+                            it.file == file && it.line == 8
+                        } == true }
+                    }
+                    lines.add(edt { requireNotNull(session.currentStackFrame?.sourcePosition).line + 1 })
+                    robot.waitForIdle()
+                    screenshot("$activeCase-function", null)
+                    edt { session.resume() }
+                }
             }, verify = { exit, _ ->
                 val result = Files.readString(marker)
-                check(result == "42")
+                check(result == expected)
                 writeJson(traces.resolve("$activeCase-delve.json"), mapOf("runId" to runId, "kind" to kind.name,
                     "file" to file.name, "lines" to lines, "values" to values, "stacks" to stacks,
                     "marker" to result, "exitCode" to exit))
             })
         } finally {
             edt {
-                com.intellij.openapi.application.WriteAction.run<RuntimeException> { manager.breakpointManager.removeBreakpoint(breakpoint) }
+                com.intellij.openapi.application.WriteAction.run<RuntimeException> {
+                    function?.let { manager.breakpointManager.removeBreakpoint(it) }
+                    manager.breakpointManager.removeBreakpoint(breakpoint)
+                }
                 FileEditorManager.getInstance(project).closeFile(file)
             }
             check(dir.toFile().deleteRecursively()) { "Could not remove debug fixture $dir" }

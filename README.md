@@ -2,7 +2,7 @@
 
 Go Tools adds Go project support, editing, builds, tests and debugging to open-source OpenIDE. Remote Tools is a separate experimental plugin. Go Tools works independently.
 
-**Development build** `0.2.0-dev.37` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. R29 is closed. Release approval is separate.
+**Development build** `0.2.0-dev.38` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. R29 is closed. Release approval is separate.
 
 ## Install
 
@@ -25,6 +25,13 @@ Go Tools adds Go project support, editing, builds, tests and debugging to open-s
 - Set Go line breakpoints and conditions in the editor. Use the Debug window for goroutines, frames, scopes, watches, expression evaluation, stepping, Run to Cursor, Pause, Resume and Stop. Test Debug uses the debugger console. Use ordinary Run for the SM test tree.
 - **Run → Debug Go Binary or Attach…** opens a session-only form for a precompiled executable, local PID or an existing headless Delve server reached through a trusted loopback port. Supply a local source root and its build-host counterpart when paths differ. Create a secure tunnel separately for remote hosts. Use a multi-client server if the target must survive disconnection. A single-client server can terminate the program it launched. A paused multi-client target can remain paused.
 - [Acceptance and limits](docs/STATUS.md) cover this development candidate. Coverage, profiling, Go Trace, golangci-lint and remote projects remain outside this build. See [requirements](docs/REQUIREMENTS.md) and [architecture](docs/ARCHITECTURE.md).
+
+### Advanced breakpoints and Set Value
+
+- In **View Breakpoints**, use **+ → Go Function Breakpoints** for a name such as `main.worker`, or **+ → Go Instruction Breakpoints** for a decimal or hexadecimal address. Both accept conditions. Recheck persisted addresses after rebuilding or restarting a relocated binary.
+- Toggle **Go Unrecovered Panic** and **Go Runtime Fatal Throw** independently in the same dialog. Both start enabled. Pause first to change filters immediately. Changes made while running take effect at the next suspension.
+- While suspended, select a goroutine and frame, then **Run → Go Data Breakpoints…**. Enter an addressable expression such as `counter` and choose the access mode. Uncheck an existing item to remove it. The action requires an unmuted session and adapter support. Delve 1.27.2 advertises data breakpoints on Linux amd64 and omits them on Windows amd64. Hardware slots, value size, stack lifetime and allowed access modes depend on the target. For a stack local, use Write. Pause before changing Mute for active data breakpoints.
+- In **Variables**, choose **Set Value** on a child, e.g. enter `60` for an integer. Delve checks the value and can reject unsupported assignments. String assignment can run code in the target. Scope headers and the root result of Evaluate have no assignable parent. Check the console for breakpoint errors.
 
 ## Development
 

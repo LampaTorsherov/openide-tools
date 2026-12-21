@@ -1,5 +1,11 @@
 # API audit — evidence and compatibility history
 
+## dev.38 · Delve D2
+
+Checked the exact SDK signatures and corresponding upstream [breakpoint type](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/breakpoints/XBreakpointType.java), [manager](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-impl/src/com/intellij/xdebugger/impl/breakpoints/XBreakpointManagerImpl.java) and [modifier](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/frame/XValueModifier.java). Default breakpoints start disabled in the creator. Explicitly enable both exception defaults. Non-line points use updateBreakpointPresentation. Set Value returns immediately and sends the child name with its parent reference on the session worker.
+
+Reviewed Delve [DAP 1.27.2](https://github.com/go-delve/delve/blob/v1.27.2/service/dap/server.go) and [breakpoints](https://github.com/go-delve/delve/blob/v1.27.2/pkg/proc/breakpoints.go). Match the advertised filter IDs, including `runtime-fatal-throw`. Data and exception updates need a stopped target. Data IDs are opaque and nonpersistent. Changing access for an existing ID requires removing it before adding it. Instruction references are base-0 signed 64-bit addresses. SetVariable echoes the input, so re-read the values in XDebugger. The test companion implements the deprecated abstract one-argument tooManyChildren callback required by the pinned XCompositeNode interface.
+
 ## dev.37 · acceptance event order
 
 Inspected ExecutionManagerImpl bytecode on IC-263.7307.200.5. For a fresh handler, the three-argument ExecutionListener.processStarting precedes ProcessHandler.startNotify and processStarted follows it. Already-started descriptors skip the first callback. The companion subscribes once at the earliest available callback, retaining processStarted for test actions. No product API change.

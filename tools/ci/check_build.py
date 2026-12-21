@@ -59,7 +59,7 @@ def check_log(kind, content):
             raise ValueError('Missing, failed or skipped Gradle task: ' + task)
     if kind == 'host' and 'Go Delve native executable fixtures PASS (not real dlv)' not in lines:
         raise ValueError('Native Delve fixture did not run')
-    required = ['Go DAP framing and debug selection PASS', 'R28 D26-03 diagnostic grouping and deterministic ordering PASS']
+    required = ['Go DAP advanced breakpoints and assignment PASS', 'Go DAP framing and debug selection PASS', 'R28 D26-03 diagnostic grouping and deterministic ordering PASS']
     if kind == 'host':
         required += ['Go real Delve DAP main PASS', 'Go real Delve DAP test PASS']
         required += [f'R28 CP03-T {case} PASS' for case in
@@ -118,7 +118,7 @@ def check_plugin(folder, expected):
         plugin = descriptors[0]
         if 'com.intellij.modules.xdebugger' not in {item.text for item in plugin.findall('depends')}:
             raise ValueError('Missing XDebugger dependency')
-        for tag, name in [('programRunner', 'GoDebugRunner'), ('xdebugger.breakpointType', 'GoLineBreakpointType')]:
+        for tag, name in [('programRunner', 'GoDebugRunner'), *[('xdebugger.breakpointType', f'Go{kind}BreakpointType') for kind in ('Line', 'Function', 'Instruction', 'Panic', 'Throw')]]:
             registered = [item.get('implementation') for item in plugin.findall('extensions/' + tag)]
             if registered.count(namespace.replace('/', '.') + name) != 1 or namespace + name + '.class' not in classes:
                 raise ValueError('Missing or duplicate Go Debug registration: ' + name)

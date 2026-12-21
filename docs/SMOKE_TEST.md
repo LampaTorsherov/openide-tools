@@ -2,7 +2,7 @@
 
 ## Dark 100% regression after 4339eeb
 
-Run the partial all suite on Dark 1.0. Require 100/100. Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go module context` in the console. Inspect the I61/I62 breakpoint and step images for the actual debug source. Require U02 to show current modules and toolchains without a manual refresh.
+Run the partial all suite on Dark 1.0. D2 requires 101/101. Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go module context` in the console. Inspect the I61/I62 breakpoint and step images for the actual debug source. Require U02 to show current modules and toolchains without a manual refresh.
 
 Target OpenIDE IC-263.7307.200.5 / Java 25. The current baseline and evidence are in [STATUS](STATUS.md); the R29 changes and acceptance criteria are in [R29](R29_CORRECTION_PLAN.md). Old per-candidate recipes are historical: [history](history/README.md).
 
@@ -27,11 +27,20 @@ gh workflow run integration-tests.yml --ref dev -f profile=partial -f suite=all 
 
 ## Delve acceptance
 
-Build/host installs Delve 1.27.2 only on the CI hosts. Require the real main and test DAP checks on Linux and Windows, including actual variables, expression evaluation, a step and normal exit. The Native suite checks registered runner eligibility and the breakpoint type. GUI integration uses the same pinned adapter. A denied debugger launch fails the check. Preserve the runner and IDE logs.
+Build/host installs Delve 1.27.2 only on the CI hosts. Require the real main and test DAP checks on Linux and Windows, including actual variables, assignment from 41 to 60, a step to 61 and normal exit. The Native suite checks runner eligibility, breakpoint registration, XML property round trips, default filters and the data breakpoint action. GUI integration uses the same pinned adapter. A denied debugger launch fails the check. Preserve the runner and IDE logs.
 
 For a focused run use `profile=partial`, `suite=all`, Dark 100%. Check the Debug items in I44/I50, the eligibility and unchanged configuration in U25, and both I61/I62. Each of the latter must stop on line 5 with x=41, step to line 6 with x=42, expose at least one execution stack, resume and write 42 with exit 0. I62 includes a failing unselected test. Inspect `execution-traces/I6*-delve.json` and the breakpoint, step and completed screenshots.
 
-Additional runtime checks in a disposable project:
+D2 adds I63. Require a conditional stop on line 5, modification through the Locals child modifier, a step to line 6 with x=61, a function stop in main.finish on line 9, a marker containing 61 and exit 0. Check the function screenshot and trace. The previous scenarios still require 42.
+
+D5 runtime checks in a disposable project:
+
+- Add and remove function and instruction points. Check a false condition, a valid hit and an invalid address. Disable the last breakpoint of each kind and confirm the set clears.
+- On Linux amd64 watch writes to an addressable integer. Verify a hit, mute and restore while paused, remove the point, then verify the next write continues. Check rejection of an unsupported target and absence of the action on Windows Delve without data support.
+- Run a disposable target with an unrecovered panic and one with a runtime fatal throw. Toggle each filter independently before launch and while paused. Check the exception stop and exit behavior separately.
+- Verify a rejected assignment leaves the session usable, a valid nested-field edit updates Variables and Watches, and an obsolete node cannot modify a later suspension.
+
+Other runtime checks in a disposable project:
 
 1. Set a missing run-local Delve path. Confirm Debug reports the failure and Run still executes. Clear the override, set a conditional breakpoint, mute and restore it, expand locals, evaluate a watch and stop during execution. Check that the adapter and private binary disappear.
 2. Launch a debug binary with arguments and a separate working directory. Attach to a disposable local Go process and confirm Stop detaches. Check a multi-client headless server through a trusted forwarded port with different source roots. Verify source navigation and the remote process state after disconnect.
@@ -68,7 +77,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-Require `success=true` and `validatedPass=608`. The current registry has 108 unique scenarios. Each profile runs 62 integration and 38 UI cases. Six profiles produce 600 executions, plus 8 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
+Require `success=true` and `validatedPass=614`. The current registry has 109 unique scenarios. Each profile runs 63 integration and 38 UI cases. Six profiles produce 606 executions, plus 8 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
 
 ## Visual review
 
@@ -76,7 +85,7 @@ For each profile open `integration-tests/run-<id>/go-integration-report-all-scal
 
 | Area | Screenshot names or patterns |
 |---|---|
-| Debug | `I61-delve-main-{breakpoint,step,completed}.png`, `I62-delve-test-{breakpoint,step,completed}.png`, `U25-run-capability-boundary-test-options.png` |
+| Debug | `I63-delve-assignment-{breakpoint,step,function,completed}.png`, `I61-delve-main-{breakpoint,step,completed}.png`, `I62-delve-test-{breakpoint,step,completed}.png`, `U25-run-capability-boundary-test-options.png` |
 | Main Run | `I50-native-run-context-selection-main-gutter.png`, `I50-native-run-context-selection-main-popup.png` |
 | Tests | `I44-native-test-result-tree-test-{neutral,pass,fail}-gutter.png`, `I44-native-test-result-tree-test-neutral-popup.png`, `I44-native-test-result-tree-{pass,fail}-tree.png` |
 | Benchmark | `I44-native-test-result-tree-benchmark-{gutter,popup}.png` |

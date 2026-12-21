@@ -28,6 +28,10 @@ GoDebugProcess bridges XDebugger to one DAP session. A dedicated reader complete
 
 Local launch uses a private `dlv dap --listen=127.0.0.1:0` process. Stop requests termination for launched binaries and detachment for attached targets. Remote attach connects to a user-provided loopback port, without a local debugger or plugin-managed SSH. Remote server lifecycle depends on its launch mode. Remote Tools remains independent.
 
+Function and instruction breakpoints are project breakpoints. The worker replaces each changed DAP family as a complete list, including empty lists, and matches stops by family and DAP ID. Two native default breakpoints represent the Delve exception filters. Filter updates wait for a suspension if Delve is running. A capability mismatch leaves an unsupported breakpoint unbound.
+
+Data breakpoints use the selected paused frame and dataBreakpointInfo. The session owns the verified list. No data IDs are written to XDebugger XML. Applying edits from an obsolete suspension is rejected. Mute on resume amends watchpoint conditions to false until an unmuted resume. Set Value uses the original variable container and name, rejects obsolete contexts and requests a view rebuild on the EDT if the same suspension remains active.
+
 ### Run gutter and test state
 
 The editor derives main, test and benchmark targets from the existing gopls session and current package membership. Native gutter menus and Run from Context share the verified selection. Matching configurations can be reused. Editor rendering and shortcut lookup perform no filesystem or RPC work.

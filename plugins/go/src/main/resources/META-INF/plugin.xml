@@ -46,6 +46,10 @@
         <stepsBeforeRunProvider implementation="io.github.lampatorsherov.openide.tools.go.GoBeforeRunTaskProvider"/>
         <programRunner implementation="io.github.lampatorsherov.openide.tools.go.GoDebugRunner"/>
         <xdebugger.breakpointType implementation="io.github.lampatorsherov.openide.tools.go.GoLineBreakpointType"/>
+        <xdebugger.breakpointType implementation="io.github.lampatorsherov.openide.tools.go.GoFunctionBreakpointType"/>
+        <xdebugger.breakpointType implementation="io.github.lampatorsherov.openide.tools.go.GoInstructionBreakpointType"/>
+        <xdebugger.breakpointType implementation="io.github.lampatorsherov.openide.tools.go.GoPanicBreakpointType"/>
+        <xdebugger.breakpointType implementation="io.github.lampatorsherov.openide.tools.go.GoThrowBreakpointType"/>
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoBuildType"/>
         <runConfigurationProducer implementation="io.github.lampatorsherov.openide.tools.go.GoBuildContextProducer"/>
         <runConfigurationProducer implementation="io.github.lampatorsherov.openide.tools.go.GoTestContextProducer"/>
@@ -104,6 +108,9 @@
         </group>
         <action id="OpenIDETools.GoRefreshLibraries" class="io.github.lampatorsherov.openide.tools.go.GoRefreshLibrariesAction" text="Refresh Go External Libraries" description="Resolve downloaded dependency sources using the configured Go environment">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoWatchpoints" class="io.github.lampatorsherov.openide.tools.go.GoWatchpointsAction" text="Go Data Breakpoints…">
+            <add-to-group group-id="RunMenu" anchor="last"/>
         </action>
         <action id="OpenIDETools.GoDebugTarget" class="io.github.lampatorsherov.openide.tools.go.GoDebugTargetAction" text="Debug Go Binary or Attach…" icon="AllIcons.Actions.StartDebugger">
             <add-to-group group-id="RunMenu" anchor="last"/>

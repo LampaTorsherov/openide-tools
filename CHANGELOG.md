@@ -1,3 +1,9 @@
+## Go Tools — dev.38 · Delve D2 (2026-12-21)
+
+- Added native function and instruction breakpoints with conditions, plus independent unrecovered panic and runtime fatal throw filters.
+- Added frame-specific Go Data Breakpoints on capable Delve targets and Set Value on variable nodes. Data IDs stay in memory for the session.
+- Extended the Native and host checks. Added I63 for assignment through XDebugger and a subsequent function stop. CI execution deferred to D5. See [status](docs/STATUS.md).
+
 ## Go Tools — dev.37 · Dark 100% acceptance correction (2026-12-21)
 
 - Capture rapid preflight errors before process start. Wait for debugger source navigation, fixture removal and current package observations before opening Project Structure. Acceptance companion only. Product version unchanged.

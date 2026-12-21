@@ -59,7 +59,8 @@
     "I59-custom-semantic-scheme",
     "I60-sdk-library-editor",
     "I61-delve-main",
-    "I62-delve-test"
+    "I62-delve-test",
+    "I63-delve-assignment"
   ],
   "ui": [
     "U01-environment",

@@ -24,7 +24,7 @@ import java.nio.file.Path
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.atomic.AtomicBoolean
 
-private object GoDebugEditors : XDebuggerEditorsProvider() {
+internal object GoDebugEditors : XDebuggerEditorsProvider() {
     override fun getFileType() = PlainTextFileType.INSTANCE
     override fun createDocument(project: Project, expression: XExpression, sourcePosition: XSourcePosition?,
                                 mode: EvaluationMode, purpose: String?) = EditorFactory.getInstance().createDocument(expression.expression)
@@ -56,12 +56,56 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
     private var executable = ""
     private var exitCode = 1
     private var finished = false
-    private var capabilities = JsonObject()
+    @Volatile private var capabilities = JsonObject()
     @Volatile private var paused: GoDebugContext? = null
     private val dap = GoDap(::event)
 
+    private val advanced = GoAdvancedBreakpoints(session, ::changed) { output("$it\n", true) }
+    val canAssign get() = capabilities.supports("supportsSetVariable")
+    val canWatch get() = capabilities.supports("supportsDataBreakpoints")
+    private var watchesMuted = false
+    @Volatile var watchpoints: List<GoWatchpoint> = emptyList()
+        private set
+
+    fun updateWatches(frame: GoDebugFrame, original: List<GoWatchpoint>, retained: List<GoWatchpoint>,
+                      expression: String, access: String) {
+        enqueue {
+            if (frame.context !== paused || original !== watchpoints || session.areBreakpointsMuted() || !canWatch) {
+                output("The debugger state changed. Reopen Go Data Breakpoints.\n", true)
+                return@enqueue
+            }
+            try {
+                val point = if (expression.isEmpty()) null else dap.watchpoint(frame.id, expression, access)
+                if (expression.isNotEmpty() && point == null) {
+                    output("Delve cannot watch that expression or access mode.\n", true)
+                    return@enqueue
+                }
+                if (point != null && retained.any { it.dataId == point.dataId }) {
+                    output("A data breakpoint already exists for that value.\n", true)
+                    return@enqueue
+                }
+                // Delve keys a watchpoint by dataId, so changing access needs an explicit removal.
+                if (point != null && original.any { it.dataId == point.dataId }) {
+                    watchpoints = dap.installWatchpoints(retained)
+                }
+                val requested = retained + listOfNotNull(point)
+                watchpoints = dap.installWatchpoints(requested)
+                watchesMuted = false
+                if (watchpoints.size != requested.size)
+                    output("Delve could not arm every data breakpoint. Check addressability, access mode and hardware slots.\n", true)
+                output("Active Go data breakpoints: ${watchpoints.size}\n")
+            } catch (_: GoDapRejected) {
+                output("Delve rejected the data breakpoint request. Check the expression and selected frame.\n", true)
+            }
+        }
+    }
+
     override fun sessionInitialized() {
         session.addSessionListener(object : XDebugSessionListener {
+            override fun breakpointsMuted(muted: Boolean) {
+                if (paused == null && watchpoints.isNotEmpty())
+                    output("Delve will apply data breakpoint changes at the next suspension.\n")
+            }
             override fun beforeSessionResume() {
                 val frame = session.currentStackFrame as? GoDebugFrame ?: return
                 paused?.selectedThread = frame.thread
@@ -149,6 +193,7 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
             if (!allowed()) return 1
             capabilities = dap.initialize(attach, args)
             if (!allowed()) return 1
+            advanced.sync(dap, capabilities, true)
             syncBreakpoints()
             if (!allowed()) return 1
             dap.request("configurationDone")
@@ -165,6 +210,7 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
             connection.disconnect()
             canceled.set(true)
             paused = null
+            watchpoints = emptyList()
             commands.clear()
             runCatching { dap.disconnect(!attach) }
         }
@@ -201,9 +247,13 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
             changed()
         }
     }
-    override fun getBreakpointHandlers(): Array<XBreakpointHandler<*>> = arrayOf(lineHandler)
+    override fun getBreakpointHandlers(): Array<XBreakpointHandler<*>> = arrayOf(lineHandler, *advanced.handlers)
     private fun changed() {
-        if (syncQueued.compareAndSet(false, true)) enqueue { syncQueued.set(false); syncBreakpoints() }
+        if (syncQueued.compareAndSet(false, true)) enqueue {
+            syncQueued.set(false)
+            advanced.sync(dap, capabilities, paused != null)
+            syncBreakpoints()
+        }
     }
 
     private fun syncBreakpoints(): Boolean {
@@ -252,6 +302,9 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
 
     private fun stopped(body: JsonObject) {
         val cursor = temporary
+        val advancedHit = advanced.hit(body)
+        advanced.sync(dap, capabilities, true)
+        if (body.text("reason") == "data breakpoint") output("Delve stopped on a data breakpoint.\n")
         clearCursor()
         if (body.text("reason") == "exception") output("Delve stopped on an exception: ${body.text("description")}\n", true)
         val threads = dap.request("threads").items("threads")
@@ -259,7 +312,7 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
         val context = GoDebugContext(this, id, threads, dap)
         paused = context
         val pos = context.activeExecutionStack.topFrame?.sourcePosition
-        val hit = if (body.text("reason") != "breakpoint" || pos == null) null else synchronized(lines) {
+        val hit = if (body.text("reason") != "breakpoint" || pos == null) advancedHit else synchronized(lines) {
             lines.values.firstOrNull { it.path == pos.file.path && it.line == pos.line + 1 }?.breakpoint
         }
         if (hit == null || cursor != null && cursor.path == pos?.file?.path && cursor.line == pos.line + 1)
@@ -291,6 +344,22 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
                 if (!syncBreakpoints()) {
                     clearCursor()
                     output("No executable Go code at the cursor.\n", true)
+                    session.positionReached(current)
+                    return@enqueue
+                }
+            }
+            advanced.sync(dap, capabilities, true)
+            val muted = session.areBreakpointsMuted()
+            if (muted != watchesMuted && watchpoints.isNotEmpty()) {
+                try {
+                    val count = watchpoints.size
+                    watchpoints = dap.installWatchpoints(watchpoints, muted)
+                    watchesMuted = muted
+                    if (watchpoints.size != count)
+                        output("Some data breakpoints are no longer available in this scope.\n", true)
+                } catch (_: GoDapRejected) {
+                    output("Delve could not update data breakpoints. Execution remains suspended.\n", true)
+                    clearCursor()
                     session.positionReached(current)
                     return@enqueue
                 }

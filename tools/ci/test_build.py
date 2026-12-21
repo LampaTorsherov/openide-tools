@@ -17,6 +17,7 @@ class BuildTests(unittest.TestCase):
     @staticmethod
     def output(kind='plugins'):
         output = ''.join(f'> Task :{task}\n' for task in TASKS[kind])
+        output += 'Go DAP advanced breakpoints and assignment PASS\n'
         output += 'Go DAP framing and debug selection PASS\n'
         output += 'R28 D26-03 diagnostic grouping and deterministic ordering PASS\n'
         if kind == 'host':
@@ -129,7 +130,7 @@ class BuildTests(unittest.TestCase):
                 group = '<group text="Go Tools Engineering Diagnostics"/>' if menu else ''
                 with zipfile.ZipFile(data, 'w') as jar:
                     extensions = ''
-                    for tag, name in [('programRunner', 'GoDebugRunner'), ('xdebugger.breakpointType', 'GoLineBreakpointType')]:
+                    for tag, name in [('programRunner', 'GoDebugRunner'), *[('xdebugger.breakpointType', f'Go{kind}BreakpointType') for kind in ('Line', 'Function', 'Instruction', 'Panic', 'Throw')]]:
                         extensions += f'<{tag} implementation="{namespace.replace("/", ".")}{name}"/>'
                         if debugger:
                             jar.writestr(namespace + name + '.class', b'fake')

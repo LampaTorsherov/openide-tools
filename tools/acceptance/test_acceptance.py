@@ -292,6 +292,9 @@ class ReportTests(unittest.TestCase):
                             dict(file='wrong.go'), dict(stacks=0), dict(marker='')]:
                 self.assertFalse(delve.valid_evidence(case, dict(proof, **invalid)))
 
+        self.assertFalse(delve.valid_evidence(delve.ASSIGN, delve.fixture('I61-delve-main')))
+        self.assertFalse(delve.valid_evidence(delve.ASSIGN, dict(delve.fixture(delve.ASSIGN), lines=[5, 6])))
+
     def test_h16_evidence_contracts(self):
         for case in h16.SCREENSHOTS:
             self.assertTrue(h16.valid_evidence(case, h16.fixture(case)), case)
@@ -1635,7 +1638,7 @@ class ReportTests(unittest.TestCase):
         with patch.object(final_r28, 'check_log') as checked:
             final = final_r28.reconcile(root, revision)
             self.assertTrue(final['success'], final['errors'])
-            self.assertEqual(608, final['validatedPass'])
+            self.assertEqual(614, final['validatedPass'])
             self.assertEqual(3, checked.call_count)
             self.assertFalse(final['r28ReleaseAccepted'])
             self.assertEqual(0, final['r28OriginalPass'])

@@ -18,7 +18,8 @@ object GoDapChecks {
                         socket.soTimeout = 5000
                         val input = socket.getInputStream()
                         val output = socket.getOutputStream()
-                        for (command in listOf("initialize", "attach", "configurationDone", "evaluate", "disconnect")) {
+                        for (command in listOf("initialize", "attach", "configurationDone", "evaluate", "setVariable",
+                                "dataBreakpointInfo", "setDataBreakpoints", "setDataBreakpoints", "disconnect")) {
                             val request = readGoDap(input)
                             check(request.text("command") == command)
                             val args = request.getAsJsonObject("arguments")
@@ -28,9 +29,25 @@ object GoDapChecks {
                             }
                             if (command == "configurationDone") writeGoDap(output,
                                 dapObject("type" to "event", "event" to "stopped", "body" to mapOf("threadId" to 7)))
+                            val result = when (command) {
+                                "setVariable" -> {
+                                    check(args == dapObject("variablesReference" to 17, "name" to "Count", "value" to "60"))
+                                    dapObject("value" to "60")
+                                }
+                                "dataBreakpointInfo" -> {
+                                    check(args.number("frameId") == 123 && args.text("name") == "x")
+                                    dapObject("dataId" to "opaque", "accessTypes" to listOf("write"), "canPersist" to false)
+                                }
+                                "setDataBreakpoints" -> {
+                                    val points = args.items("breakpoints")
+                                    if (points.isNotEmpty()) check(points.single() == dapObject("accessType" to "write", "dataId" to "opaque"))
+                                    dapObject("breakpoints" to points.map { dapObject("verified" to true) })
+                                }
+                                else -> JsonObject()
+                            }
                             if (command == "disconnect") check(!args.get("terminateDebuggee").asBoolean)
                             writeGoDap(output, dapObject("type" to "response", "request_seq" to request.number("seq"),
-                                "command" to command, "success" to (command != "evaluate"), "message" to "private fixture diagnostic"))
+                                "command" to command, "success" to (command != "evaluate"), "body" to result, "message" to "private fixture diagnostic"))
                         }
                     }
                     done.complete(Unit)
@@ -44,6 +61,11 @@ object GoDapChecks {
                 check(stopped.get(3, TimeUnit.SECONDS) == 7)
                 val failure = runCatching { dap.request("evaluate") }.exceptionOrNull()
                 check(failure is GoDapRejected && failure.message == "Delve rejected evaluate")
+                dap.assign(17, "Count", "60")
+                val point = requireNotNull(dap.watchpoint(123, "x", "write"))
+                check(dap.installWatchpoints(listOf(point)).single() === point)
+                check(point.spec(true).text("condition") == "false" && !point.spec(false).has("condition"))
+                check(dap.installWatchpoints(emptyList()).isEmpty())
                 dap.disconnect(false)
             }
             done.get(5, TimeUnit.SECONDS)
@@ -52,6 +74,17 @@ object GoDapChecks {
 
     @JvmStatic fun main(args: Array<String>) {
         transport()
+        check(goInstructionAddress("0X00ff") == "0xff" && goInstructionAddress("255") == "0xff")
+        for (invalid in listOf("-1", "0", "0x", "0x8000000000000000", "addr", "0x1+2"))
+            check(goInstructionAddress(invalid) == null)
+        check(goCodeSpec(false, "main.main", "ok") == dapObject("name" to "main.main", "condition" to "ok"))
+        check(goCodeSpec(true, "0xff", "") == dapObject("instructionReference" to "0xff"))
+        val filters = dapObject("exceptionBreakpointFilters" to listOf(GO_THROW, GO_PANIC, "other").map {
+            dapObject("filter" to it, "default" to true)
+        })
+        check(goExceptionFilters(filters, setOf(GO_THROW)) == listOf(GO_THROW, "other"))
+        check(goExceptionFilters(JsonObject(), setOf(GO_PANIC)).isEmpty())
+        println("Go DAP advanced breakpoints and assignment PASS")
         val message = dapObject("text" to "中文 · Привет")
         val bytes = ByteArrayOutputStream().apply { repeat(2) { writeGoDap(this, message) } }.toByteArray()
         val input = bytes.inputStream()
@@ -93,7 +126,11 @@ object GoDapChecks {
                     }
                     dap.local(dlv, dir, System.getenv())
                     val argv = if (test) goDebugTestArgs(listOf("-run=^TestOnly$"), emptyList()) else emptyList()
-                    dap.initialize(false, goDapLaunch(binary, dir, argv))
+                    val caps = dap.initialize(false, goDapLaunch(binary, dir, argv))
+                    check(caps.supports("supportsSetVariable") && caps.supports("supportsFunctionBreakpoints"))
+                    val defaults = goExceptionFilters(caps, setOf(GO_PANIC, GO_THROW))
+                    check(defaults.toSet() == setOf(GO_PANIC, GO_THROW))
+                    dap.request("setExceptionBreakpoints", dapObject("filters" to defaults))
                     val bp = dap.request("setBreakpoints", dapObject("source" to mapOf("path" to file.toString()),
                         "breakpoints" to listOf(mapOf("line" to 5, "condition" to "x == 41"))))
                     check(bp.items("breakpoints").single().get("verified").asBoolean)
@@ -108,9 +145,13 @@ object GoDapChecks {
                     val vars = dap.request("variables", dapObject("variablesReference" to scope.number("variablesReference")))
                     check(vars.items("variables").any { it.text("name") == "x" && it.text("value") == "41" })
                     check(dap.request("evaluate", dapObject("frameId" to id, "expression" to "x + 1")).text("result") == "42")
+                    dap.assign(scope.number("variablesReference"), "x", "60")
+                    check(dap.request("evaluate", dapObject("frameId" to id, "expression" to "x")).text("result") == "60")
                     dap.request("next", dapObject("threadId" to thread))
                     await("stopped")
-                    check(frame().number("line") == 6)
+                    val second = frame()
+                    check(second.number("line") == 6)
+                    check(dap.request("evaluate", dapObject("frameId" to second.number("id"), "expression" to "x")).text("result") == "61")
                     dap.request("continue", dapObject("threadId" to thread))
                     check(await("exited").number("exitCode") == 0)
                     await("terminated")

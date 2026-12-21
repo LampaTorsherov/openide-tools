@@ -48,8 +48,8 @@ internal class GoDebugStack(private val context: GoDebugContext, private val thr
     }
 }
 
-internal class GoDebugFrame(private val context: GoDebugContext, val thread: Int, frame: JsonObject) : XStackFrame() {
-    private val id = frame.number("id")
+internal class GoDebugFrame(val context: GoDebugContext, val thread: Int, frame: JsonObject) : XStackFrame() {
+    val id = frame.number("id")
     private val name = frame.text("name")
     private val line = frame.number("line")
     private val path = frame.getAsJsonObject("source")?.text("path").orEmpty()
@@ -83,13 +83,43 @@ internal class GoDebugFrame(private val context: GoDebugContext, val thread: Int
     }
 }
 
-internal class GoDebugValue(private val context: GoDebugContext, private val data: JsonObject) : XValue() {
+internal class GoDebugValue(private val context: GoDebugContext, private val data: JsonObject, private val parent: Int = 0) : XValue() {
     private val reference = data.number("variablesReference")
     private val indexed = data.number("indexedVariables")
     private var start = 0
     override fun computePresentation(node: XValueNode, place: XValuePlace) {
         node.setPresentation(null, data.text("type").ifBlank { null },
             data.text("value").ifEmpty { data.text("result") }, reference > 0)
+    }
+    override fun getModifier(): XValueModifier? {
+        val name = data.text("name")
+        if (parent <= 0 || !context.owner.canAssign || name.isEmpty() ||
+            data.getAsJsonObject("presentationHint")?.getAsJsonArray("attributes")?.any { it.asString == "readOnly" } == true)
+            return null
+        return object : XValueModifier() {
+            override fun getInitialValueEditorText() = data.text("value")
+            override fun setValue(expression: com.intellij.xdebugger.XExpression, callback: XModificationCallback) {
+                val value = expression.expression
+                if (value.isBlank()) {
+                    callback.errorOccurred("Enter a Go value")
+                    return
+                }
+                context.owner.inspect(context, callback::errorOccurred) { dap ->
+                    try {
+                        dap.assign(parent, name, value)
+                    } catch (_: GoDapRejected) {
+                        callback.errorOccurred("Delve could not assign the value. Check the type and selected frame.")
+                        return@inspect
+                    }
+                    // Delve echoes the input expression. Re-read scopes and watches instead of caching the echo.
+                    callback.valueModified()
+                    com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
+                        val session = context.owner.session
+                        if (!session.project.isDisposed && session.suspendContext === context) session.rebuildViews()
+                    }
+                }
+            }
+        }
     }
     override fun getEvaluationExpression() = data.text("evaluateName").ifBlank { null }
     override fun computeChildren(node: XCompositeNode) {
@@ -101,7 +131,7 @@ internal class GoDebugValue(private val context: GoDebugContext, private val dat
                 if (filter.isNotEmpty()) args.addProperty("filter", filter)
                 if (filter == "indexed") { args.addProperty("start", start); args.addProperty("count", minOf(100, indexed - start)) }
                 val variables = dap.request("variables", args).items("variables")
-                for (value in variables) children.add(value.text("name"), GoDebugValue(context, value))
+                for (value in variables) children.add(value.text("name"), GoDebugValue(context, value, reference))
                 if (filter == "indexed") start += variables.size
             }
             if (indexed > 0) {
