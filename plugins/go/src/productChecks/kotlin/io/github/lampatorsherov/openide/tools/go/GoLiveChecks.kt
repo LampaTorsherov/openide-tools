@@ -71,8 +71,11 @@ internal class GoLiveChecks(private val dlv: String, private val root: Path) {
 
     private fun GoDap.frames(thread: Int) = request("stackTrace", dapObject("threadId" to thread, "levels" to 32)).items("stackFrames")
     private fun GoDap.move(thread: Int, command: String = "continue") = request(command, dapObject("threadId" to thread))
+    // Match the IDE's VFS paths and the forward slashes in Go debug information.
+    private fun Path.dapPath() = toString().replace(fileSystem.separator, "/")
+
     private fun GoDap.points(vararg points: JsonObject, file: Path = source) {
-        val result = request("setBreakpoints", dapObject("source" to mapOf("path" to file.toString()),
+        val result = request("setBreakpoints", dapObject("source" to mapOf("path" to file.dapPath()),
             "breakpoints" to points)).items("breakpoints")
         check(result.size == points.size && result.all { it.supports("verified") }) { "Unverified source breakpoint" }
     }
@@ -141,7 +144,12 @@ internal class GoLiveChecks(private val dlv: String, private val root: Path) {
             val watches = listOf(requireNotNull(dap.watchpoint(before.number("id"), "Watched", "write")))
             check(dap.installWatchpoints(watches) == watches)
             dap.move(thread)
-            events.stop("data breakpoint")
+            fun expectWrite(value: Int) {
+                val frameId = dap.frames(events.stop("data breakpoint")).first().number("id")
+                val actual = dap.request("evaluate", dapObject("frameId" to frameId, "expression" to "Watched")).text("result")
+                check(actual == value.toString()) { "Expected Watched=$value, got $actual" }
+            }
+            expectWrite(42)
             check(dap.installWatchpoints(watches, muted = true) == watches)
             dap.points(point("write3"))
             dap.move(thread)
@@ -149,7 +157,7 @@ internal class GoLiveChecks(private val dlv: String, private val root: Path) {
             dap.points()
             check(dap.installWatchpoints(watches) == watches)
             dap.move(thread)
-            events.stop("data breakpoint")
+            expectWrite(44)
             dap.installWatchpoints(emptyList())
         }
         dap.move(thread)
@@ -259,8 +267,8 @@ internal class GoLiveChecks(private val dlv: String, private val root: Path) {
     private fun remote() {
         val copy = Files.createDirectories(root.resolve("client/src"))
         val local = Files.copy(source, copy.resolve("main.go"))
-        val mappings = goSourceMappings(listOf(GoSourceMapping(copy.toString(), root.toString()),
-            GoSourceMapping(copy.parent.toString(), root.parent.toString())))
+        val mappings = goSourceMappings(listOf(GoSourceMapping(copy.dapPath(), root.dapPath()),
+            GoSourceMapping(copy.parent.dapPath(), root.parent.dapPath())))
         val server = ProcessBuilder(dlv, "exec", "--headless", "--accept-multiclient", "--listen=127.0.0.1:0",
             binary.toString(), "--", "flow").directory(root.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start()
         try {

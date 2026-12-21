@@ -15,6 +15,14 @@ func increment(n int) int {
 	return n
 }
 
+// Keep the next software breakpoint away from the instruction immediately
+// after the muted hardware write trap on amd64.
+func checkMuted() {
+	if Watched != 43 {
+		panic("second write missing")
+	}
+}
+
 func worker(ready, done chan bool) {
 	ready <- true
 	<-done
@@ -36,9 +44,10 @@ func main() {
 	go worker(ready, done)
 	<-ready
 	x := 41
-	x = increment(x)     // call
-	Watched = x          // write1
-	Watched++            // write2
+	x = increment(x) // call
+	Watched = x      // write1
+	Watched++        // write2
+	checkMuted()
 	Watched++            // write3
 	Watched++            // write4
 	fmt.Println(Watched) // finish
