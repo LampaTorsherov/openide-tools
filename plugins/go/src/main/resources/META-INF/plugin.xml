@@ -109,6 +109,9 @@
         <action id="OpenIDETools.GoRefreshLibraries" class="io.github.lampatorsherov.openide.tools.go.GoRefreshLibrariesAction" text="Refresh Go External Libraries" description="Resolve downloaded dependency sources using the configured Go environment">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
+        <action id="OpenIDETools.GoDisassembly" class="io.github.lampatorsherov.openide.tools.go.GoDisassemblyAction" text="Go Disassembly…">
+            <add-to-group group-id="RunMenu" anchor="last"/>
+        </action>
         <action id="OpenIDETools.GoWatchpoints" class="io.github.lampatorsherov.openide.tools.go.GoWatchpointsAction" text="Go Data Breakpoints…">
             <add-to-group group-id="RunMenu" anchor="last"/>
         </action>

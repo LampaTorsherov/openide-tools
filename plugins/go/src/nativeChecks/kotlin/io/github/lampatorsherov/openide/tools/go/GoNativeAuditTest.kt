@@ -89,6 +89,7 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         assertTrue(manager.getDefaultBreakpoints(panic).single().isEnabled)
         assertTrue(manager.getDefaultBreakpoints(fatal).single().isEnabled)
         assertNotNull(com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("OpenIDETools.GoWatchpoints"))
+        assertNotNull(com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("OpenIDETools.GoDisassembly"))
         val function = requireNotNull(lookup.findBreakpointType(GoFunctionBreakpointType::class.java))
         val instruction = requireNotNull(lookup.findBreakpointType(GoInstructionBreakpointType::class.java))
         for ((targetType, value) in listOf(function to "main.finish", instruction to "0x401000")) {

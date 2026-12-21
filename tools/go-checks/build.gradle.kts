@@ -11,7 +11,7 @@ kotlin.sourceSets.named("main") {
     kotlin.srcDirs(goPlugin.dir("src/main/kotlin"), goPlugin.dir("src/productChecks/kotlin"))
     // Explicit pure source boundary; a native import cannot silently turn this into an IDE test.
     val pure = listOf("GoAutoImportPolicy", "GoChoiceFields", "GoConsolePosition", "GoContextRunPolicy", "GoDecorationAnchor", "GoDependencyRoots", "GoDiagnostics",
-        "GoDelve", "GoDap", "GoDapBreakpoints", "GoExecutionPlan", "GoHostEnvironment", "GoHoverSpan", "GoIndent", "GoInlayResponse",
+        "GoDelve", "GoDap", "GoDapBreakpoints", "GoDapInspection", "GoExecutionPlan", "GoHostEnvironment", "GoHoverSpan", "GoIndent", "GoInlayResponse",
         "GoLibrarySyncState", "GoLifecycleState", "GoLocalBootstrap", "GoManifestLex", "GoModuleActionPolicy", "GoModuleGraph", "GoNavigationLogic", "GoNewFilePolicy",
         "GoNewProjectPolicy", "GoRunUiPolicy", "GoPackagePresentation", "GoObservationPolicy", "GoSettingsPolicy", "GoPresentation", "GoProjectConfiguration", "GoSdkHome", "GoStagedOwnership", "GoSemanticKind",
         "GoTargetPolicy", "GoVisionBatch", "GoWorkspaceModel", "GoTestEvents", "GoTestSelection")
@@ -33,3 +33,12 @@ tasks.named<JavaExec>("run") {
     goFixture.orNull?.let { environment("GO_EXECUTION_CHECK_GO", it) }
 }
 tasks.named("check") { dependsOn(tasks.named("run"), cliChecks) }
+
+// Explicit and separate from check. Only consume a dump from the disposable fixture.
+tasks.register<JavaExec>("checkGoCore") {
+    dependsOn(tasks.named("classes"))
+    classpath = sourceSets.named("main").get().runtimeClasspath
+    mainClass.set("io.github.lampatorsherov.openide.tools.go.GoCoreChecks")
+    val coreArgs = listOf("dlv", "coreBinary", "coreFile").map { providers.gradleProperty(it) }
+    doFirst { args(coreArgs.map { it.get() }) }
+}

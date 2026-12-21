@@ -1,3 +1,9 @@
+## Go Tools — dev.39 · Delve D3 (2026-12-21)
+
+- Added read-only registers and paged hex/ASCII memory to Variables and a Go Disassembly action with frame PC, instruction bytes, source lines and address navigation.
+- Added local Core dump mode with source mapping, inspection and execution guards.
+- Extended I63, Native registration and DAP contract checks. Added an opt-in real core fixture. CI acceptance stays with D5. See [status](docs/STATUS.md).
+
 ## Go Tools — dev.38 · Delve D2 (2026-12-21)
 
 - Added native function and instruction breakpoints with conditions, plus independent unrecovered panic and runtime fatal throw filters.

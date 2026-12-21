@@ -50,6 +50,7 @@ internal class GoDebugStack(private val context: GoDebugContext, private val thr
 
 internal class GoDebugFrame(val context: GoDebugContext, val thread: Int, frame: JsonObject) : XStackFrame() {
     val id = frame.number("id")
+    val pc = goInstructionAddress(frame.text("instructionPointerReference"))
     private val name = frame.text("name")
     private val line = frame.number("line")
     private val path = frame.getAsJsonObject("source")?.text("path").orEmpty()
@@ -71,8 +72,10 @@ internal class GoDebugFrame(val context: GoDebugContext, val thread: Int, frame:
             node.addChildren(children, true)
         }
     }
-    fun evaluate(dap: GoDap, expression: String) =
-        dap.request("evaluate", dapObject("frameId" to id, "expression" to expression, "context" to "watch"))
+    fun evaluate(dap: GoDap, expression: String): JsonObject {
+        if (context.owner.isCore && !goCoreExpression(expression)) throw GoDapRejected("evaluate")
+        return dap.request("evaluate", dapObject("frameId" to id, "expression" to expression, "context" to "watch"))
+    }
     override fun getEvaluator() = object : XDebuggerEvaluator() {
         override fun isCodeFragmentEvaluationSupported() = false
         override fun evaluate(expression: String, callback: XEvaluationCallback, expressionPosition: XSourcePosition?) {
@@ -85,11 +88,12 @@ internal class GoDebugFrame(val context: GoDebugContext, val thread: Int, frame:
 
 internal class GoDebugValue(private val context: GoDebugContext, private val data: JsonObject, private val parent: Int = 0) : XValue() {
     private val reference = data.number("variablesReference")
+    private val memory = data.text("memoryReference").takeIf { it.isNotBlank() && context.owner.canReadMemory }
     private val indexed = data.number("indexedVariables")
     private var start = 0
     override fun computePresentation(node: XValueNode, place: XValuePlace) {
         node.setPresentation(null, data.text("type").ifBlank { null },
-            data.text("value").ifEmpty { data.text("result") }, reference > 0)
+            data.text("value").ifEmpty { data.text("result") }, reference > 0 || memory != null)
     }
     override fun getModifier(): XValueModifier? {
         val name = data.text("name")
@@ -126,12 +130,14 @@ internal class GoDebugValue(private val context: GoDebugContext, private val dat
         context.owner.inspect(context, node::setErrorMessage) { dap ->
             if (node.isObsolete) return@inspect
             val children = XValueChildrenList()
+            if (start == 0 && memory != null) children.add("Memory", GoMemoryValue(context, memory))
+            val editableParent = if (parent == 0 && data.text("name") == "Registers") 0 else reference
             fun fetch(filter: String) {
                 val args = dapObject("variablesReference" to reference)
                 if (filter.isNotEmpty()) args.addProperty("filter", filter)
                 if (filter == "indexed") { args.addProperty("start", start); args.addProperty("count", minOf(100, indexed - start)) }
                 val variables = dap.request("variables", args).items("variables")
-                for (value in variables) children.add(value.text("name"), GoDebugValue(context, value, reference))
+                for (value in variables) children.add(value.text("name"), GoDebugValue(context, value, editableParent))
                 if (filter == "indexed") start += variables.size
             }
             if (indexed > 0) {
@@ -143,8 +149,35 @@ internal class GoDebugValue(private val context: GoDebugContext, private val dat
                     node.tooManyChildren(indexed - start) { computeChildren(node) }
                     return@inspect
                 }
-            } else fetch("")
+            } else if (reference > 0) fetch("")
             node.addChildren(children, true)
+        }
+    }
+}
+
+private class GoMemoryValue(private val context: GoDebugContext, private val reference: String) : XValue() {
+    override fun computePresentation(node: XValueNode, place: XValuePlace) =
+        node.setPresentation(null, null, "Hex and ASCII · read-only", true)
+
+    override fun computeChildren(node: XCompositeNode) = load(node, 0)
+    private fun load(node: XCompositeNode, offset: Int) {
+        context.owner.inspect(context, node::setErrorMessage) { dap ->
+            if (node.isObsolete) return@inspect
+            val page = dap.readMemory(reference, offset)
+            if (node.isObsolete) return@inspect
+            if (page.rows.isEmpty()) {
+                node.setErrorMessage("No readable bytes at this offset")
+                return@inspect
+            }
+            node.setAlreadySorted(true)
+            val children = XValueChildrenList()
+            for ((address, text) in page.rows) children.add(address, object : XValue() {
+                override fun computePresentation(node: XValueNode, place: XValuePlace) =
+                    node.setPresentation(null, null, text, false)
+            })
+            val more = page.more && offset <= Int.MAX_VALUE - GO_MEMORY_PAGE
+            node.addChildren(children, !more)
+            if (more) node.tooManyChildren(-1) { load(node, offset + GO_MEMORY_PAGE) }
         }
     }
 }

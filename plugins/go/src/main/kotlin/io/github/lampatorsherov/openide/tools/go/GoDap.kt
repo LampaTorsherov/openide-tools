@@ -130,9 +130,10 @@ internal class GoDap(private val event: (String, JsonObject) -> Unit) : AutoClos
     }
 
     fun initialize(attach: Boolean, args: JsonObject): JsonObject {
+        args.addProperty("showRegisters", true)
         val capabilities = request("initialize", dapObject("adapterID" to "go", "clientID" to "OpenIDE",
             "linesStartAt1" to true, "columnsStartAt1" to true, "pathFormat" to "path",
-            "supportsVariableType" to true, "supportsVariablePaging" to true))
+            "supportsVariableType" to true, "supportsVariablePaging" to true, "supportsMemoryReferences" to true))
         request(if (attach) "attach" else "launch", args, 30)
         initialized.get(5, TimeUnit.SECONDS)
         return capabilities

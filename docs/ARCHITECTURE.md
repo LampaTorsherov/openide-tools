@@ -32,6 +32,10 @@ Function and instruction breakpoints are project breakpoints. The worker replace
 
 Data breakpoints use the selected paused frame and dataBreakpointInfo. The session owns the verified list. No data IDs are written to XDebugger XML. Applying edits from an obsolete suspension is rejected. Mute on resume amends watchpoint conditions to false until an unmuted resume. Set Value uses the original variable container and name, rejects obsolete contexts and requests a view rebuild on the EDT if the same suspension remains active.
 
+Register values come from the selected frame's Registers scope. The session negotiates memory references and gates memory and disassembly on separate adapter capabilities. Expanding Memory requests 256 bytes plus one byte of lookahead through an opaque variable handle. The next request begins at the lookahead byte. The disassembly dialog requests 32 instructions at a time, anchored at the frame PC or a selected address. It discards stale results and closes on resume or stop. All DAP calls stay on the session worker.
+
+Core mode opens two distinct, readable local files through a transient profile. The adapter launches in core mode with stopOnEntry. The process skips breakpoint setup, blocks execution, mutation and command evaluation, and disconnects without terminating a target. It prefers Delve's selected goroutine when available. Ordinary watches, source substitution and frame inspection share the live session path.
+
 ### Run gutter and test state
 
 The editor derives main, test and benchmark targets from the existing gopls session and current package membership. Native gutter menus and Run from Context share the verified selection. Matching configurations can be reused. Editor rendering and shortcut lookup perform no filesystem or RPC work.

@@ -61,8 +61,13 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
     private val dap = GoDap(::event)
 
     private val advanced = GoAdvancedBreakpoints(session, ::changed) { output("$it\n", true) }
-    val canAssign get() = capabilities.supports("supportsSetVariable")
-    val canWatch get() = capabilities.supports("supportsDataBreakpoints")
+    val isCore = direct?.mode == GoDebugMode.CORE
+    override fun checkCanPerformCommands() = !isCore
+    override fun checkCanInitBreakpoints() = !isCore
+    val canReadMemory get() = capabilities.supports("supportsReadMemoryRequest")
+    val canDisassemble get() = capabilities.supports("supportsDisassembleRequest")
+    val canAssign get() = !isCore && capabilities.supports("supportsSetVariable")
+    val canWatch get() = !isCore && capabilities.supports("supportsDataBreakpoints")
     private var watchesMuted = false
     @Volatile var watchpoints: List<GoWatchpoint> = emptyList()
         private set
@@ -162,6 +167,10 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
             require(goRunnableArtifact(binary) && Files.isDirectory(cwd)) { "Check the executable and working directory" }
             return runBinary(binary, cwd, goParseRunArguments(target.arguments), env, allowed)
         }
+        if (isCore) {
+            val launch = goCoreLaunch(Path.of(target.target), Path.of(target.coreFile))
+            return runSession(Path.of(checkNotNull(project.basePath)), env, false, launch, allowed)
+        }
         val args = if (target.mode == GoDebugMode.PID) dapObject("mode" to "local", "processId" to target.target.toInt())
             else dapObject("mode" to "remote")
         return runSession(Path.of(checkNotNull(project.basePath)), env, true, args, allowed)
@@ -193,8 +202,10 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
             if (!allowed()) return 1
             capabilities = dap.initialize(attach, args)
             if (!allowed()) return 1
-            advanced.sync(dap, capabilities, true)
-            syncBreakpoints()
+            if (!isCore) {
+                advanced.sync(dap, capabilities, true)
+                syncBreakpoints()
+            }
             if (!allowed()) return 1
             dap.request("configurationDone")
             while (!finished && allowed() && !canceled.get()) {
@@ -212,7 +223,7 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
             paused = null
             watchpoints = emptyList()
             commands.clear()
-            runCatching { dap.disconnect(!attach) }
+            runCatching { dap.disconnect(!attach && !isCore) }
         }
         return 1
     }
@@ -247,8 +258,10 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
             changed()
         }
     }
-    override fun getBreakpointHandlers(): Array<XBreakpointHandler<*>> = arrayOf(lineHandler, *advanced.handlers)
+    override fun getBreakpointHandlers(): Array<XBreakpointHandler<*>> =
+        if (isCore) emptyArray() else arrayOf(lineHandler, *advanced.handlers)
     private fun changed() {
+        if (isCore) return
         if (syncQueued.compareAndSet(false, true)) enqueue {
             syncQueued.set(false)
             advanced.sync(dap, capabilities, paused != null)
@@ -302,13 +315,14 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
 
     private fun stopped(body: JsonObject) {
         val cursor = temporary
-        val advancedHit = advanced.hit(body)
-        advanced.sync(dap, capabilities, true)
+        val advancedHit = if (isCore) null else advanced.hit(body)
+        if (!isCore) advanced.sync(dap, capabilities, true)
         if (body.text("reason") == "data breakpoint") output("Delve stopped on a data breakpoint.\n")
         clearCursor()
         if (body.text("reason") == "exception") output("Delve stopped on an exception: ${body.text("description")}\n", true)
         val threads = dap.request("threads").items("threads")
-        val id = body.number("threadId").takeIf { it > 0 } ?: threads.first().number("id")
+        val id = if (isCore) goCoreThread(threads, body.number("threadId"))
+            else body.number("threadId").takeIf { it > 0 } ?: threads.first().number("id")
         val context = GoDebugContext(this, id, threads, dap)
         paused = context
         val pos = context.activeExecutionStack.topFrame?.sourcePosition
@@ -334,6 +348,7 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
     }
 
     private fun move(command: String, context: XSuspendContext?, position: XSourcePosition? = null) {
+        if (isCore) return
         val selected = (context as? GoDebugContext)?.selectedThread
         enqueue {
             val current = paused ?: return@enqueue
@@ -380,7 +395,7 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
     override fun startStepOut(context: XSuspendContext?) = move("stepOut", context)
     override fun runToPosition(position: XSourcePosition, context: XSuspendContext?) = move("continue", context, position)
     override fun startPausing() = enqueue {
-        if (paused == null) try { dap.request("pause", dapObject("threadId" to 0)) }
+        if (!isCore && paused == null) try { dap.request("pause", dapObject("threadId" to 0)) }
         catch (_: GoDapRejected) { output("Delve could not pause execution.\n", true) }
     }
 }

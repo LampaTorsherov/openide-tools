@@ -1,5 +1,15 @@
 # Go Tools status
 
+## 2026-12-21 · dev.39 · D3 candidate
+
+[Registers, paged read-only memory, disassembly](../README.md#registers-memory-and-disassembly) and [local core inspection](../README.md#inspect-a-core-dump). I63 now checks register/PC agreement, memory contents and immutable rows before the D2 assignment. The matrix remains 63 Integration + 38 UI on six Linux profiles and 8 Native once, **614 executions**. [Runtime acceptance](SMOKE_TEST.md#delve-acceptance) stays with D5.
+
+- IC-263.7307.200.5 on Linux amd64, Java 25. Both plugins, distribution validation and the acceptance companion passed with 38 tasks executed and the four known Kotlin warnings. Native passed 8/8. Swing geometry, 113 acceptance tooling tests and 23 CI tooling tests passed.
+- Host checks used Go 1.27.5. The separate checkGoCore task used Delve 1.27.2 and a private Linux amd64 core generated under QEMU. Six goroutines, the main.hold frame, registers, machine bytes at the PC and the 17-byte sample were verified through the Kotlin DAP client. A separate adapter probe read a string and a 513-byte slice across two page boundaries and navigated both ways in disassembly. No dumps ship with the plugin.
+- No CI dispatch, live main/test debugging, Windows check or GUI acceptance run for D3. Native registration and core protocol results do not establish GUI behavior. The local environment denied live debugger launch on the earlier baseline.
+
+Local `go-tools-0.2.0-dev.39.zip` SHA-256 `c0531be6c6d47c26142f07792311755ddfd2bf263e992b0705a07bc90e6ea186`.
+
 ## 2026-12-21 · dev.38 · D2 candidate
 
 Function and instruction breakpoints, independent exception filters, session data breakpoints and Set Value. See [usage](../README.md#advanced-breakpoints-and-set-value) and [D5 checks](SMOKE_TEST.md#delve-acceptance). The current gate requires 63 integration and 38 UI cases on each of six Linux profiles and 8 Native cases once, **614 executions**. CI and live D2 acceptance are deferred to D5. No D2 runtime result is inherited from dev.37.

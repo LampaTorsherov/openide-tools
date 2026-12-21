@@ -59,7 +59,8 @@ def check_log(kind, content):
             raise ValueError('Missing, failed or skipped Gradle task: ' + task)
     if kind == 'host' and 'Go Delve native executable fixtures PASS (not real dlv)' not in lines:
         raise ValueError('Native Delve fixture did not run')
-    required = ['Go DAP advanced breakpoints and assignment PASS', 'Go DAP framing and debug selection PASS', 'R28 D26-03 diagnostic grouping and deterministic ordering PASS']
+    required = ['Go DAP registers, memory, disassembly and core guards PASS',
+                'Go DAP advanced breakpoints and assignment PASS', 'Go DAP framing and debug selection PASS', 'R28 D26-03 diagnostic grouping and deterministic ordering PASS']
     if kind == 'host':
         required += ['Go real Delve DAP main PASS', 'Go real Delve DAP test PASS']
         required += [f'R28 CP03-T {case} PASS' for case in

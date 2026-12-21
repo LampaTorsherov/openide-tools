@@ -295,6 +295,15 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(delve.valid_evidence(delve.ASSIGN, delve.fixture('I61-delve-main')))
         self.assertFalse(delve.valid_evidence(delve.ASSIGN, dict(delve.fixture(delve.ASSIGN), lines=[5, 6])))
 
+    def test_delve_inspection_contract(self):
+        for key in ('pcMatchesRegister', 'memoryHex', 'readOnly'):
+            proof = delve.fixture(delve.ASSIGN)
+            del proof[key]
+            self.assertFalse(delve.valid_evidence(delve.ASSIGN, proof))
+            proof[key] = False
+            self.assertFalse(delve.valid_evidence(delve.ASSIGN, proof))
+        self.assertIn(f'screenshots/{delve.ASSIGN}-disassembly.png', report.REQUIRED_EVIDENCE[delve.ASSIGN])
+
     def test_h16_evidence_contracts(self):
         for case in h16.SCREENSHOTS:
             self.assertTrue(h16.valid_evidence(case, h16.fixture(case)), case)

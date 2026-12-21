@@ -19,17 +19,32 @@ object GoDapChecks {
                         val input = socket.getInputStream()
                         val output = socket.getOutputStream()
                         for (command in listOf("initialize", "attach", "configurationDone", "evaluate", "setVariable",
-                                "dataBreakpointInfo", "setDataBreakpoints", "setDataBreakpoints", "disconnect")) {
+                                "dataBreakpointInfo", "setDataBreakpoints", "setDataBreakpoints", "readMemory", "disassemble", "disconnect")) {
                             val request = readGoDap(input)
                             check(request.text("command") == command)
                             val args = request.getAsJsonObject("arguments")
+                            if (command == "initialize") check(args.supports("supportsMemoryReferences"))
                             if (command == "attach") {
+                                check(args.supports("showRegisters"))
                                 check(args.text("mode") == "remote")
                                 writeGoDap(output, dapObject("type" to "event", "event" to "initialized"))
                             }
                             if (command == "configurationDone") writeGoDap(output,
                                 dapObject("type" to "event", "event" to "stopped", "body" to mapOf("threadId" to 7)))
                             val result = when (command) {
+                                "readMemory" -> {
+                                    check(args == dapObject("memoryReference" to "opaque", "offset" to 256, "count" to 257))
+                                    dapObject("address" to "0xff", "data" to "QQD/", "unreadableBytes" to 254)
+                                }
+                                "disassemble" -> {
+                                    check(args == dapObject("memoryReference" to "0xff", "instructionOffset" to -8, "instructionCount" to 32))
+                                    dapObject("instructions" to listOf(
+                                        dapObject("address" to "0x0", "instruction" to "invalid instruction"),
+                                        dapObject("address" to "0xff", "instruction" to "NOP", "instructionBytes" to "90",
+                                            "location" to mapOf("path" to "/tmp/main.go"), "line" to 5),
+                                        dapObject("address" to "0x100", "instruction" to "RET"),
+                                        dapObject("address" to "0xffffffffffffffff", "instruction" to "invalid instruction")))
+                                }
                                 "setVariable" -> {
                                     check(args == dapObject("variablesReference" to 17, "name" to "Count", "value" to "60"))
                                     dapObject("value" to "60")
@@ -66,6 +81,10 @@ object GoDapChecks {
                 check(dap.installWatchpoints(listOf(point)).single() === point)
                 check(point.spec(true).text("condition") == "false" && !point.spec(false).has("condition"))
                 check(dap.installWatchpoints(emptyList()).isEmpty())
+                val page = dap.readMemory("opaque", 256)
+                check(!page.more && page.rows.single().let { it.first == "0xff" && it.second.startsWith("41 00 ff") && it.second.endsWith("|A..|") })
+                val rows = dap.disassemble("0xff", -8)
+                check(rows.size == 2 && rows.first().bytes == "90" && rows.last().source == "main.go:5")
                 dap.disconnect(false)
             }
             done.get(5, TimeUnit.SECONDS)
@@ -74,6 +93,21 @@ object GoDapChecks {
 
     @JvmStatic fun main(args: Array<String>) {
         transport()
+        fun page(n: Int) = goMemoryPage(dapObject("address" to "0xff",
+            "data" to java.util.Base64.getEncoder().encodeToString(ByteArray(n))))
+        check(page(257).more && page(257).rows.size == 16 && page(257).rows.last().first == "0x1ef")
+        check(!page(256).more && page(0).rows.isEmpty())
+        check(runCatching { page(258) }.exceptionOrNull() is GoDapRejected)
+        check(runCatching { goMemoryPage(dapObject("data" to "!")) }.exceptionOrNull() is GoDapRejected)
+        check(runCatching { goInstructions(JsonObject()) }.exceptionOrNull() is GoDapRejected)
+        check(goCoreThread(listOf(dapObject("id" to 9)), 1) == 9)
+        check(goCoreExpression("len(sample)") && !goCoreExpression("  call foo()") && !goCoreExpression("dlv\tconfig"))
+        val probe = Files.createTempFile("go-core-test", ".bin")
+        try {
+            check(runCatching { goCoreLaunch(probe, probe) }.isFailure)
+            check(runCatching { goCoreLaunch(probe, probe.resolveSibling("missing-core")) }.isFailure)
+        } finally { Files.delete(probe) }
+        println("Go DAP registers, memory, disassembly and core guards PASS")
         check(goInstructionAddress("0X00ff") == "0xff" && goInstructionAddress("255") == "0xff")
         for (invalid in listOf("-1", "0", "0x", "0x8000000000000000", "addr", "0x1+2"))
             check(goInstructionAddress(invalid) == null)
@@ -160,5 +194,39 @@ object GoDapChecks {
                 println("Go real Delve DAP ${if (test) "test" else "main"} PASS")
             }
         } finally { dir.toFile().deleteRecursively() }
+    }
+}
+
+/** Explicit local check with the disposable crash fixture documented in SMOKE_TEST. */
+object GoCoreChecks {
+    @JvmStatic fun main(args: Array<String>) {
+        val binary = Path.of(args[1])
+        val launch = goCoreLaunch(binary, Path.of(args[2]))
+        check(launch.text("mode") == "core" && launch.supports("stopOnEntry"))
+        val entry = java.util.concurrent.CompletableFuture<Int>()
+        GoDap { event, body -> if (event == "stopped") entry.complete(body.number("threadId")) }.use { dap ->
+            dap.local(args[0], binary.parent, System.getenv())
+            val caps = dap.initialize(false, launch)
+            check(caps.supports("supportsReadMemoryRequest") && caps.supports("supportsDisassembleRequest"))
+            dap.request("configurationDone")
+            val threads = dap.request("threads").items("threads")
+            val selected = goCoreThread(threads, entry.get(10, TimeUnit.SECONDS))
+            check(threads.any { it.number("id") == selected })
+            val frame = threads.firstNotNullOf { thread ->
+                dap.request("stackTrace", dapObject("threadId" to thread.number("id"), "levels" to 64))
+                    .items("stackFrames").find { it.text("name") == "main.hold" }
+            }
+            val pc = requireNotNull(goInstructionAddress(frame.text("instructionPointerReference")))
+            check(dap.disassemble(pc, -8).any { it.address == pc && it.bytes.isNotBlank() })
+            val scopes = dap.request("scopes", dapObject("frameId" to frame.number("id"))).items("scopes")
+            fun variables(scope: String) = dap.request("variables", dapObject("variablesReference" to
+                scopes.single { it.text("name") == scope }.number("variablesReference"))).items("variables")
+            check(variables("Registers").any { it.text("name").isNotBlank() && it.text("value").isNotBlank() })
+            val sample = variables("Locals").single { it.text("name") == "sample" }
+            val page = dap.readMemory(sample.text("memoryReference"), 0)
+            check(!page.more && page.rows.map { it.second.substringAfter('|').substringBefore('|') }.joinToString("") == "Go D3 live memory")
+            dap.disconnect(false)
+            println("Go DAP core, registers, PC and memory PASS (${threads.size} goroutines)")
+        }
     }
 }

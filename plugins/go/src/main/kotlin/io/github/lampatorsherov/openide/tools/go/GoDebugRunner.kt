@@ -57,13 +57,13 @@ class GoDebugRunner : AsyncProgramRunner<RunnerSettings>() {
 }
 
 internal enum class GoDebugMode(val title: String) {
-    BINARY("Compiled binary"), PID("Local process"), REMOTE("Headless Delve via local port");
+    BINARY("Compiled binary"), PID("Local process"), REMOTE("Headless Delve via local port"), CORE("Core dump");
     override fun toString() = title
 }
 
 /** Session-only profile. No PID, paths, command arguments or tunnel endpoints in shared XML. */
 internal class GoDebugTarget(val mode: GoDebugMode, val target: String, val cwd: String, val arguments: String,
-                             val localRoot: String, val serverRoot: String) : RunProfile {
+                             val localRoot: String, val serverRoot: String, val coreFile: String = "") : RunProfile {
     override fun getName() = "Go Debug · $mode"
     override fun getIcon() = AllIcons.Actions.StartDebugger
     override fun getState(executor: Executor, environment: ExecutionEnvironment) =
@@ -91,6 +91,12 @@ private class GoDebugDialog(project: Project) : DialogWrapper(project) {
     private val mode = JComboBox(GoDebugMode.entries.toTypedArray())
     private val binary = JBTextField(34)
     private val picker = executablePicker(binary, project)
+    private val symbols = JBTextField(34)
+    private val symbolsPicker = executablePicker(symbols, project)
+    private val core = JBTextField(34)
+    private val corePicker = GoBrowsePicker(core, project,
+        com.intellij.openapi.fileChooser.FileChooserDescriptor(true, false, false, false, false, false)
+            .withFileFilter { it.isInLocalFileSystem && !it.isDirectory }.withTitle("Choose core dump"))
     private val cwd = JBTextField(project.basePath.orEmpty())
     private val args = JBTextField()
     private val pid = JBTextField()
@@ -116,6 +122,11 @@ private class GoDebugDialog(project: Project) : DialogWrapper(project) {
             GoForm().apply {
                 field("Local port", port, "Use a trusted 127.0.0.1 tunnel. Without --accept-multiclient, disconnect can end the remote program.")
                 finish()
+            },
+            GoForm().apply {
+                field("Executable", symbolsPicker, "Choose the matching Go binary with debug information.")
+                field("Core dump", corePicker, "Open a trusted local dump for read-only inspection. The binary will not run.")
+                finish()
             })
         val layout = java.awt.CardLayout()
         full(javax.swing.JPanel(layout).apply {
@@ -133,6 +144,11 @@ private class GoDebugDialog(project: Project) : DialogWrapper(project) {
         return when (selected) {
             GoDebugMode.PID -> if ((pid.text.trim().toIntOrNull() ?: 0) <= 0) ValidationInfo("Enter a positive process ID", pid) else null
             GoDebugMode.REMOTE -> if (port.text.trim().toIntOrNull() !in 1..65535) ValidationInfo("Enter a port from 1 to 65535", port) else null
+            GoDebugMode.CORE -> when {
+                goAbsoluteHostPath(symbols.text) == null -> ValidationInfo("Select the matching executable", symbols)
+                goAbsoluteHostPath(core.text) == null -> ValidationInfo("Select a core dump", core)
+                else -> null
+            }
             GoDebugMode.BINARY -> when {
                 goAbsoluteHostPath(binary.text) == null -> ValidationInfo("Select an absolute executable path", binary)
                 goAbsoluteHostPath(cwd.text) == null -> ValidationInfo("Enter an absolute working directory", cwd)
@@ -142,9 +158,16 @@ private class GoDebugDialog(project: Project) : DialogWrapper(project) {
         }
     }
     fun target() = GoDebugTarget(selected, when (selected) {
+        GoDebugMode.CORE -> symbols.text
         GoDebugMode.BINARY -> binary.text
         GoDebugMode.PID -> pid.text.trim()
         GoDebugMode.REMOTE -> port.text.trim()
-    }, cwd.text, args.text, local.text, server.text)
-    override fun dispose() { goDisposeBrowsePicker(picker); super.dispose() }
+    }, if (selected == GoDebugMode.BINARY) cwd.text else "", if (selected == GoDebugMode.BINARY) args.text else "",
+        local.text, server.text, if (selected == GoDebugMode.CORE) core.text else "")
+    override fun dispose() {
+        goDisposeBrowsePicker(picker)
+        goDisposeBrowsePicker(symbolsPicker)
+        goDisposeBrowsePicker(corePicker)
+        super.dispose()
+    }
 }

@@ -2315,14 +2315,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     }
 
     /** Observe the actual XDebugger children and invoke the same modifier used by Set Value. */
-    private fun assignDebugLocal(session: XDebugSession) {
-        fun child(container: XValueContainer, name: String): XValue {
+    private fun assignDebugLocal(session: XDebugSession): Map<String, Any> {
+        fun child(container: XValueContainer, name: String?): XValue {
             val result = java.util.concurrent.CompletableFuture<XValue>()
             container.computeChildren(object : XCompositeNode {
                 override fun isObsolete() = result.isDone
                 override fun addChildren(children: XValueChildrenList, last: Boolean) {
                     for (i in 0 until children.size()) {
-                        if (children.getName(i) == name) result.complete(children.getValue(i))
+                        if (name == null || children.getName(i)?.trim() == name) result.complete(children.getValue(i))
                     }
                     if (last && !result.isDone) setErrorMessage("No debugger child $name")
                 }
@@ -2338,7 +2338,57 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             })
             return result.get(15, TimeUnit.SECONDS)
         }
-        val locals = child(edt { requireNotNull(session.currentStackFrame) }, "Locals")
+        fun text(value: XValue): String {
+            val result = java.util.concurrent.CompletableFuture<String>()
+            value.computePresentation(object : XValueNode {
+                override fun isObsolete() = result.isDone
+                override fun setFullValueEvaluator(fullValueEvaluator: XFullValueEvaluator) = Unit
+                override fun setPresentation(icon: Icon?, type: String?, text: String, hasChildren: Boolean) {
+                    result.complete(text)
+                }
+                override fun setPresentation(icon: Icon?, presentation: XValuePresentation, hasChildren: Boolean) {
+                    result.completeExceptionally(IllegalStateException("Unexpected Go presentation"))
+                }
+            }, XValuePlace.TREE)
+            return result.get(15, TimeUnit.SECONDS)
+        }
+        val frame = edt { requireNotNull(session.currentStackFrame) }
+        val locals = child(frame, "Locals")
+        val register = child(child(frame, "Registers"), "rip")
+        val pc = requireNotNull(text(register).removePrefix("0x").toLongOrNull(16))
+        check(pc > 0 && register.modifier == null)
+        val memory = child(child(child(locals, "sample"), "Memory"), null)
+        val row = text(memory)
+        check(memory.modifier == null && row.startsWith("47 6f 20 44 33 ") && row.endsWith("|Go D3|"))
+        val existing = visibleWindows()
+        val task = postModal {
+            val action = requireNotNull(ActionManager.getInstance().getAction("OpenIDETools.GoDisassembly"))
+            val data = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
+            val event = AnActionEvent.createEvent(action, data, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null)
+            action.update(event)
+            check(event.presentation.isEnabledAndVisible)
+            action.actionPerformed(event)
+        }
+        try {
+            val dialog = awaitDialog("Go Disassembly", existing)
+            activeDialog = dialog
+            await("instruction matching RIP", 15) { ui {
+                find<JTable>(dialog) { it.isShowing && it.columnCount == 5 }.any { table ->
+                    (0 until table.rowCount).any { i ->
+                        table.getValueAt(i, 0) == "→" && table.getValueAt(i, 1) == "0x" + pc.toString(16) &&
+                            table.getValueAt(i, 2).toString().isNotBlank() && table.getValueAt(i, 3).toString().isNotBlank()
+                    }
+                }
+            } }
+            robot.waitForIdle()
+            screenshot("$activeCase-disassembly", null)
+            click(dialogButton(dialog, "Close"))
+            task.get(15, TimeUnit.SECONDS)
+            awaitNonModal()
+        } catch (failure: Throwable) {
+            runCatching { recoverWindows(existing) }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        } finally { activeDialog = null }
         val variable = child(locals, "x")
         val applied = java.util.concurrent.CompletableFuture<Unit>()
         edt {
@@ -2351,6 +2401,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             })
         }
         applied.get(15, TimeUnit.SECONDS)
+        return mapOf("pcMatchesRegister" to true, "memoryHex" to row.substringBefore("  "), "readOnly" to true)
     }
 
     private fun debugGo(test: Boolean, advanced: Boolean = false) {
@@ -2361,13 +2412,14 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val imports = if (test) "; \"testing\"" else ""
         val entry = if (test) "TestDebug(t *testing.T)" else "main()"
         val negative = if (test) "func TestUnselected(t *testing.T) { t.Fatal() }" else if (advanced) "func finish() { println(61) }" else ""
-        val finish = if (advanced) "; finish()" else ""
+        val sample = if (advanced) "; sample := []byte(\"Go D3\")" else ""
+        val finish = if (advanced) "; finish(); println(len(sample))" else ""
         val expected = if (advanced) "61" else "42"
         Files.writeString(source, """
             package main
             import ("os"; "strconv"$imports)
             func $entry {
-                x := 41
+                x := 41$sample
                 x++
                 err := os.WriteFile("debug-result.txt", []byte(strconv.Itoa(x)), 0600)
                 if err != nil { panic(err) }$finish
@@ -2397,6 +2449,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val lines = mutableListOf<Int>()
             val values = mutableListOf<String>()
             var stacks = 0
+            var inspection = emptyMap<String, Any>()
             execute(kind, debug = true, customize = { cfg ->
                 cfg.targetKind = GoTargetKind.PACKAGE
                 cfg.directory = dir.toString()
@@ -2446,7 +2499,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 val session = stopped(5)
                 stacks = edt { requireNotNull(session.suspendContext).executionStacks.size }
                 check(stacks > 0)
-                if (advanced) assignDebugLocal(session)
+                if (advanced) inspection = assignDebugLocal(session)
                 edt { session.stepOver(false) }
                 check(stopped(6) === session && values == listOf("41", expected))
                 edt { session.resume() }
@@ -2467,7 +2520,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 check(result == expected)
                 writeJson(traces.resolve("$activeCase-delve.json"), mapOf("runId" to runId, "kind" to kind.name,
                     "file" to file.name, "lines" to lines, "values" to values, "stacks" to stacks,
-                    "marker" to result, "exitCode" to exit))
+                    "marker" to result, "exitCode" to exit) + inspection)
             })
         } finally {
             edt {

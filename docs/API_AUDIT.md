@@ -1,5 +1,11 @@
 # API audit — evidence and compatibility history
 
+## dev.39 · Delve D3
+
+Checked IC-263.7307.200.5 signatures and upstream [XDebugProcess](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/XDebugProcess.java), [XDebugSessionImpl](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-impl/src/com/intellij/xdebugger/impl/XDebugSessionImpl.kt) and [XCompositeNode](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/frame/XCompositeNode.java). The session consults checkCanPerformCommands before clearing the pause. checkCanInitBreakpoints gates registration. The process also guards its own requests. tooManyChildren accepts -1 for an unknown count and a continuation.
+
+Reviewed Delve 1.27.2 [DAP implementation](https://github.com/go-delve/delve/blob/v1.27.2/service/dap/server.go) and [configuration](https://github.com/go-delve/delve/blob/v1.27.2/service/dap/types.go). showRegisters is common to launch and attach. readMemory resolves adapter-issued references and clips at their bounds. disassemble uses instruction offsets, pads beyond valid code and omits repeated source locations. Core launch takes program, coreFilePath and stopOnEntry. The entry event can report goroutine 1 regardless of selection. Evaluate recognizes call and dlv prefixes even in watch context. Block both on snapshots.
+
 ## dev.38 · Delve D2
 
 Checked the exact SDK signatures and corresponding upstream [breakpoint type](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/breakpoints/XBreakpointType.java), [manager](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-impl/src/com/intellij/xdebugger/impl/breakpoints/XBreakpointManagerImpl.java) and [modifier](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/frame/XValueModifier.java). Default breakpoints start disabled in the creator. Explicitly enable both exception defaults. Non-line points use updateBreakpointPresentation. Set Value returns immediately and sends the child name with its parent reference on the session worker.

@@ -2,7 +2,7 @@
 
 ## Dark 100% regression after 4339eeb
 
-Run the partial all suite on Dark 1.0. D2 requires 101/101. Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go module context` in the console. Inspect the I61/I62 breakpoint and step images for the actual debug source. Require U02 to show current modules and toolchains without a manual refresh.
+Run the partial all suite on Dark 1.0. D3 requires 101/101. Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go module context` in the console. Inspect the I61/I62 breakpoint and step images for the actual debug source. Require U02 to show current modules and toolchains without a manual refresh.
 
 Target OpenIDE IC-263.7307.200.5 / Java 25. The current baseline and evidence are in [STATUS](STATUS.md); the R29 changes and acceptance criteria are in [R29](R29_CORRECTION_PLAN.md). Old per-candidate recipes are historical: [history](history/README.md).
 
@@ -27,13 +27,41 @@ gh workflow run integration-tests.yml --ref dev -f profile=partial -f suite=all 
 
 ## Delve acceptance
 
-Build/host installs Delve 1.27.2 only on the CI hosts. Require the real main and test DAP checks on Linux and Windows, including actual variables, assignment from 41 to 60, a step to 61 and normal exit. The Native suite checks runner eligibility, breakpoint registration, XML property round trips, default filters and the data breakpoint action. GUI integration uses the same pinned adapter. A denied debugger launch fails the check. Preserve the runner and IDE logs.
+Build/host installs Delve 1.27.2 only on the CI hosts. Require the real main and test DAP checks on Linux and Windows, including actual variables, assignment from 41 to 60, a step to 61 and normal exit. The Native suite checks runner eligibility, breakpoint registration, XML property round trips, default filters and the data breakpoint and disassembly actions. GUI integration uses the same pinned adapter. A denied debugger launch fails the check. Preserve the runner and IDE logs.
 
 For a focused run use `profile=partial`, `suite=all`, Dark 100%. Check the Debug items in I44/I50, the eligibility and unchanged configuration in U25, and both I61/I62. Each of the latter must stop on line 5 with x=41, step to line 6 with x=42, expose at least one execution stack, resume and write 42 with exit 0. I62 includes a failing unselected test. Inspect `execution-traces/I6*-delve.json` and the breakpoint, step and completed screenshots.
 
 D2 adds I63. Require a conditional stop on line 5, modification through the Locals child modifier, a step to line 6 with x=61, a function stop in main.finish on line 9, a marker containing 61 and exit 0. Check the function screenshot and trace. The previous scenarios still require 42.
 
-D5 runtime checks in a disposable project:
+D3 extends I63 on Linux amd64. Before assignment require a read-only RIP and a read-only Memory row for the five fixture bytes `47 6f 20 44 33`. The real Run action must open Go Disassembly with a marked instruction at RIP, nonempty machine bytes and instruction text. Check the disassembly screenshot, `pcMatchesRegister`, `memoryHex` and `readOnly`. Missing D3 evidence fails I63. The test records only synthetic bytes and a comparison result.
+
+### Disposable core fixture
+
+The opt-in `checkGoCore` task uses an existing local dump. It is separate from the mandatory live launch checks. On an isolated Linux amd64 host with Go, Delve, Gradle and qemu-x86_64 installed, run the following from the repository root. The fixture intentionally aborts inside QEMU. Use a private temporary directory with local crash handling. Never upload dumps or run this against user data.
+
+```bash
+(
+  set -eu
+  umask 077
+  dir=$(mktemp -d)
+  trap 'rm -rf -- "$dir"' EXIT
+  go build -buildvcs=false -gcflags='all=-N -l' -o "$dir/app" tools/go-checks/testdata/core.go
+  qemu=$(command -v qemu-x86_64)
+  (cd "$dir" && ulimit -c 262144 && env -i GOTRACEBACK=crash GOMAXPROCS=2 "$qemu" ./app) || test "$?" -eq 134
+  set -- "$dir"/qemu*.core
+  test "$#" -eq 1 && test -s "$1" || exit 1
+  gradle -p tools/go-checks checkGoCore "-Pdlv=$(command -v dlv)" "-PcoreBinary=$dir/app" "-PcoreFile=$1"
+)
+```
+
+Require a stop, a valid goroutine, a main.hold frame, register values, instruction bytes at the PC and the expected 17 bytes. The dump stays outside the repository.
+
+### D5 runtime checks
+
+Use a disposable project.
+
+- Open a matching binary and core through the target dialog. Inspect a frame with mapped source. Check that Resume, Step, Run to Cursor, Set Value, data breakpoints and call/dlv evaluation cannot change the snapshot. Stop and reopen. Check same-file, missing, unreadable and incompatible inputs.
+- Inspect a long byte slice across a 256-byte boundary and an empty or unavailable value. Try disassembly paging, Current PC and an invalid address. Verify actions disappear without the capability or a suspended frame. Resume or stop while an inspection is queued and check for stale UI.
 
 - Add and remove function and instruction points. Check a false condition, a valid hit and an invalid address. Disable the last breakpoint of each kind and confirm the set clears.
 - On Linux amd64 watch writes to an addressable integer. Verify a hit, mute and restore while paused, remove the point, then verify the next write continues. Check rejection of an unsupported target and absence of the action on Windows Delve without data support.
@@ -85,7 +113,7 @@ For each profile open `integration-tests/run-<id>/go-integration-report-all-scal
 
 | Area | Screenshot names or patterns |
 |---|---|
-| Debug | `I63-delve-assignment-{breakpoint,step,function,completed}.png`, `I61-delve-main-{breakpoint,step,completed}.png`, `I62-delve-test-{breakpoint,step,completed}.png`, `U25-run-capability-boundary-test-options.png` |
+| Debug | `I63-delve-assignment-{breakpoint,disassembly,step,function,completed}.png`, `I61-delve-main-{breakpoint,step,completed}.png`, `I62-delve-test-{breakpoint,step,completed}.png`, `U25-run-capability-boundary-test-options.png` |
 | Main Run | `I50-native-run-context-selection-main-gutter.png`, `I50-native-run-context-selection-main-popup.png` |
 | Tests | `I44-native-test-result-tree-test-{neutral,pass,fail}-gutter.png`, `I44-native-test-result-tree-test-neutral-popup.png`, `I44-native-test-result-tree-{pass,fail}-tree.png` |
 | Benchmark | `I44-native-test-result-tree-benchmark-{gutter,popup}.png` |

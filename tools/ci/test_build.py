@@ -17,6 +17,7 @@ class BuildTests(unittest.TestCase):
     @staticmethod
     def output(kind='plugins'):
         output = ''.join(f'> Task :{task}\n' for task in TASKS[kind])
+        output += 'Go DAP registers, memory, disassembly and core guards PASS\n'
         output += 'Go DAP advanced breakpoints and assignment PASS\n'
         output += 'Go DAP framing and debug selection PASS\n'
         output += 'R28 D26-03 diagnostic grouping and deterministic ordering PASS\n'
