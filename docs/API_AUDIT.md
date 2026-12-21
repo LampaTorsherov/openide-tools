@@ -1,5 +1,9 @@
 # API audit — evidence and compatibility history
 
+## dev.41 · Delve D5
+
+The acceptance companion uses the existing XDebugger evaluator, inline callback, Run to Cursor and ProcessHandler contracts on IC-263.7307.200.5. Production API usage is unchanged. Host tests use the production GoDap client with Delve 1.27.2. The adapter checks one-based paths and positions during initialization. Diagnostic markers are platform-specific. Runtime confidence depends on the [host and GUI results](STATUS.md).
+
 ## dev.40 · Delve D4
 
 Reviewed [XDebuggerEvaluator](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/evaluation/XDebuggerEvaluator.java) and [XValue](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/frame/XValue.java). On IC-263.7307.200.5, XValueNodeImpl consults computeInlineDebuggerData and ConsoleViewRunningState captures processInput at attachment. Keep the stream stable during compilation. Use no internal console API.

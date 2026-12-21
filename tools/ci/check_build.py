@@ -1,5 +1,6 @@
 """Check actual compiler output and packaged plugin descriptors, without starting an IDE."""
 import argparse
+import sys
 from collections import Counter
 import io
 from pathlib import Path
@@ -49,7 +50,7 @@ def compiler_warnings(lines):
                 raise ValueError(f'Missing Kotlin warning location on line {index + 1}')
 
 
-def check_log(kind, content):
+def check_log(kind, content, *, windows=False):
     lines = [line.strip() for line in content.splitlines()]
     if not any(line.startswith('BUILD SUCCESSFUL') for line in lines) or any('BUILD FAILED' in s for s in lines):
         raise ValueError('Missing successful Gradle result')
@@ -65,6 +66,18 @@ def check_log(kind, content):
                 'Go DAP advanced breakpoints and assignment PASS', 'Go DAP framing and debug selection PASS', 'R28 D26-03 diagnostic grouping and deterministic ordering PASS']
     if kind == 'host':
         required += ['Real Go debug corpus replay PASS', 'Go real Delve DAP main PASS', 'Go real Delve DAP test PASS']
+        linux_marker = 'Go real Delve Linux watchpoint and core PASS'
+        windows_marker = 'Go real Delve Windows watchpoint exclusion PASS'
+        required.append(windows_marker if windows else linux_marker)
+        if (linux_marker if windows else windows_marker) in lines:
+            raise ValueError('Delve host evidence belongs to a different platform')
+        required += ['Go real Delve frames, steps and logpoint PASS',
+                     'Go real Delve instruction and platform watchpoint PASS',
+                     'Go real Delve panic and fatal filters PASS',
+                     'Go real Delve PID detach PASS',
+                     'Go real Delve headless reconnect and paths PASS',
+                     'Go real Delve adapter loss PASS',
+                     'Go real Delve pause and stop PASS']
         required += [f'R28 CP03-T {case} PASS' for case in
                      ('default', 'empty', 'config-override', 'explicit-absolute', 'explicit-relative', 'off', 'authoritative GOENV')]
         required.append('R28 I32 real Go ancestor workspace lookup identity PASS')
@@ -145,7 +158,7 @@ if __name__ == '__main__':
     parser.add_argument('kind', choices=TASKS)
     parser.add_argument('log', type=Path)
     args = parser.parse_args()
-    warnings = check_log(args.kind, args.log.read_text(encoding='utf-8-sig', errors='replace'))
+    warnings = check_log(args.kind, args.log.read_text(encoding='utf-8-sig', errors='replace'), windows=sys.platform == 'win32')
     print('Kotlin warnings at pinned API boundaries:', sum(warnings.values()))
     if args.kind == 'plugins':
         for module, plugin_id in PLUGIN_IDS.items():

@@ -136,6 +136,11 @@ object GoDapChecks {
         println("Go DAP framing and debug selection PASS")
         val dlv = System.getenv("GO_CHECK_REAL_DLV") ?: return
         val go = checkNotNull(System.getenv("GO_CHECK_EXECUTABLE"))
+        val live = Files.createTempDirectory("D5 live ")
+        try {
+            Files.writeString(live.resolve("go.mod"), "module example.test/live\n\ngo 1.24\n")
+            GoLiveChecks(dlv, live).run(go)
+        } finally { check(live.toFile().deleteRecursively()) }
         val dir = Files.createTempDirectory("Go DAP fixture ")
         try {
             Files.writeString(dir.resolve("go.mod"), "module example.test/debug\n\ngo 1.24\n")
@@ -234,8 +239,75 @@ object GoCoreChecks {
             val sample = variables("Locals").single { it.text("name") == "sample" }
             val page = dap.readMemory(sample.text("memoryReference"), 0)
             check(!page.more && page.rows.map { it.second.substringAfter('|').substringBefore('|') }.joinToString("") == "Go D3 live memory")
-            dap.disconnect(false)
+            val locals = variables("Locals")
+            for (name in listOf("box", "ptr", "array", "table", "dynamic")) {
+                val ref = locals.single { it.text("name") == name }.number("variablesReference")
+                check(ref > 0 && dap.request("variables", dapObject("variablesReference" to ref)).items("variables").isNotEmpty()) {
+                    "No children for $name"
+                }
+            }
+            for ((expr, expected) in mapOf("ptr.Number" to "41", "array[1]" to "42", "table[\"key\"]" to "17")) {
+                val result = dap.request("evaluate", dapObject("frameId" to frame.number("id"), "expression" to expr, "context" to "watch"))
+                check(result.text("result") == expected) { "Core evaluation of $expr" }
+            }
+            val ref = locals.single { it.text("name") == "page" }.text("memoryReference")
+            for ((i, byte) in listOf("41", "42", "43").withIndex()) {
+                val chunk = dap.readMemory(ref, i * GO_MEMORY_PAGE)
+                check(chunk.more == (i < 2) && chunk.rows.size == (if (i < 2) 16 else 1) && chunk.rows.first().second.startsWith("$byte "))
+            }
+            check(dap.disassemble(pc, 0).first().address == pc)
+            val source = Path.of(frame.getAsJsonObject("source").text("path"))
+            check(dap.disconnect(false))
+            reconnect(args, source)
             println("Go DAP core, registers, PC and memory PASS (${threads.size} goroutines)")
         }
     }
+
+    private fun reconnect(args: Array<String>, source: Path) {
+        val root = Files.createTempDirectory("D5 source ")
+        try {
+            val local = Files.createDirectories(root.resolve("mapped"))
+            val mappings = goSourceMappings(listOf(GoSourceMapping(local.toString(), source.parent.toString()),
+                GoSourceMapping(root.toString(), source.parent.parent.toString())))
+            val server = ProcessBuilder(args[0], "core", "--headless", "--accept-multiclient", "--listen=127.0.0.1:0",
+                args[1], args[2]).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            try {
+                val port = goCheckServerPort(server, "API")
+                repeat(2) {
+                    val stop = java.util.concurrent.CompletableFuture<Unit>()
+                    GoDap { name, _ -> if (name == "stopped") stop.complete(Unit) }.use { dap ->
+                        dap.connect(port)
+                        dap.initialize(true, goAttachArgs(null).apply { addSourceMappings(mappings) },
+                            GoDebugOptions(stopOnEntry = true, registers = false, stackDepth = 32))
+                        dap.request("configurationDone")
+                        stop.get(10, TimeUnit.SECONDS)
+                        val threads = dap.request("threads").items("threads")
+                        val frame = threads.firstNotNullOf { thread ->
+                            dap.request("stackTrace", dapObject("threadId" to thread.number("id"))).items("stackFrames")
+                                .find { it.text("name") == "main.hold" }
+                        }
+                        check(Path.of(frame.getAsJsonObject("source").text("path")) == local.resolve("core.go"))
+                        val scopes = dap.request("scopes", dapObject("frameId" to frame.number("id"))).items("scopes")
+                        check(scopes.none { it.text("name") == "Registers" })
+                        dap.cancel()
+                        check(dap.disconnect(false))
+                    }
+                }
+            } finally { goStopBoundedProcess(server) }
+        } finally { check(root.toFile().deleteRecursively()) }
+    }
+}
+
+internal fun goCheckServerPort(server: Process, kind: String): Int {
+    val port = java.util.concurrent.CompletableFuture<Int>()
+    Thread.ofVirtual().start {
+        try {
+            val reader = server.inputReader()
+            val line = requireNotNull(reader.readLine())
+            check(line.startsWith("$kind server listening at: 127.0.0.1:"))
+            port.complete(line.substringAfterLast(':').toInt())
+            reader.transferTo(java.io.Writer.nullWriter())
+        } catch (failure: Exception) { port.completeExceptionally(failure) }
+    }
+    return port.get(10, TimeUnit.SECONDS)
 }

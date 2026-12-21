@@ -1,3 +1,9 @@
+## Go Tools — dev.41 · Delve D5 (2026-12-21)
+
+- Added live Delve host checks for stepping, frames, logpoints, instruction and data breakpoints, exception filters, PID detach, local multi-client headless reconnect, pause and adapter loss. Linux also captures and inspects a private core.
+- Added six IDE cases I64–I69. Extended I63 with hover and inline checks and U03 with debugger draft validation. Stage totals are 115 unique cases and 650 executions for Final.
+- Kept production debugger code unchanged. See [status](docs/STATUS.md) for evidence and remaining checks.
+
 ## Go Tools — dev.40 · Delve D4 (2026-12-21)
 
 - Added local Debug console input, hover evaluation of names and selectors, inline locals on the paused line, and Delve preferences for new sessions.

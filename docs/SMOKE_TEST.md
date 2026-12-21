@@ -2,7 +2,7 @@
 
 ## Dark 100% regression after 4339eeb
 
-Run the partial all suite on Dark 1.0. D4 requires 101/101. Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go module context` in the console. Inspect the I61/I62 breakpoint and step images for the actual debug source. Require U02 to show current modules and toolchains without a manual refresh.
+Run the partial all suite on Dark 1.0. D5 requires 107/107 and 8/8 Native on the same revision. Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go module context` in the console. Inspect the I61/I62 breakpoint and step images for the actual debug source. Require U02 to show current modules and toolchains without a manual refresh.
 
 Target OpenIDE IC-263.7307.200.5 / Java 25. The current baseline and evidence are in [STATUS](STATUS.md); the R29 changes and acceptance criteria are in [R29](R29_CORRECTION_PLAN.md). Old per-candidate recipes are historical: [history](history/README.md).
 
@@ -37,6 +37,24 @@ D3 extends I63 on Linux amd64. Before assignment require a read-only RIP and a r
 
 D4 keeps the same case count. U25 must accept a single Fuzz seed, preserve the configuration, reject a broad fuzz regex and reject directory Debug. The host checks run the selected seed with a real Go test binary. Real Delve main requires console input after Continue to exit successfully. Preserve the existing live test, assignment and exit checks. A noDebug pipe check cannot satisfy the live gate.
 
+### D5 automated checks
+
+The two Build host jobs run the fixture in `tools/go-checks/testdata/live`. Check step into/out and caller and worker stacks, conditional function and instruction breakpoints, a live logpoint, filter toggles for panic and fatal errors, detach from a self-owned process, pause, stop and adapter loss. A local headless multi-client server must preserve a paused target across a disconnect and return the mapped source on both connections. Linux uses a parent adapter for PID attach without changing the system tracing policy. Require watchpoint hits, mute, restore and removal on Linux amd64. On Windows require absence of the capability. The collector rejects host evidence from the other OS.
+
+On Linux, the host suite asks Delve to capture a private core of the disposable target with a clean environment. Require frame and child expansion, watch expressions, three memory pages, disassembly, register visibility and two mapped connections. Clean up after failure as well as success. Never upload the dump.
+
+U03 checks invalid numeric limits and draft reset. I63 now also requires inline pointer placement and hover range selection with a negative string control. Use the following additional evidence in the partial run.
+
+| Case | Required observation |
+|---|---|
+| I64 | BenchmarkDebug runs once. The unrelated failing test stays excluded. |
+| I65 / I66 | The selected seed or saved corpus entry records its exact test name. Unexpected inputs fail. |
+| I67 | UTF-8 input sent on start and at the second stop, followed by EOF, matches the file written by the program. |
+| I68 | Run to Cursor skips line 6 and stops at line 7 with 44. |
+| I69 | Stop while waiting for input. Require the running screenshot, exit 1, child death and removal of the owned directory. |
+
+Each case requires two native evaluations, source positions, stack count, program output marker, exit status, screenshots and a run-bound trace. The fixture uses the IDE process input stream. It does not exercise physical console typing. The local headless test does not exercise external port forwarding.
+
 ### Disposable core fixture
 
 The opt-in `checkGoCore` task uses an existing local dump. It is separate from the mandatory live launch checks. On an isolated Linux amd64 host with Go, Delve, Gradle and qemu-x86_64 installed, run the following from the repository root. The fixture intentionally aborts inside QEMU. Use a private temporary directory with local crash handling. Never upload dumps or run this against user data.
@@ -59,6 +77,8 @@ The opt-in `checkGoCore` task uses an existing local dump. It is separate from t
 Require a stop, a valid goroutine, a main.hold frame, register values, instruction bytes at the PC and the expected 17 bytes. The dump stays outside the repository.
 
 ### D5 runtime checks
+
+Use this broader checklist for remaining end-to-end validation, including the external tunnel, project closure and trust changes. A host protocol result alone cannot establish GUI behavior.
 
 Use a disposable project.
 
@@ -114,7 +134,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-Require `success=true` and `validatedPass=614`. The current registry has 109 unique scenarios. Each profile runs 63 integration and 38 UI cases. Six profiles produce 606 executions, plus 8 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
+Require `success=true` and `validatedPass=650`. The current registry has 115 unique scenarios. Each profile runs 69 integration and 38 UI cases. Six profiles produce 642 executions, plus 8 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
 
 ## Visual review
 

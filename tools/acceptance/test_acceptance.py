@@ -295,8 +295,18 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(delve.valid_evidence(delve.ASSIGN, delve.fixture('I61-delve-main')))
         self.assertFalse(delve.valid_evidence(delve.ASSIGN, dict(delve.fixture(delve.ASSIGN), lines=[5, 6])))
 
+    def test_d5_evidence_cannot_be_replayed(self):
+        for case in delve.D5:
+            for other in delve.CASES:
+                if case != other:
+                    self.assertFalse(delve.valid_evidence(case, delve.fixture(other)))
+        for key in ('childExited', 'stagingRemoved', 'exitCode'):
+            proof = delve.fixture(delve.STOP)
+            proof[key] = 0 if key == 'exitCode' else False
+            self.assertFalse(delve.valid_evidence(delve.STOP, proof))
+
     def test_delve_inspection_contract(self):
-        for key in ('pcMatchesRegister', 'memoryHex', 'readOnly'):
+        for key in ('pcMatchesRegister', 'memoryHex', 'readOnly', 'inlinePointer', 'hoverRange'):
             proof = delve.fixture(delve.ASSIGN)
             del proof[key]
             self.assertFalse(delve.valid_evidence(delve.ASSIGN, proof))
@@ -1647,7 +1657,7 @@ class ReportTests(unittest.TestCase):
         with patch.object(final_r28, 'check_log') as checked:
             final = final_r28.reconcile(root, revision)
             self.assertTrue(final['success'], final['errors'])
-            self.assertEqual(614, final['validatedPass'])
+            self.assertEqual(650, final['validatedPass'])
             self.assertEqual(3, checked.call_count)
             self.assertFalse(final['r28ReleaseAccepted'])
             self.assertEqual(0, final['r28OriginalPass'])

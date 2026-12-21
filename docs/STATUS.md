@@ -1,5 +1,15 @@
 # Go Tools status
 
+## 2026-12-21 · dev.41 · D5 candidate
+
+The owner reported successful D4 acceptance after the fix for constant folding on top of `34ab218`. Its CI artifacts and resulting commit ID were not supplied. The local base is the archived `a385935` with D4 and the host fix reapplied. Only the version, engineering checks and documentation changed in D5.
+
+- [D5 evidence](SMOKE_TEST.md#d5-automated-checks) includes I64–I69, U03, I63 and platform-specific host checks. The first CI target is Build on both hosts plus Native 8 and Dark 100% 107. Final requires 650 executions on one revision.
+- A clean build executed 38 tasks including the acceptance companion. Both plugin distributions passed validation with four known SDK warnings. Local `go-tools-0.2.0-dev.41.zip` SHA-256 `97269de75a08ecd0667af73032b2cae87541285ddab26cc24b3c0507b097b5b4`.
+- Local IC-263.7307.200.5, Java 25, Go 1.27.5 and Delve 1.27.2 on Linux amd64. Native passed 8/8 with no skipped cases after selecting the native dependency cache. The acceptance validators passed 114 tests and CI tooling passed 24. Host checks passed without the live flag. The IDE fixture programs were also compiled separately. Benchmark, both corpus selectors, stdin and cursor marker outputs matched. The Stop fixture supplied the expected PID and marker and remained running with stdin open.
+- The isolated QEMU core passed the expanded checkGoCore through the Kotlin client, including six goroutines, compound locals, expressions, three memory pages, disassembly, two headless connections, nested mappings and detach. The private dump was deleted. A real DAP adapter death was detected. A direct debugger launch failed with operation not permitted. The mandatory live D5 job therefore remains unverified here, including the new Delve CLI dump capture path. The Windows fixture cross-compiled only.
+- No D5 CI or GUI result yet. The wider [runtime checklist](SMOKE_TEST.md#d5-runtime-checks) still includes physical watch and tooltip interactions, the actual forwarded tunnel, project closure and trust changes. Neither the partial nor full matrix was dispatched.
+
 ## 2026-12-21 · dev.40 · D4 candidate
 
 Based on `a385935`. [Debugger controls](../README.md#debugger-controls), [attach and source paths](../README.md#attach-and-source-paths), input and lifecycle handling. D5 retains [runtime acceptance](SMOKE_TEST.md#d5-runtime-checks) and the Final gate remains 614 executions on one revision.

@@ -216,6 +216,7 @@ REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-h15.json',
 REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-delve.json',
                                  f'screenshots/{case}-breakpoint.png', f'screenshots/{case}-step.png',
                                  f'screenshots/{case}-completed.png'] for case in delve.CASES})
+REQUIRED_EVIDENCE[delve.STOP].append(f'screenshots/{delve.STOP}-running.png')
 for phase in ('function', 'disassembly'):
     REQUIRED_EVIDENCE[delve.ASSIGN].append(f'screenshots/{delve.ASSIGN}-{phase}.png')
 REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-h16.json',

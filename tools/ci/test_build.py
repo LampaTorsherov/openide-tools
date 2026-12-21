@@ -23,6 +23,13 @@ class BuildTests(unittest.TestCase):
         output += 'Go DAP framing and debug selection PASS\n'
         output += 'R28 D26-03 diagnostic grouping and deterministic ordering PASS\n'
         if kind == 'host':
+            output += 'Go real Delve Linux watchpoint and core PASS\n'
+            output += 'Go real Delve frames, steps and logpoint PASS\n'
+            output += 'Go real Delve instruction and platform watchpoint PASS\n'
+            output += 'Go real Delve panic and fatal filters PASS\n'
+            output += 'Go real Delve PID detach PASS\n'
+            output += 'Go real Delve headless reconnect and paths PASS\n'
+            output += 'Go real Delve adapter loss PASS\nGo real Delve pause and stop PASS\n'
             output += 'Real Go debug corpus replay PASS\nGo real Delve DAP main PASS\nGo real Delve DAP test PASS\n'
             output += ''.join(f'R28 CP03-T {case} PASS\n' for case in
                               ('default', 'empty', 'config-override', 'explicit-absolute', 'explicit-relative', 'off', 'authoritative GOENV'))
@@ -88,6 +95,15 @@ class BuildTests(unittest.TestCase):
         self.assertFalse(check_log('host', success))
         with self.assertRaises(ValueError):
             check_log('host', success + self.visibility)
+
+    def test_delve_evidence_is_platform_specific(self):
+        linux = self.output('host') + 'Go Delve native executable fixtures PASS (not real dlv)\n'
+        windows = linux.replace('Linux watchpoint and core', 'Windows watchpoint exclusion')
+        self.assertFalse(check_log('host', windows, windows=True))
+        for log, platform in ((linux, True), (windows, False),
+                              (windows + 'Go real Delve Linux watchpoint and core PASS\n', True)):
+            with self.assertRaises(ValueError):
+                check_log('host', log, windows=platform)
 
     def test_original_r28_evidence_cannot_be_missing_or_duplicated(self):
         for kind in ('plugins', 'host'):

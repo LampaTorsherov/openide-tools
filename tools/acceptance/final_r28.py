@@ -71,7 +71,7 @@ def reconcile(root, revision):
         for kind, name in [('plugins', 'plugin-build-reports/build-gradle.log'),
                            ('host', 'host-reports-ubuntu-latest-go1.27.5/host-gradle.log'),
                            ('host', 'host-reports-windows-latest-go1.27.5/host-gradle.log')]:
-            check_log(kind, (directory / name).read_text(encoding='utf-8-sig'))
+            check_log(kind, (directory / name).read_text(encoding='utf-8-sig'), windows='windows-latest' in name)
         build = 'PASS'
     except (OSError, ValueError, TypeError, KeyError) as error:
         errors.append(f'Build/host: {error}')

@@ -60,7 +60,13 @@
     "I60-sdk-library-editor",
     "I61-delve-main",
     "I62-delve-test",
-    "I63-delve-assignment"
+    "I63-delve-assignment",
+    "I64-delve-benchmark",
+    "I65-delve-seed",
+    "I66-delve-corpus",
+    "I67-delve-stdin",
+    "I68-delve-cursor",
+    "I69-delve-stop"
   ],
   "ui": [
     "U01-environment",

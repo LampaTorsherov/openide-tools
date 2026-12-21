@@ -239,6 +239,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("I61-delve-main") { debugGo(false) }
                     case("I62-delve-test") { debugGo(true) }
                     case("I63-delve-assignment") { debugGo(false, advanced = true) }
+                    case("I64-delve-benchmark") { debugGo(true, scenario = "benchmark") }
+                    case("I65-delve-seed") { debugGo(true, scenario = "seed") }
+                    case("I66-delve-corpus") { debugGo(true, scenario = "corpus") }
+                    case("I67-delve-stdin") { debugGo(false, scenario = "stdin") }
+                    case("I68-delve-cursor") { debugGo(false, scenario = "cursor") }
+                    case("I69-delve-stop") { debugGo(false, scenario = "stop") }
                 }
             }
             if (suite == "all" || suite == "ui") {
@@ -2354,6 +2360,22 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
         val frame = edt { requireNotNull(session.currentStackFrame) }
         val locals = child(frame, "Locals")
+        val pointer = child(locals, "p")
+        edt {
+            val editor = requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor)
+            val document = editor.document
+            var inlineOffset = -1
+            pointer.computeInlineDebuggerData(object : com.intellij.xdebugger.frame.XInlineDebuggerDataCallback() {
+                override fun computed(position: com.intellij.xdebugger.XSourcePosition) { inlineOffset = position.offset }
+            })
+            check(inlineOffset > 0 && inlineOffset == document.text.indexOf("(*p)++") + 2)
+            val offset = document.text.indexOf("x := 41")
+            check(offset >= 0)
+            val evaluator = requireNotNull(frame.evaluator)
+            val range = requireNotNull(evaluator.getExpressionRangeAtOffset(project, document, offset, false))
+            check(document.getText(range) == "x")
+            check(evaluator.getExpressionRangeAtOffset(project, document, document.text.indexOf("Go D3"), false) == null)
+        }
         val register = child(child(frame, "Registers"), "rip")
         val pc = requireNotNull(text(register).removePrefix("0x").toLongOrNull(16))
         check(pc > 0 && register.modifier == null)
@@ -2401,27 +2423,72 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             })
         }
         applied.get(15, TimeUnit.SECONDS)
-        return mapOf("pcMatchesRegister" to true, "memoryHex" to row.substringBefore("  "), "readOnly" to true)
+        return mapOf("pcMatchesRegister" to true, "memoryHex" to row.substringBefore("  "), "readOnly" to true,
+            "inlinePointer" to true, "hoverRange" to true)
     }
 
-    private fun debugGo(test: Boolean, advanced: Boolean = false) {
-        val dir = Files.createDirectory(root.resolve("project").resolve(if (test) "debugtest" else if (advanced) "debugassign" else "debugmain"))
+    private fun debugGo(test: Boolean, advanced: Boolean = false, scenario: String = "basic") {
+        val dir = Files.createDirectory(root.resolve("project").resolve("debug" + activeCase.take(3).lowercase()))
         val source = dir.resolve(if (test) "debug_test.go" else "main.go")
         val marker = dir.resolve("debug-result.txt")
         val kind = if (test) GoExecutionKind.TEST else GoExecutionKind.BUILD
-        val imports = if (test) "; \"testing\"" else ""
-        val entry = if (test) "TestDebug(t *testing.T)" else "main()"
+        val benchmark = scenario == "benchmark"
+        val fuzz = scenario == "seed" || scenario == "corpus"
+        val input = scenario == "stdin"
+        val cursor = scenario == "cursor"
+        val stop = scenario == "stop"
+        var child: ProcessHandle? = null
+        var staging: Path? = null
+        val imports = if (test) "; \"testing\"" else if (input) "; \"io\"" else ""
+        val entry = when {
+            benchmark -> "BenchmarkDebug(b *testing.B) { if b.N != 1 { b.Fatal() }"
+            fuzz -> """FuzzDebug(f *testing.F) { f.Add("seed"); f.Add("excluded"); f.Fuzz(func(t *testing.T, data string) { if data != "${scenario}" { t.Fatal() }"""
+            test -> "TestDebug(t *testing.T) {"
+            else -> "main() {"
+        }
+        if (scenario == "corpus") {
+            val corpus = Files.createDirectories(dir.resolve("testdata/fuzz/FuzzDebug"))
+            Files.writeString(corpus.resolve("saved"), "go test fuzz v1\nstring(\"corpus\")\n")
+        }
         val negative = if (test) "func TestUnselected(t *testing.T) { t.Fatal() }" else if (advanced) "func finish() { println(61) }" else ""
-        val sample = if (advanced) "; sample := []byte(\"Go D3\")" else ""
-        val finish = if (advanced) "; finish(); println(len(sample))" else ""
-        val expected = if (advanced) "61" else "42"
+        val sample = if (advanced) "; sample := []byte(\"Go D3\"); p := &x" else ""
+        val operation = if (advanced) "(*p)++" else "x++"
+        val finish = when {
+            advanced -> "; finish(); println(len(sample))"
+            fuzz -> " })"
+            stop -> """; if os.WriteFile("ready.tmp", []byte(strconv.Itoa(os.Getpid())), 0600) != nil || os.Rename("ready.tmp", "ready") != nil { panic("ready") }; os.Stdin.Read(make([]byte, 1)); panic("unexpected input")"""
+            else -> ""
+        }
+        val prefix = when {
+            benchmark -> "b.Name() +"
+            fuzz -> "t.Name() +"
+            input -> "string(data) +"
+            stop -> "\"stop\" +"
+            cursor -> "\"cursor\" +"
+            else -> ""
+        }
+        val prelude = when {
+            input -> "data, readErr := io.ReadAll(os.Stdin); if readErr != nil { panic(readErr) }\n                "
+            cursor -> "x += 2\n                "
+            else -> ""
+        }
+        val expected = when { advanced -> "61"; cursor -> "44"; else -> "42" }
+        val expectedMarker = when (scenario) {
+            "benchmark" -> "BenchmarkDebug42"
+            "seed" -> "FuzzDebug/seed#042"
+            "corpus" -> "FuzzDebug/saved42"
+            "stdin" -> "до\nпосле\n42"
+            "stop" -> "stop42"
+            "cursor" -> "cursor44"
+            else -> expected
+        }
         Files.writeString(source, """
             package main
             import ("os"; "strconv"$imports)
-            func $entry {
+            func $entry
                 x := 41$sample
-                x++
-                err := os.WriteFile("debug-result.txt", []byte(strconv.Itoa(x)), 0600)
+                $operation
+                ${prelude}err := os.WriteFile("debug-result.txt", []byte($prefix strconv.Itoa(x)), 0600)
                 if err != nil { panic(err) }$finish
             }
             $negative
@@ -2450,12 +2517,26 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val values = mutableListOf<String>()
             var stacks = 0
             var inspection = emptyMap<String, Any>()
-            execute(kind, debug = true, customize = { cfg ->
+            execute(kind, debug = true, expectedExit = if (stop) 1 else 0, customize = { cfg ->
                 cfg.targetKind = GoTargetKind.PACKAGE
                 cfg.directory = dir.toString()
-                if (test) cfg.pattern = "^TestDebug$"
+                when {
+                    benchmark -> {
+                        cfg.testMode = GoTestMode.BENCHMARK
+                        cfg.pattern = "^BenchmarkDebug$"
+                        cfg.includeTests = false
+                        cfg.arguments = "-test.benchtime=1x"
+                    }
+                    fuzz -> {
+                        cfg.testMode = GoTestMode.FUZZ
+                        cfg.pattern = if (scenario == "seed") "FuzzDebug/seed#0" else "FuzzDebug/saved"
+                    }
+                    test -> cfg.pattern = "^TestDebug$"
+                }
                 cfg.captureIntent(cfg.local, resetMissingBinding = true)
             }, onStarted = { handler ->
+                val pipe = if (input) requireNotNull(handler.processInput) else null
+                pipe?.write("до\n".toByteArray())
                 fun stopped(line: Int): XDebugSession {
                     await("Delve suspended on line $line", 120) {
                         check(!handler.isProcessTerminated) { "Debug process exited before line $line" }
@@ -2500,9 +2581,28 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 stacks = edt { requireNotNull(session.suspendContext).executionStacks.size }
                 check(stacks > 0)
                 if (advanced) inspection = assignDebugLocal(session)
-                edt { session.stepOver(false) }
-                check(stopped(6) === session && values == listOf("41", expected))
+                edt {
+                    if (cursor) session.runToPosition(requireNotNull(util.createPosition(file, 6)), false)
+                    else session.stepOver(false)
+                }
+                check(stopped(if (cursor) 7 else 6) === session && values == listOf("41", expected))
+                pipe?.use { it.write("после\n".toByteArray()) }
                 edt { session.resume() }
+                if (stop) {
+                    val ready = dir.resolve("ready")
+                    await("Debug target waiting on stdin", 15) { Files.isRegularFile(ready) || handler.isProcessTerminated }
+                    check(!handler.isProcessTerminated && handler.processInput != null)
+                    val pid = Files.readString(ready).toLong()
+                    val process = ProcessHandle.current().descendants().use { stream ->
+                        stream.filter { it.pid() == pid }.findFirst().orElseThrow()
+                    }
+                    val binary = Path.of(process.info().command().orElseThrow()).toRealPath()
+                    check(process.isAlive && binary.parent.fileName.toString().startsWith("openide-go-"))
+                    child = process
+                    staging = binary.parent
+                    screenshot("$activeCase-running", null)
+                    edt { handler.destroyProcess() }
+                }
                 if (advanced) {
                     await("native function breakpoint in main.finish", 30) {
                         check(!handler.isProcessTerminated) { "Did not stop in main.finish" }
@@ -2517,12 +2617,19 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 }
             }, verify = { exit, _ ->
                 val result = Files.readString(marker)
-                check(result == expected)
+                check(result == expectedMarker)
+                if (stop) {
+                    val target = requireNotNull(child)
+                    await("Debug child exit", 15) { !target.isAlive }
+                    check(Files.notExists(requireNotNull(staging)))
+                    inspection = mapOf("childExited" to !target.isAlive, "stagingRemoved" to true)
+                }
                 writeJson(traces.resolve("$activeCase-delve.json"), mapOf("runId" to runId, "kind" to kind.name,
                     "file" to file.name, "lines" to lines, "values" to values, "stacks" to stacks,
                     "marker" to result, "exitCode" to exit) + inspection)
             })
         } finally {
+            child?.takeIf { it.isAlive }?.let { it.destroyForcibly(); it.onExit().get(15, TimeUnit.SECONDS) }
             edt {
                 com.intellij.openapi.application.WriteAction.run<RuntimeException> {
                     function?.let { manager.breakpointManager.removeBreakpoint(it) }
@@ -8850,6 +8957,30 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                 val (width, height) = size
                 resize(dialog, width, height)
                 errors.addAll(captureTabs("$activeCase-step$step-$width-$height", dialog))
+            }
+            edt {
+                requireNotNull(tabs(dialog)).selectedIndex = sections.indexOf("Tools")
+                val savedDebug = GoDebugOptions.read(GoSettings::get)
+                for (label in listOf("Stop on entry", "Show package globals", "Hide system goroutines", "Show registers")) {
+                    val box = find<JCheckBox>(dialog) { it.text == label }.single()
+                    val original = box.isSelected
+                    box.doClick()
+                    check(configuration.isModified())
+                    configuration.reset()
+                    check(!configuration.isModified() && box.isSelected == original)
+                }
+                for ((label, invalid) in listOf("Stack depth" to "0", "String limit" to "65537")) {
+                    val field = textFieldForLabel(dialog, label)
+                    val original = field.text
+                    field.text = invalid
+                    try { configuration.apply(); error("Accepted invalid $label") }
+                    catch (failure: com.intellij.openapi.options.ConfigurationException) {
+                        check("Debugger" in failure.localizedMessage.orEmpty())
+                    }
+                    configuration.reset()
+                    check(field.text == original && !configuration.isModified())
+                }
+                check(GoDebugOptions.read(GoSettings::get) == savedDebug)
             }
             val saved = GoSettings.enabled("semanticTokens")
             edt {
