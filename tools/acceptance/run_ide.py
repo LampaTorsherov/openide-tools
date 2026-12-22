@@ -550,8 +550,8 @@ def main():
     parser.add_argument('--native-desktop', action='store_true', help='Explicitly opt into the experimental Windows/macOS desktop runner')
     parser.add_argument('--agreement-build', default='', help='Explicit authorization for the observed agreement, pinned to the SDK build')
     args = parser.parse_args()
-    if not 60 <= args.timeout <= 1800:
-        parser.error('timeout must be between 60 and 1800 seconds')
+    if not 60 <= args.timeout <= 2100:
+        parser.error('timeout must be between 60 and 2100 seconds')
     if platform.system() not in ('Linux', 'Windows', 'Darwin') or (platform.system() != 'Linux' and not args.native_desktop):
         parser.error('Windows/macOS require explicit --native-desktop and a real interactive desktop')
     return run(args)
