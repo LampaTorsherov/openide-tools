@@ -168,7 +168,7 @@ object GoDapChecks {
                             check(event.first !in listOf("terminated", "disconnected", "exited", "stopped")) { "Expected $name, got ${event.first}" }
                         }
                     }
-                    val stdin = if (test) null else GoDebugInput()
+                    val stdin = if (test) null else GoProcessInput()
                     dap.local(dlv, dir, System.getenv(), stdin)
                     val argv = if (test) goDebugTestArgs(listOf("-run=^TestOnly$"), emptyList()) else emptyList()
                     val caps = dap.initialize(false, goDapLaunch(binary, dir, argv))

@@ -66,7 +66,13 @@
     "I66-delve-corpus",
     "I67-delve-stdin",
     "I68-delve-cursor",
-    "I69-delve-stop"
+    "I69-delve-stop",
+    "I70-coverage-test-modes",
+    "I71-coverage-build-modes",
+    "I72-coverage-history-reports",
+    "I73-coverage-editor",
+    "I74-coverage-failure-stop",
+    "I75-coverage-parallel-special"
   ],
   "ui": [
     "U01-environment",
@@ -106,6 +112,9 @@
     "U35-sdk-disk-chooser",
     "U36-project-semantic-and-local-environment",
     "U37-before-launch-task-editor",
-    "U38-live-theme-switch"
+    "U38-live-theme-switch",
+    "U39-coverage-settings",
+    "U40-coverage-chooser",
+    "U41-coverage-import-delete"
   ]
 }

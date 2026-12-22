@@ -5,7 +5,6 @@ import com.intellij.execution.Location
 import com.intellij.execution.ProgramRunnerUtil
 import com.intellij.execution.PsiLocation
 import com.intellij.execution.RunManager
-import com.intellij.execution.executors.DefaultRunExecutor
 import com.intellij.execution.testframework.actions.AbstractRerunFailedTestsAction
 import com.intellij.execution.testframework.sm.runner.SMTRunnerConsoleProperties
 import com.intellij.execution.testframework.sm.runner.SMTestLocator
@@ -66,8 +65,8 @@ internal fun goCollectTestSources(
     return sources
 }
 
-internal class GoTestConsoleProperties(private val config: GoExecutionConfiguration, executor: Executor,
-                                       private val process: GoNativeExecution) : SMTRunnerConsoleProperties(config, "Go", executor) {
+internal class GoTestConsoleProperties(private val config: GoExecutionConfiguration, private val launchExecutor: Executor,
+                                       private val process: GoNativeExecution) : SMTRunnerConsoleProperties(config, "Go", launchExecutor) {
     override fun getTestLocator(): SMTestLocator = object : SMTestLocator {
         override fun getLocation(protocol: String, path: String, project: Project, scope: GlobalSearchScope): List<Location<*>> {
             val identity = GoTestIdentity.fromUrl("$protocol://$path") ?: return emptyList()
@@ -95,21 +94,28 @@ internal class GoTestConsoleProperties(private val config: GoExecutionConfigurat
         val next = config.clone() as GoExecutionConfiguration
         next.assignNewLocalId()
         next.name = manager.suggestUniqueName("Go Test: selected tests", next.type)
-        next.targetKind = GoTargetKind.PACKAGE; next.target = shards.joinToString(" ") { it.pkg.name }; next.directory = cwd.toString()
         val single = shards.singleOrNull()
+        val files = config.targetKind == GoTargetKind.FILES
+        if (!files) {
+            next.targetKind = GoTargetKind.PACKAGE
+            next.target = shards.joinToString(" ") { it.pkg.name }
+            next.directory = (single?.let { process.testDirectories[it.pkg.name] } ?: cwd).toString()
+        }
         next.pattern = single?.pattern.orEmpty(); next.output = ""; next.replaceOutput = false; next.shareIntent = false
         // The native test cache must not swallow a requested repeat. Preserve
         // a deliberately configured repeat count, including effective GOFLAGS.
         if (!process.testCountExplicit) next.testCount = "1"
         next.beforeRunTasks = config.beforeRunTasks.map { it.clone() }
-        next.captureIntent(next.local.copy(replacementConsent = "", pickedPackage = single?.pkg,
-            testShards = if (single == null) shards else emptyList()))
+        next.captureIntent(next.local.copy(replacementConsent = "", pickedPackage = single?.pkg.takeUnless { files },
+            testShards = if (single == null) shards.map { shard ->
+                shard.copy(workingDirectory = process.testDirectories[shard.pkg.name]?.toString())
+            } else emptyList()))
         if (runCatching { next.validateFields() }.isFailure) return
         val settings = manager.createConfiguration(next, requireNotNull(next.factory))
         settings.storeInLocalWorkspace()
         manager.setTemporaryConfiguration(settings)
         manager.selectedConfiguration = settings
-        ProgramRunnerUtil.executeConfiguration(settings, DefaultRunExecutor.getRunExecutorInstance())
+        ProgramRunnerUtil.executeConfiguration(settings, launchExecutor)
     }
     override fun createRerunFailedTestsAction(consoleView: ConsoleView): AbstractRerunFailedTestsAction =
         object : AbstractRerunFailedTestsAction(consoleView) {

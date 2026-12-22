@@ -13,7 +13,7 @@ PLUGIN_IDS = {'go': 'io.github.lampatorsherov.go.tools', 'remote': 'io.github.la
 TASKS = {
     'plugins': ('go-tools:compileKotlin', 'go-tools:compileProductChecksKotlin', 'go-tools:goProductChecks',
                 'remote-tools:compileKotlin', 'go-tools:buildPlugin', 'remote-tools:buildPlugin'),
-    'host': ('compileKotlin', 'run', 'cliGoFoundationChecks', 'cliGoNewProjectChecks', 'cliGoWorkspaceChecks'),
+    'host': ('compileKotlin', 'run', 'cliGoFoundationChecks', 'cliGoNewProjectChecks', 'cliGoWorkspaceChecks', 'cliGoCoverageChecks'),
 }
 # Accepted only on IC-263.7307.200.5. Keep warnings visible. See docs/API_AUDIT.md.
 BOUNDARIES = {
@@ -61,10 +61,20 @@ def check_log(kind, content, *, windows=False):
     if kind == 'host' and 'Go Delve native executable fixtures PASS (not real dlv)' not in lines:
         raise ValueError('Native Delve fixture did not run')
     # D4 includes a stalled and a lost loopback connection.
-    required = ['Go DAP attach, cancellation, console and editor checks PASS',
+    required = ['Go coverage profile and source checks PASS',
+                'Go coverage visualization, functions, statement totals and block navigation PASS',
+                'Go coverage history, filters, settings, export and comparison PASS',
+                'Go coverage bounded profiles and cancellation PASS',
+                'Go DAP attach, cancellation, console and editor checks PASS',
                 'Go DAP registers, memory, disassembly and core guards PASS',
                 'Go DAP advanced breakpoints and assignment PASS', 'Go DAP framing and debug selection PASS', 'R28 D26-03 diagnostic grouping and deterministic ordering PASS']
+    if kind == 'plugins':
+        required.append('Go coverage SDK ProjectData and gutter line mapping PASS')
     if kind == 'host':
+        required += ['Go coverage execution: selected files, subtest, benchmark, corpus, failure, coverpkg, stdin and exit PASS']
+        required.append('Go coverage original and combined profiles, Go CLI and HTML PASS')
+        required.append('Go coverage real race test and build atomic PASS')
+        required += ['Go coverage test and build CLI checks PASS', 'Go coverage replace and workspace vendor checks PASS']
         required += ['Real Go debug corpus replay PASS', 'Go real Delve DAP main PASS', 'Go real Delve DAP test PASS']
         linux_marker = 'Go real Delve Linux watchpoint and core PASS'
         windows_marker = 'Go real Delve Windows watchpoint exclusion PASS'

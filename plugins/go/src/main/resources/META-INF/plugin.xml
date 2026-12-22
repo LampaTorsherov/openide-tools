@@ -5,6 +5,7 @@
     <description>Go-only local project model, native gopls editor integration and Go execution. Offline-friendly; no automatic installations.</description>
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.xdebugger</depends>
+    <depends>com.intellij.modules.coverage</depends>
     <depends>com.intellij.modules.lsp</depends>
     <depends>com.intellij.platform.testRunner</depends>
     <depends optional="true" config-file="go-textmate.xml">org.jetbrains.plugins.textmate</depends>
@@ -18,6 +19,7 @@
         <internalFileTemplate name="Go Test"/>
         <search.optionContributor implementation="io.github.lampatorsherov.openide.tools.go.GoSettingsSearch"/>
         <applicationConfigurable groupId="root" groupWeight="1000" id="openide.tools.go" displayName="Go" instance="io.github.lampatorsherov.openide.tools.go.GoSettingsConfigurable"/>
+        <applicationConfigurable parentId="openide.tools.go" id="openide.tools.go.coverage" displayName="Coverage" instance="io.github.lampatorsherov.openide.tools.go.GoCoverageConfigurable"/>
         <projectConfigurable id="openide.tools.go.project" groupId="root" groupWeight="999" displayName="Go Project Structure" nonDefaultProject="true" provider="io.github.lampatorsherov.openide.tools.go.GoProjectConfigurableProvider"/>
         <additionalTextAttributes scheme="Default" file="colorSchemes/GoDefault.xml"/>
         <additionalTextAttributes scheme="Darcula" file="colorSchemes/GoDarcula.xml"/>
@@ -45,6 +47,9 @@
         <config.codeVisionGroupSettingProvider implementation="io.github.lampatorsherov.openide.tools.go.GoImplementationsVisionGroup"/>
         <stepsBeforeRunProvider implementation="io.github.lampatorsherov.openide.tools.go.GoBeforeRunTaskProvider"/>
         <programRunner implementation="io.github.lampatorsherov.openide.tools.go.GoDebugRunner"/>
+        <programRunner implementation="io.github.lampatorsherov.openide.tools.go.GoCoverageRunner"/>
+        <coverageEngine implementation="io.github.lampatorsherov.openide.tools.go.GoCoverageEngine"/>
+        <coverageRunner implementation="io.github.lampatorsherov.openide.tools.go.GoCoverageDataRunner"/>
         <xdebugger.breakpointType implementation="io.github.lampatorsherov.openide.tools.go.GoLineBreakpointType"/>
         <xdebugger.breakpointType implementation="io.github.lampatorsherov.openide.tools.go.GoFunctionBreakpointType"/>
         <xdebugger.breakpointType implementation="io.github.lampatorsherov.openide.tools.go.GoInstructionBreakpointType"/>
@@ -61,6 +66,15 @@
         <listener class="io.github.lampatorsherov.openide.tools.go.GoRunLocalListener" topic="com.intellij.execution.RunManagerListener"/>
     </projectListeners>
     <actions>
+        <group id="OpenIDETools.GoCoverageReports" text="Go Coverage Reports" popup="true">
+            <add-to-group group-id="CoverageMenu" anchor="last"/>
+            <action id="OpenIDETools.GoImportCoverage" class="io.github.lampatorsherov.openide.tools.go.GoImportCoverage" text="Import Go Coverage…"/>
+            <action id="OpenIDETools.GoExportOriginal" class="io.github.lampatorsherov.openide.tools.go.GoExportOriginal" text="Export Original Go Profile…"/>
+            <action id="OpenIDETools.GoExportCombined" class="io.github.lampatorsherov.openide.tools.go.GoExportCombined" text="Export Combined Go Profile…"/>
+            <action id="OpenIDETools.GoExportHtml" class="io.github.lampatorsherov.openide.tools.go.GoExportHtml" text="Export Go Coverage HTML…"/>
+            <action id="OpenIDETools.GoCompareCoverage" class="io.github.lampatorsherov.openide.tools.go.GoCompareCoverage" text="Compare Go Coverage Runs…"/>
+            <action id="OpenIDETools.GoDeleteCoverage" class="io.github.lampatorsherov.openide.tools.go.GoDeleteCoverage" text="Delete Go Coverage Report from Disk…"/>
+        </group>
         <action id="OpenIDETools.GoProjectStructure" class="io.github.lampatorsherov.openide.tools.go.GoProjectStructureAction" text="Go Project Structure…" icon="/icons/goProject.svg" description="Configure Go project structure">
             <add-to-group group-id="FileMainSettingsGroup" anchor="after" relative-to-action="ShowSettings"/>
             <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
@@ -84,6 +98,24 @@
             <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
         </action>
         <action id="OpenIDETools.GoTestPackage" class="io.github.lampatorsherov.openide.tools.go.GoTestPackageAction" text="Run Go Package Tests" description="Run tests in the observed Go package" icon="/icons/goTest.svg">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoPreviousUncoveredBlock" class="io.github.lampatorsherov.openide.tools.go.GoPreviousUncoveredBlock" text="Previous Uncovered Go Block">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoNextUncoveredBlock" class="io.github.lampatorsherov.openide.tools.go.GoNextUncoveredBlock" text="Next Uncovered Go Block">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoCoveragePackage" class="io.github.lampatorsherov.openide.tools.go.GoCoveragePackageAction" text="Run Go Package with Coverage" icon="AllIcons.Toolwindows.ToolWindowCoverage">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoCoverageTests" class="io.github.lampatorsherov.openide.tools.go.GoCoverageTestsAction" text="Run Go Package Tests with Coverage" icon="AllIcons.Toolwindows.ToolWindowCoverage">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoCoverageFiles" class="io.github.lampatorsherov.openide.tools.go.GoCoverageFilesAction" text="Run Selected Go Test Files with Coverage" icon="AllIcons.Toolwindows.ToolWindowCoverage">
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
             <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
         </action>

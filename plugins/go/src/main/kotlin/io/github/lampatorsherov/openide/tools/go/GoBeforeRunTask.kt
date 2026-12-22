@@ -146,7 +146,7 @@ class GoBeforeRunTaskProvider : BeforeRunTaskProvider<GoBeforeRunTask>() {
         val inherit = task.inheritParent
         val project = parent.project
         val profile = GoOneShotToolProfile(project, "Go Command Before Launch") { checkCanceled ->
-            tool.preparePlan(if (inherit) frozenParent.prepareInheritedContext(tool.directory.isBlank(), checkCanceled) else null, checkCanceled)
+            tool.preparePlan(if (inherit) frozenParent.prepareInheritedContext(tool.directory.isBlank(), checkCanceled) else null, checkCanceled = checkCanceled)
         }
         val app = ApplicationManager.getApplication()
         // ExecutionManager invokes providers on a pooled thread. Never wait for

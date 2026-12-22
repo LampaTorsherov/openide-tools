@@ -22,6 +22,7 @@ import h14_fixtures as h14
 import h15_fixtures as h15
 import h16_fixtures as h16
 import delve_fixtures as delve
+import coverage_fixtures as cov
 import cold_starts as cold
 from h_fixtures import SCREENSHOTS as H_SCREENSHOTS, valid_evidence as valid_h_evidence, valid_execution_traces as valid_h_execution_traces
 
@@ -29,12 +30,20 @@ HERE = Path(__file__).resolve().parent
 NATIVE_CASES = ['testGoDebugRegistration', 'testDocumentLexicalInvalidation', 'testAdaptiveNativeFieldLayout',
                 'testLiveDefaultRunTemplateApplyAndDetachedRoundTrip',
                 'testBeforeLaunchStateRoundTrip', 'testGlobalSettingsDraftDoesNotPublish',
-                'testEnvironmentDraftOperationPreservesValue', 'testMixedProjectGuardLeavesNativeModuleModel']
+                'testEnvironmentDraftOperationPreservesValue', 'testMixedProjectGuardLeavesNativeModuleModel',
+                'testGoCoverageSuiteRoundTrip', 'testGoCoverageConfigurationRoundTrip']
 
 
 # Feature coverage is intentionally narrower than product capability or the 92-case R28 plan.
 # A feature outside this registry has no PASS inferred from a related scenario.
 FEATURE_CASES = {
+    'go-coverage-test-and-build-cli-parity': [cov.TEST, cov.BUILD],
+    'go-coverage-report-history-and-cli-export': [cov.HISTORY],
+    'go-coverage-actual-editor-markers-and-stale-invalidation': [cov.EDITOR],
+    'go-coverage-failure-stop-parallel-special': [cov.FAILURE, cov.PARALLEL],
+    'go-coverage-native-settings-and-chooser': [cov.SETTINGS, cov.CHOOSER],
+    'go-coverage-native-import-and-confirmed-delete': [cov.IMPORT],
+    'go-coverage-history-across-jvm-restarts': ['I51-cold-single-module'],
     'delve-native-launch-step-evaluate': list(delve.CASES),
     "native-same-line-usage-selection": [h16.USAGES],
     "live-custom-semantic-color-scheme": [h16.SCHEME],
@@ -127,6 +136,7 @@ FEATURE_CASES = {
     'solid-text-contrast-side-by-side-label-alignment-and-form-row-spacing': list(FOCUS_SCREENSHOTS),
 }
 UNCOVERED_FEATURES = [
+    'go-coverage-exhaustive-toolbar-navigation-tooltip-and-scope-variants',
     'all-92-R28-cases', 'editor-completion-other-auto-import-variants',
     'editor-code-vision-gutter-hit-testing-method-relations-and-toggles',
     'editor-format-on-save-range-and-project', 'editor-auto-import-negative-controls',
@@ -216,6 +226,9 @@ REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-h15.json',
 REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-delve.json',
                                  f'screenshots/{case}-breakpoint.png', f'screenshots/{case}-step.png',
                                  f'screenshots/{case}-completed.png'] for case in delve.CASES})
+REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-coverage.json',
+    *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
+    for case, screenshots in cov.SCREENSHOTS.items()})
 REQUIRED_EVIDENCE[delve.STOP].append(f'screenshots/{delve.STOP}-running.png')
 for phase in ('function', 'disassembly'):
     REQUIRED_EVIDENCE[delve.ASSIGN].append(f'screenshots/{delve.ASSIGN}-{phase}.png')
@@ -423,6 +436,8 @@ def read_ide(report, suite):
                     valid = valid and h13.valid_evidence(id, data) and h13.valid_traces(id, data, evidence.parent, run_id)
                 elif id in h14.SCREENSHOTS:
                     valid = valid and h14.valid_evidence(id, data) and h14.valid_traces(data, evidence.parent, run_id, id)
+                elif id in cov.SCREENSHOTS:
+                    valid = valid and cov.valid_evidence(id, data) and cov.valid_traces(id, evidence.parent, run_id)
                 elif id in delve.CASES:
                     valid = valid and delve.valid_evidence(id, data)
                 elif id in h16.SCREENSHOTS:

@@ -41,6 +41,12 @@ jobs:
           java -version
           go version
           test "$(go env GOVERSION)" = 'go${{ env.GO_HOST_VERSION }}'
+          if ! command -v gcc >/dev/null && [[ "$RUNNER_OS" == Windows ]]; then
+            for compiler_dir in /c/mingw64/bin /c/msys64/mingw64/bin /c/msys64/ucrt64/bin; do
+              if [[ -x "$compiler_dir/gcc.exe" ]]; then export PATH="$compiler_dir:$PATH"; break; fi
+            done
+          fi
+          command -v gcc >/dev/null || { echo "A C compiler on PATH is required for real Go race coverage checks"; exit 1; }
           GO_CHECK_EXECUTABLE="$(python -c 'import shutil; print(shutil.which("go") or "")')"
           test -n "$GO_CHECK_EXECUTABLE"
           GO_CHECK_DELVE_FIXTURE="$(python -c 'import os, pathlib; print(pathlib.Path(os.environ["RUNNER_TEMP"]) / "Go Delve fixture.exe")')"

@@ -1,3 +1,34 @@
+## Go Tools — dev.46 · Go Coverage C5 (2026-12-22)
+
+- Added six Integration, three UI and two Native coverage cases; extend cold startup with actual saved report history across independent JVMs. Final requires 706 executions, retaining the entire Delve baseline.
+- Strengthened Host evidence with real race-instrumented test/build profiles, large-profile bounds and cancellation. Fixed comparison overflow for compatible count/atomic profiles; merging still enforces overflow checks.
+- No intermediate Native/GUI dispatch. Final acceptance and release are pending.
+
+## Go Tools — dev.45 · Go Coverage C4 (2026-12-22)
+
+- Added project coverage history, native selection and combined display, persisted original profiles and confirmed removal of the IDE copy.
+- Added Go coverage mode and scope defaults, run overrides, display exclusions and visual thresholds.
+- Added profile and GOCOVERDIR import, original and merged export, Go HTML generation and run comparison with navigation to newly missed blocks.
+- Added local persistence and Go CLI regression checks. Joint IDE acceptance stays after C5.
+
+## Go Tools — dev.44 · Go Coverage C3 (2026-12-22)
+
+- Added native Coverage suites for the current Go execution, line stripes, click details, per-block navigation and Project View statement totals.
+- Added the module, package, file and function hierarchy to the platform Coverage window. Use native sorting, search, filters and editor selection controls.
+- Added source invalidation, private session cleanup and SDK projection checks. See [status](docs/STATUS.md) for verification. Joint acceptance stays after C5.
+
+## Go Tools — dev.43 · Go Coverage C2 (2026-12-22)
+
+- Added Run with Coverage for Go Test and runnable Go Build through the platform executor. Preserved Before Launch, test events, failed-test selection and application input.
+- Added selected Go test files to Run and Coverage. Isolated module and rerun profiles, checked source revisions and reported statement totals in the console.
+- Added execution policy and Go CLI fixtures. See [status](docs/STATUS.md) for verification. Native and GUI acceptance stays scheduled after C5.
+
+## Go Tools — dev.42 · Go Coverage C1 (2026-12-22)
+
+- Added shared Go Test and Go Build profile handling, statement and line statistics, UTF-8 to editor positions, source revision checks and compatible merges.
+- Reused Go package metadata for selected files, replacements and vendor directories. Added Linux and Windows host checks against Go CLI and audited the target SDK.
+- IDE launch, display and saved suites remain in C2–C4. See [status](docs/STATUS.md) for verification.
+
 ## Go Tools — dev.41 · Delve D5 (2026-12-21)
 
 - Added live Delve host checks for stepping, frames, logpoints, instruction and data breakpoints, exception filters, PID detach, local multi-client headless reconnect, pause and adapter loss. Linux also captures and inspects a private core.

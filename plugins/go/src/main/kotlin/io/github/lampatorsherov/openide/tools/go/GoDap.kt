@@ -70,7 +70,7 @@ internal class GoDap(private val event: (String, JsonObject) -> Unit) : AutoClos
         pending.get()?.orTimeout(1, TimeUnit.SECONDS)
     }
 
-    fun local(executable: String, directory: Path, environment: Map<String, String>, stdin: GoDebugInput? = null) {
+    fun local(executable: String, directory: Path, environment: Map<String, String>, stdin: GoProcessInput? = null) {
         check(!stopping.get())
         val process = ProcessBuilder(executable, "dap", "--listen=127.0.0.1:0").apply {
             directory(directory.toFile())
@@ -195,7 +195,7 @@ internal fun goDapLaunch(binary: Path, cwd: Path, arguments: List<String>) = dap
 
 /** The IDE reads ProcessHandler.processInput once when attaching its console, before compilation.
  * Only the dedicated writer touches the pipe. Never block the EDT or the DAP command worker. */
-internal class GoDebugInput : OutputStream() {
+internal class GoProcessInput : OutputStream() {
     private val queue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(65)
     private val end = ByteArray(0)
     private var ended = false
@@ -205,16 +205,16 @@ internal class GoDebugInput : OutputStream() {
 
     @Synchronized override fun write(b: ByteArray, off: Int, len: Int) {
         java.util.Objects.checkFromIndexSize(off, len, b.size)
-        if (ended) throw IOException("Go debug input closed")
+        if (ended) throw IOException("Go process input closed")
         if (len == 0) return
-        if (len > 8192 || queue.remainingCapacity() <= 1) throw IOException("Go debug input buffer full")
+        if (len > 8192 || queue.remainingCapacity() <= 1) throw IOException("Go process input buffer full")
         queue.add(b.copyOfRange(off, off + len))
     }
 
     @Synchronized fun connect(pipe: OutputStream) {
         check(!connected)
         connected = true
-        Thread.ofVirtual().name("Go debug input").start {
+        Thread.ofVirtual().name("Go process input").start {
             try {
                 pipe.use {
                     while (true) {

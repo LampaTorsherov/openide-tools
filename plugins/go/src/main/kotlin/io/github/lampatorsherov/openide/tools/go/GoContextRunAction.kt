@@ -33,9 +33,8 @@ internal fun goContextTarget(project: com.intellij.openapi.project.Project, file
 
 
 internal fun goRunContextPackage(project: com.intellij.openapi.project.Project, selected: GoContextPackage, tests: Boolean,
-                                 mode: GoTestMode = GoTestMode.TEST, functions: List<String> = emptyList(), reuse: Boolean = false, debug: Boolean = false) {
-    val executor = if (debug) com.intellij.execution.executors.DefaultDebugExecutor.getDebugExecutorInstance()
-        else DefaultRunExecutor.getRunExecutorInstance()
+                                 mode: GoTestMode = GoTestMode.TEST, functions: List<String> = emptyList(), reuse: Boolean = false,
+                                 executor: com.intellij.execution.Executor = DefaultRunExecutor.getRunExecutorInstance()) {
     val manager = RunManager.getInstance(project)
     val type = if (tests) ConfigurationTypeUtil.findConfigurationType(GoTestType::class.java)
         else ConfigurationTypeUtil.findConfigurationType(GoBuildType::class.java)
@@ -107,7 +106,7 @@ internal data class GoRunSelection(val target: GoContextPackage, val tests: Bool
 }
 
 /** Explicit package-level actions in the native editor and Project View menus. */
-open class GoContextRunAction(private val tests: Boolean) : DumbAwareAction() {
+open class GoContextRunAction(private val tests: Boolean, private val coverage: Boolean = false) : DumbAwareAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.BGT
     private fun target(e: AnActionEvent): GoContextPackage? {
         val project = e.project ?: return null
@@ -119,9 +118,54 @@ open class GoContextRunAction(private val tests: Boolean) : DumbAwareAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val selected = target(e) ?: return
-        goRunContextPackage(project, selected, tests)
+        if (coverage) goRunContextPackage(project, selected, tests, reuse = true, executor = goCoverageExecutor() ?: return)
+        else goRunContextPackage(project, selected, tests)
     }
 }
 
 class GoRunPackageAction : GoContextRunAction(false)
 class GoTestPackageAction : GoContextRunAction(true)
+
+class GoCoveragePackageAction : GoContextRunAction(false, true)
+class GoCoverageTestsAction : GoContextRunAction(true, true)
+
+class GoCoverageFilesAction : DumbAwareAction() {
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+
+    private fun files(e: AnActionEvent): List<String>? {
+        val project = e.project ?: return null
+        val files = e.getData(CommonDataKeys.VIRTUAL_FILE_ARRAY)?.toList()
+            ?: listOf(e.getData(CommonDataKeys.VIRTUAL_FILE) ?: return null)
+        if (files.size !in 1..256 || files.any { it.isDirectory || !it.name.endsWith("_test.go") } ||
+            files.map { it.parent }.distinct().size != 1) return null
+        val selected = files.map { goContextTarget(project, it, true, requireSource = true) ?: return null }
+        if (selected.distinct().size != 1) return null
+        return files.map { it.path }
+    }
+
+    override fun update(e: AnActionEvent) { e.presentation.isEnabledAndVisible = files(e) != null }
+
+    override fun actionPerformed(e: AnActionEvent) {
+        val project = e.project ?: return
+        val paths = files(e) ?: return
+        val executor = goCoverageExecutor() ?: return
+        val manager = RunManager.getInstance(project)
+        val type = ConfigurationTypeUtil.findConfigurationType(GoTestType::class.java)
+        val name = manager.suggestUniqueName("Go Test: ${paths.first().substringAfterLast('/')}" +
+            if (paths.size == 1) "" else " +${paths.size - 1}", type)
+        val settings = manager.createConfiguration(name, type.configurationFactories.first())
+        val config = settings.configuration as GoExecutionConfiguration
+        config.targetKind = GoTargetKind.FILES
+        config.target = com.intellij.util.execution.ParametersListUtil.join(paths)
+        config.testMode = GoTestMode.TEST
+        config.pattern = ""
+        config.output = ""
+        config.replaceOutput = false
+        config.shareIntent = false
+        config.captureIntent(config.local.copy(pickedPackage = null, testShards = emptyList(), replacementConsent = ""))
+        settings.storeInLocalWorkspace()
+        manager.setTemporaryConfiguration(settings)
+        manager.selectedConfiguration = settings
+        ProgramRunnerUtil.executeConfiguration(settings, executor)
+    }
+}

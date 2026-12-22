@@ -30,6 +30,7 @@ import h14_fixtures as h14
 import h15_fixtures as h15
 import h16_fixtures as h16
 import delve_fixtures as delve
+import coverage_fixtures as cov
 import cold_starts as cold
 
 
@@ -202,6 +203,10 @@ class ReportTests(unittest.TestCase):
                             for phase in ('secondary', 'goflags-conflict', 'rejections'):
                                 self.write(f'execution-traces/{id}-{phase}-isolation.json', dict(runId='fixture-run', configurationSame=True,
                                     graphSame=True, snapshotIdentitySame=False, clientSame=True, events=[]))
+                    elif path.endswith('-coverage.json'):
+                        self.write(path, dict(cov.fixture(id), runId='fixture-run'))
+                        for label,kind,exit_code in cov.RUNS.get(id, ()):
+                            self.write(f'execution-traces/{id}-{label}.json', cov.trace_fixture(kind,exit_code,'fixture-run'))
                     elif path.endswith('-delve.json'):
                         self.write(path, dict(delve.fixture(id), runId='fixture-run'))
                     elif path.endswith('-h16.json'):
@@ -283,6 +288,45 @@ class ReportTests(unittest.TestCase):
                 (self.root/path/'cold-serve.log').write_text(''.join(f'{n}\n' for n in serve))
                 shot=self.root/path/'screenshots'/f'cold-{topology}-{phase}-observed.png'
                 shot.parent.mkdir(exist_ok=True); shot.write_bytes(b'test-only')
+
+    def test_coverage_contracts_require_observed_runs(self):
+        for case in cov.SCREENSHOTS:
+            proof = cov.fixture(case)
+            self.assertTrue(cov.valid_evidence(case, proof), case)
+            for other in cov.SCREENSHOTS:
+                if case != other:
+                    self.assertFalse(cov.valid_evidence(case, cov.fixture(other)), (case, other))
+        proof = cov.fixture(cov.TEST)
+        proof['runs'][0]['referenceCovered'] = 1
+        self.assertFalse(cov.valid_evidence(cov.TEST, proof))
+        proof = cov.fixture(cov.HISTORY)
+        proof['deletedCopy'] = False
+        self.assertFalse(cov.valid_evidence(cov.HISTORY, proof))
+        self.fill_ide('integration')
+        case = cov.TEST
+        path = self.root / f'execution-traces/{case}-SET.json'
+        data = report.json_file(path)
+        self.assertTrue(cov.valid_traces(case, path.parent, 'fixture-run'))
+        self.write(path, dict(data, coverage=False))
+        self.assertFalse(cov.valid_traces(case, path.parent, 'fixture-run'))
+        self.write(path, dict(data, exitCode=True))
+        self.assertFalse(cov.valid_traces(case, path.parent, 'fixture-run'))
+        path.unlink()
+        self.assertFalse(cov.valid_traces(case, path.parent, 'fixture-run'))
+
+    def test_cold_coverage_history_identity_required(self):
+        self.fill_cold()
+        case = 'I51-cold-single-module'
+        path = self.root / 'cold-starts' / case
+        file = path / 'tabs/cold-observation.json'
+        proof = report.json_file(file)
+        copy = dict(proof['coverage'], sha='b'*64)
+        self.write(file, dict(proof, coverage=copy))
+        with self.assertRaisesRegex(ValueError, 'Coverage history changed'):
+            cold.validate_case(path,case,'fixture-run','dark','1.0')
+        self.write(file, dict(proof, coverage=dict(proof['coverage'], shown=False)))
+        with self.assertRaises(ValueError):
+            cold.validate_case(path,case,'fixture-run','dark','1.0')
 
     def test_delve_contracts(self):
         for case in delve.CASES:
@@ -1657,7 +1701,7 @@ class ReportTests(unittest.TestCase):
         with patch.object(final_r28, 'check_log') as checked:
             final = final_r28.reconcile(root, revision)
             self.assertTrue(final['success'], final['errors'])
-            self.assertEqual(650, final['validatedPass'])
+            self.assertEqual(706, final['validatedPass'])
             self.assertEqual(3, checked.call_count)
             self.assertFalse(final['r28ReleaseAccepted'])
             self.assertEqual(0, final['r28OriginalPass'])

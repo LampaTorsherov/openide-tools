@@ -21,6 +21,7 @@ internal fun encodeGoRunLocal(owner: String, revision: String, local: GoRunLocal
     if (local.testShards.isNotEmpty()) add("testShards", com.google.gson.JsonArray().apply {
         local.testShards.forEach { shard -> add(JsonObject().apply {
             addProperty("name", shard.pkg.name); addProperty("directory", shard.pkg.directory); addProperty("workspace", shard.pkg.workspace)
+            shard.workingDirectory?.let { addProperty("cwd", it) }
             add("tests", com.google.gson.JsonArray().apply { shard.names.forEach { add(it) } })
         }) }
     })
@@ -40,7 +41,7 @@ internal fun decodeGoRunLocal(owner: String, revision: String, raw: String): GoR
         value.getAsJsonArray("testShards")?.map { entry ->
             val item = entry.asJsonObject
             GoTestShard(GoPickedPackage(item.get("name").asString, item.get("directory").asString, item.get("workspace").asString),
-                item.getAsJsonArray("tests").map { it.asString }).also { it.pattern }
+                item.getAsJsonArray("tests").map { it.asString }, item.get("cwd")?.asString).also { it.pattern }
         }.orEmpty())
 }.getOrNull()
 

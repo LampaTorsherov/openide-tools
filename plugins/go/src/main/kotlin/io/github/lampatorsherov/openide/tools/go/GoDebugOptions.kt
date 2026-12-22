@@ -124,12 +124,15 @@ internal fun goInlineNames(line: String, initial: GoIndent.State): Map<String, I
 }
 
 /** Never translate a broad fuzz regex into a run of unrelated tests. */
-internal fun goDebugCorpusPattern(pattern: String): String {
+internal fun goDebugCorpusPattern(pattern: String) = goCorpusPattern(pattern, "Debug")
+internal fun goCoverageCorpusPattern(pattern: String) = goCorpusPattern(pattern, "Coverage")
+
+private fun goCorpusPattern(pattern: String, action: String): String {
     val parts = pattern.split('/', limit = 3).map { it.removePrefix("^").removeSuffix("$") }
     require(pattern.length <= 512 && parts.size in 1..2 &&
         parts.first().matches(Regex("""Fuzz[\p{Lu}\p{Lt}\p{Lo}\p{Nd}_][\p{L}\p{Nd}_]*""")) &&
         (parts.size == 1 || parts.last().matches(Regex("""[A-Za-z0-9_#-]+""")))) {
-        "Debug needs a fuzz function name and optionally one corpus case"
+        "$action needs a fuzz function name and optionally one corpus case"
     }
     return parts.joinToString("/") { "^${it}$" }
 }

@@ -55,7 +55,7 @@ object GoDebugSessionChecks {
             listOf("-test.run=^FuzzRead$/^seed#1$", "-test.count=2", "a b"))
         for (invalid in listOf("", ".*", "TestOnly", "FuzzRead/.*", "FuzzRead|TestOther", "FuzzRead/a/b"))
             check(runCatching { goDebugCorpusPattern(invalid) }.isFailure)
-        val input = GoDebugInput()
+        val input = GoProcessInput()
         val closed = CompletableFuture<String>()
         input.write("до ".toByteArray())
         input.connect(object : ByteArrayOutputStream() {
@@ -65,7 +65,7 @@ object GoDebugSessionChecks {
         input.close()
         check(closed.get(3, TimeUnit.SECONDS) == "до старта\n")
         check(runCatching { input.write(1) }.isFailure)
-        val full = GoDebugInput()
+        val full = GoProcessInput()
         repeat(64) { full.write(1) }
         check(runCatching { full.write(2) }.isFailure)
         full.abort()

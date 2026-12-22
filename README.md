@@ -2,7 +2,7 @@
 
 Go Tools adds Go project support, editing, builds, tests and debugging to open-source OpenIDE. Remote Tools is a separate experimental plugin. Go Tools works independently.
 
-**Development build** `0.2.0-dev.41` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. R29 is closed. Release approval is separate.
+**Development build** `0.2.0-dev.46` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. R29 is closed. Release approval is separate.
 
 ## Install
 
@@ -18,13 +18,38 @@ Go Tools adds Go project support, editing, builds, tests and debugging to open-s
 - Open the **Go Modules** context menu on an applicable manifest for explicit maintenance or dependency version changes. Review the selected context before modifying dependencies.
 - For `go.mod`, choose **Diagrams → Show Diagram** (default Ctrl+Alt+Shift+U). For `go.work`, choose **Diagrams → Show Workspace Diagram**. Search, zoom, fit, show direct requirements or refresh the diagram. Nodes retain distinct versions. Double-click navigation requires a current matching observation. In workspace mode a member diagram can show the active workspace.
 
+## Run Go with Coverage
+
+- Select a Go Test or runnable Go Build configuration and choose **Run with Coverage** in Run or the Run widget. The gutter, editor and Project View also offer coverage actions. The console reports covered statements and the total for this execution. The active report is available in the editor, Project View and Coverage window. Each run with a usable profile adds a report to the project history.
+- **Go Test** accepts Package, Directory or Files. Directory runs recursive tests and separates known member modules. Files includes active Go package sources and only the selected `_test.go` files in one directory. Select helper test files too, or use Package for the complete package. Normal Run also supports this selection. The SM tree retains subtests and failed-test reruns.
+- For **Fuzz**, choose a function name or one case such as `FuzzRead/seed#0`. Coverage replays corpus inputs. Use Run for mutation. For **Benchmark**, the usual pattern and Include tests setting apply.
+- Set build tags and Race Detector in project settings. Auto uses `atomic` with race and `set` otherwise. Specify `-coverpkg=./a,./b` once in Go flags or GOFLAGS. Remove conflicting coverage flags, `-outputdir`, `-overlay` and `-n`. Go Build requires Go 1.20+ and a runnable host target.
+- Coverage leaves configured output files untouched. An interrupted or failed run may produce partial or missing data. Only compatible, complete profiles contribute to a combined result.
+
+### Read the active report
+
+- Click a coverage stripe in the gutter to see how many Go blocks on the line ran. A line with both covered and missed blocks is Partial. Counts appear per block only for count and atomic profiles. The native popup includes Hide Coverage and Edit Coverage Colors.
+- Use **Previous Uncovered Go Block** and **Next Uncovered Go Block** from the editor menu or Coverage toolbar. They visit individual offsets, including multiple misses on one line, and wrap across files.
+- In **Coverage**, sort by statements, search, flatten packages or hide fully covered rows. Enable **Navigate with Single Click** and **Always Select Opened Element** to follow the selection. Function and method rows depend on the running gopls session. File totals remain available if symbol requests time out.
+- Project View displays the statement percentage and fraction. Package directories can also show a separate package figure when subdirectories affect the total. The module manifest shows the module total. Enable the platform option to show coverage in Project View.
+- The view checks project sources against the run or import snapshot. Editing a measured file removes its old data. Rerun to measure it again. Closing the Coverage tab clears the active decorations. To display saved results again, use **Run → Manage Coverage Reports** (Ctrl+Alt+F6).
+
+### Manage Go coverage
+
+- Open **Settings → Go → Coverage** to set Auto, Set, Count or Atomic. With `-race` use Auto or Atomic. Choose Go defaults, a single current package, the module, active workspace or comma-separated custom `-coverpkg` patterns. The scope controls instrumentation of reachable packages. It does not launch additional tests. When passing `-coverpkg` manually, leave scope at the default. Override mode and scope under **Modify options → Go Coverage** in a Go Test or Go Build configuration. Remove the option to inherit defaults again.
+- Exclude generated files or enter semicolon-separated filename and module-relative globs such as `*.pb.go;mock/*.go`. The defaults include all measured project files. High starts at 80% and Low means below 50%. Filters and levels affect presentation only. The console, exports and comparisons retain the full measured scope.
+- Under **Build, Execution, Deployment → Coverage**, choose ask, ignore, replace or add, and whether to activate the Coverage window. Use **Show Selected** to combine compatible runs. **No Coverage** hides the view. **Remove** forgets a report while preserving the saved file. History survives reopening a project as long as its workspace metadata and IDE system files remain available.
+- Use **Run → Go Coverage Reports** or the Go Coverage toolbar to import a profile or a `GOCOVERDIR` directory. Refresh the Go package model first if necessary. Relative source names use the project base. Imported results are marked unverified because Go profiles contain no source revision. They can be displayed individually and exported in original form. **Delete Go Coverage Report from Disk** asks for confirmation and removes only the IDE copy.
+- **Export Original Go Profile** preserves the exact bytes for a selected run or shard. For a raw directory the original text is the output of `go tool covdata textfmt`. Export the active compatible selection as a combined profile with local absolute paths or as HTML from `go tool cover`. Choose a new destination file.
+- **Compare Go Coverage Runs** shows the change in percentage points and navigates to newly missed blocks. Comparison requires the same measured files, source revisions, counter mode and block layout. Stale, partial and unverified reports cannot be compared or combined.
+
 ## Debug Go with Delve
 
 - In a trusted local project choose **Debug** beside main, a test or a benchmark, or use the standard Debug executor on a runnable Go Build or single-package Go Test configuration. Check **Settings → Go → Optional tools — Delve**. The local run override takes precedence over project and application settings. A missing or invalid tool fails Debug without blocking Run, tests or gopls.
 - Debug uses a fresh temporary binary with optimizations and inlining disabled. It leaves the configured output untouched. Choose Package for tests. Recursive directory tests, multi-package patterns, failed-test shards, fuzz mutation, build-only and Go Tool configurations use Run. Remove conflicting `-gcflags` and symbol stripping flags before debugging.
 - Set Go line breakpoints and conditions in the editor. Use the Debug window for goroutines, frames, scopes, watches, expression evaluation, stepping, Run to Cursor, Pause, Resume and Stop. Test Debug uses the debugger console. Use ordinary Run for the SM test tree.
 - **Run → Debug Go Binary or Attach…** opens a session-only form for a precompiled executable, core dump, local PID or an existing headless Delve server reached through a trusted loopback port. Use **Add mapping** for each local source root and its corresponding build or remote prefix. Create a secure tunnel separately for remote hosts. Use a multi-client server if the target must survive disconnection. A single-client server can terminate the program it launched. A paused multi-client target can remain paused.
-- [Acceptance and limits](docs/STATUS.md) cover this development candidate. Coverage, profiling, Go Trace, golangci-lint and remote projects remain outside this build. See [requirements](docs/REQUIREMENTS.md) and [architecture](docs/ARCHITECTURE.md).
+- [Acceptance and limits](docs/STATUS.md) cover this development candidate. Profiling, Go Trace, golangci-lint and remote projects remain outside this build. See [requirements](docs/REQUIREMENTS.md) and [architecture](docs/ARCHITECTURE.md).
 
 ### Debugger controls
 

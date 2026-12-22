@@ -174,7 +174,7 @@ private fun versionCandidates(project: Project, manifest: Path): List<GoVersionC
     }.distinct().sortedBy { it.module }.takeIf { sync.snapshot === snapshot && sync.packagesCurrent() }.orEmpty()
 }
 
-private fun <T> chooseModuleValue(project: Project, title: String, values: List<T>, label: (T) -> String, confirm: String,
+internal fun <T> chooseGoValue(project: Project, title: String, values: List<T>, label: (T) -> String, confirm: String,
                                   description: String = ""): T? {
     if (values.isEmpty() || project.isDisposed) return null
     val entries = values.map { it to label(it) }
@@ -225,7 +225,7 @@ class GoDependencyVersionsAction : DumbAwareAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val manifest = moduleActionTarget(e, false) ?: return
-        val selected = chooseModuleValue(project, "Choose Go Dependency", versionCandidates(project, manifest),
+        val selected = chooseGoValue(project, "Choose Go Dependency", versionCandidates(project, manifest),
             { "${it.module}  ${it.version}" }, "Check Versions",
             "Versions are queried using the saved Go environment for ${goDisplayNativePath(manifest)}.") ?: return
         if (selected !in versionCandidates(project, manifest)) { moduleNotice(project, "Dependency observations changed; refresh and retry."); return }
@@ -251,7 +251,7 @@ class GoDependencyVersionsAction : DumbAwareAction() {
                 if (!succeeded) { moduleNotice(project, "Go could not check versions for the selected dependency. Verify its saved context and configured proxy."); return }
                 if (versions.isEmpty()) { moduleNotice(project, "Go returned no other available versions for the selected dependency."); return }
                 if (selected !in versionCandidates(project, manifest)) { moduleNotice(project, "Dependency observations changed; refresh and retry."); return }
-                val version = chooseModuleValue(project, "Change ${selected.module} (${selected.version})", versions, { it }, "Run Go Get",
+                val version = chooseGoValue(project, "Change ${selected.module} (${selected.version})", versions, { it }, "Run Go Get",
                     "Go Get runs in ${goDisplayNativePath(manifest.parent)} and may add or change requirements and the Go directive.") ?: return
                 val operand = goModuleVersionOperand(selected.module, version) ?: return
                 FileDocumentManager.getInstance().saveAllDocuments()
@@ -310,7 +310,7 @@ internal fun goDependencyNavigationActions(project: Project, key: GoObservationK
         context.workspace?.let { work -> add("Open active go.work" to { navigate(work, false) }) }
         if (context.members.isNotEmpty()) add("Open module go.mod…" to {
             val modules = context.members.sortedBy(Path::toString)
-            val selected = if (modules.size == 1) modules.single() else chooseModuleValue(project, "Choose Go Module", modules,
+            val selected = if (modules.size == 1) modules.single() else chooseGoValue(project, "Choose Go Module", modules,
                 { goDisplayNativePath(it) }, "Open")
             if (selected != null) navigate(selected.resolve("go.mod"), false)
         })

@@ -60,7 +60,8 @@ internal fun goFailedTestSelection(failed: Collection<GoTestIdentity>): List<GoT
 
 /** A rerun scope is machine-local: each package is re-identified by Go before
  * launching any of the selected branches. Never share a pattern across packages. */
-internal data class GoTestShard(val pkg: GoPickedPackage, val names: List<String>) {
+internal data class GoTestShard(val pkg: GoPickedPackage, val names: List<String>, val workingDirectory: String? = null) {
+    init { require(workingDirectory == null || goAbsoluteHostPath(workingDirectory) != null) { "Invalid Go test working directory" } }
     val pattern: String get() = requireNotNull(goExactTestPattern(names)) { "Invalid selected test names" }
 }
 

@@ -6,10 +6,13 @@ import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessHandler
 import com.intellij.execution.process.ProcessHandlerFactory
 import com.intellij.execution.process.ProcessOutputTypes
+import com.intellij.ide.trustedProjects.TrustedProjects
+import com.intellij.ide.trustedProjects.TrustedProjectsListener
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.project.ProjectManager
+import com.intellij.openapi.project.ProjectManagerListener
 import com.intellij.openapi.util.Key
-import com.intellij.ide.trustedProjects.TrustedProjects
 import java.io.OutputStream
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
@@ -27,6 +30,8 @@ internal data class GoNativeInvocationPlan(
     val replacementConsent: String = "", val pickedPackage: GoPickedPackage? = null,
     val renewReplacementConsent: ((String) -> Unit)? = null,
     val testTuning: List<String> = emptyList(), val testShards: List<GoTestShard> = emptyList(),
+    val coveragePolicy: GoCoveragePolicy = GoCoveragePolicy(),
+    val testFiles: List<Path> = emptyList(), val coverageDirectories: List<Path> = emptyList(), val replayCorpus: Boolean = false,
 ) {
     fun command(argv: List<String>, directory: Path = cwd, env: Map<String, String> = invocation.environment) =
         GeneralCommandLine(argv).withWorkDirectory(directory.toString())
@@ -56,8 +61,19 @@ internal data class GoNativeInvocationPlan(
  * no shell, and no user-removable compile task. Only the worker creates processes.
  * Cancellation closes the phase gate and kills an active or concurrently installed child. */
 internal class GoNativeExecution(private val project: Project, private val debug: GoDebugProcess? = null,
+                                 private val coverage: Boolean = false, coverageBuild: Boolean = false,
                                  private val prepare: (() -> Unit) -> GoNativeInvocationPlan) : ProcessHandler() {
     private val app = ApplicationManager.getApplication()
+    private val coverageInput = if (coverageBuild) GoProcessInput() else null
+    private var lifecycle: com.intellij.util.messages.MessageBusConnection? = null
+    private val pending = ArrayDeque<GoNativeInvocationPlan>()
+    private var expectedProfiles = 0
+    private val parts = mutableListOf<GoCoveragePart>()
+    private var coverageExit: Int? = null
+    @Volatile var coverageResult: GoCoverageResult? = null
+        private set
+    @Volatile var testDirectories: Map<String, Path> = emptyMap()
+        private set
     private val gate = GoExecutionGate()
     private val active = AtomicReference<ProcessHandler?>()
     private val finished = AtomicBoolean()
@@ -105,6 +121,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
         worker {
             attempt {
                 debug?.startLifecycle()
+                if (coverage) watchCoverageLifecycle()
                 if (!allowed()) { finish(1); return@attempt }
                 if (debug?.direct != null) {
                     finish(debug.runDirect(::allowed))
@@ -137,9 +154,43 @@ internal class GoNativeExecution(private val project: Project, private val debug
                             project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.settingsChanged()
                         finish(exit)
                     }
-                } else preflight(plan)
+                } else if (coverage) startCoverage(plan) else preflight(plan)
             }
         }
+    }
+
+    private fun watchCoverageLifecycle() {
+        val connection = app.messageBus.connect()
+        lifecycle = connection
+        fun stop(owner: Project) {
+            if (owner === project && !isProcessTerminated && !isProcessTerminating) destroyProcess()
+        }
+        connection.subscribe(TrustedProjectsListener.TOPIC, object : TrustedProjectsListener {
+            override fun onProjectUntrusted(project: Project) = stop(project)
+        })
+        connection.subscribe(ProjectManager.TOPIC, object : ProjectManagerListener {
+            override fun projectClosing(project: Project) = stop(project)
+        })
+    }
+
+    private fun startCoverage(plan: GoNativeInvocationPlan) {
+        require(plan.runAfterBuild || plan.kind == GoExecutionKind.TEST) { "Select runnable Go Build or Go Test for Coverage" }
+        if (plan.replayCorpus) notifyTextAvailable(
+            "Go Coverage replays the selected seed corpus and saved inputs. Go cannot combine -fuzz and -coverprofile.\n",
+            ProcessOutputTypes.SYSTEM)
+        if (plan.output.isNotBlank()) notifyTextAvailable(
+            "Coverage uses private output. The configured output is unchanged.\n", ProcessOutputTypes.SYSTEM)
+        when {
+            plan.testShards.isNotEmpty() -> for (shard in plan.testShards) {
+                pending.addLast(plan.copy(cwd = goAbsoluteHostPath(shard.workingDirectory) ?: plan.cwd, pickedPackage = shard.pkg,
+                    targets = listOf(shard.pkg.name), testOptions = plan.testOptions + "-run=${shard.pattern}",
+                    testShards = emptyList()))
+            }
+            plan.coverageDirectories.isNotEmpty() -> plan.coverageDirectories.forEach { pending.addLast(plan.copy(cwd = it)) }
+            else -> pending.addLast(plan)
+        }
+        expectedProfiles = pending.size
+        preflight(pending.removeFirst())
     }
 
     /** Query the actual effective GOFLAGS (including GOENV). Never publish its
@@ -148,7 +199,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
         val flags = StringBuilder()
         val diagnostic = StringBuilder()
         var overflow = false
-        launch(plan.go(listOf("env", "-json", "GOFLAGS", "GOOS", "GOARCH", "GOHOSTOS", "GOHOSTARCH", "GOWORK")), capture = { text, type ->
+        launch(plan.go(listOf("env", "-json", "GOFLAGS", "GOOS", "GOARCH", "GOHOSTOS", "GOHOSTARCH", "GOWORK", "GOVERSION")), capture = { text, type ->
             if (type == ProcessOutputTypes.STDOUT) synchronized(flags) {
                 if (text.length > 65536 - flags.length) overflow = true else flags.append(text)
             } else if (type == ProcessOutputTypes.STDERR) appendPreflightDiagnostic(diagnostic, text)
@@ -163,44 +214,52 @@ internal class GoNativeExecution(private val project: Project, private val debug
             val effectiveFlags = goEffectiveFlagList(field("GOFLAGS")) + plan.flags
             validateGoCompileFlags(plan.kind, effectiveFlags)
             validateGoTestTuning(plan.testTuning, effectiveFlags + plan.arguments)
-            testCountExplicit = (effectiveFlags + plan.testOptions + plan.arguments).any { it.startsWith("-") && goFlagName(it) in setOf("count", "test.count") }
+            testCountExplicit = testCountExplicit || (effectiveFlags + plan.testOptions + plan.arguments).any { it.startsWith("-") && goFlagName(it) in setOf("count", "test.count") }
             if (debug != null) require(effectiveFlags.none { goFlagName(it) == "gcflags" }) {
                 "Debug owns -gcflags. Remove conflicting compiler flags."
             }
             if (plan.runAfterBuild || debug != null) validateGoExecutableBuildMode(effectiveFlags)
             val platform = GoCompilePlatform(field("GOOS"), field("GOARCH"), field("GOHOSTOS"), field("GOHOSTARCH"))
-            require(!plan.runAfterBuild && debug == null || platform.launchCompatible) {
+            require(!plan.runAfterBuild && debug == null && !coverage || platform.launchCompatible) {
                 "Go target ${platform.os}/${platform.arch} does not match the Go host ${platform.hostOs}/${platform.hostArch}; use build-only for cross-compilation"
             }
             val picked = plan.pickedPackage
-            if (picked == null && plan.kind != GoExecutionKind.TEST) compile(plan, platform)
-            else verifyPickedPackage(plan, platform, picked, field("GOWORK"))
+            val options = if (coverage) GoCoverageOptions.resolve(plan.kind == GoExecutionKind.TEST,
+                field("GOVERSION"), effectiveFlags, plan.arguments, plan.coveragePolicy) else null
+            if (options == null && picked == null && plan.kind != GoExecutionKind.TEST) compile(plan, platform)
+            else verifyPickedPackage(plan, platform, picked, field("GOWORK"), options)
         }
     }
 
     /** Explicit Run only. Ask the same Go toolchain/environment for the selected
      * package location. Do not infer identity from cached workspace observations. */
-    private fun verifyPickedPackage(plan: GoNativeInvocationPlan, platform: GoCompilePlatform, picked: GoPickedPackage?, workspace: String) {
+    private fun verifyPickedPackage(plan: GoNativeInvocationPlan, platform: GoCompilePlatform, picked: GoPickedPackage?, workspace: String, options: GoCoverageOptions?) {
         val json = StringBuilder()
         val diagnostic = StringBuilder()
         var overflow = false
         // Explicit execution only. For recursive/multi-package tests, ask Go for
         // the same target set, not the IDE's potentially differently configured graph.
-        val limit = if (plan.kind == GoExecutionKind.TEST) 2 * 1024 * 1024 else 65536
-        launch(plan.go(listOf("list", "-find", if (plan.kind == GoExecutionKind.TEST) "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles" else "-json=ImportPath,Dir") + plan.invocation.flags(GoCommandIntent.PACKAGE_LIST) + plan.targets), capture = { text, type ->
+        val inspect = options != null || plan.testFiles.isNotEmpty()
+        val limit = if (inspect) 16 * 1024 * 1024 else if (plan.kind == GoExecutionKind.TEST) 2 * 1024 * 1024 else 65536
+        val listFlags = if (inspect) goCoverageListFlags(plan.kind == GoExecutionKind.TEST, !options?.packages.isNullOrEmpty() || plan.coveragePolicy.scope != GoCoverageScope.TESTED)
+            else listOf("-find", if (plan.kind == GoExecutionKind.TEST) "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles" else "-json=ImportPath,Dir")
+        launch(plan.go(listOf("list") + listFlags + plan.invocation.flags(GoCommandIntent.PACKAGE_LIST) + plan.targets), capture = { text, type ->
             if (type == ProcessOutputTypes.STDOUT) synchronized(json) {
                 if (text.length > limit - json.length) overflow = true else if (!overflow) json.append(text)
             } else if (type == ProcessOutputTypes.STDERR) appendPreflightDiagnostic(diagnostic, text)
         }) { exit ->
             if (!allowed()) { finish(1); return@launch }
-            val strict = debug != null || picked != null || plan.testShards.isNotEmpty()
+            val strict = inspect || debug != null || picked != null || plan.testShards.isNotEmpty()
             if (exit != 0 && strict) { fail(preflightFailure("Cannot verify the selected Go package(s)", plan.cwd, GoQueryOperation.PACKAGE_LIST, diagnostic, exit), exit); return@launch }
-            val data = synchronized(json) {
+            val listed = synchronized(json) {
                 if (overflow || exit != 0) emptyList() else runCatching {
-                    com.google.gson.JsonStreamParser(json.toString()).asSequence().take(257).map { it.asJsonObject }.toList()
-                        .takeIf { it.size <= 256 }.orEmpty()
+                    val max = if (inspect) 16384 else 256
+                    com.google.gson.JsonStreamParser(json.toString()).asSequence().take(max + 1).map { it.asJsonObject }.toList()
+                        .takeIf { it.size <= max }.orEmpty()
                 }.getOrDefault(emptyList())
             }
+            val data = if (inspect) listed.filter { it.goDirectTarget() } else listed
+            require(!inspect || data.isNotEmpty()) { "No Go packages matched or the package list exceeded the coverage limit" }
             val entries = data.mapNotNull { item -> runCatching {
                 val identity = GoPickedPackage(item.get("ImportPath").asString, item.get("Dir").asString,
                     workspace.takeUnless { w -> w == "off" }.orEmpty())
@@ -219,6 +278,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
             require(plan.testShards.isEmpty() || (data.size == entries.size && entries.size == plan.testShards.size && plan.testShards.all { shard -> unique[shard.pkg.name]?.first?.let {
                 shard.pkg.matches(it.name, it.directory, workspace)
             } == true })) { "A selected test package directory or workspace changed; run the original configuration again" }
+            val actual = if (plan.testFiles.isEmpty()) plan else plan.copy(targets = goTestFileTargets(data.single(), plan.testFiles))
             if (plan.kind == GoExecutionKind.TEST) {
                 if (debug != null) {
                     require(identity != null && data.size == 1) { "Debug requires one resolved Go test package" }
@@ -226,8 +286,10 @@ internal class GoNativeExecution(private val project: Project, private val debug
                     return@launch
                 }
                 val packages = unique.filterKeys { it != "command-line-arguments" }
-                testPackages = packages.mapValues { it.value.first }
-                testCwd = plan.cwd
+                require(!coverage || packages.keys.none { it in testPackages }) { "Ambiguous Go package across coverage runs" }
+                testPackages = testPackages + packages.mapValues { it.value.first }
+                testDirectories = testDirectories + packages.mapValues { plan.cwd }
+                if (testCwd == null) testCwd = plan.cwd
                 // Navigation is optional and bounded across the entire run, not
                 // per package. Rerun identities do not depend on gopls availability.
                 val startedAt = System.nanoTime()
@@ -236,7 +298,9 @@ internal class GoNativeExecution(private val project: Project, private val debug
                 val sources = linkedMapOf<String, Map<String, GoTestSource>>()
                 for ((name, item) in packages) {
                     if (!allowed()) { finish(1); return@launch }
-                    val files = item.second.distinct()
+                    val files = item.second.distinct().filter { name ->
+                        plan.testFiles.isEmpty() || plan.testFiles.any { it.fileName.toString() == name }
+                    }
                     if (files.isEmpty() || files.size > budget) continue
                     if (time.remainingMillis() == 0) break
                     budget -= files.size
@@ -244,10 +308,108 @@ internal class GoNativeExecution(private val project: Project, private val debug
                 }
                 testSourceDiscoveryMillis = (System.nanoTime() - startedAt) / 1_000_000L
                 if (!allowed()) { finish(1); return@launch }
-                testSources = sources.toMap()
+                testSources = testSources + sources
             }
-            if (plan.testShards.isEmpty()) compile(plan, platform) else runTestShards(plan, 0, 0)
+            if (options != null) {
+                val selected = plan.coveragePolicy.select(listed, plan.testFiles.isNotEmpty())
+                val scoped = if (selected.isEmpty()) options else options.copy(packages = selected)
+                val request = if (selected.isEmpty()) actual else actual.copy(flags = actual.flags + ("-coverpkg=" + selected.joinToString(",")))
+                val inputs = GoCoverageInputs.capture(listed, plan.cwd, workspace, scoped.packages.isNotEmpty(), ::checkCoverage)
+                if (plan.runAfterBuild && scoped.packages.isNotEmpty() && identity?.name !in scoped.packages) {
+                    val main = requireNotNull(identity) { "Choose one Go application for Coverage" }
+                    resolveCoveragePackages(request, platform, scoped, inputs, main.name)
+                } else compileCoverage(request, platform, scoped, inputs)
+            } else if (plan.testShards.isEmpty()) compile(actual, platform) else runTestShards(plan, 0, 0)
         }
+    }
+
+    private fun checkCoverage() {
+        if (!allowed()) throw java.util.concurrent.CancellationException()
+    }
+
+    /** Go 1.27 can omit registration entirely when -coverpkg excludes main. Ask Go to
+     * expand patterns, add main only for registration, then filter it out in textfmt. */
+    private fun resolveCoveragePackages(plan: GoNativeInvocationPlan, platform: GoCompilePlatform,
+                                        options: GoCoverageOptions, inputs: GoCoverageInputs, main: String) {
+        val output = StringBuilder()
+        val diagnostic = StringBuilder()
+        var overflow = false
+        val args = listOf("list", "-find", "-f={{.ImportPath}}") +
+            plan.invocation.flags(GoCommandIntent.PACKAGE_LIST) + options.packages
+        launch(plan.go(args), capture = { text, type ->
+            if (type == ProcessOutputTypes.STDOUT) synchronized(output) {
+                if (text.length > 1024 * 1024 - output.length) overflow = true else output.append(text)
+            } else if (type == ProcessOutputTypes.STDERR) appendPreflightDiagnostic(diagnostic, text)
+        }) { exit ->
+            checkCoverage()
+            if (exit != 0) {
+                fail(preflightFailure("Cannot resolve -coverpkg", plan.cwd, GoQueryOperation.PACKAGE_LIST, diagnostic, exit), exit)
+                return@launch
+            }
+            val selected = synchronized(output) {
+                require(!overflow) { "Too many Go coverage packages" }
+                output.lines().filter { it.isNotBlank() }.distinct()
+            }
+            val scope = options.buildScope(plan.flags, main, selected)
+            compileCoverage(plan.copy(flags = scope.flags), platform, options, inputs, scope.filter)
+        }
+    }
+
+    private fun compileCoverage(plan: GoNativeInvocationPlan, platform: GoCompilePlatform, options: GoCoverageOptions,
+                                inputs: GoCoverageInputs, filter: List<String> = emptyList()) {
+        checkCoverage()
+        val owned = GoBuildArtifact.create(plan.cwd, "", platform.executableSuffix)
+        artifact = owned
+        val collection = GoCoverageCollection(owned.directory, options.mode)
+        if (plan.kind == GoExecutionKind.TEST) {
+            val child = plan.copy(flags = plan.flags + collection.testFlags)
+            launch(child.compile(null), test = true, benchmarkMode = plan.benchmarkMode, input = true,
+                filePackage = testPackages.keys.singleOrNull()?.takeIf { plan.testFiles.isNotEmpty() }) { exit ->
+                if (exit != 0 && coverageExit == null) coverageExit = exit
+                collectCoverage(inputs, collection, options.mode, exit == 0 && !infrastructure.get())
+            }
+            return
+        }
+        val child = plan.copy(flags = plan.flags + collection.buildFlags)
+        launch(child.compile(owned.file)) { exit ->
+            if (exit != 0) { finish(exit); return@launch }
+            checkCoverage()
+            val binary = owned.fresh()
+            require(goRunnableArtifact(binary)) { "Go Coverage requires a runnable application" }
+            val environment = mergeGoRunEnvironment(plan.runtimeEnvironment, collection.applicationEnvironment())
+            val command = plan.command(listOf(binary.toString()) + plan.arguments, plan.runtimeCwd, environment)
+            launch(command, input = true) { programExit ->
+                coverageExit = programExit
+                coverageInput?.abort()
+                checkCoverage()
+                launch(plan.go(collection.textFormat(filter))) { converted ->
+                    collectCoverage(inputs, collection, options.mode, programExit == 0, converted == 0)
+                }
+            }
+        }
+    }
+
+    private fun collectCoverage(inputs: GoCoverageInputs, collection: GoCoverageCollection, mode: GoCoverageMode,
+                                complete: Boolean, converted: Boolean = true) {
+        checkCoverage()
+        val part = try {
+            if (converted) inputs.collect(collection, mode, complete, ::checkCoverage) else null
+        } catch (e: java.util.concurrent.CancellationException) { throw e }
+        catch (_: Exception) { null }
+        if (part != null) parts.add(part)
+        else notifyTextAvailable("Go Coverage: missing or invalid profile for this target.\n", ProcessOutputTypes.STDERR)
+        if (pending.isNotEmpty()) {
+            artifact?.close()
+            artifact = null
+            checkCoverage()
+            preflight(pending.removeFirst())
+            return
+        }
+        val result = GoCoverageResult(parts.toList(), expectedProfiles)
+        checkCoverage()
+        if (!gate.reserve { coverageResult = result; true }) { finish(1); return }
+        notifyTextAvailable(result.summary() + "\n", ProcessOutputTypes.SYSTEM)
+        finish(coverageExit ?: 0)
     }
 
     /** Exact per-package patterns, one console and cancellation gate, one
@@ -297,7 +459,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
             }
         }
         val owned = artifact
-        launch(plan.compile(owned?.file), test = plan.kind == GoExecutionKind.TEST, benchmarkMode = plan.benchmarkMode, input = plan.kind == GoExecutionKind.TEST) { exit ->
+        launch(plan.compile(owned?.file), test = plan.kind == GoExecutionKind.TEST, benchmarkMode = plan.benchmarkMode, input = plan.kind == GoExecutionKind.TEST, filePackage = testPackages.keys.singleOrNull()?.takeIf { plan.testFiles.isNotEmpty() }) { exit ->
             if (exit != 0 || !allowed()) { finish(if (exit == 0) 1 else exit); return@launch }
             if (plan.runAfterBuild) {
                 val binary = owned?.fresh()
@@ -324,10 +486,10 @@ internal class GoNativeExecution(private val project: Project, private val debug
     }
 
     private fun launch(command: GeneralCommandLine, test: Boolean = false, benchmarkMode: Boolean = false, input: Boolean = false,
-                       capture: ((String, Key<*>) -> Unit)? = null, done: (Int) -> Unit) {
+                       filePackage: String? = null, capture: ((String, Key<*>) -> Unit)? = null, done: (Int) -> Unit) {
         if (!allowed() || !gate.reserve()) { finish(1); return }
         val child = try {
-            if (test) GoTestProcess(command, benchmarkMode, userStopped::get, ::recordTest, "${++testStream}:") else ProcessHandlerFactory.getInstance().createColoredProcessHandler(command)
+            if (test) GoTestProcess(command, benchmarkMode, userStopped::get, ::recordTest, "${++testStream}:", filePackage) else ProcessHandlerFactory.getInstance().createColoredProcessHandler(command)
         } catch (_: Exception) {
             fail("Cannot start Go execution phase. Check executable, host compatibility and working directory."); return
         }
@@ -353,6 +515,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
         inputAllowed = input
         check(active.compareAndSet(null, child)) { "Concurrent Go phases" }
         try {
+            if (input && coverageInput != null) coverageInput.connect(requireNotNull(child.processInput))
             child.startNotify()
             if (!allowed() && !child.isProcessTerminated) child.destroyProcess()
         } catch (_: Exception) {
@@ -388,6 +551,17 @@ internal class GoNativeExecution(private val project: Project, private val debug
         if (!finished.compareAndSet(false, true)) return
         inputAllowed = false
         debug?.endLifecycle()
+        lifecycle?.disconnect()
+        coverageInput?.abort()
+        if (coverage && coverageResult == null) {
+            if (parts.isNotEmpty() && allowed()) {
+                val partial = GoCoverageResult(parts.toList(), expectedProfiles)
+                if (gate.reserve { coverageResult = partial; true })
+                    notifyTextAvailable(partial.summary() + "\n", ProcessOutputTypes.SYSTEM)
+            }
+            if (coverageResult == null) notifyTextAvailable(
+                "Go Coverage: no complete result for this run.\n", ProcessOutputTypes.SYSTEM)
+        }
         try { artifact?.close() }
         catch (_: Exception) { notifyTextAvailable("Could not completely remove the IDE-owned Go temporary artifact.\n", ProcessOutputTypes.STDERR) }
         finally {
@@ -409,17 +583,18 @@ internal class GoNativeExecution(private val project: Project, private val debug
                             project.getService(GoRunTestState::class.java).publish(packages, sources, results)
                     }
                 }
-            } finally { notifyProcessTerminated(code) }
+            } finally { notifyProcessTerminated(coverageExit ?: code) }
         }
     }
     override fun destroyProcessImpl() {
         userStopped.set(true)
         gate.stop()
         debug?.cancel()
+        coverageInput?.abort()
         active.get()?.let { child -> worker { child.destroyProcess() } }
     }
     override fun detachProcessImpl() = destroyProcessImpl()
     override fun detachIsDefault() = false
     override fun getProcessInput(): OutputStream? =
-        if (debug != null) debug.stdin else if (inputAllowed) active.get()?.processInput else null
+        if (debug != null) debug.stdin else coverageInput ?: if (inputAllowed) active.get()?.processInput else null
 }

@@ -93,18 +93,17 @@ internal fun goRunTarget(base: Path, directory: String, members: Collection<Path
             GoRunTarget(cwd, listOf(if (test) "./..." else "."))
         }
         GoTargetKind.FILES -> {
-            require(!test) { "Automatic test-file filtering is not available; select a package and test pattern instead" }
             val root = if (!goRunBaseApplies(kind, values)) base
                 else goRunDirectory(base, directory, members)
             val files = values.map { root.resolve(it).normalize() }
-            require(files.all { Files.isRegularFile(it) && it.fileName.toString().endsWith(".go") && !it.fileName.toString().endsWith("_test.go") }) {
-                "Select existing non-test Go source files"
+            require(files.all { Files.isRegularFile(it) && it.fileName.toString().endsWith(".go") && it.fileName.toString().endsWith("_test.go") == test }) {
+                if (test) "Select existing Go test files" else "Select existing non-test Go source files"
             }
             val parents = files.map { it.parent.toRealPath() }.distinct()
             require(parents.size == 1 && files.map { it.toRealPath() }.distinct().size == files.size) {
                 "Go files must be distinct and in the same directory"
             }
-            GoRunTarget(parents.single(), files.map(Path::toString))
+            GoRunTarget(parents.single(), files.map { parents.single().resolve(it.fileName).toString() })
         }
     }
 }

@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.lampatorsherov.openide.tools"
-version = "0.2.0-dev.41"
+version = "0.2.0-dev.46"
 
 val sdkHome = providers.gradleProperty("openideHome")
     .orElse(providers.environmentVariable("OPENIDE_HOME"))
@@ -31,6 +31,8 @@ dependencies {
     intellijPlatform {
         local(sdk.absolutePath)
         bundledModule("intellij.platform.debugger")
+        bundledModule("intellij.platform.coverage")
+        bundledModule("intellij.platform.coverage.agent")
         bundledPlugin("com.intellij.platform.testRunner")
         bundledPlugin("org.jetbrains.plugins.textmate")
         if (nativeChecks) testFramework(TestFrameworkType.Platform)
@@ -64,7 +66,7 @@ dependencies {
     // Keep them scoped to productChecks, not the plugin distribution.
     add(productChecks.defaultSourceSet.implementationConfigurationName, kotlin("stdlib"))
     add(productChecks.defaultSourceSet.implementationConfigurationName,
-        files(sdk.resolve("lib/intellij.libraries.gson.jar")))
+        files(sdk.resolve("lib/intellij.libraries.gson.jar"), sdk.resolve("lib/intellij.platform.coverage.agent.jar")))
 }
 
 val goProductChecks = tasks.register<JavaExec>("goProductChecks") {
@@ -73,7 +75,13 @@ val goProductChecks = tasks.register<JavaExec>("goProductChecks") {
         sourceSets.main.get().output, productChecks.runtimeDependencyFiles)
     mainClass.set("io.github.lampatorsherov.openide.tools.go.GoProductChecks")
 }
-tasks.check { dependsOn(goProductChecks) }
+val goCoverageProjectionTest = tasks.register<JavaExec>("goCoverageProjectionTest") {
+    dependsOn(productChecks.compileTaskProvider)
+    classpath = files(productChecks.output.allOutputs,
+        sourceSets.main.get().output, productChecks.runtimeDependencyFiles)
+    mainClass.set("io.github.lampatorsherov.openide.tools.go.GoCoverageProjectionTest")
+}
+tasks.check { dependsOn(goProductChecks, goCoverageProjectionTest) }
 
 // A separate, opt-in IDE-side test plugin. The production plugin ZIP is untouched.
 // Friend paths let the harness assert actual Go services without adding test APIs

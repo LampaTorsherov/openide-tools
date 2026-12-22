@@ -17,12 +17,22 @@ class BuildTests(unittest.TestCase):
     @staticmethod
     def output(kind='plugins'):
         output = ''.join(f'> Task :{task}\n' for task in TASKS[kind])
+        output += 'Go coverage profile and source checks PASS\n'
+        output += 'Go coverage visualization, functions, statement totals and block navigation PASS\n'
+        output += 'Go coverage history, filters, settings, export and comparison PASS\n'
+        output += 'Go coverage bounded profiles and cancellation PASS\n'
         output += 'Go DAP registers, memory, disassembly and core guards PASS\n'
         output += 'Go DAP attach, cancellation, console and editor checks PASS\n'
         output += 'Go DAP advanced breakpoints and assignment PASS\n'
         output += 'Go DAP framing and debug selection PASS\n'
         output += 'R28 D26-03 diagnostic grouping and deterministic ordering PASS\n'
+        if kind == 'plugins':
+            output += 'Go coverage SDK ProjectData and gutter line mapping PASS\n'
         if kind == 'host':
+            output += 'Go coverage execution: selected files, subtest, benchmark, corpus, failure, coverpkg, stdin and exit PASS\n'
+            output += 'Go coverage original and combined profiles, Go CLI and HTML PASS\n'
+            output += 'Go coverage real race test and build atomic PASS\n'
+            output += 'Go coverage test and build CLI checks PASS\nGo coverage replace and workspace vendor checks PASS\n'
             output += 'Go real Delve Linux watchpoint and core PASS\n'
             output += 'Go real Delve frames, steps and logpoint PASS\n'
             output += 'Go real Delve instruction and platform watchpoint PASS\n'
@@ -110,7 +120,7 @@ class BuildTests(unittest.TestCase):
             log = self.output(kind)
             if kind == 'host':
                 log += 'Go Delve native executable fixtures PASS (not real dlv)\n'
-            for marker in (line for line in log.splitlines() if line.startswith(('R28 ', 'Real Go debug corpus', 'Go real Delve', 'Go DAP'))):
+            for marker in (line for line in log.splitlines() if line.startswith(('R28 ', 'Real Go debug corpus', 'Go real Delve', 'Go DAP', 'Go coverage'))):
                 for invalid in (log.replace(marker + '\n', ''), log + marker + '\n'):
                     with self.subTest(kind=kind, marker=marker), self.assertRaises(ValueError):
                         check_log(kind, invalid)

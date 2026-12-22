@@ -1,6 +1,6 @@
 # Go Tools handoff
 
-**Next work — [Go Coverage](COVERAGE_PLAN.md).** Start C1 with the exact SDK audit, then implement the shared profile model for Go Test and Go Build. Use the consolidated numbering C1–C5 and Final. Record progress in [STATUS.md](STATUS.md).
+**Next work — [Go Coverage Final](COVERAGE_PLAN.md#final).** C5 candidate dev.46 is prepared for same-revision Build, independent Linux and Windows Host, Native and all six GUI profiles. Run the existing collector and validate all 706 executions (75 Integration + 41 UI per profile, 10 Native). Retain the owner-confirmed Delve D5 baseline from 21 December 2026. Do not treat compilation or host checks as live IDE acceptance. See [C5 evidence and limits](STATUS.md) and [the acceptance checklist](SMOKE_TEST.md#go-coverage-c5). Release and merge remain owner decisions.
 
 R29 closed on `2755517f8389174aa0656b0f2d67f146125f4f45` with 595/595 verified executions. The [status](STATUS.md) records the artifact hash, workflow IDs, runtime findings and coverage limits. The [R29 checklist](R29_CORRECTION_PLAN.md) records the decisions. Earlier failures remain in the status and [history](history/HANDOFF-through-R29-Final-5-1.md).
 

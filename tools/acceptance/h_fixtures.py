@@ -30,7 +30,7 @@ REJECTIONS = {
     'empty-target': 'Enter a Go target',
     'owned-output': 'conflicts with an execution-owned option',
     'resolution-flags': 'Set resolution flags',
-    'test-files': 'automatic file filtering is unavailable',
+    'test-files': 'Select only _test.go files',
     'owned-test-mode': 'conflicts with an execution-owned option',
 }
 SCREENSHOTS = {

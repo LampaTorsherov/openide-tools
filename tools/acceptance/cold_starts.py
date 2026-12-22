@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import platform
+import re
 import shlex
 import shutil
 import subprocess
@@ -63,11 +64,15 @@ def fixture_phase(run_id, topology, phase, ide_pid, serve):
     """Expected shape for unit-test fixtures, never called by the launcher."""
     contexts, tabs = expected_paths(topology)
     demand = phase != 'empty'
-    return dict(runId=run_id, topology=topology, phase=phase, idePid=ide_pid,
+    proof = dict(runId=run_id, topology=topology, phase=phase, idePid=ide_pid,
                 tabs=tabs if demand else [], contexts=contexts, folders=contexts if demand else [],
                 clients=int(demand), initialized=demand, serveStarts=serve, serveLive=serve[-1:] if demand else [],
                 status='RESOLVED', projection='CURRENT', packagesCurrent=True, dedicated=True, trusted=True,
                 routingHintPresent=True, stableSeconds=3, projectDisposed=True, serveAfterClose=[], seconds=1.0)
+    if topology == 'single':
+        proof['coverage'] = dict(name='Acceptance cold-coverage', file='12345678-0000-0000-0000-123456789abc.gocover',
+                                 sha='a'*64, covered=1, total=2, shown=phase == 'tabs')
+    return proof
 
 
 def validate_phase(directory, topology, phase, fixture_id):
@@ -96,6 +101,16 @@ def validate_phase(directory, topology, phase, fixture_id):
     if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds <= 0:
         raise ValueError('invalid phase duration')
     expected['seconds'] = seconds
+    if topology == 'single':
+        cov = observed.get('coverage')
+        if not isinstance(cov, dict) or set(cov) != {'name','file','sha','covered','total','shown'} or (
+                cov['name'] != 'Acceptance cold-coverage' or
+                not isinstance(cov['file'], str) or not re.fullmatch(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.gocover', cov['file']) or
+                not isinstance(cov['sha'], str) or not re.fullmatch(r'[0-9a-f]{64}', cov['sha']) or
+                type(cov['covered']) is not int or type(cov['total']) is not int or
+                not 0 < cov['covered'] <= cov['total'] or cov['shown'] is not (phase == 'tabs')):
+            raise ValueError(f'{phase}: invalid persisted coverage observation')
+        expected['coverage'] = cov
     if not same(observed, expected):
         raise ValueError(f'{phase}: invalid native cold observation')
     if (runner.get('runId') != fixture_id or runner.get('phase') != phase or runner.get('topology') != topology
@@ -137,6 +152,10 @@ def validate_case(directory, case, main_run_id, theme, scale):
         r = json_object(directory / phase / 'cold-runner.json')
         if r.get('theme') != theme or r.get('scale') != scale:
             raise ValueError('cold phase belongs to a different profile')
+    if topology == 'single':
+        histories = [{k:v for k,v in p['coverage'].items() if k != 'shown'} for p in observed]
+        if histories[1:] != histories[:1] * 2:
+            raise ValueError('Coverage history changed across JVM restarts')
     ide_pids = [p['idePid'] for p in observed]
     serve_pids = [n for p in observed for n in p['serveStarts']]
     if len(set(ide_pids + serve_pids)) != len(ide_pids + serve_pids):

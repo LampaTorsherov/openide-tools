@@ -163,7 +163,7 @@ jobs:
         shell: bash
         run: bash tools/acceptance/build-linux.sh
       - name: Run actual IDE in a fresh virtual desktop
-        timeout-minutes: 27
+        timeout-minutes: 37
         env:
           ACCEPTANCE_SUITE: ${{ (inputs.profile == 'matrix' && 'all' || inputs.suite) }}
           ACCEPTANCE_SCALE: ${{ matrix.scale }}
@@ -184,7 +184,7 @@ jobs:
             trap "kill $wm 2>/dev/null || true" EXIT
             python3 tools/acceptance/run_ide.py --sdk "$OPENIDE_HOME" \
               --plugin "$ACCEPTANCE_PLUGIN" --companion plugins/go/build/acceptance/go-acceptance.zip \
-              --suite "$ACCEPTANCE_SUITE" --scale "$ACCEPTANCE_SCALE" --theme "$ACCEPTANCE_THEME" --report build/acceptance-report --timeout 1500 \
+              --suite "$ACCEPTANCE_SUITE" --scale "$ACCEPTANCE_SCALE" --theme "$ACCEPTANCE_THEME" --report build/acceptance-report --timeout 2100 \
               --agreement-agent "$RUNNER_TEMP/go-acceptance-agreement.jar" --agreement-build "$ACCEPTANCE_AGREEMENT_BUILD"
           '
       - name: Run cold single and independent module JVMs

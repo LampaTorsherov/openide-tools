@@ -48,7 +48,8 @@ object GoExecutionChecks {
             check(goRunTarget(root, "", listOf(module), GoTargetKind.FILES, listOf(a.toString(), b.toString()), false, false).cwd == module.toRealPath())
             fails { goRunTarget(root, "", listOf(module), GoTargetKind.FILES, listOf(a.toString(), otherFile.toString()), false, false) }
             fails { goRunTarget(root, "", listOf(module), GoTargetKind.FILES, listOf(a.toString(), a.toString()), false, false) }
-            fails { goRunTarget(root, "", listOf(module), GoTargetKind.FILES, listOf(test.toString()), true, false) }
+            check(goRunTarget(root, "", listOf(module), GoTargetKind.FILES, listOf(test.toString()), true, false).arguments == listOf(test.toString()))
+            fails { goRunTarget(root, "", listOf(module), GoTargetKind.FILES, listOf(a.toString()), true, false) }
             // GT-R05: both the launch planner and the editor preview use this resolver.
             val absent = root.resolve("does-not-exist").toString()
             check(goPreparationDirectory(root, "", listOf(module), GoTargetKind.FILES, listOf(module.resolve("generated.go").toString())) == module)
@@ -284,6 +285,20 @@ object GoExecutionChecks {
             }
             fun elements(tag: String) = xml.getElementsByTagName(tag).let { nodes -> (0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element } }
             check(elements("configurationType").map { it.getAttribute("implementation").substringAfterLast('.') }.toSet() == setOf("GoBuildType", "GoTestType", "GoCommandType"))
+            check(elements("depends").any { it.textContent == "com.intellij.modules.coverage" })
+            check(elements("coverageEngine").single().getAttribute("implementation").endsWith(".GoCoverageEngine"))
+            check(elements("coverageRunner").single().getAttribute("implementation").endsWith(".GoCoverageDataRunner"))
+            for (direction in listOf("Next", "Previous")) {
+                check(elements("action").single { it.getAttribute("id") == "OpenIDETools.Go${direction}UncoveredBlock" }
+                    .getAttribute("class").endsWith(".Go${direction}UncoveredBlock"))
+            }
+            check(elements("programRunner").count { it.getAttribute("implementation").endsWith(".GoCoverageRunner") } == 1)
+            for (id in listOf("GoCoveragePackage", "GoCoverageTests", "GoCoverageFiles")) {
+                val action = elements("action").single { it.getAttribute("id") == "OpenIDETools.$id" }
+                val groups = action.getElementsByTagName("add-to-group")
+                check((0 until groups.length).map { groups.item(it).attributes.getNamedItem("group-id").nodeValue }.toSet() ==
+                    setOf("EditorPopupMenu", "ProjectViewPopupMenu"))
+            }
             check(elements("stepsBeforeRunProvider").count { it.getAttribute("implementation").endsWith(".GoBeforeRunTaskProvider") } == 1)
             check(elements("listener").count { it.getAttribute("class").endsWith(".GoRunLocalListener") && it.getAttribute("topic") == "com.intellij.execution.RunManagerListener" } == 1)
             val projectConfigurable = elements("projectConfigurable").single { it.getAttribute("id") == "openide.tools.go.project" }

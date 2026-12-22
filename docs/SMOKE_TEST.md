@@ -1,8 +1,66 @@
 # Current smoke and acceptance procedure
 
-## Dark 100% regression after 4339eeb
+## Go Coverage C5
 
-Run the partial all suite on Dark 1.0. D5 requires 107/107 and 8/8 Native on the same revision. Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go module context` in the console. Inspect the I61/I62 breakpoint and step images for the actual debug source. Require U02 to show current modules and toolchains without a manual refresh.
+Build and both Host jobs require bounded-profile/cancellation and real race test/build atomic markers (the latter Host only, with a working C compiler on PATH). Comparison must accept compatible large counts without addition; merging still rejects overflow.
+
+| Case | Required observations |
+|---|---|
+| I70 / I71 | Native Coverage executor, all three modes; IDE archive equals independent CLI profile by block/count; 2/5 Test and 3/5 Build. Ignore policy saves without activation. |
+| I72 | Add/replace individual suites, combined 3/5, compare 0 pp with one new miss, original/merged text reread and HTML, remove preserves the archive, delete removes only IDE copy. |
+| I73 | Actual editor markers, partial/uncovered, file statistics and visible Coverage window; stale edit removes markers without deleting profile. |
+| I74 | 5/5, 0/5, failed incomplete profile, conflict/compile failure/Stop with unchanged history; stopped child and private staging removed. |
+| I75 | Benchmark and corpus, two simultaneous requests with distinct archives; newest stays active when older completes. |
+| U39 | Registered Go Coverage settings, cancel/apply and persisted defaults. |
+| U40 | Real native suite chooser, single and multiple selection, No Coverage preserves reports. |
+| U41 | Real file chooser import of text and raw counter directory; deletion confirmation/cancel and source preservation. |
+| Native | Suite factory, registry, persisted metadata, portable/private coverage configuration round trip. |
+| Cold single module | Actual saved result in seed JVM; identical archive digest/name/counts across both restarts; explicit selection in tabs phase, no activation or editor demand in empty phase. |
+
+Registry gate: 706 = 696 GUI + 10 Native, all on the same SHA. Each GUI profile has 75 Integration and 41 UI. All 650 D5 executions remain mandatory. Inspect the raw coverage traces and screenshots, not only the totals.
+
+The automated cases above do not replace the remaining operator observations below: physical Coverage launch entry points, marker click/popover detail, colors and both navigation actions, every toolbar/context-menu affordance, all scope and policy permutations, trust/close/abnormal exit, live large-project responsiveness and every export/error path. Include these observations during Final; do not mark them as already demonstrated by host or compilation evidence.
+
+## Go Coverage C4
+
+Build and Host require the history, settings, filters, export and comparison marker. Host also checks original and combined profiles through Go cover -func and -html in all three modes. The named-file regression exercises current package, module and workspace with command-line-arguments.
+
+At Final check each workflow separately on the same revision.
+
+1. Run two compatible coverage configurations. Reopen the project and check both reports under Run → Manage Coverage Reports and Ctrl+Alt+F6. Show individually and together, then use No Coverage. Inspect all three views and saved files. Check Remove, cancel deletion, confirm deletion and verify that only the chosen IDE copy disappears.
+2. Exercise Ask, Ignore (including an empty selection), Replace, Add and activation on/off. Verify mode override persistence, removing the override, private and shared configurations, -race conflicts and every package scope. Change masks, generated-file exclusion and thresholds and check that original bytes and test exits are unchanged.
+3. Import coverage.out and GOCOVERDIR from Run and Coverage. Check unresolved paths, missing tools and unverified labels. Export originals after source edits, multi-part originals, a combined profile and HTML. Reread text with Go, check Unicode, CRLF and spaces, and verify that existing destinations and imported files survive.
+4. Compare compatible runs in both orders. Check the percentage-point delta, new misses, navigation and no regressions. Try changed files, different modes and scopes, invalid archives, partial runs, untrusted projects, concurrent completion and cancellation. Verify explicit warnings and no false combined totals.
+
+## Go Coverage C3
+
+Require the visualization marker in Host and Build. The plugin build also runs goCoverageProjectionTest against the pinned SDK data classes. Compare lines 1, 2, 3 and 4 with Partial, Full, no marker and Uncovered and verify gutter keys 0, 1 and 3. Check statement totals independently of line status.
+
+At Final use Dark 100% and Light 200% in the joint matrix.
+
+- Launch both Go Test and Go Build, compare CLI totals, project content, module manifest, nested package and file decorations. Use a Unicode source with CRLF, multiple blocks on one line, duplicate filenames and an uncovered package. Check absence of test-file stripes.
+- Click each marker type. Inspect block detail with set and atomic profiles, the scheme color editor and Hide Coverage. Navigate two missed blocks on the same line and across files in both directions.
+- Verify module, package, file and gopls function rows, sorting, speed search, flattening, hiding full coverage, single-click navigation and selecting an opened editor. Repeat without gopls and check that file totals remain usable.
+- Edit, rename and delete measured files, change theme, close the tab, rerun and revoke trust. Check that obsolete results and markers disappear, unrelated files keep their own totals, and older parallel runs cannot replace a newer result.
+
+## Go Coverage C2
+
+During development require the execution marker in cliGoCoverageChecks. Verify selected files, a nested subtest, benchmark, corpus replay, a failed test, package selection, two modules with identical basenames, private cleanup and stdin with exit 7. Check the descriptor and command policy in both host and plugin builds.
+
+At Final run these IDE checks together with C3–C5 on one revision.
+
+- Check executor eligibility and the gutter, Run menu, widget, editor and Project View. Exercise Before Launch, configuration reuse, selected SDK, environment, cwd and arguments.
+- Run a Go Test package, recursive multi-module Directory, one and several test files, subtests, failed and selected reruns, benchmark, corpus, race, tags and -coverpkg. Compare fresh profile statements with Go. Preserve the SM tree.
+- Run main, Package and Files with Go Build. Verify input, output, nonzero exit, -coverpkg excluding main, concurrent runs and no change to configured output. Check conflicting GOFLAGS and arguments.
+- Stop during compile and execution, restart, close the project and revoke trust. Verify cleanup, no stale result, partial-data diagnostics and ordinary Run, Test and Debug behavior.
+
+## Go Coverage C1
+
+Coverage has one acceptance run after C5. During C1–C5 keep targeted tests and automatic Build and Host jobs. At Final, verify Build, both Host jobs, Native and all six Linux GUI profiles on one revision. Require the profile and source checks in both plugin and host logs. Host additionally requires cliGoCoverageChecks and the replace and workspace vendor checks. For each of set, count and atomic verify Go Test JSON and Go Build with GOCOVERDIR, covdata percent, filtered textfmt and cover -func. Packages must contribute 2/3 and 0/1, total 2/4 (50.0%). Check a single partial Unicode line in a CRLF source, a disabled build tag, duplicate basenames, paths with spaces and exact host path mapping. Preserve all D5 host checks. C1 has no new IDE action or GUI case.
+
+## D5 baseline for Coverage Final
+
+Within the full matrix, retain the D5 Dark 1.0 checks (107 executions) and 8 Native checks alongside the new Coverage scenarios. Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go module context` in the console. Inspect the I61/I62 breakpoint and step images for the actual debug source. Require U02 to show current modules and toolchains without a manual refresh.
 
 Target OpenIDE IC-263.7307.200.5 / Java 25. The current baseline and evidence are in [STATUS](STATUS.md); the R29 changes and acceptance criteria are in [R29](R29_CORRECTION_PLAN.md). Old per-candidate recipes are historical: [history](history/README.md).
 
@@ -134,7 +192,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-Require `success=true` and `validatedPass=650`. The current registry has 115 unique scenarios. Each profile runs 69 integration and 38 UI cases. Six profiles produce 642 executions, plus 8 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
+Require `success=true` and `validatedPass=706`. The current registry has 126 unique scenarios. Each profile runs 75 integration and 41 UI cases. Six profiles produce 696 executions, plus 10 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
 
 ## Visual review
 

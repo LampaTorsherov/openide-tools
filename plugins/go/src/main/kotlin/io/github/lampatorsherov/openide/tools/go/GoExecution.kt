@@ -95,6 +95,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
     var testTimeout = ""
     var includeTests = false
     var fuzzTime = ""
+    var coveragePolicy: GoCoveragePolicy? = null
     var shareIntent = false
     var local = GoRunLocalState()
         private set
@@ -127,8 +128,10 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
     }
     private fun intentFields() = mapOf("goTarget" to target, "goDirectory" to directory, "goFlags" to flags,
         "goArguments" to arguments, "goRuntimeDirectory" to runtimeDirectory, "goOutput" to output,
-        "goPattern" to pattern, "goFuzzTime" to fuzzTime, "goTestCount" to testCount, "goTestTimeout" to testTimeout)
+        "goPattern" to pattern, "goFuzzTime" to fuzzTime, "goTestCount" to testCount, "goTestTimeout" to testTimeout,
+        "goCoverage" to coveragePolicy?.encode().orEmpty())
     private fun restoreIntent(values: Map<String, String>) {
+        coveragePolicy = GoCoveragePolicy.decode(values["goCoverage"])
         target = values["goTarget"].orEmpty(); directory = values["goDirectory"].orEmpty()
         flags = values["goFlags"].orEmpty(); arguments = values["goArguments"].orEmpty()
         runtimeDirectory = values["goRuntimeDirectory"].orEmpty(); output = values["goOutput"].orEmpty()
@@ -187,6 +190,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
     override fun clone(): RunConfiguration = (super.clone() as GoExecutionConfiguration).also { it.loadedFromStorage = false }
     override fun readExternal(element: Element) {
         super.readExternal(element)
+        coveragePolicy = GoCoveragePolicy.decode(element.getAttributeValue("goCoverage"))
         target = element.getAttributeValue("goTarget") ?: target
         targetKind = element.getAttributeValue("goTargetKind")?.let { runCatching { GoTargetKind.valueOf(it) }.getOrNull() }
             ?: if (test && target != ".") GoTargetKind.PACKAGE else targetKind
@@ -251,7 +255,9 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
             require(extra.all { it.startsWith('-') && it != "--" && it != "-" }) { "Use Go flags in -name=value form" }
             validateGoRunOverrides(kind, extra)
             if (test) {
-                require(targetKind != GoTargetKind.FILES) { "Select a package and an explicit test pattern; automatic file filtering is unavailable" }
+                if (!emptyTarget && targetKind == GoTargetKind.FILES) {
+                    require(targets.all { it.endsWith("_test.go") }) { "Select only _test.go files from one package" }
+                }
                 goTestOptions(testMode, pattern, includeTests, fuzzTime)
                 val binaryArgs = goParseRunArguments(arguments)
                 validateGoTestBinaryArguments(binaryArgs)
@@ -265,7 +271,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
             }
             if (testMode == GoTestMode.FUZZ && test || output.isNotBlank() && (test || outputKind == GoOutputKind.FILE) || !test && !buildOnly) {
                 if (!emptyTarget && targetKind == GoTargetKind.PACKAGE) require(goSinglePackageTarget(targets)) { "This mode needs a single package" }
-                if (test) require(targetKind == GoTargetKind.PACKAGE) { "Fuzzing and retained test output need one explicit package" }
+                if (test) require(targetKind != GoTargetKind.DIRECTORY) { "Fuzzing and retained test output need one explicit package" }
             }
         }
         validateGoEnvironment(local.environment, GoHost.current())
@@ -307,7 +313,8 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
     }
     override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState? {
         if (executor.id == "Debug" && supportsGoDebug()) return GoDebugState(clone() as GoExecutionConfiguration)
-        if (executor.id != "Run") return null
+        val coverage = executor.id == com.intellij.coverage.CoverageExecutor.EXECUTOR_ID && supportsGoCoverage()
+        if (!coverage && executor.id != "Run") return null
         val frozen = clone() as GoExecutionConfiguration
         val renewal = replacementOrigin ?: frozen
         return object : CommandLineState(environment) {
@@ -333,7 +340,12 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
             }
             override fun startProcess(): GoNativeExecution {
                 if (!TrustedProjects.isProjectTrusted(project)) throw ExecutionException("Trust the project first")
-                return GoNativeExecution(project) { checkCanceled -> frozen.preparePlan(checkCanceled = checkCanceled).copy(renewReplacementConsent = renewal::renewPublishedConsent) }.also { ProcessTerminatedListener.attach(it) }
+                return GoNativeExecution(project, coverage = coverage, coverageBuild = coverage && !test) { checkCanceled ->
+                    frozen.preparePlan(checkCanceled = checkCanceled, coverage = coverage).copy(renewReplacementConsent = renewal::renewPublishedConsent)
+                }.also {
+                    ProcessTerminatedListener.attach(it)
+                    if (coverage) project.getService(GoCoverageDisplay::class.java).attach(it, frozen)
+                }
             }
         }
     }
@@ -359,7 +371,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         }
         return GoInheritedCompileContext(compileInvocation(checkCanceled), cwd)
     }
-    fun preparePlan(inherit: GoInheritedCompileContext? = null, checkCanceled: () -> Unit = {}): GoNativeInvocationPlan {
+    fun preparePlan(inherit: GoInheritedCompileContext? = null, coverage: Boolean = false, checkCanceled: () -> Unit = {}): GoNativeInvocationPlan {
         validateFields()
         require(isLocalProject(project)) { "Go execution is currently local-only" }
         val base = requireNotNull(goAbsoluteHostPath(project.basePath)) { "No absolute host project root" }
@@ -383,7 +395,11 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
             resolved.cwd.resolve(goExpandRunPath(project, runtimeDirectory)).normalize() else resolved.cwd
         require(Files.isDirectory(runtimeCwd)) { "Runtime working directory does not exist" }
         val tuning = if (test) goTestTuning(testCount, testTimeout) else emptyList()
-        val testOptions = if (test) goTestOptions(testMode, pattern, includeTests, fuzzTime) + tuning else emptyList()
+        val testOptions = when {
+            !test -> emptyList()
+            coverage && testMode == GoTestMode.FUZZ -> listOf("-run=" + goCoverageCorpusPattern(pattern)) + tuning
+            else -> goTestOptions(testMode, pattern, includeTests, fuzzTime) + tuning
+        }
         val argv = if (tool || !test && buildOnly) emptyList() else goExpandRunArguments(project, arguments)
         if (test) {
             validateGoTestBinaryArguments(argv)
@@ -391,7 +407,12 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
             validateGoTestShards(local.testShards, resolved.arguments, pattern)
         }
         val runtimeEnv = if (!tool && !test && !buildOnly) mergeGoRunEnvironment(invocation.environment, GoToolchain.expandParent(local.runtimeEnvironment, invocation.environment)) else invocation.environment
-        return GoNativeInvocationPlan(kind, invocation, resolved.cwd, resolved.arguments, selectedFlags, argv,
+        val testFiles = if (test && targetKind == GoTargetKind.FILES) resolved.arguments.map { Path.of(it) } else emptyList()
+        val directories = if (coverage && test && targetKind == GoTargetKind.DIRECTORY)
+            goCoverageDirectories(resolved.cwd.toRealPath(), members) else emptyList()
+        return GoNativeInvocationPlan(kind, invocation, resolved.cwd, if (testFiles.isEmpty()) resolved.arguments else listOf("."), selectedFlags, argv,
+            coveragePolicy = if (coverage) coveragePolicy ?: GoCoverageSettings.policy() else GoCoveragePolicy(),
+            testFiles = testFiles, coverageDirectories = directories, replayCorpus = coverage && test && testMode == GoTestMode.FUZZ,
             runAfterBuild = !test && !tool && !buildOnly, runtimeCwd = runtimeCwd, runtimeEnvironment = runtimeEnv,
             output = if (tool) "" else goExpandRunPath(project, compileIntent.output), testOptions = testOptions, benchmarkMode = test && testMode == GoTestMode.BENCHMARK,
             delveSelection = goDelveSelection(projectConfig.delveSelection, run = local.delveSelection), outputKind = compileIntent.outputKind, replaceOutput = compileIntent.replaceOutput,
@@ -433,11 +454,12 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
         } == true
     private val editingTemplate by lazy { isLiveTemplate(original) }
     private val kind = configuration.kind
+    private val coverageFields = GoCoverageFields()
     private val goFragments = linkedMapOf<String, SettingsEditorFragment<GoExecutionConfiguration, JComponent>>()
     private fun visible(id: String) = goFragments.getValue(id).isSelected
     private val tool = kind == GoExecutionKind.TOOL
     private val test = kind == GoExecutionKind.TEST
-    private val targetKind = JComboBox(if (test) arrayOf(GoTargetKind.PACKAGE, GoTargetKind.DIRECTORY) else GoTargetKind.entries.toTypedArray())
+    private val targetKind = JComboBox(GoTargetKind.entries.toTypedArray())
     private val target = JBTextField(34).apply { accessibleContext.accessibleName = if (tool) "Go command input" else "Go target input" }
     private val targetPicker = JButton("Choose…")
     private val targetDirectory = ownedDirectoryField().apply { textField.accessibleContext.accessibleName = "Go target directory" }
@@ -626,6 +648,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
         environment.reset(s.local.environment); runtimeEnvironment.reset(s.local.runtimeEnvironment)
         testMode.selectedItem = s.testMode; pattern.text = s.pattern; includeTests.isSelected = s.includeTests; fuzzTime.text = s.fuzzTime
         testCount.text = s.testCount; testTimeout.text = s.testTimeout; setTestShards(s.local.testShards)
+        if (!tool) coverageFields.reset(s.coveragePolicy ?: GoCoverageSettings.policy())
         share.isSelected = s.shareIntent
         bindingWarning.isVisible = s.hasLocalBindingIssue(); resetBinding.isVisible = s.hasLocalBindingIssue(); resetBinding.isSelected = false
         super.resetEditorFrom(s)
@@ -676,6 +699,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
                         validateGoTestShards(testShards, goParseRunArguments(s.target), s.pattern)
                     }
                 }
+                s.coveragePolicy = if (!tool && visible("go.coverage")) coverageFields.value() else null
                 s.shareIntent = share.isSelected
                 s.captureEditorIntent(original, localDraft.copy(replacementConsent = consent), resetBinding.isSelected, draftRevision::revision)
             }
@@ -710,9 +734,9 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
                 .withTitle("Choose Go source files")
             val files = com.intellij.openapi.fileChooser.FileChooser.chooseFiles(descriptor, runProject, null)
             if (files.isEmpty()) return
-            if (files.any { !it.isInLocalFileSystem || it.isDirectory || it.extension != "go" || it.name.endsWith("_test.go") } ||
+            if (files.any { !it.isInLocalFileSystem || it.isDirectory || it.extension != "go" || it.name.endsWith("_test.go") != test } ||
                 files.map { it.parent }.distinct().size != 1) {
-                com.intellij.openapi.ui.Messages.showErrorDialog(runProject, "Select non-test Go source files from one local directory.", "Go Target")
+                com.intellij.openapi.ui.Messages.showErrorDialog(runProject, if (test) "Select _test.go files from one local directory." else "Select non-test Go source files from one local directory.", "Go Target")
                 return
             }
             val paths = files.mapNotNull { runCatching { it.toNioPath().toString() }.getOrNull() }
@@ -755,7 +779,8 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
         fragment("go.target", "Go target", required = true) {
             if (tool) field("Go command", targetCards, "Arguments after go; no shell")
             else field("Target", pathField(targetKind, targetCards),
-                "Directory: one build package or recursive tests. Files: non-test sources in one directory.")
+                if (test) "Directory runs recursive tests. Files includes selected _test.go files and active package sources."
+                else "Directory builds one package. Files builds non-test sources in one directory.")
             field("Working directory", directory, "Compile directory for packages; base for relative directory or file targets.")
             field("Resolved directory", resolvedDirectory, "Actual Go command directory and base for relative output.")
             if (!tool) full(pickedPackageStatus)
@@ -777,6 +802,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
                     full(run); field("Program arguments", args, "Double quotes preserve spaces and empty arguments")
                 }
             }
+            fragment("go.coverage", "Go Coverage", selected = { it.coveragePolicy != null }) { coverageFields.addTo(this) }
             fragment("go.build", "Build options", selected = { it.flags.isNotBlank() || it.output.isNotBlank() || it.outputKind != GoOutputKind.FILE || it.replaceOutput }) {
                 field("Go flags", flags, "Use -name=value. Set resolution flags in Go Project Structure.")
                 field("Output", pathField(outputKind, output),

@@ -27,7 +27,8 @@ internal data class GoResolutionContext(val key: Path, val workspace: Path?, val
     val workspaceUses: List<GoWorkspaceUse> = emptyList(), val workspaceReplacements: List<GoWorkspaceReplacement> = emptyList(),
     val environmentInputs: Map<String, GoEnvironmentInput> = emptyMap(),
     val mainPackages: Map<String, Path> = emptyMap(), val mainPackageNames: Map<Path, Set<String>> = emptyMap(),
-    val mainTestPackages: Set<String> = emptySet(), val mainSourceFiles: Map<Path, Set<String>> = emptyMap()) {
+    val mainTestPackages: Set<String> = emptySet(), val mainSourceFiles: Map<Path, Set<String>> = emptyMap(),
+    val dependencySourceFiles: Map<Path, Set<String>> = emptyMap()) {
     val editableRoots: Set<Path> get() = members + dependencies.filter { it.source == GoSourceKind.LOCAL }.mapNotNull { it.root }
 }
 internal enum class GoNativeProjectionStatus { NOT_APPLIED, CURRENT, STALE, FAILED }
@@ -303,6 +304,15 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
         val mainPackageNames = linkedMapOf<Path, MutableSet<String>>()
         val mainTestPackages = linkedSetOf<String>()
         val mainSourceFiles = linkedMapOf<Path, MutableSet<String>>()
+        val dependencySourceFiles = linkedMapOf<Path, MutableSet<String>>()
+        fun collectSources(p: JsonObject, directory: Path, fields: List<String>, target: MutableMap<Path, MutableSet<String>>) {
+            for (field in fields) {
+                p.get(field)?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { value ->
+                    if (value.isJsonPrimitive && value.asJsonPrimitive.isString)
+                        target.getOrPut(directory) { linkedSetOf() }.add(value.asString)
+                }
+            }
+        }
         val groups = packages.mapNotNull { p ->
             val module = p.getAsJsonObject("Module")?.let(::decodeGoModule) ?: return@mapNotNull null
             if (module.main) {
@@ -312,18 +322,18 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
                 if (name.isNotBlank() && " [" !in name && p.string("ForTest").isEmpty() && (!name.endsWith(".test") || p.get("Match")?.takeIf { it.isJsonArray }?.asJsonArray?.size()?.let { it > 0 } == true))
                     absolutePath(p.string("Dir"))?.let { directory ->
                         mainPackages[name] = directory
-                        for (field in listOf("GoFiles", "CgoFiles", "TestGoFiles", "XTestGoFiles")) {
-                            p.get(field)?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { value ->
-                                if (value.isJsonPrimitive && value.asJsonPrimitive.isString)
-                                    mainSourceFiles.getOrPut(directory) { linkedSetOf() }.add(value.asString)
-                            }
-                        }
+                        collectSources(p, directory, listOf("GoFiles", "CgoFiles", "TestGoFiles", "XTestGoFiles"), mainSourceFiles)
                         if (listOf("TestGoFiles", "XTestGoFiles").any { p.get(it)?.takeIf { value -> value.isJsonArray }?.asJsonArray?.size()?.let { size -> size > 0 } == true }) mainTestPackages.add(name)
                         val declaredName = p.string("Name")
                         if (goPackageNameValid(declaredName)) mainPackageNames.getOrPut(directory) { linkedSetOf() }.add(declaredName)
                     }
                 null
-            } else module to p
+            } else {
+                if (p.string("ForTest").isEmpty() && " [" !in p.string("ImportPath")) {
+                    absolutePath(p.string("Dir"))?.let { collectSources(p, it, listOf("GoFiles", "CgoFiles"), dependencySourceFiles) }
+                }
+                module to p
+            }
         }.groupBy { it.first.path to it.first.version }
         for ((id, entries) in groups) {
             val module = entries.first().first
@@ -349,7 +359,8 @@ internal class GoWorkspaceResolver(private val runner: GoQueryRunner, private va
             GoResolvedDependency(module, kind, root, packageDirs.keys, packageDirs)
         }
         val status = if (errors.isEmpty()) GoResolutionStatus.RESOLVED else if (packages.isNotEmpty() || complete || deps.isNotEmpty()) GoResolutionStatus.PARTIAL else GoResolutionStatus.FAILED
-        return GoResolutionContext(key, eff.work, members, eff.toolchain, deps, errors.toList(), status, complete, mainModules.values.toList(), eff.environment, vendorMetadata, vendor, diagnostics.toList(), mainPackages = mainPackages.toMap(), mainPackageNames = mainPackageNames.mapValues { it.value.toSet() }, mainTestPackages = mainTestPackages.toSet(), mainSourceFiles = mainSourceFiles.mapValues { it.value.toSet() })
+        return GoResolutionContext(key, eff.work, members, eff.toolchain, deps, errors.toList(), status, complete, mainModules.values.toList(), eff.environment, vendorMetadata, vendor, diagnostics.toList(), mainPackages = mainPackages.toMap(), mainPackageNames = mainPackageNames.mapValues { it.value.toSet() }, mainTestPackages = mainTestPackages.toSet(), mainSourceFiles = mainSourceFiles.mapValues { it.value.toSet() },
+            dependencySourceFiles = dependencySourceFiles.mapValues { it.value.toSet() })
     }
 }
 

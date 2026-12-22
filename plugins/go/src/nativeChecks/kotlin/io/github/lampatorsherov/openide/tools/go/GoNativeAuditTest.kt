@@ -111,12 +111,21 @@ class GoNativeAuditTest : BasePlatformTestCase() {
             return RunManager.getInstance(project).createConfiguration("Debug fixture", factory).configuration as GoExecutionConfiguration
         }
         fun runner(cfg: GoExecutionConfiguration) = com.intellij.execution.runners.ProgramRunner.getRunner("Debug", cfg)
+        fun coverage(cfg: GoExecutionConfiguration) = com.intellij.execution.runners.ProgramRunner.getRunner("Coverage", cfg)
+        assertNotNull(goCoverageExecutor())
         val build = config(GoBuildType::class.java)
+        assertTrue(coverage(build) is GoCoverageRunner)
         assertTrue(runner(build) is GoDebugRunner)
         build.buildOnly = true
+        assertNull(coverage(build))
+        assertNull(coverage(config(GoCommandType::class.java)))
         assertNull(runner(build))
         assertNull(runner(config(GoCommandType::class.java)))
         val test = config(GoTestType::class.java)
+        for (kind in GoTargetKind.entries) {
+            test.targetKind = kind
+            assertTrue(coverage(test) is GoCoverageRunner)
+        }
         test.targetKind = GoTargetKind.PACKAGE
         test.target = "."
         assertTrue(runner(test) is GoDebugRunner)
@@ -130,6 +139,79 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         assertNull(runner(test))
         test.pattern = "FuzzRead/seed#0"
         assertTrue(runner(test) is GoDebugRunner)
+    }
+
+
+    fun testGoCoverageSuiteRoundTrip() {
+        val engine = com.intellij.coverage.CoverageEngine.EP_NAME.findExtensionOrFail(GoCoverageEngine::class.java)
+        val runner = com.intellij.coverage.CoverageRunner.getInstance(GoCoverageDataRunner::class.java)
+        val manager = com.intellij.coverage.CoverageDataManager.getInstance(project)
+        val directory = java.nio.file.Files.createTempDirectory(com.intellij.openapi.application.PathManager.getSystemDir(), "go-native-coverage-")
+        val profile = java.nio.file.Files.writeString(directory.resolve("suite.gocover"), "owned fixture")
+        var registered: com.intellij.coverage.CoverageSuite? = null
+        try {
+            val suite = requireNotNull(manager.addCoverageSuite("Go Coverage Native", com.intellij.coverage.DefaultCoverageFileProvider(profile),
+                emptyArray(), 1234L, null, runner, false, false))
+            registered = suite
+            assertTrue(suite is GoVisualSuite)
+            assertFalse(suite.canRemove())
+            assertTrue(java.nio.file.Files.exists(profile))
+            assertTrue(suite in manager.suites)
+            val state = Element("SUITE")
+            suite.writeExternal(state)
+            val restored = engine.createEmptyCoverageSuite(runner) as GoVisualSuite
+            restored.project = project
+            restored.readExternal(state)
+            assertEquals(suite.presentableName, restored.presentableName)
+            assertEquals(1234L, restored.lastCoverageTimeStamp)
+            assertEquals(java.nio.file.Path.of(profile.toString()), java.nio.file.Path.of(restored.coverageDataFileName))
+            assertEquals(runner.id, restored.runner.id)
+            assertFalse(restored.canRemove())
+            assertTrue(restored.isValid)
+            manager.unregisterCoverageSuite(suite)
+            registered = null
+            assertFalse(suite in manager.suites)
+            assertTrue(java.nio.file.Files.exists(profile))
+        } finally {
+            registered?.let(manager::unregisterCoverageSuite)
+            java.nio.file.Files.deleteIfExists(profile)
+            java.nio.file.Files.deleteIfExists(directory)
+        }
+    }
+
+    fun testGoCoverageConfigurationRoundTrip() {
+        val factory = ConfigurationTypeUtil.findConfigurationType(GoTestType::class.java).configurationFactories.single()
+        val manager = RunManager.getInstance(project)
+        fun fresh() = manager.createConfiguration("Coverage config", factory).configuration as GoExecutionConfiguration
+        val source = fresh()
+        val policy = GoCoveragePolicy(GoCoverageMode.ATOMIC, GoCoverageScope.CUSTOM, "./a,./b")
+        source.coveragePolicy = policy
+        source.shareIntent = true
+        source.target = "."
+        source.captureIntent(source.local, resetMissingBinding = true)
+        val state = Element("configuration")
+        source.writeExternal(state)
+        assertEquals(policy.encode(), state.getAttributeValue("goCoverage"))
+        val restored = fresh()
+        restored.readExternal(state)
+        assertEquals(policy, restored.coveragePolicy)
+        assertEquals(policy, (restored.clone() as GoExecutionConfiguration).coveragePolicy)
+        restored.coveragePolicy = null
+        val inherited = Element("configuration")
+        restored.writeExternal(inherited)
+        assertNull(GoCoveragePolicy.decode(inherited.getAttributeValue("goCoverage")))
+        assertNotNull(com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("SwitchCoverage"))
+        for (name in listOf("GoImportCoverage", "GoExportOriginal", "GoExportCombined", "GoExportHtml", "GoCompareCoverage", "GoDeleteCoverage")) {
+            assertNotNull(com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("OpenIDETools.$name"))
+        }
+        // Private configuration intent must carry overrides through the existing
+        // local state and must never leak them into portable XML.
+        source.shareIntent = false
+        source.captureIntent(source.local)
+        assertEquals(policy.encode(), source.local.privateIntent["goCoverage"])
+        val privateState = Element("configuration")
+        source.writeExternal(privateState)
+        assertNull(privateState.getAttributeValue("goCoverage"))
     }
 
     fun testBeforeLaunchStateRoundTrip() {

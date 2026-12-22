@@ -49,7 +49,7 @@ internal class GoDebugProcess(session: XDebugSession, state: GoDebugState) : XDe
         if (direct == null) it else it.copy(stopOnEntry = direct.stopOnEntry)
     }
     val stackDepth get() = options.stackDepth
-    val stdin = if (direct == null || direct.mode == GoDebugMode.BINARY) GoDebugInput() else null
+    val stdin = if (direct == null || direct.mode == GoDebugMode.BINARY) GoProcessInput() else null
     private var lifecycle: com.intellij.util.messages.MessageBusConnection? = null
     private val handler = GoNativeExecution(project, this) { check -> checkNotNull(state.config).preparePlan(checkCanceled = check) }
         .also { ProcessTerminatedListener.attach(it) }
