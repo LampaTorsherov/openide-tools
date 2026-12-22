@@ -1,5 +1,16 @@
 # Go Tools status
 
+## 2026-12-23 · dev.46 · Coverage Final.1 · Dark 100% rerun pending
+
+The owner reported a successful Build. After aligning the Python CLI limit with the workflow's 2100 seconds, Dark 100% on `fe7d3c63d2d7218b40f92acfc3875a2f3b98857c` ran all 116 cases. Summary and JUnit agree on 73/75 Integration and 39/41 UI, 112 passed, four failed, zero skipped and zero infrastructure errors reported. Both cold cases passed. The supplied ZIP has 147 unreadable screenshot entries. The four failures' screenshots, case records, execution traces and log were readable. This is a partial run only. No same-revision Native report supplied.
+
+- I72 recorded 2/5 statements and exit 0. The IDE omitted both sources and no report became visible. The test trace located zero declarations in the rapidly recreated package. The old setup could accept a previous package observation. Give each case a distinct directory, resolve the three files through VFS and check the matching package graph, content index and byte identity before launch. Await removal after each case. Require the first visible suite to show 2/5. The suspected synchronization race still requires an IDE rerun.
+- I74 observed an explicit Stop with exit 137 (SIGKILL), cancellation markers and no complete coverage. Both IDE and report validator now check explicit cancellation and the allowed runner/signal codes 1, 137 and 143 only for Stop. The live-child, staging removal and unchanged-history checks remain mandatory. The old failure occurred before cleanup assertions ran.
+- U25 still expected the pre-C2 two-target editor. Require Package, Directory and Files, verify the registered Coverage runner for Files and rejection by Debug. Retain the existing Delve checks.
+- U41 queried an absolute location before the native chooser loaded. Resolve the real visible field and populated tree independently of the initial text. Require the exact selected path and reachable OK button for both text and counter-directory imports.
+
+Only the acceptance companion, validation tooling, tests and docs change. All 40 local Gradle tasks passed on the pinned SDK, including the separate companion build. Both plugin ZIPs match the dev.46 baseline byte for byte. CI tooling passed 24 tests and acceptance tooling passed 118 tests. The recorded I74 traces pass the revised trace contract. Real Go 1.27.5 CLI checks verified the eight isolated package names, 40% individual and 60% combined profiles, HTML output and raw counter conversion. Rerun Native and Dark 100% before the six-profile gate. Final still requires 706 executions on one revision.
+
 ## 2026-12-22 · dev.46 · Go Coverage C5 candidate
 
 C5 prepares [joint Final acceptance](SMOKE_TEST.md#go-coverage-c5). I70–I75 and U39–U41 require separate raw coverage observations and real native execution or UI evidence; two additional Native methods cover suite registration/serialization and portable/private configuration. Cold single-module coverage history is checked in three independent JVMs. Registry: 126 unique scenarios, 75 Integration + 41 UI per profile, 6 × 116 GUI + 10 Native = **706**; the 650 D5 baseline executions are retained.

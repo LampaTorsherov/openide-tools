@@ -2,6 +2,8 @@
 
 ## Go Coverage C5
 
+For the Final.1 diagnostic rerun use Native plus all Integration/UI cases at Dark 100%. Require 10/10 and 116/116. Check the real I72 first suite at 2/5 before combining, I74 user cancellation plus process and staging cleanup, U25 Package/Directory/Files and Coverage versus Debug eligibility, and both U41 chooser selections plus cancel/confirm deletion. A partial run never replaces the full matrix.
+
 Build and both Host jobs require bounded-profile/cancellation and real race test/build atomic markers (the latter Host only, with a working C compiler on PATH). Comparison must accept compatible large counts without addition; merging still rejects overflow.
 
 | Case | Required observations |
@@ -9,7 +11,7 @@ Build and both Host jobs require bounded-profile/cancellation and real race test
 | I70 / I71 | Native Coverage executor, all three modes; IDE archive equals independent CLI profile by block/count; 2/5 Test and 3/5 Build. Ignore policy saves without activation. |
 | I72 | Add/replace individual suites, combined 3/5, compare 0 pp with one new miss, original/merged text reread and HTML, remove preserves the archive, delete removes only IDE copy. |
 | I73 | Actual editor markers, partial/uncovered, file statistics and visible Coverage window; stale edit removes markers without deleting profile. |
-| I74 | 5/5, 0/5, failed incomplete profile, conflict/compile failure/Stop with unchanged history; stopped child and private staging removed. |
+| I74 | 5/5, 0/5, failed incomplete profile, conflict/compile failure/Stop with unchanged history; Stop requires exit 1, 137 or 143 with explicit user Stop, cancellation and no-complete-result diagnostics, plus child exit and private staging removal. Other negative cases still require exit 1. |
 | I75 | Benchmark and corpus, two simultaneous requests with distinct archives; newest stays active when older completes. |
 | U39 | Registered Go Coverage settings, cancel/apply and persisted defaults. |
 | U40 | Real native suite chooser, single and multiple selection, No Coverage preserves reports. |

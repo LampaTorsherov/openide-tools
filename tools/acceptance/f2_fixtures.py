@@ -57,7 +57,8 @@ def fixture(case):
         return dict(icons=[dict(name=name, width=16, height=16, ink=100) for name in ICON_NAMES],
                     fileIcons=dict(FILE_ICONS), visualApproval=False)
     if case == 'U25-run-capability-boundary':
-        return dict(targets=['PACKAGE', 'DIRECTORY'], modes=['TEST', 'BENCHMARK', 'FUZZ'],
+        return dict(targets=['PACKAGE', 'DIRECTORY', 'FILES'], fileCoverage=True, rejectsFileDebug=True,
+                    modes=['TEST', 'BENCHMARK', 'FUZZ'],
                     unsupportedControls=[], delveVisible=True, debugRunner=True, rejectsFuzzPattern=True, debugCorpus=True, rejectsDirectory=True, originalUnchanged=True)
     raise ValueError(f'Unknown F2 case {case}')
 

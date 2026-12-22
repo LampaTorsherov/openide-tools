@@ -2701,7 +2701,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     }
 
     private fun <T> coverageFixture(body: (Path) -> T): T {
-        val dir = root.resolve("project/coveragefixture").toRealPathOrNew()
+        // Never allow a previous case's package observation to satisfy this run.
+        val dir = root.resolve("project/coveragefixture${activeCase.take(3).lowercase()}").toRealPathOrNew()
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val fs = LocalFileSystem.getInstance()
         val manager = com.intellij.coverage.CoverageDataManager.getInstance(project)
         val options = com.intellij.coverage.CoverageOptionsProvider.getInstance(project)
         val settings = GoCoverageSettings.get()
@@ -2742,12 +2745,25 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 options.setOptionsToReplace(com.intellij.coverage.CoverageOptionsProvider.REPLACE_SUITE)
                 options.setActivateViewOnRun(true)
                 settings.loadState(GoCoverageDefaults())
-                requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(dir.parent)).refresh(false, true)
             }
-            val sync = project.getService(GoLibrarySynchronizer::class.java)
-            await("coverage fixture package observed", 90) { edt {
-                sync.packagesCurrent() && sync.snapshot.currentContexts.any { dir in it.mainPackages.values }
+            // A parent refresh may leave a newly created package's children unloaded.
+            val names = setOf("calc.go", "main.go", "calc_test.go")
+            val files = names.associateWith { name -> requireNotNull(fs.refreshAndFindFileByNioFile(dir.resolve(name))) }
+            await("coverage package, sources and project index current", 90) { edt {
+                val snapshot = sync.snapshot
+                val index = ProjectFileIndex.getInstance(project)
+                !sync.packageRefreshPending() && sync.packagesCurrent() &&
+                    snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT &&
+                    snapshot.currentContexts.any { context ->
+                        context.mainPackages["example.invalid/acceptance/${dir.fileName}"] == dir &&
+                            context.mainSourceFiles[dir] == names
+                    } && files.all { (name, file) -> file.goCoveragePath() == dir.resolve(name) && index.isInContent(file) }
             } }
+            val reader = GoCoverageReader(project) { !project.isDisposed && TrustedProjects.isProjectTrusted(project) }
+            for (name in names) {
+                val path = dir.resolve(name)
+                check(Files.readAllBytes(path).contentEquals(reader.read(path))) { "Coverage fixture VFS mismatch: $name" }
+            }
             return body(dir)
         } finally {
             edt {
@@ -2759,8 +2775,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 FileEditorManager.getInstance(project).openFiles.filter { it.goCoveragePath()?.startsWith(dir) == true }
                     .forEach { FileEditorManager.getInstance(project).closeFile(it) }
             }
-            dir.toFile().deleteRecursively()
-            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(dir.parent)).refresh(false, true) }
+            check(dir.toFile().deleteRecursively()) { "Could not remove coverage fixture $dir" }
+            requireNotNull(fs.refreshAndFindFileByNioFile(dir.parent)).refresh(false, true)
+            await("coverage package removal reconciled", 90) { edt {
+                !sync.packageRefreshPending() && sync.packagesCurrent() && fs.findFileByNioFile(dir) == null &&
+                    sync.snapshot.currentContexts.none { dir in it.mainPackages.values || dir in it.mainSourceFiles }
+            } }
         }
     }
 
@@ -2788,7 +2808,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 check(result.parts.isNotEmpty() && result.parts.all { it.profile.mode == mode })
                 check("Go Coverage:" in console)
                 if (kind == GoExecutionKind.TEST && expectedExit == 0 && pattern == "^TestFirst$") {
-                    check(process.selectedTests(GoTestIdentity("example.invalid/acceptance/coveragefixture", "TestFirst")).isNotEmpty())
+                    check(process.selectedTests(GoTestIdentity("example.invalid/acceptance/${dir.fileName}", "TestFirst")).isNotEmpty())
                 }
             })
         return awaitGoSuite(previous, title)
@@ -2857,15 +2877,21 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val opts = com.intellij.coverage.CoverageOptionsProvider.getInstance(project)
         val manager = com.intellij.coverage.CoverageDataManager.getInstance(project)
         val first = coverageRun(dir, "first")
-        await("first report applied", 30) { edt { project.getService(GoCoverageDisplay::class.java).shown(null)?.bundle?.contains(first) == true } }
+        await("first report applied", 30) { edt {
+            project.getService(GoCoverageDisplay::class.java).shown(null)?.let {
+                it.bundle.contains(first) && it.view.total == GoCoverageStats(2, 5)
+            } == true
+        } }
         edt { opts.setOptionsToReplace(com.intellij.coverage.CoverageOptionsProvider.ADD_SUITE) }
         val second = coverageRun(dir, "second", pattern = "^TestSecond$")
         await("added suite union", 30) { edt {
             project.getService(GoCoverageDisplay::class.java).shown(null)?.let { it.bundle.suites.size == 2 && it.view.total.covered == 3L } == true
         } }
-        val combined = requireNotNull(coverageLoad(first).merged).merge(requireNotNull(coverageLoad(second).merged))
+        val reports = listOf(first, second).map { requireNotNull(coverageLoad(it).merged) }
+        check(reports.all { it.statistics == GoCoverageStats(2, 5) })
+        val combined = reports.first().merge(reports.last())
         check(combined.statistics == GoCoverageStats(3, 5))
-        val delta = requireNotNull(coverageLoad(first).merged).compareToRun(requireNotNull(coverageLoad(second).merged))
+        val delta = reports.first().compareToRun(reports.last())
         check(delta.points == 0.0 && delta.missed.size == 1)
         val files = listOf(first, second).map { Path.of(it.coverageDataFileName) }
         val hashes = files.map { goCoverageFingerprint(Files.readAllBytes(it)) }
@@ -2892,7 +2918,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         check(!Files.exists(rawPath) && Files.exists(original))
         check(files.zip(hashes).all { (path, hash) -> goCoverageFingerprint(Files.readAllBytes(path)) == hash })
         coverageShow(first, second)
-        coverageEvidence(mapOf("individual" to listOf(2, 2), "combined" to combined.statistics.covered, "total" to combined.statistics.total,
+        coverageEvidence(mapOf("individual" to reports.map { it.statistics.covered }, "combined" to combined.statistics.covered, "total" to combined.statistics.total,
             "points" to delta.points, "newMisses" to delta.missed.size, "originalSha" to goCoverageFingerprint(Files.readAllBytes(original)),
             "mergedSha" to goCoverageFingerprint(Files.readAllBytes(merged)), "htmlBytes" to Files.size(html),
             "registered" to edt { goSuites().size }, "removedPreserved" to Files.exists(original), "deletedCopy" to !Files.exists(rawPath)))
@@ -2952,22 +2978,32 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         var stoppedPid: Long? = null
         var stopStaging = emptySet<Path>()
         fun negative(label: String, pattern: String, flags: String, stop: Boolean) {
-            execute(GoExecutionKind.TEST, traceLabel = "$activeCase-$label", expectedExit = 1, coverage = true,
+            execute(GoExecutionKind.TEST, traceLabel = "$activeCase-$label", expectedExit = if (stop) null else 1, coverage = true,
                 customize = { cfg ->
                     cfg.target = "."; cfg.targetKind = GoTargetKind.PACKAGE; cfg.directory = dir.toString()
                     cfg.pattern = pattern; cfg.flags = flags; cfg.coveragePolicy = GoCoveragePolicy()
                     cfg.captureIntent(cfg.local, resetMissingBinding = true)
                 }, onStarted = { handler ->
                     if (stop) {
-                        await("coverage test entered", 60) { Files.exists(dir.resolve("waiting")) }
-                        stoppedPid = Files.readString(dir.resolve("waiting")).trim().toLong()
+                        val marker = dir.resolve("waiting")
+                        await("coverage test entered", 60) {
+                            stoppedPid = if (Files.isRegularFile(marker)) Files.readString(marker).trim().toLongOrNull() else null
+                            stoppedPid?.let { ProcessHandle.of(it).map { child -> child.isAlive }.orElse(false) } == true
+                        }
                         stopStaging = staging() - initialStaging
                         check(stopStaging.any { stage -> Files.list(stage).use { paths ->
                             paths.anyMatch { it.fileName.toString().startsWith("coverage-") }
                         } })
                         edt { handler.destroyProcess() }
                     }
-                }, verify = { _, _ -> })
+                }, verify = { exit, console ->
+                    if (stop) {
+                        // Go may propagate the signal exit from the child instead of the runner's cancellation code.
+                        check(exit in setOf(1, 137, 143)) { "Unexpected Stop exit $exit" }
+                        check("Go test execution stopped by user" in console && "Go execution canceled" in console &&
+                            "Go Coverage: no complete result for this run." in console)
+                    }
+                })
             check(edt { goSuites().toSet() } == before)
         }
         negative("conflict", "^TestFirst$", "-covermode=count", false)
@@ -3139,16 +3175,28 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         fun importPath(path: Path): GoVisualSuite {
             val before = edt { goSuites().toSet() }
             val existing = visibleWindows()
+            // The Go subprocess created this entry outside the project tree.
+            check(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(path)?.goCoveragePath() == path)
             val task = dispatch("OpenIDETools.GoImportCoverage")
-            val chooser = awaitDialog("Import Go Coverage Profile or GOCOVERDIR", existing)
-            val field = ui { find<JTextField>(chooser) { it.isEditable && it.isEnabled && goAbsoluteHostPath(it.text) != null }.single() }
+            // The location can initially be empty. Wait for actual tree content, not a loading placeholder.
+            fun location(dialog: Dialog) = find<JTextField>(dialog) { it.isEditable && it.isEnabled }.singleOrNull()
+            fun resolved(node: javax.swing.tree.TreePath): Path? {
+                val nio = com.intellij.openapi.fileChooser.universal.NioFileSystemTree.getNioPath(node)
+                val vfs = com.intellij.openapi.fileChooser.ex.FileSystemTreeImpl.getVirtualFile(node)
+                return goAbsoluteHostPath(nio?.toString() ?: vfs?.path)
+            }
+            val chooser = awaitDialog("Import Go Coverage Profile or GOCOVERDIR", existing) { dialog ->
+                val tree = find<JTree>(dialog) { true }.singleOrNull() ?: return@awaitDialog false
+                location(dialog) != null && (tree.selectionPath?.let(::resolved) != null ||
+                    (1 until tree.rowCount).any { row -> tree.getPathForRow(row)?.let(::resolved) != null })
+            }
+            val field = ui { requireNotNull(location(chooser)) }
             val tree = ui { find<JTree>(chooser) { true }.single() }
             ui { field.requestFocusInWindow(); field.text = path.toString() }
             await("native report chooser selected ${path.fileName}", 15) { ui {
                 val selection = tree.selectionPaths?.singleOrNull() ?: return@ui false
-                val nio = com.intellij.openapi.fileChooser.universal.NioFileSystemTree.getNioPath(selection)
-                val vfs = com.intellij.openapi.fileChooser.ex.FileSystemTreeImpl.getVirtualFile(selection)
-                goAbsoluteHostPath(nio?.toString() ?: vfs?.path) == path && dialogButtonOnEdt(chooser, "OK")?.isEnabled == true
+                val ok = dialogButtonOnEdt(chooser, "OK") ?: return@ui false
+                resolved(selection) == path && ok.isEnabled && GoAcceptanceGeometry.hitTarget(chooser, ok)
             } }
             screenshot("$activeCase-${path.fileName}-chooser", null)
             click(dialogButton(chooser, "OK"))
@@ -5592,7 +5640,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     val mode = find<JComboBox<*>>(dialog) { it.itemCount > 0 && it.getItemAt(0) is GoTestMode }.single()
                     val targets = (0 until target.itemCount).map { (target.getItemAt(it) as GoTargetKind).name }
                     val modes = (0 until mode.itemCount).map { (mode.getItemAt(it) as GoTestMode).name }
-                    check(targets == listOf("PACKAGE", "DIRECTORY") && modes == listOf("TEST", "BENCHMARK", "FUZZ"))
+                    check(targets == listOf("PACKAGE", "DIRECTORY", "FILES") && modes == listOf("TEST", "BENCHMARK", "FUZZ")) {
+                        "Unexpected Go Test options: targets=$targets modes=$modes"
+                    }
                     val labels = GoAcceptanceGeometry.descendants(dialog).filter { it.isShowing }.mapNotNull { c ->
                         when (c) { is JLabel -> c.text; is AbstractButton -> c.text; else -> null }
                     }.filter { it.isNotBlank() }
@@ -5614,8 +5664,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     goDebugTestArgs(goTestOptions(fuzz.testMode, fuzz.pattern, false, "1x"), emptyList()) ==
                         listOf("-test.run=^FuzzR28$/^seed#0$")
                 val rejectsDirectory = !debugRunner.canRun("Debug", recursive)
-                check(rejectsFuzzPattern && debugCorpus && rejectsDirectory)
-                proof = data + mapOf("debugRunner" to true, "rejectsFuzzPattern" to rejectsFuzzPattern, "debugCorpus" to debugCorpus, "rejectsDirectory" to rejectsDirectory)
+                val files = (cfg.clone() as GoExecutionConfiguration).apply {
+                    targetKind = GoTargetKind.FILES
+                    target = "main_test.go"
+                }
+                val coverage = requireNotNull(goCoverageExecutor())
+                val fileCoverage = com.intellij.execution.runners.ProgramRunner.getRunner(coverage.id, files) is GoCoverageRunner
+                val rejectsFileDebug = !debugRunner.canRun("Debug", files)
+                check(rejectsFuzzPattern && debugCorpus && rejectsDirectory && fileCoverage && rejectsFileDebug)
+                proof = data + mapOf("fileCoverage" to fileCoverage, "rejectsFileDebug" to rejectsFileDebug,
+                    "debugRunner" to true, "rejectsFuzzPattern" to rejectsFuzzPattern, "debugCorpus" to debugCorpus, "rejectsDirectory" to rejectsDirectory)
                 screenshot("$activeCase-test-options", null)
             }
             val unchanged = edt { com.intellij.openapi.util.JDOMUtil.writeElement(runXml(cfg)) == original }

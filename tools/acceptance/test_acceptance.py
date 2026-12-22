@@ -206,7 +206,7 @@ class ReportTests(unittest.TestCase):
                     elif path.endswith('-coverage.json'):
                         self.write(path, dict(cov.fixture(id), runId='fixture-run'))
                         for label,kind,exit_code in cov.RUNS.get(id, ()):
-                            self.write(f'execution-traces/{id}-{label}.json', cov.trace_fixture(kind,exit_code,'fixture-run'))
+                            self.write(f'execution-traces/{id}-{label}.json', cov.trace_fixture(kind,exit_code,'fixture-run',label))
                     elif path.endswith('-delve.json'):
                         self.write(path, dict(delve.fixture(id), runId='fixture-run'))
                     elif path.endswith('-h16.json'):
@@ -313,6 +313,34 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(cov.valid_traces(case, path.parent, 'fixture-run'))
         path.unlink()
         self.assertFalse(cov.valid_traces(case, path.parent, 'fixture-run'))
+
+    def test_coverage_stop_requires_cancellation_and_clean_exit_evidence(self):
+        self.fill_ide('integration')
+        case = cov.FAILURE
+        traces = self.root / 'execution-traces'
+        path = traces / f'{case}-stop.json'
+        trace = report.json_file(path)
+        def valid():
+            return cov.valid_traces(case, traces, 'fixture-run')
+        for code in (1, 137, 143):
+            self.write(path, dict(trace, exitCode=code))
+            self.assertTrue(valid(), code)
+        for code in (0, 2, 139, -1, True, 137.0, '137', None):
+            self.write(path, dict(trace, exitCode=code))
+            self.assertFalse(valid(), code)
+        for marker in ('Go test execution stopped by user', 'Go execution canceled',
+                       'Go Coverage: no complete result for this run.'):
+            self.write(path, dict(trace, consolePrefix=trace['consolePrefix'].replace(marker, '')))
+            self.assertFalse(valid(), marker)
+        self.write(path, trace)
+        for label in ('compile', 'conflict', 'failed'):
+            other = traces / f'{case}-{label}.json'
+            original = report.json_file(other)
+            self.write(other, dict(original, exitCode=137))
+            self.assertFalse(valid(), label)
+            self.write(other, original)
+        for field in ('childExited', 'stagingRemoved', 'stopEntered', 'unchangedHistory'):
+            self.assertFalse(cov.valid_evidence(case, dict(cov.fixture(case), **{field: False})))
 
     def test_cold_coverage_history_identity_required(self):
         self.fill_cold()
@@ -1105,7 +1133,8 @@ class ReportTests(unittest.TestCase):
             self.assertFalse(self.evaluate('ui')['success'])
         self.write(path, dict(f2.fixture(case), runId='fixture-run'))
         case = 'U25-run-capability-boundary'; path = f'execution-traces/{case}-r28-f2.json'
-        for key, wrong in [('targets', ['PACKAGE', 'DIRECTORY', 'FILES']), ('unsupportedControls', ['PTY']),
+        for key, wrong in [('targets', ['PACKAGE', 'DIRECTORY']), ('targets', ['PACKAGE', 'DIRECTORY', 'FILES', 'BINARY']),
+                           ('fileCoverage', False), ('rejectsFileDebug', False), ('unsupportedControls', ['PTY']),
                            ('delveVisible', False), ('debugRunner', False), ('rejectsFuzzPattern', False), ('debugCorpus', False), ('rejectsDirectory', False), ('originalUnchanged', False)]:
             proof = f2.fixture(case); proof[key] = wrong; self.write(path, dict(proof, runId='fixture-run'))
             self.assertFalse(self.evaluate('ui')['success'])
@@ -1778,6 +1807,16 @@ class ReportTests(unittest.TestCase):
 
 
 class LauncherTests(unittest.TestCase):
+    def test_linux_workflow_timeout_is_accepted_by_runner(self):
+        workflow = Path(__file__).resolve().parents[2] / '.github/workflows/integration-tests.yml'
+        args = workflow.read_text(encoding='utf-8').split()
+        timeout = args[args.index('--timeout') + 1]
+        argv = ['run_ide.py', '--sdk', 'sdk', '--plugin', 'product', '--companion', 'companion',
+                '--report', 'report', '--timeout', timeout]
+        with patch('sys.argv', argv), patch('platform.system', return_value='Linux'), patch.object(run_ide, 'run') as run:
+            run_ide.main()
+            self.assertEqual(run.call_args.args[0].timeout, int(timeout))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)

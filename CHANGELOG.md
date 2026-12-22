@@ -1,3 +1,8 @@
+## Go Tools — dev.46 · Coverage Final.1 candidate (2026-12-23)
+
+- Fixed the acceptance setup for repeated coverage packages, native chooser readiness, Go Test Files eligibility and explicit Stop signal exits. Added regression checks for cancellation evidence and workflow timeout compatibility.
+- Dark 100% on `fe7d3c6` passed 112/116. Native and Dark rerun pending. No production changes or registry count changes.
+
 ## Go Tools — dev.46 · Go Coverage C5 (2026-12-22)
 
 - Added six Integration, three UI and two Native coverage cases; extend cold startup with actual saved report history across independent JVMs. Final requires 706 executions, retaining the entire Delve baseline.

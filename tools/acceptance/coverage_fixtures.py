@@ -31,7 +31,7 @@ RUNS = {
     HISTORY: [('first', 'TEST', 0), ('second', 'TEST', 0)],
     EDITOR: [('editor', 'TEST', 0)],
     FAILURE: [(label, 'TEST', exit) for label, exit in (
-        ('initial', 0), ('zero', 0), ('failed', 1), ('conflict', 1), ('compile', 1), ('stop', 1))],
+        ('initial', 0), ('zero', 0), ('failed', 1), ('conflict', 1), ('compile', 1), ('stop', 137))],
     PARALLEL: [(label, 'TEST', 0) for label in ('benchmark','corpus','slow','newest')],
     CHOOSER: [('chooser-first', 'TEST', 0), ('chooser-second', 'TEST', 0)],
 }
@@ -92,17 +92,31 @@ def valid_evidence(case, data):
         return False
 
 
-def trace_fixture(kind, exit_code, run_id):
+STOP_EXITS = (1, 137, 143)
+STOP_MESSAGES = ('Go test execution stopped by user', 'Go execution canceled',
+                 'Go Coverage: no complete result for this run.')
+
+
+def trace_fixture(kind, exit_code, run_id, label):
     return dict(runId=run_id, kind=kind, exitCode=exit_code, coverage=True,
                 buildOnly=False, handler='io.github.lampatorsherov.openide.tools.go.GoNativeExecution',
-                consolePrefix='Go Coverage: fixture')
+                consolePrefix='\n'.join(STOP_MESSAGES) if label == 'stop' else 'Go Coverage: fixture')
 
 
 def valid_traces(case, directory, run_id):
     try:
         for label, kind, exit_code in RUNS.get(case, ()):
             data = json.loads((directory / f'{case}-{label}.json').read_text(encoding='utf-8'))
-            expected = trace_fixture(kind, exit_code, run_id)
+            if not isinstance(data, dict) or not isinstance(data.get('consolePrefix'), str):
+                return False
+            if case == FAILURE and label == 'stop':
+                actual_exit = data.get('exitCode')
+                if type(actual_exit) is not int or actual_exit not in STOP_EXITS:
+                    return False
+                if any(marker not in data['consolePrefix'] for marker in STOP_MESSAGES):
+                    return False
+                exit_code = actual_exit
+            expected = trace_fixture(kind, exit_code, run_id, label)
             if any(not same(data.get(key), value) for key,value in expected.items() if key != 'consolePrefix'):
                 return False
             if exit_code == 0 and 'Go Coverage:' not in data.get('consolePrefix',''):
