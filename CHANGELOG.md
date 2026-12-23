@@ -1,4 +1,6 @@
-## Go Tools — dev.47 · W1–W2 (2026-12-23)
+## Go Tools — dev.47 · Coverage Final and W1–W2 (2026-12-23)
+
+- Closed Coverage C1–C5 after the owner confirmed the full acceptance run with R30 and W1–W2.
 
 - Removed the redundant wizard visibility suppression. The IDE retains ownership of the module transaction.
 - Moved fresh project imports to the pinned OpenProjectTask builder. Keep caller window policy, SDK callbacks and ordered checks, including veto before module creation.

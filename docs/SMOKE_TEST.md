@@ -1,5 +1,7 @@
 # Current smoke and acceptance procedure
 
+[Coverage Final closed on dev.47](STATUS.md). Keep the following cases for regression testing.
+
 ## W1–W2 wizard and import
 
 - I02 requires exactly one native module. The SDK task checks exercise the default, new and reused frame policies with both file-open flag values and both outcomes of the first check. Require the caller's hooks in order, one initializer on success and none after a veto.
@@ -18,7 +20,7 @@ The final gate uses one SHA for Build, both hosts, Native and the six GUI profil
 
 ## Go Coverage C5
 
-For the Final.1 diagnostic rerun use Native plus all Integration/UI cases at Dark 100%. Require 10/10 and 116/116. Check the real I72 first suite at 2/5 before combining, I74 user cancellation plus process and staging cleanup, U25 Package/Directory/Files and Coverage versus Debug eligibility, and both U41 chooser selections plus cancel/confirm deletion. A partial run never replaces the full matrix.
+To reproduce the earlier Final.1 diagnostic run, use Native plus all Integration/UI cases at Dark 100%. Require 10/10 and 116/116. Check the real I72 first suite at 2/5 before combining, I74 user cancellation plus process and staging cleanup, U25 Package/Directory/Files and Coverage versus Debug eligibility, and both U41 chooser selections plus cancel/confirm deletion. A partial run never replaces the full matrix.
 
 Build and both Host jobs require bounded-profile/cancellation and real race test/build atomic markers (the latter Host only, with a working C compiler on PATH). Comparison must accept compatible large counts without addition; merging still rejects overflow.
 
