@@ -1,5 +1,34 @@
 # Go Tools status
 
+## 2026-12-23 · dev.50 · Go Profiling P3
+
+[Profile management](ARCHITECTURE.md#go-profile-management) adds opt-in Go Build capture through an application-provided output flag, project-local pprof history, signed cost comparisons, export and deletion. The application must write its own binary profile. See the [API audit](API_AUDIT.md#go-profiling-p3) and [checks](SMOKE_TEST.md#go-profiling-p3).
+
+- Local Linux amd64 used OpenIDE IC-263.7307.200.5, JDK 25 and Go 1.27.5. Two independent product builds produced identical Go ZIPs. Both plugin descriptors passed validation. Kotlin emitted only the two deferred W3/W4 diagnostics.
+- The independent Linux checks without live Delve passed, including real pprof inputs, a concurrent store test, disk reload, a damaged archive, limits, no-overwrite export and checked metric comparison. The acceptance and CI Python suites passed 121 and 24 tests respectively.
+- The full companion and its geometry checks compiled and passed their local self-checks. Native initially lacked eight cached runtime dependencies. Gradle resolved them on the connected run, and the final offline Native run passed 10/10 with no skips. The repository's native XML reader confirmed all ten cases.
+- An overloaded trial with four IDEs plus Gradle timed out in Dark 100% I01 while dispatching theme setup on the EDT. Its Light 200% counterpart passed. Two redundant launches from the independent build were stopped. The same ZIP was tested again with at most two IDEs at a time and unchanged timeouts.
+- The filtered companion passed 48/48 on the packaged dev.50 plugin. I01, I02, I07, I70, I76, U01, U05 and U25 passed on Dark and Light at 100%, 150% and 200%. Each I76 recorded a native application capture, the expected cumulative delta of −1, byte-identical export and an intact original after deleting the history copy. The history export and delete checks exercised the storage API. The chooser and confirmation dialog require separate checks.
+- Profiling remains open for full same-revision acceptance. Include both Host lanes with live Delve, Native, and all six GUI profiles. The expanded I76 keeps the registry at 712 executions. Check the manual items for P1–P3, including IDE restart, file chooser, delete confirmation and comparison metric changes.
+
+## 2026-12-23 · dev.49 · Go Profiling P2
+
+[Visualization](ARCHITECTURE.md#go-profiling) adds Hot Spots, Call Tree, Flame Graph and metric selection. Navigation checks known source paths and the current document. Imported profiles cannot prove that the local file matches the recorded revision. See the [API audit](API_AUDIT.md#go-profiling-p2) and [checks](SMOKE_TEST.md#go-profiling-p2).
+
+- Local Linux amd64 used OpenIDE IC-263.7307.200.5, JDK 25 and Go 1.27.5. All 36 clean product tasks, both ZIP checks, the acceptance companion, geometry checks, 121 acceptance-tool and 24 CI-tool tests passed. The two W3/W4 lifecycle warnings remain.
+- Linux checks without live Delve passed, including real CPU, memory, block, mutex and goroutine profiles. The CLI comparison with go tool pprof checks direct and recursive costs.
+- A first Light 200% run exposed a clipped data area even though I76 passed. The revised layout shares one toolbar and I76 now checks the actual viewports. On the final packaged plugin a filtered companion passed 8/8 each on Dark 100% and Light 200% (I01, I02, I07, I70, I76, U01, U05, U25). The screenshots show data in all three views. Both reports record recursive flat 0, cumulative 1, four recursive frames, exact navigation to line 22, process exit and staging cleanup. Interactive sorting, zoom and stale source behavior still need the manual checks listed above.
+- The extended I76 keeps the total at 712 executions. Windows and live Delve remain for Host CI.
+
+## 2026-12-23 · dev.48 · Go Profiling P1
+
+[Core and execution](ARCHITECTURE.md#go-profiling) adds binary pprof import, a Go Test profiling executor, native test events and session tabs with raw sample totals and Save pprof. See the [API audit](API_AUDIT.md#go-profiling-p1), [checks](SMOKE_TEST.md#go-profiling-p1) and [three-stage plan](HANDOFF.md).
+
+- Local Linux amd64, OpenIDE IC-263.7307.200.5, JDK 25 and Go 1.27.5. All 36 product tasks, both ZIP checks, the acceptance companion, geometry checks, 121 acceptance-tool and 24 CI-tool tests passed. The two W3/W4 lifecycle warnings remain.
+- The packaged Go plugin passed eight selected cases each on Dark 100% and 200% using a filtered companion. I01, I02, I07, I70, I76, U01, U05 and U25 passed. I76 recorded the actual CPU and memory tabs, imported a block profile via the background importer and stopped a running test. Both runs passed the trace checks including child exit, staging removal and no extra tab. The file chooser and Save dialog still need operator checks.
+- Linux CLI checks passed for CPU, memory, block, mutex and goroutine data. The separate Linux Host run with real Delve failed at GoLiveChecks.controls. A standalone Delve 1.27.2 launch of a disposable binary returned fork/exec operation not permitted in this environment. Host CI remains required. Windows and the full matrix were not run locally.
+- The current registry expects 712 executions. Schedule the full same-revision acceptance after P3.
+
 ## 2026-12-23 · dev.47 · Coverage Final closed
 
 The owner confirmed a green full acceptance run and closed [Coverage C1–C5](COVERAGE_PLAN.md#final) on dev.47, including R30 and W1–W2. The earlier dev.46 Dark 200% failure remains recorded below. W3 and W4 stay deferred.

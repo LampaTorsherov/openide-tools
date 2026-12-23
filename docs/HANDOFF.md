@@ -2,19 +2,15 @@
 
 **[Coverage Final](COVERAGE_PLAN.md#final) closed on dev.47.** The owner confirmed full acceptance, including R30 and W1–W2. See [evidence limits](STATUS.md). Keep W3 and W4 deferred.
 
-## Proposed next work · Go profiling
+## Go profiling · full acceptance pending
 
-Start with a local Go Test benchmark. The first useful result is a CPU profile with a ranked function list and navigation to a source line. Keep the existing test tree and the user's files intact.
-
-| Stage | Deliverable and check |
+| Stage | Scope |
 |---|---|
-| P1 · Import | Audit the pinned OpenIDE APIs and Go profile formats. Open a local CPU profile, verify flat and cumulative costs against go tool pprof and handle missing source, malformed input and size limits. |
-| P2 · Collect | Profile one test package or benchmark from its existing configuration. Isolate the binary and outputs per run. Check cancellation, concurrent runs, user flags, trust and cleanup. Explain unsupported multi-package selection before launching. |
-| P3 · Views | Add allocation and live heap samples, block and mutex contention, imported goroutine profiles, call tree and flame graph. Check units, both themes, navigation and stale sources. |
-| P4 · Sessions | Reopen, compare compatible samples, export and delete results. Support application profiles from existing explicit capture mechanisms. Never rewrite application code or enable a listener automatically. |
-| P5 · Acceptance | Add checks throughout P1–P4. Exercise large files, failure paths and existing Run, Test, Debug and Coverage workflows. Run Build, both hosts, Native and the expanded six-profile matrix together at the end. |
+| P1 · Core and execution | Implemented in dev.48. Parse and import binary pprof, profile tests and benchmarks through Go Test, show sample totals and save original bytes. See [status](STATUS.md) and [checks](SMOKE_TEST.md#go-profiling-p1). |
+| P2 · Visualization | Implemented in dev.49. Hot Spots, Call Tree, Flame Graph, metric selection and guarded source navigation. Keep [I76 and the CLI comparisons](SMOKE_TEST.md#go-profiling-p2) in regression testing. |
+| P3 · Management and stabilization | Implemented in dev.50. Project history, compatible metric comparison, original export and deletion, opt-in application output flag and [stabilization checks](SMOKE_TEST.md#go-profiling-p3). |
 
-**CLI feasibility only.** A Linux amd64 Go 1.27.5 fixture produced CPU, memory, block, mutex and trace files with go test -json. An explicit -o kept the binary outside the package and preserved an existing fixture.test. go tool pprof read the four profiles, showed the benchmark line and distinguished alloc_space from inuse_space. The same toolchain rejected -cpuprofile across two packages. go tool trace -pprof=sched also produced a readable profile. IDE integration remains proposed.
+Run full acceptance on the dev.50 candidate with Build, both hosts, Native and all six GUI profiles on one revision. Keep W3 and W4 deferred.
 
 Follow with Go Trace and compiler diagnostics (escape, inlining and assembly), then assess golangci-lint separately. Reconcile the original R28 requirements and remaining editor and settings gaps before a Go release. Remote Tools follows the Go feature release, with SSH first and WSL later.
 

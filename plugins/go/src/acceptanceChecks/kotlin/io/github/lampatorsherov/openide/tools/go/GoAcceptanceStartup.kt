@@ -253,6 +253,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("I73-coverage-editor", ::coverageEditor)
                     case("I74-coverage-failure-stop", ::coverageFailure)
                     case("I75-coverage-parallel-special", ::coverageParallelSpecial)
+                    case("I76-go-profiling", ::profiling)
                 }
             }
             if (suite == "all" || suite == "ui") {
@@ -2760,7 +2761,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         Files.writeString(dir.resolve("main.go"), "package main\nfunc main() { Choose(true) }\n")
         Files.writeString(dir.resolve("calc_test.go"), """
             package main
-            import ("testing"; "os"; "time"; "fmt")
+            import ("testing"; "os"; "time"; "fmt"${if (activeCase.startsWith("I76")) "; \"runtime/pprof\"" else ""})
             func TestFirst(t *testing.T) { Choose(true) }
             func TestSecond(t *testing.T) { Choose(false) }
             func TestAll(t *testing.T) { main(); Choose(false); Never() }
@@ -2780,7 +2781,16 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
             func BenchmarkChoose(b *testing.B) { for i:=0; i<b.N; i++ { Choose(true) } }
             func FuzzChoose(f *testing.F) { f.Add(true); f.Fuzz(func(t *testing.T, v bool) { Choose(v) }) }
-        """.trimIndent() + "\n")
+        """.trimIndent() + "\n" + if (activeCase.startsWith("I76")) """
+            func TestProfileStack(t *testing.T) { takeSnapshot(t, 3) }
+            func takeSnapshot(t *testing.T, depth int) {
+                if depth > 0 { takeSnapshot(t, depth-1); return }
+                f, err := os.Create("goroutine.pprof")
+                if err != nil { t.Fatal(err) }
+                defer f.Close()
+                if err := pprof.Lookup("goroutine").WriteTo(f, 0); err != nil { t.Fatal(err) }
+            }
+        """.trimIndent() + "\n" else "")
         try {
             edt {
                 options.setOptionsToReplace(com.intellij.coverage.CoverageOptionsProvider.REPLACE_SUITE)
@@ -2880,6 +2890,252 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun coverageEvidence(observed: Map<String, Any>) {
         writeJson(traces.resolve("$activeCase-coverage.json"), observed + ("runId" to runId))
         screenshot("$activeCase-observed", null)
+    }
+
+    private fun profileViews(dir: Path, window: com.intellij.openapi.wm.ToolWindow): Map<String, Any> {
+        val file = dir.resolve("calc_test.go")
+        val expected = Files.readAllLines(file).indexOfFirst { it.contains("func TestProfileStack(") } + 1
+        check(expected > 0)
+        val before = edt { window.contentManager.contents.toSet() }
+        val stack = dir.resolve("goroutine.pprof")
+        coverageCli(dir, listOf("test", "-count=1", "-run=^TestProfileStack$", "."))
+        edt { importGoProfile(project, stack) }
+        fun component() = requireNotNull(window.contentManager.selectedContent).component
+        fun selector() = find<JComboBox<*>>(component()) { it.name == "Go profile views" }.single()
+        fun hot() = find<JTable>(component()) { it.isShowing && it.name == "Go Hot Spots" }.singleOrNull()
+        fun choose(label: String) = edt { selector().selectedItem = label }
+        await("goroutine hot spots", 30) { edt {
+            window.contentManager.selectedContent !in before && hot()?.let { it.rowCount > 0 && it.visibleRect.height >= it.rowHeight } == true
+        } }
+        val costs = edt {
+            val table = requireNotNull(hot())
+            val recursive = (0 until table.rowCount).single { table.getValueAt(it, 0).toString().endsWith(".takeSnapshot") }
+            val row = (0 until table.rowCount).single { table.getValueAt(it, 0).toString().endsWith(".TestProfileStack") }
+            table.setRowSelectionInterval(row, row)
+            table.scrollRectToVisible(table.getCellRect(row, 0, true))
+            listOf(table.getValueAt(recursive, 1) as Long, table.getValueAt(recursive, 3) as Long)
+        }
+        check(costs == listOf(0L, 1L))
+        await("selected profile row visible", 10) { edt {
+            hot()?.let { it.visibleRect.intersects(it.getCellRect(it.selectedRow, 0, true)) } == true
+        } }
+        screenshot("$activeCase-hot-observed", null)
+        choose("Call Tree")
+        val recursion = edt {
+            val tree = find<JTree>(component()) { it.isShowing && it.name == "Go Call Tree" }.single()
+            var row = 0
+            var count = 0
+            while (row < tree.rowCount && row < 256) {
+                val node = tree.getPathForRow(row).lastPathComponent as GoProfileCost
+                if (node.name.endsWith(".takeSnapshot")) {
+                    check(node.cumulative == 1L)
+                    tree.setSelectionRow(row)
+                    count++
+                }
+                tree.expandRow(row++)
+            }
+            tree.scrollRowToVisible(tree.leadSelectionRow)
+            count
+        }
+        check(recursion == 4)
+        await("recursive frame visible", 10) { edt {
+            find<JTree>(component()) { it.isShowing && it.name == "Go Call Tree" }.singleOrNull()?.let { tree ->
+                tree.getRowBounds(tree.leadSelectionRow)?.intersects(tree.visibleRect) == true
+            } == true
+        } }
+        screenshot("$activeCase-tree-observed", null)
+        choose("Flame Graph")
+        await("flame graph shown", 15) { edt {
+            find<GoProfileFlame>(component()) {
+                it.isShowing && it.visibleRect.width > 0 && it.visibleRect.height >= com.intellij.util.ui.JBUI.scale(46)
+            }.size == 1
+        } }
+        screenshot("$activeCase-flame-observed", null)
+        choose("Hot Spots")
+        edt { find<JButton>(component()) { it.text == "Go to Source" && it.isEnabled }.single().doClick(0) }
+        var actual = 0
+        await("profile source line", 20) { edt {
+            val editor = FileEditorManager.getInstance(project).selectedTextEditor ?: return@edt false
+            if (editor.virtualFile?.goCoveragePath() != file) return@edt false
+            actual = editor.caretModel.logicalPosition.line + 1
+            actual == expected
+        } }
+        screenshot("$activeCase-source-observed", null)
+        edt {
+            val manager = window.contentManager
+            manager.contents.filter { it !in before }.forEach { manager.removeContent(it, true) }
+        }
+        return mapOf("costs" to costs, "recursiveFrames" to recursion, "expectedLine" to expected, "actualLine" to actual)
+    }
+
+    private fun profileManagement(dir: Path, window: com.intellij.openapi.wm.ToolWindow): Map<String, Any> {
+        val store = goProfileStore(project)
+        val before = store.list()
+        check(before.size == 4)
+        val source = dir.resolve("goroutine.pprof")
+        val imported = before.single { it.title == source.fileName.toString() }
+        val app = Files.createDirectory(dir.resolve("profileapp"))
+        Files.writeString(app.resolve("main.go"), """
+            package main
+            import ("flag"; "os"; "runtime/pprof"; "fmt")
+            func main() {
+                name := flag.String("snapshot", "", "")
+                flag.Parse()
+                if flag.Arg(0) != "one value" { panic("argument") }
+                f, err := os.Create(*name)
+                if err != nil { panic(err) }
+                if err := pprof.Lookup("goroutine").WriteTo(f, 0); err != nil { panic(err) }
+                if err := f.Close(); err != nil { panic(err) }
+                fmt.Println("APPLICATION_PPROF_OK")
+            }
+        """.trimIndent())
+        val previous = edt { window.contentManager.contents.toSet() }
+        val output = app.resolve("must-not-publish")
+        execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-application", profile = true,
+            customize = { cfg ->
+                cfg.directory = app.toString()
+                cfg.arguments = "\"one value\""
+                cfg.output = output.toString()
+                check(!cfg.supportsGoProfile())
+                cfg.applicationProfileFlag = "-snapshot"
+                cfg.captureIntent(cfg.local, resetMissingBinding = true)
+                check(cfg.supportsGoProfile())
+                val xml = org.jdom.Element("configuration")
+                cfg.writeExternal(xml)
+                check(xml.getAttributeValue("goApplicationProfileFlag") == null)
+                check(cfg.local.privateIntent["goApplicationProfileFlag"] == "-snapshot")
+            }, verify = { _, console -> check("APPLICATION_PPROF_OK" in console && "Go profiling: Application," in console) })
+        check(Files.notExists(output))
+        await("application profile published", 20) { edt {
+            window.contentManager.contents.any { it !in previous && it.displayName.startsWith("Application") }
+        } }
+        val saved = store.list().single { it !in before }
+        check(store.read(saved.id).metrics.single().name == "goroutine")
+        fun component() = requireNotNull(window.contentManager.selectedContent).component
+        fun records() = find<JTable>(component()) { it.isShowing && it.name == "Go profile records" }.singleOrNull()
+        fun select(title: String) {
+            val table = requireNotNull(records())
+            val row = (0 until table.rowCount).single { table.getValueAt(it, 0) == title }
+            table.setRowSelectionInterval(row, row)
+            table.scrollRectToVisible(table.getCellRect(row, 0, true))
+        }
+        fun click(label: String) = find<JButton>(component()) { it.isShowing && it.text == label }.single().doClick(0)
+        edt { showGoProfileHistory(project) }
+        await("profile history available", 20) { edt { records()?.rowCount == 5 } }
+        edt { select(imported.title); click("Set baseline"); select(saved.title) }
+        screenshot("$activeCase-history-observed", null)
+        edt { click("Compare") }
+        fun comparison() = find<JTable>(component()) { it.isShowing && it.name == "Go profile comparison" }.singleOrNull()
+        await("profile delta", 20) { edt { comparison()?.rowCount?.let { it > 0 } == true } }
+        val delta = edt {
+            val table = requireNotNull(comparison())
+            val row = (0 until table.rowCount).single { table.getValueAt(it, 0).toString().endsWith(".takeSnapshot") }
+            table.setRowSelectionInterval(row, row)
+            table.scrollRectToVisible(table.getCellRect(row, 0, true))
+            (4..6).map { table.getValueAt(row, it) as Long }
+        }
+        check(delta == listOf(1L, 0L, -1L))
+        screenshot("$activeCase-comparison-observed", null)
+        edt { click("History") }
+        await("profile history restored", 20) { edt { records()?.rowCount == 5 } }
+        edt { select(imported.title); click("Open") }
+        await("reopened profile", 20) { edt { window.contentManager.selectedContent?.displayName == imported.title } }
+        val target = dir.resolve("profile-export.pprof")
+        exportGoProfile(target, goProfileStore(project).read(imported.id))
+        check(Files.mismatch(source, target) == -1L)
+        store.delete(imported.id)
+        check(store.list().none { it.id == imported.id } && Files.mismatch(source, target) == -1L)
+        return mapOf("delta" to delta, "exportMatches" to true, "sourcePreserved" to true, "privateOutput" to true,
+            "remaining" to store.list().size)
+    }
+
+    private fun profiling() = coverageFixture { dir ->
+        val window = edt { requireNotNull(com.intellij.openapi.wm.ToolWindowManager.getInstance(project).getToolWindow(GO_PROFILES)) }
+        val original = edt { window.contentManager.contents.toSet() }
+        val rows = linkedMapOf<String, List<String>>()
+        fun observe(label: String, expected: String) {
+            await("Go Profiles tab $label", 30) { edt {
+                val manager = window.contentManager
+                val selected = manager.selectedContent ?: return@edt false
+                if (manager.contentCount != original.size + rows.size + 1 || selected in original) return@edt false
+                val selector = find<JComboBox<*>>(selected.component) { it.name == "Go profile views" }.singleOrNull() ?: return@edt false
+                selector.selectedItem = "Summary"
+                val table = find<JTable>(selected.component) { it.isShowing && it.name == "Go profile totals" }.singleOrNull() ?: return@edt false
+                val names = (0 until table.rowCount).map { table.getValueAt(it, 0).toString() }
+                if (expected !in names) return@edt false
+                rows[label] = names
+                true
+            } }
+            screenshot("$activeCase-$label-observed", null)
+        }
+        try {
+            for (kind in listOf(GoProfileKind.CPU, GoProfileKind.MEMORY)) {
+                val benchmark = kind == GoProfileKind.CPU
+                execute(GoExecutionKind.TEST, traceLabel = "$activeCase-${kind.name}", profile = true,
+                    customize = { cfg ->
+                        cfg.targetKind = GoTargetKind.PACKAGE
+                        cfg.directory = dir.toString()
+                        cfg.target = "."
+                        cfg.profileKind = kind
+                        cfg.testMode = if (benchmark) GoTestMode.BENCHMARK else GoTestMode.TEST
+                        cfg.pattern = if (benchmark) "^BenchmarkChoose$" else "^TestFirst$"
+                        cfg.flags = if (benchmark) "-benchtime=250ms" else ""
+                        cfg.captureIntent(cfg.local, resetMissingBinding = true)
+                        check(cfg.supportsGoProfile())
+                        val xml = org.jdom.Element("configuration")
+                        cfg.writeExternal(xml)
+                        check(xml.getAttributeValue("goProfileKind") == kind.name)
+                    }, verify = { _, console -> check("Go profiling: $kind," in console) })
+                observe(kind.name, kind.metric)
+            }
+            GoBuildArtifact.create(dir, "", "").use { stage ->
+                val path = GoProfileKind.BLOCK.output(stage.directory)
+                coverageCli(dir, listOf("test", "-run=^TestFirst$", "-o", stage.file.toString(), "-blockprofile=$path", "."))
+                edt { importGoProfile(project, path) }
+                observe("import", "delay")
+            }
+            val views = profileViews(dir, window)
+            var child: ProcessHandle? = null
+            var stage: Path? = null
+            execute(GoExecutionKind.TEST, traceLabel = "$activeCase-stop", profile = true, expectedExit = null,
+                customize = { cfg ->
+                    cfg.targetKind = GoTargetKind.PACKAGE
+                    cfg.directory = dir.toString()
+                    cfg.target = "."
+                    cfg.pattern = "^TestWait$"
+                    cfg.profileKind = GoProfileKind.CPU
+                    cfg.captureIntent(cfg.local, resetMissingBinding = true)
+                }, onStarted = { handler ->
+                    val marker = dir.resolve("waiting")
+                    await("profiled test running", 60) {
+                        val pid = if (Files.isRegularFile(marker)) Files.readString(marker).trim().toLongOrNull() else null
+                        child = pid?.let { ProcessHandle.of(it).orElse(null) }
+                        child?.isAlive == true
+                    }
+                    val temp = Path.of(System.getProperty("java.io.tmpdir"))
+                    stage = Files.list(temp).use { dirs -> dirs.filter {
+                        it.fileName.toString().startsWith("openide-go-") && Files.isRegularFile(GoProfileKind.CPU.output(it))
+                    }.toList().single() }
+                    edt { handler.destroyProcess() }
+                }, verify = { _, console ->
+                    check("Go test execution stopped by user" in console && "See Go Profiles." !in console)
+                })
+            await("profiled child and staging removed", 30) {
+                !requireNotNull(child).isAlive && Files.notExists(requireNotNull(stage))
+            }
+            check(edt { window.contentManager.contentCount == original.size + rows.size && goSuites().isEmpty() })
+            val stoppedTabs = edt { window.contentManager.contentCount - original.size }
+            val management = profileManagement(dir, window)
+            writeJson(traces.resolve("$activeCase-pprof.json"), mapOf("runId" to runId, "metrics" to rows, "views" to views,
+                "childExited" to !requireNotNull(child).isAlive, "stagingRemoved" to Files.notExists(requireNotNull(stage)),
+                "tabCountAfterStop" to stoppedTabs, "management" to management))
+        } finally {
+            edt {
+                val manager = window.contentManager
+                manager.contents.filter { it !in original }.forEach { manager.removeContent(it, true) }
+                if (original.isEmpty()) window.hide()
+            }
+        }
     }
 
     private fun coverageModes(build: Boolean) = coverageFixture { dir ->
@@ -3292,7 +3548,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun execute(kind: GoExecutionKind, buildOnly: Boolean = false, before: GoBeforeRunTask? = null,
                         toolCommand: String = "version", traceLabel: String = activeCase,
                         expectedExit: Int? = 0, onStarted: ((ProcessHandler) -> Unit)? = null, beforeTasks: List<GoBeforeRunTask> = listOfNotNull(before), customize: ((GoExecutionConfiguration) -> Unit)? = null,
-                        expectedConsoleMarker: String? = null, debug: Boolean = false, coverage: Boolean = false, verify: ((Int, String) -> Unit)? = null) {
+                        expectedConsoleMarker: String? = null, debug: Boolean = false, coverage: Boolean = false, profile: Boolean = false, verify: ((Int, String) -> Unit)? = null) {
         val directory = root.resolve("project")
         val executable = root.resolve("build-output")
         val marker = directory.resolve(if (kind == GoExecutionKind.TEST) "test-marker.txt" else "run-marker.txt")
@@ -3351,6 +3607,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             })
             edt {
                 val executor = when {
+                    profile -> requireNotNull(com.intellij.execution.ExecutorRegistry.getInstance().getExecutorById(GO_PROFILE_ID))
                     coverage -> requireNotNull(goCoverageExecutor())
                     debug -> com.intellij.execution.executors.DefaultDebugExecutor.getDebugExecutorInstance()
                     else -> DefaultRunExecutor.getRunExecutorInstance()

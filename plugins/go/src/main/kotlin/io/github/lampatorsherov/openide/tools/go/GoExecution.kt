@@ -95,6 +95,8 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
     var testTimeout = ""
     var includeTests = false
     var fuzzTime = ""
+    var profileKind = GoProfileKind.CPU
+    var applicationProfileFlag = ""
     var coveragePolicy: GoCoveragePolicy? = null
     var shareIntent = false
     var local = GoRunLocalState()
@@ -127,12 +129,13 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         if (next != local) { local = next; localRevision = newGoRunLocalId(); localDirty = true }
     }
     private fun intentFields() = mapOf("goTarget" to target, "goDirectory" to directory, "goFlags" to flags,
-        "goArguments" to arguments, "goRuntimeDirectory" to runtimeDirectory, "goOutput" to output,
+        "goApplicationProfileFlag" to applicationProfileFlag, "goArguments" to arguments, "goRuntimeDirectory" to runtimeDirectory, "goOutput" to output,
         "goPattern" to pattern, "goFuzzTime" to fuzzTime, "goTestCount" to testCount, "goTestTimeout" to testTimeout,
         "goCoverage" to coveragePolicy?.encode().orEmpty())
     private fun restoreIntent(values: Map<String, String>) {
         coveragePolicy = GoCoveragePolicy.decode(values["goCoverage"])
         target = values["goTarget"].orEmpty(); directory = values["goDirectory"].orEmpty()
+        applicationProfileFlag = values["goApplicationProfileFlag"].orEmpty()
         flags = values["goFlags"].orEmpty(); arguments = values["goArguments"].orEmpty()
         runtimeDirectory = values["goRuntimeDirectory"].orEmpty(); output = values["goOutput"].orEmpty()
         pattern = values["goPattern"].orEmpty(); fuzzTime = values["goFuzzTime"].orEmpty()
@@ -196,12 +199,14 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
             ?: if (test && target != ".") GoTargetKind.PACKAGE else targetKind
         directory = element.getAttributeValue("goDirectory").orEmpty()
         flags = element.getAttributeValue("goFlags").orEmpty()
+        applicationProfileFlag = element.getAttributeValue("goApplicationProfileFlag").orEmpty()
         arguments = element.getAttributeValue("goArguments").orEmpty()
         runtimeDirectory = element.getAttributeValue("goRuntimeDirectory").orEmpty()
         output = element.getAttributeValue("goOutput").orEmpty()
         outputKind = element.getAttributeValue("goOutputKind")?.let { runCatching { GoOutputKind.valueOf(it) }.getOrNull() } ?: GoOutputKind.FILE
         replaceOutput = false // Legacy shared replacement permission is intentionally not restored.
         buildOnly = element.getAttributeValue("goBuildOnly") == "true"
+        profileKind = GoProfileKind.entries.find { it.name == element.getAttributeValue("goProfileKind") } ?: GoProfileKind.CPU
         testMode = element.getAttributeValue("goTestMode")?.let { runCatching { GoTestMode.valueOf(it) }.getOrNull() } ?: GoTestMode.TEST
         pattern = element.getAttributeValue("goPattern").orEmpty()
         testCount = element.getAttributeValue("goTestCount").orEmpty(); testTimeout = element.getAttributeValue("goTestTimeout").orEmpty()
@@ -237,6 +242,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         element.setAttribute("goBuildOnly", buildOnly.toString())
         element.setAttribute("goOutputKind", outputKind.name)
         element.removeAttribute("goReplaceOutput")
+        if (test) element.setAttribute("goProfileKind", profileKind.name)
         element.setAttribute("goTestMode", testMode.name)
         element.setAttribute("goIncludeTests", includeTests.toString())
         element.setAttribute("goLocalId", localId); element.setAttribute("goLocalRevision", localRevision)
@@ -314,7 +320,8 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
     override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState? {
         if (executor.id == "Debug" && supportsGoDebug()) return GoDebugState(clone() as GoExecutionConfiguration)
         val coverage = executor.id == com.intellij.coverage.CoverageExecutor.EXECUTOR_ID && supportsGoCoverage()
-        if (!coverage && executor.id != "Run") return null
+        val profile = executor.id == GO_PROFILE_ID && supportsGoProfile()
+        if (!coverage && !profile && executor.id != "Run") return null
         val frozen = clone() as GoExecutionConfiguration
         val renewal = replacementOrigin ?: frozen
         return object : CommandLineState(environment) {
@@ -340,7 +347,12 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
             }
             override fun startProcess(): GoNativeExecution {
                 if (!TrustedProjects.isProjectTrusted(project)) throw ExecutionException("Trust the project first")
-                return GoNativeExecution(project, coverage = coverage, coverageBuild = coverage && !test) { checkCanceled ->
+                return GoNativeExecution(project, coverage = coverage, coverageBuild = coverage && !test,
+                    profiling = when {
+                        !profile -> null
+                        test -> frozen.profileKind
+                        else -> GoApplicationProfile(frozen.applicationProfileFlag)
+                    }) { checkCanceled ->
                     frozen.preparePlan(checkCanceled = checkCanceled, coverage = coverage).copy(renewReplacementConsent = renewal::renewPublishedConsent)
                 }.also {
                     ProcessTerminatedListener.attach(it)
@@ -454,6 +466,8 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
         } == true
     private val editingTemplate by lazy { isLiveTemplate(original) }
     private val kind = configuration.kind
+    private val profileFlag = JBTextField(22).apply { accessibleContext.accessibleName = "Application profile flag" }
+    private val profileKind = JComboBox(GoProfileKind.entries.toTypedArray())
     private val coverageFields = GoCoverageFields()
     private val goFragments = linkedMapOf<String, SettingsEditorFragment<GoExecutionConfiguration, JComponent>>()
     private fun visible(id: String) = goFragments.getValue(id).isSelected
@@ -648,6 +662,8 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
         environment.reset(s.local.environment); runtimeEnvironment.reset(s.local.runtimeEnvironment)
         testMode.selectedItem = s.testMode; pattern.text = s.pattern; includeTests.isSelected = s.includeTests; fuzzTime.text = s.fuzzTime
         testCount.text = s.testCount; testTimeout.text = s.testTimeout; setTestShards(s.local.testShards)
+        profileFlag.text = s.applicationProfileFlag
+        profileKind.selectedItem = s.profileKind
         if (!tool) coverageFields.reset(s.coveragePolicy ?: GoCoverageSettings.policy())
         share.isSelected = s.shareIntent
         bindingWarning.isVisible = s.hasLocalBindingIssue(); resetBinding.isVisible = s.hasLocalBindingIssue(); resetBinding.isSelected = false
@@ -699,6 +715,9 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
                         validateGoTestShards(testShards, goParseRunArguments(s.target), s.pattern)
                     }
                 }
+                s.applicationProfileFlag = if (!test && !tool && visible("go.profiling")) profileFlag.text.trim() else ""
+                if (s.applicationProfileFlag.isNotEmpty()) GoApplicationProfile(s.applicationProfileFlag)
+                s.profileKind = if (test && visible("go.profiling")) profileKind.selectedItem as GoProfileKind else GoProfileKind.CPU
                 s.coveragePolicy = if (!tool && visible("go.coverage")) coverageFields.value() else null
                 s.shareIntent = share.isSelected
                 s.captureEditorIntent(original, localDraft.copy(replacementConsent = consent), resetBinding.isSelected, draftRevision::revision)
@@ -801,6 +820,11 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
                 fragment("go.runtime", "Run after build and runtime options", required = true) {
                     full(run); field("Program arguments", args, "Double quotes preserve spaces and empty arguments")
                 }
+            }
+            if (test) fragment("go.profiling", "Go Profiling", selected = { it.profileKind != GoProfileKind.CPU }) {
+                field("Profile type", profileKind, "Profile one package or selected test files. Default is CPU.")
+            } else fragment("go.profiling", "Go Profiling", selected = { it.applicationProfileFlag.isNotEmpty() }) {
+                field("Application profile flag", profileFlag, "Example: -cpuprofile. Profile Go passes -flag=path to a program that writes binary pprof.")
             }
             fragment("go.coverage", "Go Coverage", selected = { it.coveragePolicy != null }) { coverageFields.addTo(this) }
             fragment("go.build", "Build options", selected = { it.flags.isNotBlank() || it.output.isNotBlank() || it.outputKind != GoOutputKind.FILE || it.replaceOutput }) {

@@ -20,6 +20,26 @@ Manifest-context operations use the existing one-shot native Go execution profil
 
 Native RunManager Build/Run/Test/Go Tool configurations, Go execution plans with argument lists (not shell concatenation), effective working directory and environment, native console and SM test event tree. Before Launch uses a one-shot profile with the same execution engine. The SM locator resolves nested test events to an unambiguous current parent declaration. Failed-test selection preserves package and subtest identity across shards. Local execution is independent of Remote Tools. Portable/shared vs local configuration state must not leak machine paths or sensitive environment. Coverage runs on the same execution path. Profiling, trace and remote project execution are separate work.
 
+### Go profiling
+
+GoProfileRunner accepts local Go Test configurations with a single package or selected test files. The process worker rechecks resolved package identity, host compatibility and effective flags, including GOFLAGS and binary arguments. GoNativeExecution keeps the JSON test stream and uses GoBuildArtifact for a fresh binary and one profile. Stop, close and trust revocation share the collection lifecycle gate. A canceled run cannot publish a later result. Regular Run, Debug and Coverage do not request sampling.
+
+GoPprof reads raw or gzip profile.proto data without executing profile content. Bounded input, inflated size, strings, records, fields, stack depth and metric counts limit decoding. The decoder accepts packed and unpacked IDs and values, checks references and sums signed counters with checked arithmetic. It preserves leaf-first stacks, inline frames, function names and source references. Summary displays all metric totals. Save writes the original bytes to a new file, preserving labels and unknown fields. Closing a tab drops its session data.
+
+### Go profile management
+
+Profile Go also accepts runnable Go Build configurations with an explicit output flag. Its value follows local or shared run intent. Only the profiled binary receives the flag and private path. The native process handler owns compilation, runtime environment, console input, cancellation and staging. A finished readable profile preserves the process exit code. Stop discards unfinished collection.
+
+GoProfileStore writes one UUID archive per successful capture or import under system/go-tools/profiles/<project location hash>. A short metadata header and a SHA-256 digest accompany the original bytes. Background work stages each archive separately. Serialized admission and rename enforce 32 entries and 128 MiB per project without eviction. Opening checks size, digest and binary structure. The history panel reads on demand and drops results superseded by newer operations or disposal. Exports use CREATE_NEW. Deletion operates on one checked archive.
+
+Comparison pairs only unique name/unit matches. It aggregates each profile independently, joins by function name and subtracts baseline from current with checked arithmetic. Unresolved location IDs and anonymous function IDs remain separate between profiles. The table reports raw costs including functions present only on one side.
+
+### Go profile visualization
+
+GoProfileAnalysis projects one metric at a time into function totals and a root-first tree. A recursive sample contributes once to a function's cumulative cost and once per distinct calling context. Its flat weight belongs to the leaf. Long additions are checked for overflow. Missing stacks and unsymbolized locations remain visible. Rendering bounds are 1,024 expanded frames per sample, 150,000 path nodes and eight million visits. Summary and Save remain available when a view exceeds a bound.
+
+`goFlameRows` projects the same tree into normalized intervals, leaving gaps for exclusive weight. Zoom rescales existing intervals. Signed measurements use absolute weight for rectangle width and signed values for costs. A background generation per tab guards publication. Navigation uses observed Go sources, unique import paths or absolute SDK paths. It checks document state, file timestamps when recorded, model identity and line bounds. Profile data cannot validate a source revision on its own.
+
 ### Go Coverage
 
 C1 consumes only Go-generated text profiles. Each collection owns a fresh staging directory under the execution plan's temporary area. Go Test writes its profile alongside JSON output. Go Build instruments the binary, only the child receives GOCOVERDIR, and covdata textfmt converts its raw directory. Keep main instrumented. Apply package selection at conversion when necessary. The caller owns cleanup, cancellation, process status and completeness. Never substitute an older profile.

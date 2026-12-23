@@ -72,7 +72,8 @@
     "I72-coverage-history-reports",
     "I73-coverage-editor",
     "I74-coverage-failure-stop",
-    "I75-coverage-parallel-special"
+    "I75-coverage-parallel-special",
+    "I76-go-profiling"
   ],
   "ui": [
     "U01-environment",

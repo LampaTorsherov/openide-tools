@@ -17,6 +17,7 @@ class BuildTests(unittest.TestCase):
     @staticmethod
     def output(kind='plugins'):
         output = ''.join(f'> Task :{task}\n' for task in TASKS[kind])
+        output += 'Go pprof binary profiles and flags PASS\n'
         output += 'Go coverage profile and source checks PASS\n'
         output += 'Go coverage visualization, functions, statement totals and block navigation PASS\n'
         output += 'Go coverage history, filters, settings, export and comparison PASS\n'
@@ -29,6 +30,7 @@ class BuildTests(unittest.TestCase):
         if kind == 'plugins':
             output += 'Go coverage SDK ProjectData and gutter line mapping PASS\n'
         if kind == 'host':
+            output += 'Go pprof real CPU, memory, block, mutex and goroutine profiles PASS\n'
             output += 'Go coverage execution: selected files, subtest, benchmark, corpus, failure, coverpkg, stdin and exit PASS\n'
             output += 'Go coverage original and combined profiles, Go CLI and HTML PASS\n'
             output += 'Go coverage real race test and build atomic PASS\n'

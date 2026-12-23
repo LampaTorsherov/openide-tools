@@ -62,6 +62,7 @@ internal data class GoNativeInvocationPlan(
  * Cancellation closes the phase gate and kills an active or concurrently installed child. */
 internal class GoNativeExecution(private val project: Project, private val debug: GoDebugProcess? = null,
                                  private val coverage: Boolean = false, coverageBuild: Boolean = false,
+                                 private val profiling: GoProfileCapture? = null,
                                  private val prepare: (() -> Unit) -> GoNativeInvocationPlan) : ProcessHandler() {
     private val app = ApplicationManager.getApplication()
     private val coverageInput = if (coverageBuild) GoProcessInput() else null
@@ -121,7 +122,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
         worker {
             attempt {
                 debug?.startLifecycle()
-                if (coverage) watchCoverageLifecycle()
+                if (coverage || profiling != null) watchCollectionLifecycle()
                 if (!allowed()) { finish(1); return@attempt }
                 if (debug?.direct != null) {
                     finish(debug.runDirect(::allowed))
@@ -131,6 +132,15 @@ internal class GoNativeExecution(private val project: Project, private val debug
                 // external IDE graph inputs independently without blocking execution.
                 project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.checkExternalInputs()
                 val plan = prepare { if (!allowed()) throw java.util.concurrent.CancellationException("Go execution canceled") }
+                if (profiling != null) {
+                    if (profiling is GoApplicationProfile) {
+                        require(plan.kind == GoExecutionKind.BUILD && plan.runAfterBuild) { "Select a runnable Go application" }
+                    } else require(plan.kind == GoExecutionKind.TEST && goSinglePackageTarget(plan.targets) && plan.testShards.isEmpty()) {
+                        "Profile one Go test package or selected files"
+                    }
+                    if (plan.output.isNotBlank()) notifyTextAvailable(
+                        "Go profiling uses a private binary. Configured output is unchanged.\n", ProcessOutputTypes.SYSTEM)
+                }
                 if (debug != null) {
                     require(plan.runAfterBuild || plan.kind == GoExecutionKind.TEST && goSinglePackageTarget(plan.targets) &&
                         plan.testShards.isEmpty()) { "Select one runnable Go package for Debug" }
@@ -159,7 +169,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
         }
     }
 
-    private fun watchCoverageLifecycle() {
+    private fun watchCollectionLifecycle() {
         val connection = app.messageBus.connect()
         lifecycle = connection
         fun stop(owner: Project) {
@@ -213,6 +223,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
             fun field(key: String) = effective.get(key)?.asString ?: throw IllegalArgumentException("Go environment preflight returned incomplete data")
             val effectiveFlags = goEffectiveFlagList(field("GOFLAGS")) + plan.flags
             validateGoCompileFlags(plan.kind, effectiveFlags)
+            if (profiling is GoProfileKind) validateGoProfileFlags(effectiveFlags + plan.arguments + plan.testOptions)
             validateGoTestTuning(plan.testTuning, effectiveFlags + plan.arguments)
             testCountExplicit = testCountExplicit || (effectiveFlags + plan.testOptions + plan.arguments).any { it.startsWith("-") && goFlagName(it) in setOf("count", "test.count") }
             if (debug != null) require(effectiveFlags.none { goFlagName(it) == "gcflags" }) {
@@ -220,7 +231,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
             }
             if (plan.runAfterBuild || debug != null) validateGoExecutableBuildMode(effectiveFlags)
             val platform = GoCompilePlatform(field("GOOS"), field("GOARCH"), field("GOHOSTOS"), field("GOHOSTARCH"))
-            require(!plan.runAfterBuild && debug == null && !coverage || platform.launchCompatible) {
+            require(!plan.runAfterBuild && debug == null && !coverage && profiling == null || platform.launchCompatible) {
                 "Go target ${platform.os}/${platform.arch} does not match the Go host ${platform.hostOs}/${platform.hostArch}; use build-only for cross-compilation"
             }
             val picked = plan.pickedPackage
@@ -249,7 +260,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
             } else if (type == ProcessOutputTypes.STDERR) appendPreflightDiagnostic(diagnostic, text)
         }) { exit ->
             if (!allowed()) { finish(1); return@launch }
-            val strict = inspect || debug != null || picked != null || plan.testShards.isNotEmpty()
+            val strict = inspect || profiling != null || debug != null || picked != null || plan.testShards.isNotEmpty()
             if (exit != 0 && strict) { fail(preflightFailure("Cannot verify the selected Go package(s)", plan.cwd, GoQueryOperation.PACKAGE_LIST, diagnostic, exit), exit); return@launch }
             val listed = synchronized(json) {
                 if (overflow || exit != 0) emptyList() else runCatching {
@@ -272,6 +283,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
                 values.singleOrNull()?.let { name to it }
             }.toMap()
             val identity = entries.singleOrNull()?.first
+            if (profiling != null) require(data.size == 1 && identity != null) { "Profiling requires one resolved Go package" }
             require(picked == null || (data.size == entries.size && identity != null && picked.matches(identity.name, identity.directory, workspace))) {
                 "The selected Go package directory or workspace changed; select it again in Run settings"
             }
@@ -435,8 +447,56 @@ internal class GoNativeExecution(private val project: Project, private val debug
         return "$label (exit $exit): ${collector.report().summary}"
     }
 
+    private fun profile(plan: GoNativeInvocationPlan, platform: GoCompilePlatform, capture: GoProfileCapture) {
+        val owned = GoBuildArtifact.create(plan.cwd, "", platform.executableSuffix)
+        artifact = owned
+        when (capture) {
+            is GoProfileKind -> {
+                val request = plan.copy(testOptions = plan.testOptions + capture.option(owned.directory))
+                val pkg = testPackages.keys.singleOrNull()
+                launch(request.compile(owned.file), test = true, benchmarkMode = plan.benchmarkMode, input = true,
+                    filePackage = pkg.takeIf { plan.testFiles.isNotEmpty() }) { exit ->
+                    completeProfile(capture.output(owned.directory), capture, pkg ?: "Go Test", exit)
+                }
+            }
+            is GoApplicationProfile -> {
+                val file = owned.directory.resolve("application.pprof")
+                val args = capture.arguments(plan.arguments, file)
+                launch(plan.compile(owned.file)) { exit ->
+                    if (exit != 0 || !allowed()) { finish(if (exit == 0) 1 else exit); return@launch }
+                    val binary = owned.fresh()
+                    require(goRunnableArtifact(binary)) { "Profiling requires a runnable Go application" }
+                    launch(plan.command(listOf(binary.toString()) + args, plan.runtimeCwd, plan.runtimeEnvironment),
+                        input = true) { code -> completeProfile(file, null, plan.cwd.fileName?.toString() ?: "Go Build", code) }
+                }
+            }
+        }
+    }
+
+    private fun completeProfile(file: Path, kind: GoProfileKind?, source: String, exit: Int) {
+        if (!allowed()) { finish(1); return }
+        fun checkActive() { if (!allowed()) throw java.util.concurrent.CancellationException() }
+        val result = try {
+            GoPprof.read(file, ::checkActive).also { profile ->
+                require(kind == null || profile.metrics.any { it.name == kind.metric })
+            }
+        } catch (e: java.util.concurrent.CancellationException) { throw e }
+        catch (_: Exception) {
+            fail("Go profiling: missing, invalid or oversized profile. Check the program output.", if (exit == 0) 1 else exit)
+            return
+        }
+        val label = kind?.toString() ?: "Application"
+        val title = "$label · $source" + if (exit == 0) "" else " (exit $exit)"
+        if (!gate.reserve { allowed() }) { finish(1); return }
+        val saved = rememberGoProfile(project, title, result, ::checkActive)
+        notifyTextAvailable("Go profiling: $label, ${result.samples.size} sample records. See Go Profiles.\n", ProcessOutputTypes.SYSTEM)
+        app.invokeLater { if (allowed()) showGoProfile(project, title, result, saved) }
+        finish(exit)
+    }
+
     private fun compile(plan: GoNativeInvocationPlan, platform: GoCompilePlatform) {
         if (!allowed()) { finish(1); return }
+        if (profiling != null) { profile(plan, platform, profiling); return }
         if (debug != null) {
             val owned = GoBuildArtifact.create(plan.cwd, "", platform.executableSuffix)
             artifact = owned

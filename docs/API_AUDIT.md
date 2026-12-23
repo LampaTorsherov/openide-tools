@@ -1,5 +1,24 @@
 # API audit — evidence and compatibility history
 
+## Go profiling P3
+
+- IC-263.7307.200.5. Reuses the existing runner, RunMenu, ToolWindow and ContentFactory registration, JBTable, Task.Backgroundable, file saver and confirmation APIs. History uses the same PathManager.getSystemDir and project locationHash boundary as Coverage. No new SDK dependency or bundled third-party library.
+- Go 1.27.5. The flag package accepts a flag and value in one argument. Only the profiled program defines its output flag. The I76 fixture uses flag.String and runtime/pprof.Lookup("goroutine").WriteTo with debug level zero. The test binary flags remain exclusive to Go Test.
+- Comparison reuses P2 per-function totals and checks signed subtraction. The table is a local view of two parsed inputs. It does not synthesize a pprof file or treat unrelated local address IDs as symbols.
+
+## Go profiling P2
+
+- Pinned OpenIDE IC-263.7307.200.5. GoProfileBrowser uses the existing tool window content, JComboBox, CardLayout, JBTable, Tree and a scrollable Swing flame graph. The content disposer invalidates pending work. A metric change supersedes the older computation. GoProfileBrowser reads the current Go model on a worker and opens a verified line through OpenFileDescriptor.
+- Go 1.27.5. The toolchain's vendored pprof driver uses function granularity by default. In internal/graph/graph.go, newGraph walks locations and inline frames in reverse order and tracks nodes already seen within one sample. P2 checks the function totals against go tool pprof -top on a real goroutine profile. Unsymbolized locations are kept separate by location ID and address. The plugin does not fetch symbols or execute imported binaries.
+
+## Go profiling P1
+
+IC-263.7307.200.5 includes the Run and Debug executors and the coverage executor. P1 uses the platform executor and programRunner extension points with a Go-specific ID. GoProfileRunner calls executeState from AsyncProgramRunner. GoExecutionConfiguration retains the existing CommandLineState, SM test console and Before Launch lifecycle. A removable SettingsEditorFragment selects the sampling mode. The configuration stores goProfileKind alongside goTestMode.
+
+The Go Profiles toolWindow uses ToolWindowFactory, ContentFactory and a JBTable. The Run menu import uses FileChooserDescriptor. Disk reads, decoding and Save operations run via Task.Backgroundable. Go output is read by the process worker. Each tab owns the original data. No external viewer, web server, proprietary profiler plugin or extra runtime dependency is required.
+
+The pinned Go 1.27.5 toolchain exposes cpuprofile, memprofile, blockprofile and mutexprofile in go help testflag. It rejects cpuprofile across multiple packages. An explicit -o routes the retained test binary to private storage. The Go source at src/cmd/vendor/github.com/google/pprof/profile/encode.go supplies the wire field numbers. Goroutine snapshots use binary import because go test has no goroutine profile output flag.
+
 ## W1–W2 · Wizard and import · 2026-12-23
 
 - K11. `setupProjectFromBuilder` compiles on IC-263.7307.200.5 without either visibility suppression. It still carries Internal and Obsolete API annotations. Keep the wizard-owned model and post-commit machinery. The plugin performs no second commit.

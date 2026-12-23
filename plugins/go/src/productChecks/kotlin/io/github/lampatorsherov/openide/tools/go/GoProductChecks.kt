@@ -23,6 +23,7 @@ object GoProductChecks {
         GoLibrarySyncChecks.main(emptyArray())
         GoWorkspaceChecks.main(emptyArray())
         GoCoverageChecks.main(emptyArray())
+        GoPprofChecks.main(emptyArray())
         GoHoverChecks.main(emptyArray())
         GoEditorParityChecks.main(emptyArray())
         GoInlayResponseChecks.main(emptyArray())

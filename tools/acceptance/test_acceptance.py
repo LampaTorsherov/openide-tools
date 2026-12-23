@@ -203,6 +203,20 @@ class ReportTests(unittest.TestCase):
                             for phase in ('secondary', 'goflags-conflict', 'rejections'):
                                 self.write(f'execution-traces/{id}-{phase}-isolation.json', dict(runId='fixture-run', configurationSame=True,
                                     graphSame=True, snapshotIdentitySame=False, clientSame=True, events=[]))
+                    elif path.endswith('-pprof.json'):
+                        self.write(path, dict(runId='fixture-run', metrics=report.PROFILE_METRICS, childExited=True,
+                                              views=dict(costs=[0, 1], recursiveFrames=4, expectedLine=24, actualLine=24),
+                                              management=dict(delta=[1, 0, -1], sourcePreserved=True, exportMatches=True,
+                                                              privateOutput=True, remaining=4),
+                                              stagingRemoved=True, tabCountAfterStop=3))
+                        self.write(f'execution-traces/{id}-application.json', dict(runId='fixture-run', kind='BUILD', buildOnly=False,
+                            exitCode=0, handler='io.github.lampatorsherov.openide.tools.go.GoNativeExecution',
+                            consolePrefix='APPLICATION_PPROF_OK Go profiling: Application,'))
+                        self.write(f'execution-traces/{id}-stop.json', dict(runId='fixture-run', kind='TEST', exitCode=1,
+                            handler='io.github.lampatorsherov.openide.tools.go.GoNativeExecution', consolePrefix='Go test execution stopped by user'))
+                        for kind, label in [('CPU', 'CPU'), ('MEMORY', 'Memory and allocations')]:
+                            self.write(f'execution-traces/{id}-{kind}.json', dict(runId='fixture-run', kind='TEST', exitCode=0,
+                                handler='io.github.lampatorsherov.openide.tools.go.GoNativeExecution', consolePrefix=f'Go profiling: {label},'))
                     elif path.endswith('-coverage.json'):
                         self.write(path, dict(cov.fixture(id), runId='fixture-run'))
                         for label,kind,exit_code in cov.RUNS.get(id, ()):
@@ -294,6 +308,26 @@ class ReportTests(unittest.TestCase):
                 (self.root/path/'cold-serve.log').write_text(''.join(f'{n}\n' for n in serve))
                 shot=self.root/path/'screenshots'/f'cold-{topology}-{phase}-observed.png'
                 shot.parent.mkdir(exist_ok=True); shot.write_bytes(b'test-only')
+
+    def test_profile_requires_observed_metrics_and_both_executions(self):
+        self.fill_ide('integration')
+        traces = self.root / 'execution-traces'
+        data = report.json_file(traces / f'{report.PROFILE}-pprof.json')
+        self.assertTrue(report.valid_profile_evidence(data, traces, 'fixture-run'))
+        for wrong in (dict(metrics={}), dict(childExited=False), dict(stagingRemoved=False), dict(tabCountAfterStop=4)):
+            self.assertFalse(report.valid_profile_evidence(dict(data, **wrong), traces, 'fixture-run'))
+        for wrong in (dict(costs=[0, 4]), dict(costs=[False, True]), dict(recursiveFrames=1), dict(actualLine=25)):
+            changed = dict(data, views=dict(data['views'], **wrong))
+            self.assertFalse(report.valid_profile_evidence(changed, traces, 'fixture-run'))
+        for wrong in (dict(delta=[1, 0, 1]), dict(delta=[True, False, -1]), dict(privateOutput=False),
+                      dict(exportMatches=False), dict(sourcePreserved=False), dict(remaining=5)):
+            self.assertFalse(report.valid_profile_evidence(dict(data, management=dict(data['management'], **wrong)), traces, 'fixture-run'))
+        for kind in ('CPU', 'MEMORY', 'application'):
+            path = traces / f'{report.PROFILE}-{kind}.json'
+            trace = report.json_file(path)
+            self.write(path, dict(trace, exitCode=False))
+            self.assertFalse(report.valid_profile_evidence(data, traces, 'fixture-run'))
+            self.write(path, trace)
 
     def test_coverage_contracts_require_observed_runs(self):
         for case in cov.SCREENSHOTS:
@@ -1791,7 +1825,7 @@ class ReportTests(unittest.TestCase):
         with patch.object(final_r28, 'check_log') as checked:
             final = final_r28.reconcile(root, revision)
             self.assertTrue(final['success'], final['errors'])
-            self.assertEqual(706, final['validatedPass'])
+            self.assertEqual(712, final['validatedPass'])
             self.assertEqual(3, checked.call_count)
             self.assertFalse(final['r28ReleaseAccepted'])
             self.assertEqual(0, final['r28OriginalPass'])

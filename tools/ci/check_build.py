@@ -13,7 +13,7 @@ PLUGIN_IDS = {'go': 'io.github.lampatorsherov.go.tools', 'remote': 'io.github.la
 TASKS = {
     'plugins': ('go-tools:compileKotlin', 'go-tools:compileProductChecksKotlin', 'go-tools:goProductChecks',
                 'remote-tools:compileKotlin', 'go-tools:buildPlugin', 'remote-tools:buildPlugin'),
-    'host': ('compileKotlin', 'run', 'cliGoFoundationChecks', 'cliGoNewProjectChecks', 'cliGoWorkspaceChecks', 'cliGoCoverageChecks'),
+    'host': ('compileKotlin', 'run', 'cliGoFoundationChecks', 'cliGoNewProjectChecks', 'cliGoWorkspaceChecks', 'cliGoCoverageChecks', 'cliGoPprofChecks'),
 }
 # Accepted only on IC-263.7307.200.5. Keep warnings visible. See docs/API_AUDIT.md.
 BOUNDARIES = {
@@ -61,7 +61,8 @@ def check_log(kind, content, *, windows=False):
     if kind == 'host' and 'Go Delve native executable fixtures PASS (not real dlv)' not in lines:
         raise ValueError('Native Delve fixture did not run')
     # D4 includes a stalled and a lost loopback connection.
-    required = ['Go coverage profile and source checks PASS',
+    required = ['Go pprof binary profiles and flags PASS',
+                'Go coverage profile and source checks PASS',
                 'Go coverage visualization, functions, statement totals and block navigation PASS',
                 'Go coverage history, filters, settings, export and comparison PASS',
                 'Go coverage bounded profiles and cancellation PASS',
@@ -71,6 +72,7 @@ def check_log(kind, content, *, windows=False):
     if kind == 'plugins':
         required.append('Go coverage SDK ProjectData and gutter line mapping PASS')
     if kind == 'host':
+        required.append('Go pprof real CPU, memory, block, mutex and goroutine profiles PASS')
         required += ['Go coverage execution: selected files, subtest, benchmark, corpus, failure, coverpkg, stdin and exit PASS']
         required.append('Go coverage original and combined profiles, Go CLI and HTML PASS')
         required.append('Go coverage real race test and build atomic PASS')

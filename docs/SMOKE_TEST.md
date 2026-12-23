@@ -2,6 +2,24 @@
 
 [Coverage Final closed on dev.47](STATUS.md). Keep the following cases for regression testing.
 
+## Go profiling P3
+
+- Run GoPprofChecks for parallel saves, reopen, digest failure, cancellation, input and history limits, explicit application flags, duplicate rejection, signed costs, missing functions, incompatible units and overflow.
+- I76 runs a Go Build app implementing -snapshot. Verify a native BUILD trace, unmodified arguments and private output. In history compare its goroutine profile against the recursive test snapshot. Require takeSnapshot cumulative costs 1 then 0, delta −1, and both history and comparison screenshots. Reopen through the panel, export through the store and remove the IDE copy. Compare exported and imported bytes after deletion.
+- At Final, restart the project, reopen Run → Go Profile History, export to a new file and check overwrite refusal. Confirm and cancel deletion separately. Check incompatible comparisons, changed metric, concurrent runs, stopped apps, an app that ignores the flag, limits and a read-only history location. Retain the P1 and P2 checks.
+
+## Go profiling P2
+
+- GoPprofChecks exercises recursion, inline order, signed samples, empty and missing frames, overflow, depth, cancellation, source resolution and zoom geometry. Compare real function totals against go tool pprof and check all metric totals across CPU, memory, block and mutex samples.
+- I76 also imports a real goroutine snapshot with four recursive frames. Require Hot Spots flat 0 and cumulative 1 for takeSnapshot, four distinct tree levels with cost 1, visible flame bars and navigation to the exact TestProfileStack source line. Check the viewport includes the selected table row and recursive tree frame and has room for two flame levels. Retain the hot, tree, flame and source screenshots. Close this temporary result before the Stop check.
+- At Final, inspect sorting, metric switches, keyboard navigation, zoom and reset, zero samples, stale and unsaved sources, missing SDK files, theme changes and closing a tab during computation.
+
+## Go profiling P1
+
+- Build checks raw and gzip inputs, packed and unpacked records, malformed references, overflow, cancellation and flag conflicts. The Host task cliGoPprofChecks creates four profiles and a goroutine snapshot using Go. Check the sample types with go tool pprof, preserve the pre-existing binary and remove staging.
+- I76 runs CPU on BenchmarkChoose, memory on TestFirst and imports a block profile produced by the CLI. Require two successful native execution traces, three observed metric tables and matching screenshots. Stop TestWait and verify the child exits, private staging disappears and no fourth tab opens.
+- In the full run inspect Modify options, the selected type after reopening the configuration, Run menu import and Save pprof. Compare saved bytes after import. Exercise Files, empty samples, malformed input, conflicting GOFLAGS, rejection of multiple packages, concurrent runs, trust revocation and project close.
+
 ## W1–W2 wizard and import
 
 - I02 requires exactly one native module. The SDK task checks exercise the default, new and reused frame policies with both file-open flag values and both outcomes of the first check. Require the caller's hooks in order, one initializer on success and none after a veto.
@@ -37,7 +55,7 @@ Build and both Host jobs require bounded-profile/cancellation and real race test
 | Native | Suite factory, registry, persisted metadata, portable/private coverage configuration round trip. |
 | Cold single module | Actual saved result in seed JVM; identical archive digest/name/counts across both restarts; explicit selection in tabs phase, no activation or editor demand in empty phase. |
 
-Registry gate: 706 = 696 GUI + 10 Native, all on the same SHA. Each GUI profile has 75 Integration and 41 UI. All 650 D5 executions remain mandatory. Inspect the raw coverage traces and screenshots, not only the totals.
+Historical Coverage gate on dev.47 used 706 = 696 GUI + 10 Native, all on the same SHA. Each GUI profile has 75 Integration and 41 UI. All 650 D5 executions remain mandatory. Inspect the raw coverage traces and screenshots, not only the totals.
 
 The automated cases above do not replace the remaining operator observations below: physical Coverage launch entry points, marker click/popover detail, colors and both navigation actions, every toolbar/context-menu affordance, all scope and policy permutations, trust/close/abnormal exit, live large-project responsiveness and every export/error path. Include these observations during Final; do not mark them as already demonstrated by host or compilation evidence.
 
@@ -212,7 +230,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-Require `success=true` and `validatedPass=706`. The current registry has 126 unique scenarios. Each profile runs 75 integration and 41 UI cases. Six profiles produce 696 executions, plus 10 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
+Require `success=true` and `validatedPass=712`. The current registry has 127 unique scenarios. Each profile runs 76 integration and 41 UI cases. Six profiles produce 702 executions, plus 10 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
 
 ## Visual review
 

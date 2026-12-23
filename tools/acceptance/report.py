@@ -36,7 +36,14 @@ NATIVE_CASES = ['testGoDebugRegistration', 'testDocumentLexicalInvalidation', 't
 
 # Feature coverage is intentionally narrower than product capability or the 92-case R28 plan.
 # A feature outside this registry has no PASS inferred from a related scenario.
+PROFILE = 'I76-go-profiling'
+PROFILE_METRICS = {'CPU': ['samples', 'cpu'],
+                   'MEMORY': ['alloc_objects', 'alloc_space', 'inuse_objects', 'inuse_space'],
+                   'import': ['contentions', 'delay']}
 FEATURE_CASES = {
+    'go-profile-benchmark-test-and-block-import': [PROFILE],
+    'go-profile-recursion-views-and-source-line': [PROFILE],
+    'go-profile-application-history-and-comparison': [PROFILE],
     'go-coverage-test-and-build-cli-parity': [cov.TEST, cov.BUILD],
     'go-coverage-report-history-and-cli-export': [cov.HISTORY],
     'go-coverage-actual-editor-markers-and-stale-invalidation': [cov.EDITOR],
@@ -157,6 +164,8 @@ MINIMUM_GEOMETRY = {'U02-project-structure': 28, 'U03-global-settings': 4,
                     'U09-new-project-wizard': 1, 'U15-sdk-registry-switch': 6,
                     'U16-run-build-options': 2, 'U17-run-test-options': 2, 'U18-run-tool-options': 2}
 REQUIRED_EVIDENCE = {
+    PROFILE: [f'execution-traces/{PROFILE}-pprof.json',
+              *(f'screenshots/{PROFILE}-{label}-observed.png' for label in (*PROFILE_METRICS, 'hot', 'tree', 'flame', 'source', 'history', 'comparison'))],
     'I10-editor-navigation': ['execution-traces/I10-editor-navigation-navigation.json',
                               'screenshots/I10-editor-navigation-declaration.png'],
     'U08-populated-project': ['execution-traces/U08-populated-project-fixture.json',
@@ -292,6 +301,47 @@ def go_plugin_errors(report):
         except OSError as error:
             errors.append(f'{path.name}: {error}')
     return errors
+
+
+def valid_profile_evidence(data, traces, run_id):
+    if (data.get('metrics') != PROFILE_METRICS or data.get('childExited') is not True or
+            data.get('stagingRemoved') is not True or data.get('tabCountAfterStop') != 3):
+        return False
+    views = data.get('views')
+    if (not isinstance(views, dict) or views.get('costs') != [0, 1] or
+            not all(type(cost) is int for cost in views['costs']) or
+            type(views.get('recursiveFrames')) is not int or views['recursiveFrames'] != 4 or
+            type(views.get('expectedLine')) is not int or views['expectedLine'] < 1 or
+            type(views.get('actualLine')) is not int or views['actualLine'] != views['expectedLine']):
+        return False
+    management = data.get('management')
+    if (not isinstance(management, dict) or management.get('delta') != [1, 0, -1] or
+            not all(type(cost) is int for cost in management['delta']) or
+            management.get('sourcePreserved') is not True or management.get('exportMatches') is not True or
+            management.get('remaining') != 4 or management.get('privateOutput') is not True):
+        return False
+    application = json_file(traces / f'{PROFILE}-application.json')
+    if (application.get('runId') != run_id or application.get('kind') != 'BUILD' or
+            application.get('buildOnly') is not False or type(application.get('exitCode')) is not int or
+            application['exitCode'] != 0 or 'APPLICATION_PPROF_OK' not in application.get('consolePrefix', '') or
+            'Go profiling: Application,' not in application.get('consolePrefix', '') or
+            application.get('handler') != 'io.github.lampatorsherov.openide.tools.go.GoNativeExecution'):
+        return False
+    stop = json_file(traces / f'{PROFILE}-stop.json')
+    if (stop.get('runId') != run_id or stop.get('kind') != 'TEST' or
+            stop.get('handler') != 'io.github.lampatorsherov.openide.tools.go.GoNativeExecution' or
+            type(stop.get('exitCode')) is not int or stop['exitCode'] == 0 or
+            'Go test execution stopped by user' not in stop.get('consolePrefix', '') or
+            'See Go Profiles.' in stop['consolePrefix']):
+        return False
+    for kind, label in [('CPU', 'CPU'), ('MEMORY', 'Memory and allocations')]:
+        trace = json_file(traces / f'{PROFILE}-{kind}.json')
+        if (trace.get('runId') != run_id or trace.get('kind') != 'TEST' or
+                type(trace.get('exitCode')) is not int or trace['exitCode'] != 0 or
+                trace.get('handler') != 'io.github.lampatorsherov.openide.tools.go.GoNativeExecution' or
+                f'Go profiling: {label},' not in trace.get('consolePrefix', '')):
+            return False
+    return True
 
 
 def read_ide(report, suite):
@@ -436,6 +486,8 @@ def read_ide(report, suite):
                     valid = valid and h13.valid_evidence(id, data) and h13.valid_traces(id, data, evidence.parent, run_id)
                 elif id in h14.SCREENSHOTS:
                     valid = valid and h14.valid_evidence(id, data) and h14.valid_traces(data, evidence.parent, run_id, id)
+                elif id == PROFILE:
+                    valid = valid and valid_profile_evidence(data, evidence.parent, run_id)
                 elif id in cov.SCREENSHOTS:
                     valid = valid and cov.valid_evidence(id, data) and cov.valid_traces(id, evidence.parent, run_id)
                 elif id in delve.CASES:

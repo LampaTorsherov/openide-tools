@@ -2,7 +2,7 @@
 
 Go Tools adds Go project support, editing, builds, tests and debugging to open-source OpenIDE. Remote Tools is a separate experimental plugin. Go Tools works independently.
 
-**Development build** `0.2.0-dev.47` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. The owner confirmed full [Coverage acceptance](docs/COVERAGE_PLAN.md#final) on dev.47. Release approval is separate.
+**Development build** `0.2.0-dev.50` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. The owner confirmed full [Coverage acceptance](docs/COVERAGE_PLAN.md#final) on dev.47. Release approval is separate.
 
 ## Install
 
@@ -17,6 +17,38 @@ Go Tools adds Go project support, editing, builds, tests and debugging to open-s
 - Use the gutter beside a runnable main, test or benchmark. The Run menu creates or reuses a matching configuration. The test tree supports declaration navigation, selected subtests and failed-test reruns. Test settings include a function chooser for observed packages, patterns, count and timeout.
 - Open the **Go Modules** context menu on an applicable manifest for explicit maintenance or dependency version changes. Review the selected context before modifying dependencies.
 - For `go.mod`, choose **Diagrams → Show Diagram** (default Ctrl+Alt+Shift+U). For `go.work`, choose **Diagrams → Show Workspace Diagram**. Search, zoom, fit, show direct requirements or refresh the diagram. Nodes retain distinct versions. Double-click navigation requires a current matching observation. In workspace mode a member diagram can show the active workspace.
+
+## Profile Go tests and benchmarks
+
+1. In a trusted local Go project, create or select a **Go Test** configuration. Choose **Package** with one explicit target (for example `.`) or **Files** from one package. Select Test or Benchmark and set the pattern. Directory, recursive patterns, multi-package reruns and active fuzzing are excluded.
+2. CPU is the default. To choose another profile, use **Modify options → Go Profiling → Profile type**. Choose memory and allocations, blocking or mutex contention. Launch **Profile Go** from the Run actions. Ordinary Run, Debug and Coverage keep their own behavior.
+3. See **Go Profiles** for a tab per result. Use the first selector to switch views and the second to choose a metric. **Summary** shows all recorded totals in their original units. A short CPU run can have zero samples. Try a longer benchmark. Use **Save pprof…** to write the original bytes to a new file. Closing a tab leaves its history copy available.
+4. Use **Run → Import Go pprof Profile…** for local gzip or raw binary pprof, including a goroutine snapshot written with debug level 0. Input is limited to 32 MiB and decoded data to 64 MiB with additional structural limits. Source paths and labels in profiles may be private.
+
+Go Tools stages the binary and profile separately from configured output. Remove conflicting profiling, output or trace flags from the configuration and GOFLAGS. The test tree and exit code remain visible. A valid profile from a failing test is marked with its exit code. Closing a result releases its views. Saved history is planned for P3.
+
+### Explore a Go profile
+
+- **Hot Spots** lists functions. Click a heading to sort. Flat is the weight attributed directly to a function. Cum includes callees, counting each sample once for that function even during recursion.
+- **Call Tree** follows callers down to their callees. Expand a row to distinguish recursive calls, inline frames and different paths to the same function.
+- **Flame Graph** shows callers below callees. Wider rectangles represent heavier stacks. Select a frame, then choose **Zoom to selection**, **Zoom out** or **Reset**. Hover to see values. Signed profiles use absolute sample weights for widths and percentage denominators.
+- For memory profiles choose alloc_space or alloc_objects for allocations, inuse_space or inuse_objects for live heap. Block and mutex profiles distinguish delay from event count. CPU and goroutine profiles retain their native units.
+
+Select a function or frame and use **Go to Source** or Enter. Double-click also works in Hot Spots and Flame Graph. The preferred line comes from the heaviest direct sample, with a caller line or function start as fallback. Go Tools checks current project and dependency paths and absolute paths in the active Go SDK. Missing, ambiguous, unsaved or detectably newer files cannot be opened through a profile. A matching path and timestamp cannot establish that the source is identical to the profiled build.
+
+### Profile a Go application
+
+Select a runnable **Go Build** configuration for one package or a set of main package files. Under **Modify options → Go Profiling**, enter the application's own output flag, for example `-cpuprofile`. Use **Profile Go**. The executor prepends one `-flag=<private path>` argument to the program and reads binary pprof when it exits. Keep the same flag out of Program arguments. The configured build output stays untouched.
+
+The application must already support this flag and finish writing its profile before exit. A plain Go binary has no built-in pprof output flag. Go Tools does not inject code, connect to HTTP endpoints or attach to a running process. For other writers, import their completed pprof file.
+
+### Manage and compare profiles
+
+**Run → Go Profile History** lists local captures and imports for the current trusted project. Use **Refresh** to reload, **Open** to inspect a copy, **Export** to write the original bytes to a new file, and **Delete** to remove only the history copy. Open tabs and the imported source file remain available.
+
+Choose a row, **Set baseline**, select a second row and choose **Compare**. Select a metric shared by name and unit. The table shows flat and cumulative costs by function name with the baseline subtracted from the current values. Missing functions count as zero. Compare like workloads and sample periods. Totals are raw and the tool cannot infer equivalent workloads or distinguish two identically named functions from different builds.
+
+Each completed profile is copied under the IDE system directory, including paths, labels and any sensitive data in the original profile. History holds up to 32 entries and 128 MiB of profile data per project. If full or unavailable, the new result stays in its tab with a warning. Save it before closing. Delete unwanted entries explicitly. Clearing the IDE system directory can remove history.
 
 ## Run Go with Coverage
 
@@ -49,7 +81,7 @@ Go Tools adds Go project support, editing, builds, tests and debugging to open-s
 - Debug uses a fresh temporary binary with optimizations and inlining disabled. It leaves the configured output untouched. Choose Package for tests. Recursive directory tests, multi-package patterns, failed-test shards, fuzz mutation, build-only and Go Tool configurations use Run. Remove conflicting `-gcflags` and symbol stripping flags before debugging.
 - Set Go line breakpoints and conditions in the editor. Use the Debug window for goroutines, frames, scopes, watches, expression evaluation, stepping, Run to Cursor, Pause, Resume and Stop. Test Debug uses the debugger console. Use ordinary Run for the SM test tree.
 - **Run → Debug Go Binary or Attach…** opens a session-only form for a precompiled executable, core dump, local PID or an existing headless Delve server reached through a trusted loopback port. Use **Add mapping** for each local source root and its corresponding build or remote prefix. Create a secure tunnel separately for remote hosts. Use a multi-client server if the target must survive disconnection. A single-client server can terminate the program it launched. A paused multi-client target can remain paused.
-- [Acceptance and limits](docs/STATUS.md) cover this development candidate. Profiling, Go Trace, golangci-lint and remote projects remain outside this build. See [requirements](docs/REQUIREMENTS.md) and [architecture](docs/ARCHITECTURE.md).
+- [Acceptance and limits](docs/STATUS.md) cover this development candidate. Application profiling, Go Trace, golangci-lint and remote projects remain outside this build. See [requirements](docs/REQUIREMENTS.md) and [architecture](docs/ARCHITECTURE.md).
 
 ### Debugger controls
 

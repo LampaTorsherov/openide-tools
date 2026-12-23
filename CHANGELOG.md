@@ -1,3 +1,20 @@
+## Go Tools — dev.50 · Profiling P3 (2026-12-23)
+
+- Added project-local pprof history, reopening, export to a new file, deletion and per-function comparison of matching sample types and units.
+- Added explicit Go Build application profiling via a program-provided output flag. Test and application runs share the Profile Go executor.
+- Extended I76 to check a real application snapshot, history, signed cost changes and lossless export. Full acceptance remains pending.
+
+## Go Tools — dev.49 · Profiling P2 (2026-12-23)
+
+- Added sortable Hot Spots, Call Tree, zoomable Flame Graph and per-result metric selection. Summary and Save pprof remain available.
+- Added source navigation with path, modification time and line checks. Extended I76 to check recursion, views and editor navigation.
+
+## Go Tools — dev.48 · Profiling P1 (2026-12-23)
+
+- Added Profile Go Test for single-package tests and benchmarks, including selected test files. CPU, memory, blocking and mutex runs keep the native test console and use private outputs.
+- Added binary pprof import, sample totals and Save pprof in Go Profiles. Goroutine snapshots can be imported.
+- Added cross-host profile checks and I76 for native execution, import and Stop. Full acceptance is scheduled after P3.
+
 ## Go Tools — dev.47 · Coverage Final and W1–W2 (2026-12-23)
 
 - Closed Coverage C1–C5 after the owner confirmed the full acceptance run with R30 and W1–W2.

@@ -47,6 +47,10 @@
         <config.codeVisionGroupSettingProvider implementation="io.github.lampatorsherov.openide.tools.go.GoImplementationsVisionGroup"/>
         <stepsBeforeRunProvider implementation="io.github.lampatorsherov.openide.tools.go.GoBeforeRunTaskProvider"/>
         <programRunner implementation="io.github.lampatorsherov.openide.tools.go.GoDebugRunner"/>
+        <executor implementation="io.github.lampatorsherov.openide.tools.go.GoProfileExecutor"/>
+        <programRunner implementation="io.github.lampatorsherov.openide.tools.go.GoProfileRunner"/>
+        <toolWindow id="Go Profiles" anchor="bottom" canCloseContents="true" icon="AllIcons.Actions.Profile"
+                    factoryClass="io.github.lampatorsherov.openide.tools.go.GoProfileWindow"/>
         <programRunner implementation="io.github.lampatorsherov.openide.tools.go.GoCoverageRunner"/>
         <coverageEngine implementation="io.github.lampatorsherov.openide.tools.go.GoCoverageEngine"/>
         <coverageRunner implementation="io.github.lampatorsherov.openide.tools.go.GoCoverageDataRunner"/>
@@ -66,6 +70,12 @@
         <listener class="io.github.lampatorsherov.openide.tools.go.GoRunLocalListener" topic="com.intellij.execution.RunManagerListener"/>
     </projectListeners>
     <actions>
+        <action id="OpenIDETools.GoProfileHistory" class="io.github.lampatorsherov.openide.tools.go.GoProfileHistoryAction" text="Go Profile History">
+            <add-to-group group-id="RunMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoImportProfile" class="io.github.lampatorsherov.openide.tools.go.GoImportProfile" text="Import Go pprof Profile…">
+            <add-to-group group-id="RunMenu" anchor="last"/>
+        </action>
         <group id="OpenIDETools.GoCoverageReports" text="Go Coverage Reports" popup="true">
             <add-to-group group-id="CoverageMenu" anchor="last"/>
             <action id="OpenIDETools.GoImportCoverage" class="io.github.lampatorsherov.openide.tools.go.GoImportCoverage" text="Import Go Coverage…"/>
