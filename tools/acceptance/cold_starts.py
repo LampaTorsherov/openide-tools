@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 
 import run_ide
 from h_fixtures import same
@@ -75,6 +76,50 @@ def fixture_phase(run_id, topology, phase, ide_pid, serve):
     return proof
 
 
+def module_storage(project):
+    """Observe only the two fixed fixture files. Never follow paths from XML."""
+    idea = project / '.idea'
+    def read(name):
+        path = idea / name
+        if idea.is_symlink() or path.is_symlink():
+            return None, 'symlink'
+        try:
+            return ET.parse(path).getroot(), 'ok'
+        except FileNotFoundError:
+            return None, 'missing'
+        except (ET.ParseError, OSError, ValueError):
+            return None, 'unreadable'
+
+    registry, xml = read('modules.xml')
+    module, iml = read('go-tools.iml')
+    entries = [] if registry is None else registry.findall("./component[@name='ProjectModuleManager']/modules/module")
+    expected = '$PROJECT_DIR$/.idea/go-tools.iml'
+    return dict(registry=xml, iml=iml, moduleCount=len(entries),
+                registered=len(entries) == 1 and entries[0].get('filepath') == expected,
+                moduleType=module.get('type') if module is not None and module.tag == 'module' else None)
+
+
+def validate_model(directory, topology, phase, fixture_id):
+    model = json_object(directory / 'cold-model.json')
+    # Both Go contexts in I52 belong to one native IDE module.
+    before = model.get('beforeJps')
+    if (model.get('runId') != fixture_id or model.get('phase') != phase or model.get('topology') != topology
+            or not isinstance(before, list) or not all(isinstance(row, dict) and
+                isinstance(row.get('name'), str) and isinstance(row.get('type'), str) for row in before)):
+        raise ValueError(f'{phase}: missing or mismatched cold model evidence')
+    if not same(model.get('afterJps'), [dict(name='go-tools', type='OPENIDE_GO_MODULE')]):
+        raise ValueError(f'{phase}: wrong module after JPS synchronization: {model.get("afterJps")!r}')
+    saved = json_object(directory / 'cold-storage.json')
+    if saved.get('runId') != fixture_id or saved.get('phase') != phase or saved.get('topology') != topology:
+        raise ValueError(f'{phase}: mismatched persisted model evidence')
+    expected = dict(registry='ok', iml='ok', moduleCount=1, registered=True, moduleType='OPENIDE_GO_MODULE')
+    for stage in ('beforeOpen', 'afterExit'):
+        if stage == 'beforeOpen' and phase == 'seed':
+            continue
+        if not same(saved.get(stage), expected):
+            raise ValueError(f'{phase}: invalid saved Go module {stage}: {saved.get(stage)!r}')
+
+
 def validate_phase(directory, topology, phase, fixture_id):
     observed = json_object(directory / 'cold-observation.json')
     runner = json_object(directory / 'cold-runner.json')
@@ -112,7 +157,10 @@ def validate_phase(directory, topology, phase, fixture_id):
             raise ValueError(f'{phase}: invalid persisted coverage observation')
         expected['coverage'] = cov
     if not same(observed, expected):
-        raise ValueError(f'{phase}: invalid native cold observation')
+        fields = sorted(k for k in set(expected) | set(observed)
+                        if k not in observed or k not in expected or not same(observed[k], expected[k]))
+        raise ValueError(f'{phase}: invalid native cold observation ({", ".join(fields)})')
+    validate_model(directory, topology, phase, fixture_id)
     if (runner.get('runId') != fixture_id or runner.get('phase') != phase or runner.get('topology') != topology
             or runner.get('error') is not None or runner.get('normalExit') is not True
             or runner.get('exitCode') != 0 or runner.get('serveAfterExit') != []
@@ -174,6 +222,7 @@ def launch_phase(root, launcher, env, project, dest, topology, phase, theme, sca
     process = None
     message = None
     normal_exit = False
+    storage = dict(runId=root.name, phase=phase, topology=topology, beforeOpen=module_storage(project))
     try:
         with (report / 'launcher.log').open('wb') as log:
             process = subprocess.Popen([str(launcher), str(project)], cwd=root, env=env,
@@ -214,6 +263,8 @@ def launch_phase(root, launcher, env, project, dest, topology, phase, theme, sca
             theme=theme, scale=scale, normalExit=normal_exit, exitCode=process.returncode if process else None,
             serveAfterExit=[pid for pid in launches if pid_alive(pid)],
             ideAliveAfterExit=pid_alive(ide_pid) if type(ide_pid) is int else None, error=message), indent=2))
+        storage['afterExit'] = module_storage(project)
+        (report / 'cold-storage.json').write_text(json.dumps(storage, indent=2), encoding='utf-8')
         shutil.copy2(log_path, report / log_path.name)
         # Preserve text logs per JVM. Do not copy config, caches or heap dumps.
         for path in (root / 'logs').rglob('*'):

@@ -1,5 +1,18 @@
 # API audit — evidence and compatibility history
 
+## W1–W2 · Wizard and import · 2026-12-23
+
+- K11. `setupProjectFromBuilder` compiles on IC-263.7307.200.5 without either visibility suppression. It still carries Internal and Obsolete API annotations. Keep the wizard-owned model and post-commit machinery. The plugin performs no second commit.
+- K16. The pinned SDK offers only the unseeded `OpenProjectTask { … }` builder. `goImportTask` copies caller options explicitly, including the frame, existing projects, location, chooser, callback, implementation options and file-open flag. Preserve the full before-init and before-open lists. Append the Go initializer once so the first rejected check stops the chain.
+- On this SDK `ProjectManagerImpl` invokes the single effective `preparedToOpen` callback exposed by the task, which the builder accepts. The obsolete VFS refresh bit is unused and fixed by the native builder. Some transferred fields are platform-internal. Recheck fields, hook composition and builder overloads on SDK upgrades.
+- The 12 I02 checks exercise the SDK callback chain with the imported fixture project and module. Real wizard publication, reopen and cancellation remain separate GUI checks.
+
+## R30 · Cold project model synchronization · 2026-12-23
+
+On IC-263.7307.200.5 the cached workspace may satisfy the Go model predicate before the deferred JPS import. The Dark 200% I52 log shows the IDE applying JPS storage after gopls initialization. The pinned `WorkspaceModelInternal.awaitSynchronizationWithJpsModel()` waits for the global model and the project loading notification. The SDK can release its waiter after one minute. The companion bounds the call at 55 seconds on its pooled worker outside read actions and the EDT.
+
+This internal SDK dependency is confined to the acceptance plugin. Recheck the method and timeout on SDK upgrade. The launcher independently reads the fixed fixture files after JVM exit and before the next launch. It retains only normalized module evidence. No reimport, editor replay, project repair or extra server request is made.
+
 ## dev.46 · Coverage C5 · 2026-12-22
 
 - Acceptance companion uses registered Coverage executor through ProgramRunnerUtil, CoverageDataManager suite registration/selection/unregister, CoverageOptionsProvider, native SwitchCoverage chooser, FileChooser and Messages. It inspects actual CoverageLineMarkerRenderer instances and CoverageViewManager, not a second renderer. GoReportJob is internal for the friend companion to execute the same report operations; no added production test-only endpoints.
@@ -149,18 +162,18 @@ Input `3_build.txt`, lines 606–623 in run 49112059960. K01–K18 follow log or
 | K06 | `CodeVisionState.Ready` wraps the existing cached entries. | Exact `CodeVisionProvider.computeCodeVision` signature. [Usage example](https://intellij-support.jetbrains.com/hc/zh-cn/community/posts/15691845977362-I-developed-a-function-to-embed-prompts-but-the-name-is-not-displayed-in-the-configuration-interface-of-embedded-prompts-Configuration-interface-address-Settings-Editor-Inlay-Hints-Code-Vision). Validate both groups and delayed invalidation. |
 | K07, K10 | Single local file descriptor and deferred `OpenFileDescriptor.navigate` with independent tree selection. | The plugin already uses the descriptor constructor and native navigation. Check focus, file validity and Undo. The action never needs a returned editor. |
 | K12 | Use the project-aware SDK suggestions overload with an empty result. | Target JVM signature and [nullable project parameter](https://github.com/JetBrains/intellij-community/blob/master/java/java-impl/src/com/intellij/openapi/projectRoots/impl/JavaSdkImpl.java). Detect remains explicit. |
-| K13–16 | One `ProjectOpenOptions` entry point, no class-wide visibility suppression. Use `toOpenProjectTask()` and a single `original.copy` call to append the Go initializer. | [IJPL-243183](https://github.com/JetBrains/intellij-community/commit/285ec88b6610bc47b195910127ac9e760858518e) and target bytecode confirm the options conversion. Verify File → Open, CLI and cancellation on the pinned SDK. |
+| K13–16 | One `ProjectOpenOptions` entry point, no class-wide visibility suppression. Use `toOpenProjectTask()` and the W2 builder to append the Go initializer. | [IJPL-243183](https://github.com/JetBrains/intellij-community/commit/285ec88b6610bc47b195910127ac9e760858518e) and target bytecode confirm the options conversion. Verify File → Open, CLI and cancellation on the pinned SDK. |
 | K17 | Report structured committed counts and observed roots. Refresh the actual baseline on failure. | Confirm no duplicate SDK and safe retry. Preserve conflicting external edits. |
 | K18 | Track detached SDK identities and disposal callbacks. Publication transfers ownership to the platform. | Exercise failure before and after registration, rollback, native wrappers and cleanup in two projects. A failed registry lookup conservatively avoids releasing a possibly live object. |
 
-### K16 compatibility exception on IC-263.7307.200.5
+### K16 compatibility exception on IC-263.7307.200.5 (through dev.46)
 
 The seeded builder from [newer upstream](https://github.com/JetBrains/intellij-community/blob/master/platform/platform-impl/src/com/intellij/platform/PlatformProjectOpenProcessor.kt) failed with `ARGUMENT_TYPE_MISMATCH` in run 49124736137. A new task with defaults would discard caller-owned window options, callbacks and checks. The target compiled `OpenProjectTask.copy` in run 49112059960. CI permits its one visible deprecation in `GoProjectModel.kt` while rejecting another occurrence or any unrelated deprecated API. Remove the exception once a supported SDK builder preserves the input task and the order of its hooks. Gradle Problems and plain Kotlin output are checked separately and coalesced by source site.
 
 ### Residual visibility sites
 
 - K08/K09. `GoLifecycleCoordinator.nativeStamp/nativeStart` use `LspClientManagerImpl`. Exact `ensureClientStarted` returns void. Registration events cannot terminate a dropped or deduplicated request. Preserve the native stop fence and Job until a supported route covers manual stop, late completion and outside-only editors. Revalidate L19. A linkage mismatch disables further explicit starts and yields a single actionable notice on demand.
-- K11. `GoNewProjectWizard.Step.publishModule` still uses `setupProjectFromBuilder` for the native wizard transaction. A second commit could publish the wrong roots or initialize services before the selected SDK. Remove the helper when the platform exposes equivalent ownership and cancellation. The suppression has been narrowed to one method. Confirm whether the compiler still needs it in the target SDK.
+- K11. `GoNewProjectWizard.Step.publishModule` still uses `setupProjectFromBuilder` for the native wizard transaction. A second commit could publish the wrong roots or initialize services before the selected SDK. Remove the helper when the platform exposes equivalent ownership and cancellation. W1 removed the final suppression in dev.47.
 - Recheck at every Kotlin or platform upgrade. No blanket compiler suppression or new private reflection. Existing inlay normalization, base-action delegation, legacy root fields, shortcut masks and parameter-name exceptions are independent of these logged diagnostics. Keep their earlier gates. [JetBrains internal API policy](https://plugins.jetbrains.com/docs/intellij/api-internal.html) still applies.
 
 Routine builds retain Gradle reports and check both distributions. Manual workflow diagnostics additionally run SDK XMLB smoke, [Plugin Verifier with a local IDE](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-extension.html) and a focused SDK audit. A failing build with an acquired SDK also collects the focused audit. Inspect actual errors and linkage before updating this inventory.

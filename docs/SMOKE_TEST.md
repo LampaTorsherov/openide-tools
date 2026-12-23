@@ -1,5 +1,21 @@
 # Current smoke and acceptance procedure
 
+## W1–W2 wizard and import
+
+- I02 requires exactly one native module. The SDK task checks exercise the default, new and reused frame policies with both file-open flag values and both outcomes of the first check. Require the caller's hooks in order, one initializer on success and none after a veto.
+- I03 verifies workspace resolution. I51/I52 verify saved Go registration and reopening across JVMs. Check fresh folder, go.mod and go.work entry points.
+- U09, U11–U14, U26–U28 and U31 cover cancellation, invalid plans, empty projects, modules, workspaces, samples, SDK and Git choices. Verify the resulting single native module, root and SDK.
+
+## R30 cold start
+
+Run I51 and I52 on Dark 200% with the matching companion. Each case must pass `seed`, `tabs` and `empty` in three fresh JVMs. Check these files under each phase in `cold-starts/` before diagnosing a failure.
+
+- `cold-model.json` records the native module list immediately before waiting and after synchronization. Require exactly one `go-tools` module of type `OPENIDE_GO_MODULE` after JPS, including the two-context fixture.
+- `cold-storage.json` records the registry and module file state after each exit and before each reopen. A missing registration, extra entry or wrong type fails the case.
+- `cold-observation.json` must retain the dedicated model, trusted project, resolved contexts and current packages. Require one gopls start for restored editors, none with empty editors and no survivor on exit. I51 must preserve the same actual coverage archive across JVMs.
+
+The final gate uses one SHA for Build, both hosts, Native and the six GUI profiles. Keep the original failed run for comparison.
+
 ## Go Coverage C5
 
 For the Final.1 diagnostic rerun use Native plus all Integration/UI cases at Dark 100%. Require 10/10 and 116/116. Check the real I72 first suite at 2/5 before combining, I74 user cancellation plus process and staging cleanup, U25 Package/Directory/Files and Coverage versus Debug eligibility, and both U41 chooser selections plus cancel/confirm deletion. A partial run never replaces the full matrix.

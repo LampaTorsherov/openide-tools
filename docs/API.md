@@ -16,7 +16,7 @@ This is a navigation map for the pinned OpenIDE IC-263.7307.200.5 API, not an in
 
 ## Pinned compatibility boundaries
 
-`tools/ci/check_build.py` currently permits only three visible `INVISIBLE_REFERENCE` suppressions (`GoLifecycleCoordinator` ×2, `GoNewProjectWizard` ×1) and one deprecated `OpenProjectTask.copy` in `GoProjectModel`. Keep warnings visible and verify the exact SDK before replacing. The absence of backwards-compatibility requirements for Go Tools storage/IDs does not justify breaking target platform integration. No new reflection or warning suppression merely to hide diagnostics. See [current evidence](STATUS.md) for the latest target run.
+The dev.47 build reports two visible `INVISIBLE_REFERENCE` warnings in `GoLifecycleCoordinator`. The W1–W2 changes remove the wizard suppression and the deprecated task copy. The older upper bounds in `tools/ci/check_build.py` remain in place while W4 is deferred. See the [API audit](API_AUDIT.md#w1w2--wizard-and-import--2026-12-23) for the remaining internal SDK dependencies.
 
 References for actual implementation investigation:
 

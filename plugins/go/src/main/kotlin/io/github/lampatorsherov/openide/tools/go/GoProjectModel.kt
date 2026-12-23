@@ -282,7 +282,7 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
         val path = dir.toNioPath()
         // Open/import is structural only. Startup reconciles local tools after
         // the platform trust decision; invalid SDK settings cannot block opening.
-        val options = importOptions(projectOpenOptions, path) { project ->
+        val options = goImportTask(projectOpenOptions.toOpenProjectTask(), path) { project ->
             withContext(Dispatchers.EDT) {
                 WriteAction.run<RuntimeException> {
                     val modules = ModuleManager.getInstance(project).getModifiableModel()
@@ -304,18 +304,40 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
         }
         return ProjectManagerEx.getInstanceEx().openProjectAsync(path, options)
     }
+}
 
-    // IC-263.7307.200.5 has no builder overload seeded by an OpenProjectTask.
-    // Preserve the caller's frame policy, callbacks and ordered checks. See API_AUDIT K16.
-    private fun importOptions(input: ProjectOpenOptions, path: Path, create: suspend (Project) -> Boolean): OpenProjectTask {
-        val original = input.toOpenProjectTask()
-        return original.copy(
-            isNewProject = true,
-            useDefaultProjectAsTemplate = false,
-            projectRootDir = path,
-            runConfigurators = false,
-            createModule = false,
-            beforeOpenTasks = original.beforeOpenTasks + create
-        )
-    }
+/** IC-263 has no seeded builder. Preserve the caller's policies and hooks,
+ * then let only the Go initializer create the module after all checks pass. */
+internal fun goImportTask(
+    original: OpenProjectTask,
+    path: Path,
+    create: suspend (Project) -> Boolean
+): OpenProjectTask = OpenProjectTask {
+    forceOpenInNewFrame = original.forceOpenInNewFrame
+    forceReuseFrame = original.forceReuseFrame
+    projectToClose = original.projectToClose
+    project = original.project
+    projectName = original.projectName
+    showWelcomeScreen = original.showWelcomeScreen
+    callback = original.callback
+    line = original.line
+    column = original.column
+    runConversionBeforeOpen = original.runConversionBeforeOpen
+    projectWorkspaceId = original.projectWorkspaceId
+    projectFrameTypeId = original.projectFrameTypeId
+    isProjectCreatedWithWizard = original.isProjectCreatedWithWizard
+    preloadServices = original.preloadServices
+    preventIprLookup = original.preventIprLookup
+    processorChooser = original.processorChooser
+    implOptions = original.implOptions
+    opensFileAfterProjectOpen = original.opensFileAfterProjectOpen
+    beforeInitTasks = original.beforeInitTasks
+    beforeOpenTasks = original.beforeOpenTasks + create
+    preparedToOpen = original.preparedToOpen
+
+    isNewProject = true
+    useDefaultProjectAsTemplate = false
+    projectRootDir = path
+    runConfigurators = false
+    createModule = false
 }

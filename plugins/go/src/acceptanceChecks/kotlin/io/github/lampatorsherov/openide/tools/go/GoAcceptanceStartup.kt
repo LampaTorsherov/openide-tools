@@ -63,6 +63,8 @@ import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.platform.backend.workspace.WorkspaceModel
+import com.intellij.platform.backend.workspace.impl.WorkspaceModelInternal
 import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.platform.lsp.api.LspClientManagerListener
@@ -305,6 +307,34 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
     }
 
+    // A cached model can look ready several seconds before the platform applies
+    // modules.xml and .iml. Observe that transition on the suite worker, outside
+    // read actions and the EDT. Never request a reimport or a replacement client.
+    private fun awaitColdModel(phase: String, topology: String) {
+        val trace = linkedMapOf<String, Any>("runId" to runId, "phase" to phase, "topology" to topology)
+        fun record(label: String) {
+            trace[label] = edt { coldModules() }
+            writeJson(output.resolve("cold-model.json"), trace)
+        }
+        check(!SwingUtilities.isEventDispatchThread())
+        record("beforeJps")
+        progress("wait", "cold JPS synchronization")
+        kotlinx.coroutines.runBlocking {
+            // IC-263 may return after its own one-minute watchdog. Fail the
+            // observation first so timeout cannot be mistaken for readiness.
+            kotlinx.coroutines.withTimeout(55_000L) {
+                (WorkspaceModel.getInstance(project) as WorkspaceModelInternal).awaitSynchronizationWithJpsModel()
+            }
+        }
+        record("afterJps")
+        check(edt { isDedicatedGoProject(project) }) { "Go module missing after JPS synchronization: $trace" }
+        progress("ready", "cold JPS synchronization")
+    }
+
+    private fun coldModules() = com.intellij.openapi.module.ModuleManager.getInstance(project).modules.map {
+        mapOf("name" to it.name, "type" to com.intellij.openapi.module.ModuleType.get(it).id)
+    }
+
     /** A separate JVM is launched for each phase. Only the seed is allowed to
      * open editors. The two observations exercise the native restored state,
      * then native close/disposal and ordinary application exit. */
@@ -336,16 +366,21 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         fun localEditors(): List<VirtualFile> = manager.openFiles.filter(::isPhysicalEditor)
         fun tabs(): List<String> = localEditors().map { relative(it.toNioPath()) }.sorted()
         val expectedTabs = expected.map { relative(it.resolve("main.go")) }.sorted()
+        fun modelReady(): Boolean {
+            val snapshot = sync.snapshot
+            return project.isInitialized && isDedicatedGoProject(project) &&
+                !sync.packageRefreshPending() && sync.packagesCurrent() &&
+                snapshot.status == GoResolutionStatus.RESOLVED && snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT &&
+                snapshot.contexts.keys == expected && snapshot.contexts.values.all {
+                    it.workspace == null && it.members == setOf(it.key) && it.toolchain?.version == "go1.27.5"
+                }
+        }
+        fun checkModel() = check(modelReady()) { "Cold model changed after synchronization: ${coldModules()}" }
         try {
             environment()
             check(Path.of(requireNotNull(GoToolchain.gopls())) == wrapper)
-            await("cold dedicated model and exact resolved contexts", 180) { edt {
-                isDedicatedGoProject(project) && !sync.packageRefreshPending() && sync.packagesCurrent() &&
-                    sync.snapshot.status == GoResolutionStatus.RESOLVED && sync.snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT &&
-                    sync.snapshot.contexts.keys == expected && sync.snapshot.contexts.values.all {
-                        it.workspace == null && it.members == setOf(it.key) && it.toolchain?.version == "go1.27.5"
-                    }
-            } }
+            awaitColdModel(phase, topology)
+            await("cold dedicated model and exact resolved contexts", 180) { edt { modelReady() } }
             if (phase == "seed") {
                 for (dir in expected.sorted()) edt {
                     val source = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(dir.resolve("main.go")))
@@ -389,15 +424,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             // No synthetic demand, restart, or resolver request in either observed JVM.
             // Capture a bounded post-settlement interval; the wrapper records even
             // short-lived serve launches that would escape a process census.
-            val stable = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
             val client = edt { native.getClients(GoLspIntegrationProvider::class.java).singleOrNull() }
             val processIds = starts()
             check(if (demand) client != null && processIds.isNotEmpty() else client == null && processIds.isEmpty())
             if (phase == "tabs") check(processIds.size == 1) { "Unexpected cold serve starts: $processIds" }
+            val stable = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
             do {
                 check(edt {
+                    checkModel()
                     tabs() == (if (demand) expectedTabs else emptyList<String>()) &&
-                        !sync.packageRefreshPending() && sync.packagesCurrent() &&
                         native.getClients(GoLspIntegrationProvider::class.java) == listOfNotNull(client) &&
                         (client == null || project.getService(GoLifecycleCoordinator::class.java).isReconciled(client))
                 })
@@ -416,24 +451,28 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 }
                 descriptor?.intent?.workspace?.map { relative(it.toNioPath()) }?.sorted().orEmpty()
             }
-            val proof = edt { mapOf(
-                "runId" to runId, "phase" to phase, "topology" to topology,
-                "idePid" to ProcessHandle.current().pid(), "tabs" to tabs(),
-                "contexts" to sync.snapshot.contexts.keys.map(::relative).sorted(),
-                "folders" to folders, "clients" to native.getClients(GoLspIntegrationProvider::class.java).size,
-                "initialized" to (client?.initializeResult != null), "serveStarts" to processIds,
-                "serveLive" to live, "status" to sync.snapshot.status.name,
-                "projection" to sync.snapshot.nativeProjection.name, "packagesCurrent" to sync.packagesCurrent(),
-                "dedicated" to isDedicatedGoProject(project), "trusted" to TrustedProjects.isProjectTrusted(project),
-                "routingHintPresent" to GoSettings.localProjectGet(project, GO_ROUTING_HINT_KEY).isNotBlank(),
-                "stableSeconds" to 3
-            ) }
+            val proof = edt {
+                checkModel()
+                mapOf(
+                    "runId" to runId, "phase" to phase, "topology" to topology,
+                    "idePid" to ProcessHandle.current().pid(), "tabs" to tabs(),
+                    "contexts" to sync.snapshot.contexts.keys.map(::relative).sorted(),
+                    "folders" to folders, "clients" to native.getClients(GoLspIntegrationProvider::class.java).size,
+                    "initialized" to (client?.initializeResult != null), "serveStarts" to processIds,
+                    "serveLive" to live, "status" to sync.snapshot.status.name,
+                    "projection" to sync.snapshot.nativeProjection.name, "packagesCurrent" to sync.packagesCurrent(),
+                    "dedicated" to isDedicatedGoProject(project), "trusted" to TrustedProjects.isProjectTrusted(project),
+                    "routingHintPresent" to GoSettings.localProjectGet(project, GO_ROUTING_HINT_KEY).isNotBlank(),
+                    "stableSeconds" to 3
+                )
+            }
             screenshot("$activeCase-observed", null)
             edt {
                 if (phase == "tabs") {
                     localEditors().forEach { manager.closeFile(it) }
                     check(tabs().isEmpty())
                 }
+                check(isDedicatedGoProject(project)) { "Go module missing before save: ${coldModules()}" }
                 project.save()
                 check(com.intellij.openapi.project.ProjectManager.getInstance().closeAndDispose(project))
             }
@@ -553,6 +592,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     private fun importSdk() {
         await("dedicated Go module import", 90) { isDedicatedGoProject(project) }
+        val module = edt { com.intellij.openapi.module.ModuleManager.getInstance(project).modules.single() }
+        kotlinx.coroutines.runBlocking { checkGoImportTask(project, module, root.resolve("project")) }
         // Fresh imports may intentionally leave the SDK registry empty; verify
         // the actual project resolution, not an invented required registration.
         val configuration = GoSettings.projectConfiguration(project)

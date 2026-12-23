@@ -199,7 +199,6 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
         }
 
         // Pinned 263 bridge preserves the wizard-owned model and its single commit.
-        @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
         private fun publishModule(project: Project, module: GoModuleBuilder) {
             checkNotNull(setupProjectFromBuilder(project, module)) { "Go module creation failed" }
         }

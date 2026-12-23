@@ -1,3 +1,14 @@
+## Go Tools — dev.47 · W1–W2 (2026-12-23)
+
+- Removed the redundant wizard visibility suppression. The IDE retains ownership of the module transaction.
+- Moved fresh project imports to the pinned OpenProjectTask builder. Keep caller window policy, SDK callbacks and ordered checks, including veto before module creation.
+- I02 now checks one native module and 12 combinations of frame policy, veto and file-open behavior.
+
+## Go Tools — dev.46 · R30 cold start (2026-12-23)
+
+- I51 and I52 now wait for the IDE to apply the persisted workspace model before measuring stability. Both checks verify the dedicated Go module throughout the observation.
+- Record module types on both sides of synchronization and the on-disk registration across JVMs. Report the exact mismatching observation fields. No production changes.
+
 ## Go Tools — dev.46 · Coverage Final.1 candidate (2026-12-23)
 
 - Fixed the acceptance setup for repeated coverage packages, native chooser readiness, Go Test Files eligibility and explicit Stop signal exits. Added regression checks for cancellation evidence and workflow timeout compatibility.

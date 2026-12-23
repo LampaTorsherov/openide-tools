@@ -1,5 +1,21 @@
 # Go Tools status
 
+## 2026-12-23 · dev.47 · W1–W2 · CI pending
+
+This candidate includes R30. The wizard uses the same native publication call with no visibility suppression. Fresh imports rebuild the caller's task and append one Go initializer. See [SDK evidence](API_AUDIT.md#w1w2--wizard-and-import--2026-12-23) and [checks](SMOKE_TEST.md#w1w2-wizard-and-import).
+
+Local clean Build completed all 36 tasks on IC-263.7307.200.5. Both ZIP descriptors passed validation. Kotlin reported only the two known lifecycle diagnostics in GoLifecycleCoordinator. W3 and W4 remain deferred. The compiler allowlist and CI workflow are unchanged. Coverage Final still requires the complete gates on one revision.
+
+Local Linux checks used the packaged dev.47 plugin. A temporary filtered companion passed 13/13 cases on Dark 100% (I01–I03, U01, U09, U11–U14, U26–U28 and U31). Two fresh launches with go.mod and go.work as the respective command-line arguments each passed I01–I03. I02 checked a single native module and all 12 task combinations on each launch. The regular companion passed I51 and I52 on Dark 200% across six fresh JVMs. The 120 acceptance and 24 CI Python tests also passed.
+
+## 2026-12-23 · dev.46 · R30 cold start · CI pending
+
+The owner reported five passing GUI profiles on Coverage Final.1. On `3de7cf96a6d052ca607cf9e4d3db57c941793653` Dark 200% passed 115/116, including I51, I70–I75 and U39–U41. Only I52 failed. The restored tabs, both contexts, single initialized gopls and clean exit matched. The Go-only module predicate was true at initial readiness and false in the final observation. The report did not capture the module list or the saved registration. Three local Dark 200% baseline runs passed, so the cause of the original model change remains unconfirmed.
+
+R30 fixes the observation order in the test companion and retains model evidence before the temporary project is removed. No product, SDK, CI warning policy or registry changes. [Cold validation](SMOKE_TEST.md#r30-cold-start) still requires a real Go module after synchronization. Coverage remains pending the complete same-revision gates.
+
+Local checks on the pinned SDK include one successful I51 run and two successful I52 runs at Dark 200% with the final companion, 120 acceptance-tool tests, 24 CI-tool tests and the Swing geometry checks. A separate disposable negative control cleared the module registration between seed and tabs while preserving the original .iml and caches. The IDE first exposed the Go module from cache, then exposed zero modules after JPS. I52 rejected the fixture and the storage trace showed the missing registration.
+
 ## 2026-12-23 · dev.46 · Coverage Final.1 · Dark 100% rerun pending
 
 The owner reported a successful Build. After aligning the Python CLI limit with the workflow's 2100 seconds, Dark 100% on `fe7d3c63d2d7218b40f92acfc3875a2f3b98857c` ran all 116 cases. Summary and JUnit agree on 73/75 Integration and 39/41 UI, 112 passed, four failed, zero skipped and zero infrastructure errors reported. Both cold cases passed. The supplied ZIP has 147 unreadable screenshot entries. The four failures' screenshots, case records, execution traces and log were readable. This is a partial run only. No same-revision Native report supplied.

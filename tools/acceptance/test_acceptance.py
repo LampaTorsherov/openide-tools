@@ -281,6 +281,12 @@ class ReportTests(unittest.TestCase):
                 (self.root/path).mkdir(exist_ok=True)
                 serve=[] if phase=='empty' else [pid+1]
                 self.write(path+'/cold-observation.json',cold.fixture_phase(rid,topology,phase,pid,serve))
+                identity = dict(runId=rid, topology=topology, phase=phase)
+                modules = [dict(name='go-tools', type='OPENIDE_GO_MODULE')]
+                self.write(path+'/cold-model.json', dict(identity, beforeJps=modules, afterJps=modules))
+                saved = dict(registry='ok', iml='ok', moduleCount=1, registered=True, moduleType='OPENIDE_GO_MODULE')
+                self.write(path+'/cold-storage.json', dict(identity, beforeOpen=saved if phase != 'seed' else {},
+                                                           afterExit=saved))
                 self.write(path+'/cold-runner.json',dict(runId=rid,phase=phase,topology=topology,theme='dark',scale='1.0',
                     error=None,normalExit=True,exitCode=0,serveAfterExit=[],ideAliveAfterExit=False))
                 self.write(path+'/ide-environment.json',dict(runId=rid,build=run_ide.BUILD,os='Linux',java='25.0.1',
@@ -341,6 +347,61 @@ class ReportTests(unittest.TestCase):
             self.write(other, original)
         for field in ('childExited', 'stagingRemoved', 'stopEntered', 'unchangedHistory'):
             self.assertFalse(cov.valid_evidence(case, dict(cov.fixture(case), **{field: False})))
+
+    def test_cold_module_storage_reads_only_fixture_metadata(self):
+        idea = self.root / '.idea'
+        idea.mkdir()
+        def storage():
+            return cold.module_storage(self.root)
+        self.assertEqual('missing', storage()['iml'])
+        entry = '<module filepath="$PROJECT_DIR$/.idea/go-tools.iml" />'
+        registry = '<project><component name="ProjectModuleManager"><modules>{}</modules></component></project>'
+        xml = idea / 'modules.xml'
+        iml = idea / 'go-tools.iml'
+        xml.write_text(registry.format(entry))
+        iml.write_text('<module type="OPENIDE_GO_MODULE"/>')
+        self.assertEqual(dict(registry='ok', iml='ok', moduleCount=1, registered=True,
+                              moduleType='OPENIDE_GO_MODULE'), storage())
+        xml.write_text(registry.format(entry + entry))
+        self.assertFalse(storage()['registered'])
+        xml.write_text(registry.format(entry.replace('go-tools', 'other')))
+        self.assertFalse(storage()['registered'])
+        iml.write_text('<module type="JAVA_MODULE"/>')
+        self.assertEqual('JAVA_MODULE', storage()['moduleType'])
+        iml.write_text('<module')
+        self.assertEqual('unreadable', storage()['iml'])
+
+    def test_cold_model_rejects_lost_module_despite_healthy_gopls(self):
+        self.fill_cold()
+        for case in cold.TOPOLOGIES:
+            path = self.root / 'cold-starts' / case
+            def validate():
+                return cold.validate_case(path, case, 'fixture-run', 'dark', '1.0')
+            tabs = path / 'tabs'
+            model = report.json_file(tabs / 'cold-model.json')
+            # The cache is diagnostic. Only the synchronized model is authoritative.
+            self.write(tabs / 'cold-model.json', dict(model, beforeJps=[]))
+            self.assertEqual('PASS', validate()['status'])
+            for change in (dict(afterJps=[]), dict(afterJps=[dict(name='go-tools', type='JAVA_MODULE')]),
+                           dict(afterJps=model['afterJps'] * 2), dict(phase='seed'), dict(runId='other')):
+                self.write(tabs / 'cold-model.json', dict(model, **change))
+                with self.assertRaises(ValueError):
+                    validate()
+            self.write(tabs / 'cold-model.json', model)
+            obs = report.json_file(tabs / 'cold-observation.json')
+            self.write(tabs / 'cold-observation.json', dict(obs, dedicated=False))
+            with self.assertRaisesRegex(ValueError, 'tabs: .*dedicated'):
+                validate()
+            self.write(tabs / 'cold-observation.json', obs)
+            for phase, stage in [('seed', 'afterExit'), ('tabs', 'beforeOpen'), ('empty', 'afterExit')]:
+                file = path / phase / 'cold-storage.json'
+                proof = report.json_file(file)
+                for change in (dict(registered=False), dict(moduleType='JAVA_MODULE'),
+                               dict(iml='missing'), dict(moduleCount=True)):
+                    self.write(file, dict(proof, **{stage: dict(proof[stage], **change)}))
+                    with self.assertRaisesRegex(ValueError, phase + ': .*' + stage):
+                        validate()
+                self.write(file, proof)
 
     def test_cold_coverage_history_identity_required(self):
         self.fill_cold()
