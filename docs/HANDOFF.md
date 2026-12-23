@@ -2,7 +2,13 @@
 
 **[Coverage Final](COVERAGE_PLAN.md#final) closed on dev.47.** The owner confirmed full acceptance, including R30 and W1–W2. See [evidence limits](STATUS.md). Keep W3 and W4 deferred.
 
-## Go profiling · full acceptance pending
+## Go Trace · next T1
+
+Follow the [three-stage plan](TRACE_PLAN.md). T1 covers capture, import and the SDK event format. T2 adds a timeline and source navigation. T3 connects derived profiles to Go Profiles and completes history and stabilization. Run targeted checks during development and one full same-revision acceptance after T3.
+
+## Go profiling
+
+**[pprof P1–P3 closed on dev.51](STATUS.md#pprof-final).** The owner confirmed the green matrix after the I51 fix. Keep I51, I52 and I76 in the regression suite.
 
 | Stage | Scope |
 |---|---|
@@ -10,9 +16,9 @@
 | P2 · Visualization | Implemented in dev.49. Hot Spots, Call Tree, Flame Graph, metric selection and guarded source navigation. Keep [I76 and the CLI comparisons](SMOKE_TEST.md#go-profiling-p2) in regression testing. |
 | P3 · Management and stabilization | Implemented in dev.50. Project history, compatible metric comparison, original export and deletion, opt-in application output flag and [stabilization checks](SMOKE_TEST.md#go-profiling-p3). |
 
-The dev.50 Light 100% run failed I51 during service creation. I76 passed. Run full acceptance on the [dev.51 fix](STATUS.md) with Build, both hosts, Native and all six GUI profiles on one revision. Keep W3 and W4 deferred.
+## After Trace
 
-Follow with Go Trace and compiler diagnostics (escape, inlining and assembly), then assess golangci-lint separately. Reconcile the original R28 requirements and remaining editor and settings gaps before a Go release. Remote Tools follows the Go feature release, with SSH first and WSL later.
+Follow with compiler diagnostics (escape, inlining and assembly), then assess golangci-lint separately. Reconcile the original R28 requirements and remaining editor and settings gaps before a Go release. Remote Tools follows the Go feature release, with SSH first and WSL later.
 
 ## Earlier milestones
 

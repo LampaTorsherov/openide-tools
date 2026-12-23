@@ -1,5 +1,6 @@
 ## Go Tools — dev.51 · Cold project startup (2026-12-23)
 
+- Closed pprof P1–P3 after the owner confirmed the green dev.51 matrix. [Go Trace](docs/TRACE_PLAN.md) is planned for the next cycle.
 - Fixed an IDE freeze when a background client created the library synchronizer while SDK startup requested the same service on the UI thread.
 - Added a native regression check for first service access under a concurrent write action.
 
@@ -7,7 +8,7 @@
 
 - Added project-local pprof history, reopening, export to a new file, deletion and per-function comparison of matching sample types and units.
 - Added explicit Go Build application profiling via a program-provided output flag. Test and application runs share the Profile Go executor.
-- Extended I76 to check a real application snapshot, history, signed cost changes and lossless export. Full acceptance remains pending.
+- Extended I76 to check a real application snapshot, history, signed cost changes and lossless export.
 
 ## Go Tools — dev.49 · Profiling P2 (2026-12-23)
 

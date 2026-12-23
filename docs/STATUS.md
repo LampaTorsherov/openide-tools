@@ -1,5 +1,11 @@
 # Go Tools status
 
+## pprof Final
+
+**Closed on dev.51, 2026-12-23.** The owner confirmed a green matrix after the cold startup fix. This closes [P1–P3](HANDOFF.md#go-profiling) for development. The registry at closure defines 10 Native tests and 117 GUI cases per profile across six profiles, or 712 expected executions. The final SHA, run IDs and complete CI reports were unavailable for independent reconciliation.
+
+Keep the [manual checks](SMOKE_TEST.md#go-profiling-p3) and release approval separate. W3 and W4 remain deferred. Next is [Go Trace T1](TRACE_PLAN.md).
+
 ## 2026-12-23 · dev.51 · Cold startup fix
 
 The dev.50 Light 100% report on b725653 recorded 116/117 passes. I76 passed. I51 timed out during seed while SDK startup waited for GoLibrarySynchronizer and its worker constructor waited for a model read. The owner reported the other five GUI profiles green. The [fix](API_AUDIT.md#dev51-cold-start) removes the constructor read and retains the existing runner timeouts and phase checks.
@@ -7,7 +13,7 @@ The dev.50 Light 100% report on b725653 recorded 116/117 passes. I76 passed. I51
 - The new bounded first-access check in the heavy native fixture failed on dev.50 with TimeoutException. The identical test passed on dev.51, with all 10 Native cases passing.
 - Local Linux amd64 used IC-263.7307.200.5, JDK 25 and Go 1.27.5. Product checks, both distribution checks, the companion build and geometry checks passed. W3 and W4 remain deferred.
 - The packaged plugin passed I51 and I52 on Light 100% and Dark 200% with the regular companion. All 12 JVM launches passed cold validation, including the I51 persisted coverage checks. A filtered companion also passed I01, I02, I07, I70, I76, U01, U05 and U25 on both profiles.
-- Full same-revision CI remains pending for dev.51. See [startup regression](SMOKE_TEST.md#dev51-startup-regression).
+- Keep the [startup regression](SMOKE_TEST.md#dev51-startup-regression) in future acceptance runs.
 
 ## 2026-12-23 · dev.50 · Go Profiling P3
 
@@ -18,7 +24,7 @@ The dev.50 Light 100% report on b725653 recorded 116/117 passes. I76 passed. I51
 - The full companion and its geometry checks compiled and passed their local self-checks. Native initially lacked eight cached runtime dependencies. Gradle resolved them on the connected run, and the final offline Native run passed 10/10 with no skips. The repository's native XML reader confirmed all ten cases.
 - An overloaded trial with four IDEs plus Gradle timed out in Dark 100% I01 while dispatching theme setup on the EDT. Its Light 200% counterpart passed. Two redundant launches from the independent build were stopped. The same ZIP was tested again with at most two IDEs at a time and unchanged timeouts.
 - The filtered companion passed 48/48 on the packaged dev.50 plugin. I01, I02, I07, I70, I76, U01, U05 and U25 passed on Dark and Light at 100%, 150% and 200%. Each I76 recorded a native application capture, the expected cumulative delta of −1, byte-identical export and an intact original after deleting the history copy. The history export and delete checks exercised the storage API. The chooser and confirmation dialog require separate checks.
-- Profiling remains open for full same-revision acceptance. Include both Host lanes with live Delve, Native, and all six GUI profiles. The expanded I76 keeps the registry at 712 executions. Check the manual items for P1–P3, including IDE restart, file chooser, delete confirmation and comparison metric changes.
+- The dev.50 acceptance failure and its dev.51 fix are recorded above. The expanded I76 keeps the registry at 712 executions. Check the manual items for P1–P3, including IDE restart, file chooser, delete confirmation and comparison metric changes.
 
 ## 2026-12-23 · dev.49 · Go Profiling P2
 
