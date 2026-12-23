@@ -1,3 +1,8 @@
+## Go Tools — dev.51 · Cold project startup (2026-12-23)
+
+- Fixed an IDE freeze when a background client created the library synchronizer while SDK startup requested the same service on the UI thread.
+- Added a native regression check for first service access under a concurrent write action.
+
 ## Go Tools — dev.50 · Profiling P3 (2026-12-23)
 
 - Added project-local pprof history, reopening, export to a new file, deletion and per-function comparison of matching sample types and units.

@@ -1,5 +1,14 @@
 # Go Tools status
 
+## 2026-12-23 · dev.51 · Cold startup fix
+
+The dev.50 Light 100% report on b725653 recorded 116/117 passes. I76 passed. I51 timed out during seed while SDK startup waited for GoLibrarySynchronizer and its worker constructor waited for a model read. The owner reported the other five GUI profiles green. The [fix](API_AUDIT.md#dev51-cold-start) removes the constructor read and retains the existing runner timeouts and phase checks.
+
+- The new bounded first-access check in the heavy native fixture failed on dev.50 with TimeoutException. The identical test passed on dev.51, with all 10 Native cases passing.
+- Local Linux amd64 used IC-263.7307.200.5, JDK 25 and Go 1.27.5. Product checks, both distribution checks, the companion build and geometry checks passed. W3 and W4 remain deferred.
+- The packaged plugin passed I51 and I52 on Light 100% and Dark 200% with the regular companion. All 12 JVM launches passed cold validation, including the I51 persisted coverage checks. A filtered companion also passed I01, I02, I07, I70, I76, U01, U05 and U25 on both profiles.
+- Full same-revision CI remains pending for dev.51. See [startup regression](SMOKE_TEST.md#dev51-startup-regression).
+
 ## 2026-12-23 · dev.50 · Go Profiling P3
 
 [Profile management](ARCHITECTURE.md#go-profile-management) adds opt-in Go Build capture through an application-provided output flag, project-local pprof history, signed cost comparisons, export and deletion. The application must write its own binary profile. See the [API audit](API_AUDIT.md#go-profiling-p3) and [checks](SMOKE_TEST.md#go-profiling-p3).

@@ -10,7 +10,7 @@
 | P2 · Visualization | Implemented in dev.49. Hot Spots, Call Tree, Flame Graph, metric selection and guarded source navigation. Keep [I76 and the CLI comparisons](SMOKE_TEST.md#go-profiling-p2) in regression testing. |
 | P3 · Management and stabilization | Implemented in dev.50. Project history, compatible metric comparison, original export and deletion, opt-in application output flag and [stabilization checks](SMOKE_TEST.md#go-profiling-p3). |
 
-Run full acceptance on the dev.50 candidate with Build, both hosts, Native and all six GUI profiles on one revision. Keep W3 and W4 deferred.
+The dev.50 Light 100% run failed I51 during service creation. I76 passed. Run full acceptance on the [dev.51 fix](STATUS.md) with Build, both hosts, Native and all six GUI profiles on one revision. Keep W3 and W4 deferred.
 
 Follow with Go Trace and compiler diagnostics (escape, inlining and assembly), then assess golangci-lint separately. Reconcile the original R28 requirements and remaining editor and settings gaps before a Go release. Remote Tools follows the Go feature release, with SSH first and WSL later.
 

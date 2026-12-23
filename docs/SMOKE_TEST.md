@@ -26,6 +26,12 @@
 - I03 verifies workspace resolution. I51/I52 verify saved Go registration and reopening across JVMs. Check fresh folder, go.mod and go.work entry points.
 - U09, U11–U14, U26–U28 and U31 cover cancellation, invalid plans, empty projects, modules, workspaces, samples, SDK and Git choices. Verify the resulting single native module, root and SDK.
 
+## dev.51 startup regression
+
+In the heavy native mixed-project fixture the project service must be absent at first. While the test holds a write action, a pooled worker must obtain GoLibrarySynchronizer within five seconds. Verify the same instance is registered and continue the existing mixed-module checks. The bounded wait releases the write action on failure. Never wait for a worker inside a production write action.
+
+Run I51 and I52 on Light 100% and Dark 200% using the cold phases below. Retain the original timeouts and the model, editor, gopls and coverage checks.
+
 ## R30 cold start
 
 Run I51 and I52 on Dark 200% with the matching companion. Each case must pass `seed`, `tabs` and `empty` in three fresh JVMs. Check these files under each phase in `cold-starts/` before diagnosing a failure.

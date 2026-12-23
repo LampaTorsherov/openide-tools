@@ -1,5 +1,11 @@
 # API audit — evidence and compatibility history
 
+## dev.51 cold start
+
+OpenIDE IC-263.7307.200.5. The Light 100% I51 seed dump on b725653 shows the EDT waiting in getService from refreshGoSdk. The first client on a pooled thread was blocked in ReadAction.computeBlocking during GoLibrarySynchronizer construction. All eight freeze samples show the same initialization path.
+
+The pinned ModuleRootListener interface has beforeRootsChange and rootsChanged callbacks under write access. Reuse its existing connection. Before the first mutation, read the old content and exclusion sets if a VFS callback has not already captured them. Compare against fresh sets after the mutation. An SDK or library notification with identical roots does not invalidate the observation. No service lookup was moved into the acceptance runner.
+
 ## Go profiling P3
 
 - IC-263.7307.200.5. Reuses the existing runner, RunMenu, ToolWindow and ContentFactory registration, JBTable, Task.Backgroundable, file saver and confirmation APIs. History uses the same PathManager.getSystemDir and project locationHash boundary as Coverage. No new SDK dependency or bundled third-party library.

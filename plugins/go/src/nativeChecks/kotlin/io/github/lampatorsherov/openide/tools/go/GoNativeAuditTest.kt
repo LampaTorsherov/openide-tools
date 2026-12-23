@@ -596,6 +596,18 @@ class GoMixedNativeAuditTest : com.intellij.testFramework.HeavyPlatformTestCase(
     /** Actual native module model with an existing non-Go module plus a Go
      * module. Go's dedicated-project action must not take over this project. */
     fun testMixedProjectGuardLeavesNativeModuleModel() {
+        // A cold startup worker can be the first client while the EDT owns model access.
+        // Bound the wait so a regression releases the write lock instead of wedging the suite.
+        val owner = project
+        val type = GoLibrarySynchronizer::class.java
+        assertNull(owner.getServiceIfCreated(type))
+        val app = com.intellij.openapi.application.ApplicationManager.getApplication()
+        val startup = java.util.concurrent.FutureTask { owner.getService(type) }
+        com.intellij.openapi.application.WriteAction.run<RuntimeException> {
+            app.executeOnPooledThread(startup)
+            startup.get(5, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        assertSame(startup.get(), owner.getService(type))
         val manager = com.intellij.openapi.module.ModuleManager.getInstance(project)
         val initial = manager.modules.toSet()
         assertTrue(initial.isNotEmpty())

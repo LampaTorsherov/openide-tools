@@ -122,7 +122,11 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
     // EDT-owned immutable baseline for exact external inputs. No periodic task.
     private var externalInputs = emptyMap<Path, GoInputStamp?>()
     private var externalProbePending = false
-    private var contentSignature = contentRoots()
+    // A worker can construct this service while the EDT waits for it with write intent.
+    // Read the model only from the root/VFS callbacks, which already hold model access.
+    private var contentSignature: Pair<Set<Path>, Set<Path>>? = null
+    private fun rootBaseline() = contentSignature ?: contentRoots().also { contentSignature = it }
+
     // Last resolver's configured/cache exclusions. Native excludes are read separately.
     @Volatile private var observationExcludes = emptySet<Path>()
 
@@ -214,6 +218,10 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
             }
         })
         project.messageBus.connect(this).subscribe(ModuleRootListener.TOPIC, object : ModuleRootListener {
+            override fun beforeRootsChange(event: ModuleRootEvent) {
+                // Capture the OLD roots even if the first event is an SDK-only change.
+                if (!closed && !project.isDisposed) rootBaseline()
+            }
             override fun rootsChanged(event: ModuleRootEvent) {
                 if (closed || project.isDisposed) return
                 val next = contentRoots()
@@ -231,13 +239,14 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
         })
     }
     private fun changed(events: List<VFileEvent>) {
-        if (closed || project.isDisposed) return
-        val contextRoots = (contentSignature.first + snapshot.workspaceRoots).filter { it.parent != null }
-        val sourceRoots = (contentSignature.first + snapshot.contexts.values.flatMap { it.editableRoots }).filter { it.parent != null }
+        if (events.isEmpty() || closed || project.isDisposed) return
+        val (content, excluded) = rootBaseline()
+        val contextRoots = (content + snapshot.workspaceRoots).filter { it.parent != null }
+        val sourceRoots = (content + snapshot.contexts.values.flatMap { it.editableRoots }).filter { it.parent != null }
         val workspaceVendors = snapshot.contexts.values.mapNotNull { context ->
             (context.workspace?.parent ?: context.key.takeIf { context.vendorActive })?.resolve("vendor")
         }.toSet()
-        val excludes = contentSignature.second + observationExcludes
+        val excludes = excluded + observationExcludes
         if (events.any { event -> event is VFileContentChangeEvent && event.fileSystem is LocalFileSystem &&
                 goAbsoluteHostPath(event.path)?.normalize()?.let { isGoSourceStructureEvent(it, sourceRoots, excludes) } == true }) {
             // File content events are saved/refreshed VFS changes, not editor keystrokes.
@@ -266,7 +275,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
                             isGoWorkspaceVendorEvent(candidate, workspaceVendors, directoryEvent) ||
                             !directoryEvent && isGoSourceStructureEvent(candidate, sourceRoots, excludes)) || directoryEvent && (
                     isGoVendorDirectoryEvent(candidate, contextRoots) || watch.any { it.startsWith(candidate) } ||
-                    (event is VFileCreateEvent || event is VFileCopyEvent || event is VFileDeleteEvent || renamedOrMoved) && contentSignature.first.any { root ->
+                    (event is VFileCreateEvent || event is VFileCopyEvent || event is VFileDeleteEvent || renamedOrMoved) && content.any { root ->
                         root.parent != null && candidate.startsWith(root) && !goIgnoredRelativeDirectory(root.relativize(candidate))
                     })
             }
