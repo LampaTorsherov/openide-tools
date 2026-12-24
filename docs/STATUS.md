@@ -1,5 +1,13 @@
 # Go Tools status
 
+## Trace Final
+
+**Closed for development on dev.54, 2026-12-24, by owner decision.** The owner reported green checks after the Host corrections and requested closure of [T1–T3](TRACE_PLAN.md). Keep [I77 and I78](SMOKE_TEST.md#go-trace-t3), the independent CLI comparisons, I51, I52 and I76 in regression testing.
+
+The registry at closure defines 78 integration and 41 UI cases per profile, plus 10 Native cases. The expected total is 724 across six GUI profiles and Native. The final SHA, run IDs and complete same-revision reports were unavailable for independent reconciliation. The earlier failed run and local results below are retained for diagnosis. Release approval is separate.
+
+Next is [Opt O1–O3](OPT_PLAN.md). Only the [CLI probes](API_AUDIT.md#opt) have run. The closure and planning patch changes documentation only.
+
 ## 2026-12-24 · dev.54 · Trace Host checks
 
 Build run 51527470044 on f0ae8f3 packaged both plugins. Both independent Host jobs failed in cliGoTraceChecks. This correction changes only fixtures and documentation. The dev.54 product ZIP and decoder limits are unchanged.
@@ -8,12 +16,12 @@ Build run 51527470044 on f0ae8f3 packaged both plugins. Both independent Host jo
 - Only the disposable Host and I77/I78 Go tests set runtime.GOMAXPROCS(1) before tracing. The test and benchmark still launch concurrently in separate processes. Across 50 two-CPU benchmark runs the largest fixed trace was 8,664 bytes. The packaged decoder read 253 events in the sampled result.
 - Windows passed a directory containing Ω to the restart JVM as a command argument. The child received '?' and rejected the path. It now resolves its working directory and checks for Ω before reading the trace and four profile origins.
 - A local Gradle run then passed, but the Host validator found duplicate timeline evidence. Both cliGoTraceChecks and GoProductChecks ran the pure suite. Only GoProductChecks runs it now. The CLI task runs SDK checks and the validator still requires each marker exactly once.
-- Local Linux Gradle Host passed with the Delve fixture. All four Trace markers occurred once. The full Host validator still requires live Delve, unavailable here. The constrained two-CPU CLI run, regular companion build, 24 CI tests and seven selected Dark 100% scenarios including I70 and I76–I78 passed. The report validator accepted the selected cases. Confirm both hosts, including the Windows Unicode restart, in CI on the corrected revision.
+- Local Linux Gradle Host passed with the Delve fixture. All four Trace markers occurred once. The full Host validator still requires live Delve, unavailable here. The constrained two-CPU CLI run, regular companion build, 24 CI tests and seven selected Dark 100% scenarios including I70 and I76–I78 passed. The report validator accepted the selected cases. The owner subsequently reported green checks on the corrected revision.
 - The owner accepted W3 and W4 as platform constraints. Neither blocks release.
 
 ## 2026-12-24 · dev.54 · Go Trace T3
 
-[Whole-trace profiles](../README.md#profile-a-trace) and [trace history](../README.md#manage-traces) are implemented. The [T3 acceptance gate](SMOKE_TEST.md#go-trace-t3) is open. The registry now contains 78 integration, 41 UI and 10 Native cases. Require 724 executions, Build and both Host results on one revision before closing Trace.
+[Whole-trace profiles](../README.md#profile-a-trace) and [trace history](../README.md#manage-traces) are implemented. These local results precede the Host corrections and [Trace Final](#trace-final).
 
 - Linux amd64 used IC-263.7307.200.5, Java 25, Gradle 9.7.0 and Go 1.27.5. Product checks and both distribution checks passed. Only W3 and W4 remain in the product build. The packaged Go ZIP SHA-256 is `5e7702245a745fdd0da9b4694fdb8fa4df4623a8bd704ce3a8f6fafcd7d4a467`.
 - GoTraceChecks verified counts and nanosecond totals for net, sync, syscall and sched against independent SDK exports and pprof raw output, including an empty net profile. A fresh JVM recovered one trace and all four profile origins. Limits, concurrent saves, damaged entries, cancellation, private input cleanup, separate stderr and cross-kind rejection passed. The Python acceptance and CI suites passed 122 and 24 tests respectively.
@@ -21,7 +29,7 @@ Build run 51527470044 on f0ae8f3 packaged both plugins. Both independent Host jo
 - The first focused run used a project beneath an unrelated parent Git directory. Go reported VCS status exit 128 in I76 and the application launch in I77 also failed. Relocating the isolated fixture to /tmp gave 10/10 on Dark 100% without changing Go flags. I78 also passed in the first run.
 - With the final ZIP and a case filter in a separate companion, 12/12 selected scenarios passed on Linux Light 200% and 12/12 on Dark 100%. The report validator accepted both sets of I77 and I78 evidence. On Light, the channel wait at calc_test.go line 9 lasted 15,539,968 ns and the whole trace contained 35,884,736 ns of synchronization delay. The Dark values were 15,183,552 and 31,500,992 ns. I41 and U28 observed the recording listeners on trust revocation and project close. I70 and I76 passed on both.
 - The regular companion passed I51 and I52 on both profiles. Each case used three fresh OpenIDE JVMs for the seed, restored tabs and empty editor sessions. The validator accepted all four cold reports. These 28 local GUI executions cover two profiles and a subset of the registry.
-- Windows and the full same-SHA matrix remain unverified. Live Delve rejected launch in GoLiveChecks.controls. A standalone Delve 1.27.2 launch of a disposable binary failed with fork/exec operation not permitted. Keep the existing CI requirement. The Save chooser, deletion confirmation and cancellation during an in-flight SDK call on project close or trust loss still require interactive verification.
+- This local run did not cover Windows or the full same-SHA matrix. Live Delve rejected launch in GoLiveChecks.controls. A standalone Delve 1.27.2 launch of a disposable binary failed with fork/exec operation not permitted. Keep the existing CI requirement. The Save chooser, deletion confirmation and cancellation during an in-flight SDK call on project close or trust loss still require interactive verification.
 
 ## 2026-12-24 · dev.53 · Go Trace T2
 

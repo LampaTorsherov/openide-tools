@@ -2,7 +2,7 @@
 
 Go Tools adds Go project support, editing, builds, tests and debugging to open-source OpenIDE. Remote Tools is a separate experimental plugin. Go Tools works independently.
 
-**Development build** `0.2.0-dev.54` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. The owner confirmed full [Coverage acceptance](docs/COVERAGE_PLAN.md#final) on dev.47. The owner confirmed the green [pprof P1–P3 matrix](docs/STATUS.md#pprof-final) on dev.51. [Go Trace T3](docs/TRACE_PLAN.md) adds whole-recording profiles and trace history. Full acceptance is pending. Release approval is separate.
+**Development build** `0.2.0-dev.54` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. The owner confirmed full [Coverage acceptance](docs/COVERAGE_PLAN.md#final) on dev.47. The owner confirmed the green [pprof P1–P3 matrix](docs/STATUS.md#pprof-final) on dev.51. [Go Trace T1–T3](docs/STATUS.md#trace-final) closed on dev.54. [Opt](docs/OPT_PLAN.md) is planned next. Release approval is separate.
 
 ## Install
 

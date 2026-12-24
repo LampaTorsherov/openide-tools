@@ -2,9 +2,9 @@
 
 **[Coverage Final](COVERAGE_PLAN.md#final) closed on dev.47.** The owner confirmed full acceptance, including R30 and W1–W2. See [evidence limits](STATUS.md). The owner accepted W3 and W4 for OpenIDE and the planned IntelliJ IDEA Community light port. Both are off the remediation list.
 
-## Go Trace · dev.54 acceptance pending
+## Go Trace · dev.54
 
-Follow the [three-stage plan](TRACE_PLAN.md). T1 in dev.52 covers capture, import and the SDK event format. T2 in dev.53 adds a timeline and source navigation. Retain the SDK timing and stale source checks. T3 adds whole-recording profiles, project history and permanent I77/I78 evidence. Keep I51, I52 and I76. Use the [same-revision collector](SMOKE_TEST.md#go-trace-t3) once on the final candidate. Require Build, both Host lanes and 724 validated executions before closing Trace.
+**[Trace T1–T3 closed on dev.54](STATUS.md#trace-final).** The [three stages](TRACE_PLAN.md) cover capture and import, timeline and source navigation, then whole-trace profiles and history. Retain the Host fixtures and [I77/I78](SMOKE_TEST.md#go-trace-t3). Keep I51, I52 and I76 as regressions.
 
 ## Go profiling
 
@@ -16,9 +16,11 @@ Follow the [three-stage plan](TRACE_PLAN.md). T1 in dev.52 covers capture, impor
 | P2 · Visualization | Implemented in dev.49. Hot Spots, Call Tree, Flame Graph, metric selection and guarded source navigation. Keep [I76 and the CLI comparisons](SMOKE_TEST.md#go-profiling-p2) in regression testing. |
 | P3 · Management and stabilization | Implemented in dev.50. Project history, compatible metric comparison, original export and deletion, opt-in application output flag and [stabilization checks](SMOKE_TEST.md#go-profiling-p3). |
 
-## After Trace
+## Opt · next O1
 
-Follow with compiler diagnostics (escape, inlining and assembly), then assess golangci-lint separately. Reconcile the original R28 requirements and remaining editor and settings gaps before a Go release. Remote Tools follows the Go feature release, with SSH first and WSL later.
+Start from Trace Final. Follow [Opt O1–O3](OPT_PLAN.md) and the [initial CLI probes](API_AUDIT.md#opt). O1 covers package compilation, source mapping and escape analysis. O2 distinguishes inlining eligibility from actual calls. O3 adds the compiler assembly listing and final acceptance. Use targeted checks during development and one full matrix at the end of O3.
+
+Assess golangci-lint separately after Opt. Reconcile the original R28 requirements and remaining editor and settings gaps before a Go release. Remote Tools follows the Go feature release, with SSH first and WSL later.
 
 ## Earlier milestones
 

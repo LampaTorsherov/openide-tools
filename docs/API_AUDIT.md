@@ -1,5 +1,15 @@
 # API audit — evidence and compatibility history
 
+## Opt
+
+Preliminary CLI probes on Linux amd64 with Go 1.27.5. [O1–O3](OPT_PLAN.md) are planned. No new IDE API or dependency is in use.
+
+- Inspected cmd/compile/internal/logopt/log_opts.go and the selected SDK help. Built a disposable library in a Unicode directory with a space. One package-scoped -gcflags argument combined -m=2 and -json=0,<private file URI>. The version 0 header identified package, source, OS, architecture and compiler. The escape record included related flow locations. A parameter leak and a heap move conveyed different information.
+- The sample JSON reported canInlineFunction and cannotInlineFunction. Only the text output identified the actual inlined call to Twice on line 8. Keep declaration and call-site evidence separate.
+- A variable following a comment containing Ж🚀 started at one-based byte column 34 in both outputs. Its zero-based UTF-16 column was 30. Verify compiler positions against file contents before translating to editor offsets.
+- After moving the first JSON directory aside, repeating the build with the same destination replayed the same text without recreating that directory. Two distinct destinations produced both JSON files. Use fresh private destinations and verify actual output.
+- A separate package-scoped -S build emitted STEXT symbols, offsets, source positions and directives. go tool objdump on the package archive showed an instruction attributed to the inlined body on line 3 and a relocation to Keep at the caller on line 8. Validate each format independently. Windows, other compilers and IDE behavior remain unverified.
+
 ## Go Trace T3
 
 - Go 1.27.5. The pprof branch in cmd/trace/main.go uses the goroutine profiles in cmd/trace/pprof.go. With no region or goroutine request the CLI operates on the full trace. The adapter passes exactly one of `-pprof=net`, `-pprof=sync`, `-pprof=syscall`, `-pprof=sched`. The time selection has no role in this command.

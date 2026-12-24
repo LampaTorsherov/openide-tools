@@ -1,6 +1,6 @@
 # Current smoke and acceptance procedure
 
-[Coverage Final closed on dev.47](STATUS.md). Keep the following cases for regression testing.
+[Trace Final](STATUS.md#trace-final) closed on dev.54. Retain the following regression checks. Planned [Opt acceptance](OPT_PLAN.md) will extend the registry.
 
 ## Go Trace T3
 
@@ -13,7 +13,7 @@
 
 - Run GoTraceChecks for nested regions, wakeup attribution, open boundaries, filtering, 100,000 transitions and cancellation. The CLI fixture cross-checks the channel wait and named region against the same file decoded independently by the selected SDK.
 - Trace a test with a task, nested regions, channel receive, another goroutine closing the channel and runtime.GC. Check GC and STW rows, a Running to Waiting transition, the wakeup and a source frame. Verify exact line navigation, refusal after a source edit and disabled navigation without a stack.
-- Try zoom, Fit, range measurement, rapid state changes, the G filter, arrow keys and scrolling in a dense trace. Switch tabs while indexing and close one. Check that the selected trace alone updates and Summary and Save remain available. Repeat at 200% in both themes during T3.
+- Try zoom, Fit, range measurement, rapid state changes, the G filter, arrow keys and scrolling in a dense trace. Switch tabs while indexing and close one. Check that the selected trace alone updates and Summary and Save remain available. Repeat at 200% in both themes.
 
 ## Go Trace T1
 
