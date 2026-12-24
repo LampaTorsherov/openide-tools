@@ -18,6 +18,7 @@ class BuildTests(unittest.TestCase):
     def output(kind='plugins'):
         output = ''.join(f'> Task :{task}\n' for task in TASKS[kind])
         output += 'Go pprof binary profiles and flags PASS\n'
+        output += 'Go trace timeline bounds, filtering, selection index and cancellation PASS\n'
         output += 'Go coverage profile and source checks PASS\n'
         output += 'Go coverage visualization, functions, statement totals and block navigation PASS\n'
         output += 'Go coverage history, filters, settings, export and comparison PASS\n'
@@ -30,6 +31,9 @@ class BuildTests(unittest.TestCase):
         if kind == 'plugins':
             output += 'Go coverage SDK ProjectData and gutter line mapping PASS\n'
         if kind == 'host':
+            output += 'Go trace timeline SDK wait, wake, GC, STW and region PASS\n'
+            output += 'Go trace net, sync, syscall, sched CLI totals, comparison, restart and history PASS\n'
+            output += 'Go trace test/files, benchmark, failure, application, import/export, cancellation and diagnostics passed\n'
             output += 'Go pprof real CPU, memory, block, mutex and goroutine profiles PASS\n'
             output += 'Go coverage execution: selected files, subtest, benchmark, corpus, failure, coverpkg, stdin and exit PASS\n'
             output += 'Go coverage original and combined profiles, Go CLI and HTML PASS\n'
@@ -122,7 +126,7 @@ class BuildTests(unittest.TestCase):
             log = self.output(kind)
             if kind == 'host':
                 log += 'Go Delve native executable fixtures PASS (not real dlv)\n'
-            for marker in (line for line in log.splitlines() if line.startswith(('R28 ', 'Real Go debug corpus', 'Go real Delve', 'Go DAP', 'Go coverage'))):
+            for marker in (line for line in log.splitlines() if line.startswith(('R28 ', 'Real Go debug corpus', 'Go real Delve', 'Go DAP', 'Go coverage', 'Go trace'))):
                 for invalid in (log.replace(marker + '\n', ''), log + marker + '\n'):
                     with self.subTest(kind=kind, marker=marker), self.assertRaises(ValueError):
                         check_log(kind, invalid)

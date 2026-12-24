@@ -1,10 +1,42 @@
 # Go Tools status
 
+## 2026-12-24 · dev.54 · Go Trace T3
+
+[Whole-trace profiles](../README.md#profile-a-trace) and [trace history](../README.md#manage-traces) are implemented. The [T3 acceptance gate](SMOKE_TEST.md#go-trace-t3) is open. The registry now contains 78 integration, 41 UI and 10 Native cases. Require 724 executions, Build and both Host results on one revision before closing Trace.
+
+- Linux amd64 used IC-263.7307.200.5, Java 25, Gradle 9.7.0 and Go 1.27.5. Product checks and both distribution checks passed. Only W3 and W4 remain in the product build. The packaged Go ZIP SHA-256 is `5e7702245a745fdd0da9b4694fdb8fa4df4623a8bd704ce3a8f6fafcd7d4a467`.
+- GoTraceChecks verified counts and nanosecond totals for net, sync, syscall and sched against independent SDK exports and pprof raw output, including an empty net profile. A fresh JVM recovered one trace and all four profile origins. Limits, concurrent saves, damaged entries, cancellation, private input cleanup, separate stderr and cross-kind rejection passed. The Python acceptance and CI suites passed 122 and 24 tests respectively.
+- The unfiltered acceptance companion built. After the first geometry invocation lacked a display, modal, focus and geometry checks passed under Xvfb. Native passed 10/10 with no skips. The independent Linux Gradle check passed with the Delve fixture.
+- The first focused run used a project beneath an unrelated parent Git directory. Go reported VCS status exit 128 in I76 and the application launch in I77 also failed. Relocating the isolated fixture to /tmp gave 10/10 on Dark 100% without changing Go flags. I78 also passed in the first run.
+- With the final ZIP and a case filter in a separate companion, 12/12 selected scenarios passed on Linux Light 200% and 12/12 on Dark 100%. The report validator accepted both sets of I77 and I78 evidence. On Light, the channel wait at calc_test.go line 9 lasted 15,539,968 ns and the whole trace contained 35,884,736 ns of synchronization delay. The Dark values were 15,183,552 and 31,500,992 ns. I41 and U28 observed the recording listeners on trust revocation and project close. I70 and I76 passed on both.
+- The regular companion passed I51 and I52 on both profiles. Each case used three fresh OpenIDE JVMs for the seed, restored tabs and empty editor sessions. The validator accepted all four cold reports. These 28 local GUI executions cover two profiles and a subset of the registry.
+- Windows and the full same-SHA matrix remain unverified. Live Delve rejected launch in GoLiveChecks.controls. A standalone Delve 1.27.2 launch of a disposable binary failed with fork/exec operation not permitted. Keep the existing CI requirement. The Save chooser, deletion confirmation and cancellation during an in-flight SDK call on project close or trust loss still require interactive verification.
+
+## 2026-12-24 · dev.53 · Go Trace T2
+
+[Go Trace](../README.md#explore-a-trace) opens a timeline with processor and goroutine states, runtime ranges, tasks and regions. The [adapter and view](API_AUDIT.md#go-trace-t2) retain both stack types and use the Go Profiles source checks.
+
+- The plugin build and both distribution checks passed with W3 and W4. All 20 build-checker tests passed. The product checks passed again after the test adjustment.
+- Go 1.27.5 CLI checks matched the target ID, channel wait, wake time and named region to independently read SDK output. They also checked GC, STW and task intervals. Synthetic checks covered unknown boundaries, nested regions, missing stacks, 100,000 state changes and cancellation.
+- A separate 98,340-event trace produced 66 rows. A standalone JVM indexed the initial version in 201 ms. A headless Swing probe painted 80 clipped views and matched the selected middle half to the nanosecond. These are local observations, with no cross-host performance guarantee.
+- The temporary IDE scenario initially used testing.T.Context in a Go 1.23 fixture. After using context.Background, nine cases passed on each of Linux Dark 100% and Light 200% (18/18). They checked zoom, switching to Summary, a named region, rapid filters, a channel wait, opening calc_test.go at line 9 and refusing navigation after a file timestamp change. Native passed 10/10 and the unfiltered companion and geometry checks passed.
+- The Linux pprof regression reproduced a goroutine sample with no stack. Its weight contributed to the CLI total without a corresponding function row in pprof -top. The test now compares a named leaf, checks the stackless weight separately and checks the total. The saved failing profile passed with the corrected assertions. No pprof cost calculation changed.
+- Six additional real pprof runs passed, including a new stackless sample. The independent Linux Gradle check passed with the Go 1.27.5 toolchain and the Delve fixture, without live Delve. Windows and full same-revision acceptance remain for [T3](TRACE_PLAN.md). The temporary scenario does not change the acceptance registry.
+
+## 2026-12-23 · dev.52 · Go Trace T1
+
+[Trace Go](../README.md#trace-go-execution) records one Go Test package or selected files, a benchmark or an opt-in application. The [adapter](API_AUDIT.md#go-trace-t1) supports original-byte export and event summaries. The [next stage](TRACE_PLAN.md) adds timeline and navigation.
+
+- Both plugin distributions passed the build checker with only W3 and W4. All 20 build-checker tests passed. The independent Linux checks with Go 1.27.5 passed without live Delve. GoTraceChecks ran two captures concurrently and checked failing tests, application arguments, import, export, conflicts and cancellation. The Host validator now requires the trace task and its success marker.
+- On two local recordings, all event counts by kind agreed with the SDK, 209 and 422 events respectively. Separate probes exercised incompatible output, a long line, excess stdout and stderr, event overflow and a 30-second timeout with child cleanup. No partial event list was accepted.
+- A temporary focused companion ran nine cases per profile on Linux Dark 100% and Light 200% (18/18). It exercised native test, benchmark, failed test with exit 1, Go Build, import, event tables and Stop with child exit, staging removal and no extra tab. I70 and I76 passed. The first runner rejected the extra case ID. Both profiles passed after adding it to the temporary registry. Production acceptance counts stay unchanged until T3.
+- The unfiltered companion built, geometry and focus checks passed and Native passed 10/10. Windows, the full matrix and manual checks including the Save dialog, project close and trust revocation remain for [T3](SMOKE_TEST.md#go-trace-t1).
+
 ## pprof Final
 
 **Closed on dev.51, 2026-12-23.** The owner confirmed a green matrix after the cold startup fix. This closes [P1–P3](HANDOFF.md#go-profiling) for development. The registry at closure defines 10 Native tests and 117 GUI cases per profile across six profiles, or 712 expected executions. The final SHA, run IDs and complete CI reports were unavailable for independent reconciliation.
 
-Keep the [manual checks](SMOKE_TEST.md#go-profiling-p3) and release approval separate. W3 and W4 remain deferred. Next is [Go Trace T1](TRACE_PLAN.md).
+Keep the [manual checks](SMOKE_TEST.md#go-profiling-p3) and release approval separate. W3 and W4 remain deferred.
 
 ## 2026-12-23 · dev.51 · Cold startup fix
 

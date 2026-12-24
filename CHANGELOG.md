@@ -1,3 +1,20 @@
+## Go Tools — dev.54 · Go Trace T3 (2026-12-24)
+
+- Added network, synchronization, system-call and scheduler profiles for whole traces in Go Profiles. History retains the source recording and kind association. Comparison checks kind, metric and unit.
+- Added project-local trace history with checked reopening, original-byte export and confirmed deletion of IDE copies.
+- Added I77 and I78, CLI and restart checks, and report validation for observed commands, results and screenshots. Full same-revision acceptance remains pending.
+
+## Go Tools — dev.53 · Go Trace T2 (2026-12-24)
+
+- Added processor, goroutine, GC, STW, task and region timelines with state and goroutine filters, zoom and interval measurement.
+- Added event details, wait reasons, stack frames and source navigation using the Go Profiles checks. Summary and original export remain available separately.
+- Fixed an intermittent pprof check when a goroutine sample has no stack. The test verifies its weight and compares named functions with the CLI.
+
+## Go Tools — dev.52 · Go Trace T1 (2026-12-23)
+
+- Added Trace Go for a single test package, selected test files, benchmarks and applications that implement a trace output flag.
+- Added local trace import, background SDK decoding, event totals and original-byte export. Unsupported data stays available for saving without displaying partial totals.
+
 ## Go Tools — dev.51 · Cold project startup (2026-12-23)
 
 - Closed pprof P1–P3 after the owner confirmed the green dev.51 matrix. [Go Trace](docs/TRACE_PLAN.md) is planned for the next cycle.

@@ -17,10 +17,15 @@ import javax.swing.Icon
 
 internal const val GO_PROFILE_ID = "OpenIDEGoProfile"
 
-internal fun GoExecutionConfiguration.supportsGoProfile(): Boolean {
+internal const val GO_TRACE_ID = "OpenIDEGoTrace"
+
+internal fun GoExecutionConfiguration.supportsGoProfile() = supportsGoCapture(applicationProfileFlag)
+internal fun GoExecutionConfiguration.supportsGoTrace() = supportsGoCapture(applicationTraceFlag)
+
+private fun GoExecutionConfiguration.supportsGoCapture(flag: String): Boolean {
     when (kind) {
         GoExecutionKind.TOOL -> return false
-        GoExecutionKind.BUILD -> if (buildOnly || !GoApplicationProfile.valid(applicationProfileFlag)) return false
+        GoExecutionKind.BUILD -> if (buildOnly || !GoApplicationProfile.valid(flag)) return false
         GoExecutionKind.TEST -> if (testMode == GoTestMode.FUZZ || local.testShards.isNotEmpty()) return false
     }
     return when (targetKind) {
@@ -30,7 +35,7 @@ internal fun GoExecutionConfiguration.supportsGoProfile(): Boolean {
     }
 }
 
-class GoProfileExecutor : Executor() {
+open class GoProfileExecutor : Executor() {
     override fun getId() = GO_PROFILE_ID
     override fun getContextActionId() = "OpenIDETools.GoProfileContext"
     override fun getToolWindowId() = ToolWindowId.RUN
@@ -45,10 +50,22 @@ class GoProfileExecutor : Executor() {
     override fun isApplicable(project: Project) = isLocalProject(project) && isDedicatedGoProject(project)
 }
 
+class GoTraceExecutor : GoProfileExecutor() {
+    override fun getId() = GO_TRACE_ID
+    override fun getContextActionId() = "OpenIDETools.GoTraceContext"
+    override fun getIcon(): Icon = AllIcons.Actions.ShowAsTree
+    override fun getActionName() = "Trace Go"
+    override fun getDescription() = "Collect a Go execution trace from a test, benchmark or application"
+    override fun getStartActionText(configurationName: String) = "Trace '$configurationName' with Go"
+}
+
 class GoProfileRunner : AsyncProgramRunner<RunnerSettings>() {
     override fun getRunnerId() = "OpenIDEGoProfileRunner"
-    override fun canRun(executorId: String, profile: RunProfile) = executorId == GO_PROFILE_ID &&
-        profile is GoExecutionConfiguration && profile.supportsGoProfile()
+    override fun canRun(executorId: String, profile: RunProfile) = profile is GoExecutionConfiguration && when (executorId) {
+        GO_PROFILE_ID -> profile.supportsGoProfile()
+        GO_TRACE_ID -> profile.supportsGoTrace()
+        else -> false
+    }
 
     override fun execute(environment: ExecutionEnvironment, state: RunProfileState): Promise<RunContentDescriptor?> =
         resolvedPromise(executeState(state, environment, this))

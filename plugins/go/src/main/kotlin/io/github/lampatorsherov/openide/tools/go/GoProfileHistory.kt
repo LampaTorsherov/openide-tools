@@ -23,6 +23,7 @@ import com.intellij.ui.table.JBTable
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import java.awt.FlowLayout
+import java.nio.file.Path
 import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.CancellationException
@@ -30,19 +31,55 @@ import javax.swing.*
 import javax.swing.table.AbstractTableModel
 import javax.swing.table.DefaultTableCellRenderer
 
+// A quick trust restore must not revive work started before revocation.
+internal abstract class GoRecordingTask(
+    private val owner: Project, label: String, private val current: () -> Boolean = { true }
+) : Task.Backgroundable(owner, label, true) {
+    @Volatile private var canceled = false
+    private var connection: com.intellij.util.messages.MessageBusConnection? = null
+
+    protected fun active() = !canceled && current() && traceAllowed(owner)
+
+    final override fun run(indicator: ProgressIndicator) {
+        connection = watchGoRecording(owner) { canceled = true }
+        fun checkpoint() {
+            indicator.checkCanceled()
+            if (!active()) throw ProcessCanceledException()
+        }
+        checkpoint()
+        collect(::checkpoint)
+    }
+
+    protected abstract fun collect(check: () -> Unit)
+    override fun onFinished() { connection?.disconnect() }
+}
+
 internal fun goProfileStore(project: Project) = GoProfileStore(
     PathManager.getSystemDir().resolve("go-tools").resolve("profiles").resolve(project.locationHash))
 
-internal fun rememberGoProfile(project: Project, title: String, result: GoPprof, check: () -> Unit): Boolean {
+internal fun goTraceStore(project: Project) = GoTraceStore(
+    PathManager.getSystemDir().resolve("go-tools").resolve("traces").resolve(project.locationHash))
+
+internal fun rememberGoProfile(project: Project, title: String, result: GoPprof, check: () -> Unit) =
+    rememberRecording { goProfileStore(project).save(title, result, check) }
+
+internal fun rememberGoTrace(project: Project, title: String, result: GoTrace, check: () -> Unit) =
+    result.problem == null && rememberRecording { goTraceStore(project).save(title, result, check) }
+
+private fun rememberRecording(save: () -> Unit): Boolean {
     try {
-        goProfileStore(project).save(title, result, check)
+        save()
         return true
     } catch (e: ProcessCanceledException) { throw e }
     catch (e: CancellationException) { throw e }
     catch (_: Exception) { return false }
 }
 
-class GoProfileHistoryAction : DumbAwareAction("Go Profile History", null, AllIcons.Actions.Profile) {
+class GoTraceHistoryAction : GoRecordingHistoryAction(true)
+class GoProfileHistoryAction : GoRecordingHistoryAction(false)
+
+abstract class GoRecordingHistoryAction(private val trace: Boolean) :
+    DumbAwareAction(if (trace) "Go Trace History" else "Go Profile History", null, AllIcons.Actions.Profile) {
     override fun getActionUpdateThread() = ActionUpdateThread.BGT
     override fun update(e: AnActionEvent) {
         val project = e.project
@@ -50,15 +87,15 @@ class GoProfileHistoryAction : DumbAwareAction("Go Profile History", null, AllIc
             isDedicatedGoProject(project) && TrustedProjects.isProjectTrusted(project)
     }
 
-    override fun actionPerformed(e: AnActionEvent) { e.project?.let { showGoProfileHistory(it) } }
+    override fun actionPerformed(e: AnActionEvent) { e.project?.let { showGoProfileHistory(it, trace) } }
 }
 
-internal fun showGoProfileHistory(project: Project) {
+internal fun showGoProfileHistory(project: Project, trace: Boolean = false) {
     if (project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return
-    val window = ToolWindowManager.getInstance(project).getToolWindow(GO_PROFILES) ?: return
+    val window = ToolWindowManager.getInstance(project).getToolWindow(if (trace) GO_TRACE else GO_PROFILES) ?: return
     val manager = window.contentManager
     val content = manager.contents.firstOrNull { it.component is GoProfileHistory } ?: run {
-        val history = GoProfileHistory(project)
+        val history = GoProfileHistory(project, trace)
         ContentFactory.getInstance().createContent(history, "History", false).apply {
             isCloseable = true
             setDisposer(history)
@@ -71,7 +108,9 @@ internal fun showGoProfileHistory(project: Project) {
     (content.component as GoProfileHistory).refresh()
 }
 
-private class GoProfileHistory(private val project: Project) : JPanel(BorderLayout()), Disposable {
+private class GoProfileHistory(private val project: Project, private val trace: Boolean) : JPanel(BorderLayout()), Disposable {
+    private val type = if (trace) "Trace" else "Profile"
+    private val noun = type.lowercase()
     private val info = JBLabel()
     private val controls = JPanel(FlowLayout(FlowLayout.LEADING, JBUI.scale(3), 0))
     private val table = JBTable()
@@ -80,7 +119,7 @@ private class GoProfileHistory(private val project: Project) : JPanel(BorderLayo
     @Volatile private var generation = 0L
 
     init {
-        name = "Go profile history"
+        name = "Go $noun history"
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
         table.setDefaultRenderer(String::class.java, object : DefaultTableCellRenderer() {
             init { putClientProperty("html.disable", true) }
@@ -98,34 +137,30 @@ private class GoProfileHistory(private val project: Project) : JPanel(BorderLayo
         controls.add(JButton(label).apply { addActionListener { action() } })
     }
 
-    private fun task(label: String, work: GoProfileStore.(() -> Unit) -> (() -> Unit)) {
+    private fun task(label: String, work: GoRecordingStore.(() -> Unit) -> (() -> Unit)) {
         val token = ++generation
         fun current() = token == generation && !project.isDisposed && TrustedProjects.isProjectTrusted(project)
         if (!current()) return
         info.text = "$label…"
-        object : Task.Backgroundable(project, label, true) {
+        object : GoRecordingTask(project, label, { token == generation }) {
             private var publish: (() -> Unit)? = null
-            override fun run(indicator: ProgressIndicator) {
-                fun checkpoint() {
-                    indicator.checkCanceled()
-                    if (!current()) throw ProcessCanceledException()
-                }
-                checkpoint()
-                publish = goProfileStore(project).work(::checkpoint)
+            override fun collect(check: () -> Unit) {
+                val store = if (trace) goTraceStore(project) else goProfileStore(project)
+                publish = store.work(check)
             }
-            override fun onSuccess() { if (current()) publish?.invoke() }
-            override fun onCancel() { if (current()) info.text = "Canceled" }
+            override fun onSuccess() { if (active()) publish?.invoke() }
+            override fun onCancel() { if (active()) info.text = "Canceled" }
             override fun onThrowable(error: Throwable) {
-                if (current()) info.text = when (error) {
+                if (active()) info.text = when (error) {
                     is ArithmeticException -> "Cost overflow. Choose another metric."
                     is java.nio.file.FileAlreadyExistsException -> "Choose a new file. Existing files are preserved."
-                    else -> "Cannot complete the operation. Check the file or profile limits and refresh history."
+                    else -> "Cannot complete the operation. Check the file or $noun limits and refresh history."
                 }
             }
         }.queue()
     }
 
-    fun refresh() = task("Load profile history") {
+    fun refresh() = task("Load $noun history") {
         val results = list()
         return@task { history(results) }
     }
@@ -138,33 +173,46 @@ private class GoProfileHistory(private val project: Project) : JPanel(BorderLayo
         entries = results
         if (baseline !in results) baseline = null
         controls.removeAll()
-        table.name = "Go profile records"
+        table.name = "Go $noun records"
         table.autoCreateRowSorter = false
         table.rowSorter = null
         val dates = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
         table.model = object : AbstractTableModel() {
-            private val labels = listOf("Profile", "Saved", "Bytes")
+            private val labels = listOf(type, "Saved", "Bytes")
             override fun getColumnName(column: Int) = labels[column]
             override fun getColumnCount() = labels.size
             override fun getRowCount() = results.size
             override fun getValueAt(row: Int, column: Int): Any = results[row].let {
-                when (column) { 0 -> it.title; 1 -> dates.format(Date(it.saved)); else -> it.size }
+                when (column) {
+                    0 -> if (trace) "${it.id.toString().take(8)} · ${it.title}" else it.title
+                    1 -> dates.format(Date(it.saved))
+                    else -> it.size
+                }
             }
         }
         if (results.isNotEmpty()) table.setRowSelectionInterval(0, 0)
         fun status() {
             info.text = baseline?.let { "Baseline · ${it.title} · ${dates.format(Date(it.saved))}    Select another profile to compare." }
-                ?: "${entries.size}/32 profiles    ·    ${entries.sumOf { it.size } / 1024} KiB of 128 MiB    ·    Only IDE copies are managed here."
+                ?: "${entries.size}/32 ${noun}s    ·    ${entries.sumOf { it.size } / 1024} KiB of 128 MiB    ·    Only IDE copies are managed here."
         }
         button("Open") {
             val item = selected() ?: return@button
-            task("Open profile") { check ->
-                val data = read(item.id, check)
-                return@task { status(); showGoProfile(project, item.title, data) }
+            task("Open $noun") { check ->
+                when (this) {
+                    is GoTraceStore -> {
+                        val bytes = read(item.id, check)
+                        val data = GoTrace.decode(item.id, bytes, traceSdk(project, check), Path.of(requireNotNull(project.basePath)), check)
+                        return@task { status(); showGoTrace(project, item.title, data) }
+                    }
+                    is GoProfileStore -> {
+                        val data = read(item.id, check)
+                        return@task { status(); showGoProfile(project, item.title, data) }
+                    }
+                }
             }
         }
-        button("Set baseline") { baseline = selected(); status() }
-        button("Compare") {
+        if (!trace) button("Set baseline") { baseline = selected(); status() }
+        if (!trace) button("Compare") {
             val a = baseline
             val b = selected()
             if (a == null || b == null || a == b) info.text = "Set a baseline and select a different profile."
@@ -172,22 +220,26 @@ private class GoProfileHistory(private val project: Project) : JPanel(BorderLayo
         }
         button("Export") {
             val item = selected() ?: return@button
-            val descriptor = FileSaverDescriptor("Export Go Profile", "Choose a new file", "pprof")
+            val extension = if (trace) "trace" else "pprof"
+            val descriptor = FileSaverDescriptor("Export Go $type", "Choose a new file", extension)
             val file = FileChooserFactory.getInstance().createSaveFileDialog(descriptor, project)
-                .save("profile.pprof")?.file?.toPath() ?: return@button
-            task("Export profile") { check ->
-                val data = read(item.id, check)
+                .save("$noun.$extension")?.file?.toPath() ?: return@button
+            task("Export $noun") { check ->
+                val bytes = when (this) {
+                    is GoTraceStore -> read(item.id, check)
+                    is GoProfileStore -> read(item.id, check).bytes
+                }
                 check()
-                exportGoProfile(file, data)
+                exportGoRecording(file, bytes)
                 LocalFileSystem.getInstance().refreshAndFindFileByNioFile(file)
                 return@task { info.text = "Exported ${file.fileName}" }
             }
         }
         button("Delete") {
             val item = selected() ?: return@button
-            if (Messages.showYesNoDialog(project, "Delete this profile from history? Open tabs and original files are preserved.",
-                    "Delete Go Profile", Messages.getWarningIcon()) != Messages.YES) return@button
-            task("Delete profile") { check ->
+            if (Messages.showYesNoDialog(project, "Delete this $noun from history? Open tabs and original files are preserved.",
+                    "Delete Go $type", Messages.getWarningIcon()) != Messages.YES) return@button
+            task("Delete $noun") { check ->
                 check()
                 delete(item.id)
                 val updated = list()
@@ -202,8 +254,12 @@ private class GoProfileHistory(private val project: Project) : JPanel(BorderLayo
 
     private fun compare(a: GoProfileEntry, b: GoProfileEntry, requested: GoProfilePair?) {
         task("Compare profiles") { check ->
+            require(this is GoProfileStore)
             val old = read(a.id, check)
             val new = read(b.id, check)
+            if (old.origin?.kind != new.origin?.kind) return@task {
+                info.text = "Choose two profiles of the same trace type or two ordinary profiles."
+            }
             val metrics = compatibleGoMetrics(old, new)
             val metric = requested ?: metrics.firstOrNull { it.name == new.defaultMetric } ?: metrics.firstOrNull()
             if (metric == null) return@task { info.text = "No unambiguous sample type and unit in common." }

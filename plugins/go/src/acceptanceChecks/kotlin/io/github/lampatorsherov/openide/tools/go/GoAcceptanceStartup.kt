@@ -254,6 +254,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("I74-coverage-failure-stop", ::coverageFailure)
                     case("I75-coverage-parallel-special", ::coverageParallelSpecial)
                     case("I76-go-profiling", ::profiling)
+                    case("I77-go-trace", ::traceCapture)
+                    case("I78-trace-analysis", ::traceAnalysis)
                 }
             }
             if (suite == "all" || suite == "ui") {
@@ -2791,6 +2793,37 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 if err := pprof.Lookup("goroutine").WriteTo(f, 0); err != nil { t.Fatal(err) }
             }
         """.trimIndent() + "\n" else "")
+        if (activeCase.startsWith("I77")) Files.writeString(dir.resolve("calc_test.go"),
+            Files.readString(dir.resolve("calc_test.go")).replace("import (", "import (\"strings\"; \"path/filepath\"; ") + """
+                func init() {
+                    var flags []string
+                    for _, arg := range os.Args[1:] {
+                        switch arg {
+                        case "-test.run=^TestFirst$", "-test.run=^TestBroken$", "-test.run=^TestWait$", "-test.bench=^BenchmarkChoose$":
+                            flags = append(flags, arg)
+                        default:
+                            if strings.HasPrefix(arg, "-test.trace=") && filepath.Base(arg)=="execution.trace" {
+                                flags = append(flags, "-test.trace=<private>")
+                            }
+                        }
+                    }
+                    if err := os.WriteFile("observed", []byte(strings.Join(flags, "\n")), 0600); err != nil { panic(err) }
+                }
+            """.trimIndent())
+        if (activeCase.startsWith("I78")) Files.writeString(dir.resolve("calc_test.go"), """
+            package main
+            import ("context"; "testing"; "runtime"; "runtime/trace"; "time")
+            func TestTrace(t *testing.T) {
+                ctx, task := trace.NewTask(context.Background(), "task")
+                defer task.End()
+                trace.WithRegion(ctx, "blocked", func() {
+                    done := make(chan struct{})
+                    go func(){ time.Sleep(15*time.Millisecond); close(done) }()
+                    <-done
+                })
+                runtime.GC()
+            }
+        """.trimIndent())
         try {
             edt {
                 options.setOptionsToReplace(com.intellij.coverage.CoverageOptionsProvider.REPLACE_SUITE)
@@ -3047,6 +3080,261 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         check(store.list().none { it.id == imported.id } && Files.mismatch(source, target) == -1L)
         return mapOf("delta" to delta, "exportMatches" to true, "sourcePreserved" to true, "privateOutput" to true,
             "remaining" to store.list().size)
+    }
+
+    private fun traceShot(label: String): String {
+        val name = "$activeCase-$label-observed"
+        screenshot(name, null)
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(screens.resolve("$name.png")))
+        return java.util.HexFormat.of().formatHex(digest)
+    }
+
+    private fun traceCapture() = coverageFixture { dir ->
+        val window = edt { requireNotNull(com.intellij.openapi.wm.ToolWindowManager.getInstance(project).getToolWindow(GO_TRACE)) }
+        val store = goTraceStore(project)
+        val original = edt { window.contentManager.contents.toSet() }
+        val before = store.list()
+        val runs = linkedMapOf<String, Any>()
+        val seen = before.map { it.id }.toMutableSet()
+        val shots = linkedMapOf<String, String>()
+        fun observe(label: String) {
+            val entry = store.list().single { it.id !in seen }
+            seen.add(entry.id)
+            val key = entry.id.toString().take(8)
+            await("trace $label published", 30) { edt {
+                val tab = window.contentManager.selectedContent ?: return@edt false
+                tab.displayName.startsWith(key) && find<GoTraceChart>(tab.component) { it.isShowing && it.width > 0 }.size == 1
+            } }
+            val events = edt {
+                val pane = requireNotNull(window.contentManager.selectedContent).component
+                find<JComboBox<*>>(pane) { it.name == "Go trace views" }.single().selectedItem = "Summary"
+                val table = find<JTable>(pane) { it.name == "Go trace events" }.single()
+                (0 until table.rowCount).associate { table.getValueAt(it, 0).toString() to table.getValueAt(it, 1) as Int }
+            }
+            check(events.getOrDefault("Sync", 0) >= 2 && events.getOrDefault("StateTransition", 0) > 0)
+            runs[label] = mapOf("events" to events, "command" to Files.readAllLines(dir.resolve("observed")))
+            Files.delete(dir.resolve("observed"))
+            shots[label] = traceShot(label)
+        }
+        try {
+            for ((label, pattern) in listOf("test" to "^TestFirst$", "benchmark" to "^BenchmarkChoose$", "failure" to "^TestBroken$")) {
+                execute(GoExecutionKind.TEST, traceLabel = "$activeCase-$label", tracing = true,
+                    expectedExit = if (label == "failure") 1 else 0, customize = { cfg ->
+                        cfg.targetKind = GoTargetKind.PACKAGE
+                        cfg.directory = dir.toString()
+                        cfg.pattern = pattern
+                        if (label == "benchmark") {
+                            cfg.testMode = GoTestMode.BENCHMARK
+                            cfg.flags = "-benchtime=10x"
+                        }
+                        cfg.captureIntent(cfg.local, resetMissingBinding = true)
+                        check(cfg.supportsGoTrace())
+                    }, verify = { _, console -> check("See Go Trace." in console) })
+                observe(label)
+            }
+            val app = Files.createDirectory(dir.resolve("traceapp"))
+            Files.writeString(app.resolve("main.go"), """
+                package main
+                import ("flag"; "os"; "runtime/trace"; "path/filepath")
+                func main() {
+                    out := flag.String("record", "", "")
+                    flag.Parse()
+                    if flag.Arg(0)!="one value" || filepath.Base(*out)!="execution.trace" { panic("argv") }
+                    f, err := os.Create(*out); if err != nil { panic(err) }
+                    if err := trace.Start(f); err != nil { panic(err) }
+                    trace.Stop()
+                    if err := f.Close(); err != nil { panic(err) }
+                    if err := os.WriteFile("../observed", []byte("-record=<private>\n"+flag.Arg(0)), 0600); err != nil { panic(err) }
+                }
+            """.trimIndent())
+            val output = app.resolve("must-not-publish")
+            execute(GoExecutionKind.BUILD, traceLabel = "$activeCase-application", tracing = true, customize = { cfg ->
+                cfg.directory = app.toString()
+                cfg.arguments = "\"one value\""
+                cfg.output = output.toString()
+                check(!cfg.supportsGoTrace())
+                cfg.applicationTraceFlag = "-record"
+                cfg.captureIntent(cfg.local, resetMissingBinding = true)
+                check(cfg.supportsGoTrace())
+            }, verify = { _, console -> check("See Go Trace." in console) })
+            check(Files.notExists(output))
+            observe("application")
+            var child: ProcessHandle? = null
+            var stage: Path? = null
+            execute(GoExecutionKind.TEST, traceLabel = "$activeCase-stop", tracing = true, expectedExit = null,
+                customize = { cfg ->
+                    cfg.targetKind = GoTargetKind.PACKAGE
+                    cfg.directory = dir.toString()
+                    cfg.pattern = "^TestWait$"
+                    cfg.captureIntent(cfg.local, resetMissingBinding = true)
+                }, onStarted = { handler ->
+                    val marker = dir.resolve("waiting")
+                    await("traced test running", 60) {
+                        val pid = if (Files.isRegularFile(marker)) Files.readString(marker).trim().toLongOrNull() else null
+                        child = pid?.let { ProcessHandle.of(it).orElse(null) }
+                        child?.isAlive == true
+                    }
+                    stage = Files.list(Path.of(System.getProperty("java.io.tmpdir"))).use { dirs -> dirs.filter {
+                        it.fileName.toString().startsWith("openide-go-") && Files.isRegularFile(it.resolve("execution.trace"))
+                    }.toList().single() }
+                    edt { handler.destroyProcess() }
+                }, verify = { _, console -> check("Go test execution stopped by user" in console && "See Go Trace." !in console) })
+            await("traced child and staging removed", 30) {
+                !requireNotNull(child).isAlive && Files.notExists(requireNotNull(stage))
+            }
+            val tabs = edt { window.contentManager.contentCount - original.size }
+            val copies = store.list().size - before.size
+            check(tabs == 4 && copies == 4)
+            writeJson(traces.resolve("$activeCase-trace.json"), mapOf("runId" to runId, "runs" to runs, "shots" to shots,
+                "stopCommand" to Files.readAllLines(dir.resolve("observed")), "childExited" to !requireNotNull(child).isAlive,
+                "stagingRemoved" to Files.notExists(requireNotNull(stage)), "tabs" to tabs, "copies" to copies))
+        } finally {
+            edt {
+                window.contentManager.contents.filter { it !in original }.forEach { window.contentManager.removeContent(it, true) }
+                if (original.isEmpty()) window.hide()
+            }
+        }
+    }
+
+    private fun traceAnalysis() = coverageFixture { dir ->
+        val manager = com.intellij.openapi.wm.ToolWindowManager.getInstance(project)
+        val window = edt { requireNotNull(manager.getToolWindow(GO_TRACE)) }
+        val profiles = edt { requireNotNull(manager.getToolWindow(GO_PROFILES)) }
+        val original = edt { listOf(window, profiles).associateWith { it.contentManager.contents.toSet() } }
+        val store = goTraceStore(project)
+        val prior = store.list()
+        val shots = linkedMapOf<String, String>()
+        val sdk = requireNotNull(GoToolchain.invocation(GoSettings.projectConfiguration(project)))
+        val file = dir.resolve("calc_test.go")
+        val source = dir.resolve("control.trace")
+        val args = listOf("test", "-run=^TestTrace$", "-trace=control.trace", "-o", "control.test", ".")
+        coverageCli(dir, args)
+        val reference = GoTrace.read(source, sdk, dir)
+        val model = GoTraceTimeline.build(reference.events)
+        val region = model.filter(null, "Region").flatMap { it.spans }.single { it.title == "blocked" }
+        val waits = model.filter(region.goroutine, "Waiting").single().spans
+        val index = waits.indexOfFirst { span ->
+            span.title.contains("chan receive") && span.event.transitionStack.any { it.file.endsWith("calc_test.go") && it.line == 9 }
+        }
+        check(index >= 0 && model.recordedMillis > 0)
+        fun pane() = requireNotNull(window.contentManager.selectedContent).component
+        fun chart() = find<GoTraceChart>(pane()) { it.isShowing && it.width > 0 }.singleOrNull()
+        fun combo(name: String) = find<JComboBox<*>>(pane()) { it.name == "Go trace $name" }.single()
+        fun click(label: String) = find<JButton>(pane()) { it.isShowing && it.text == label && it.isEnabled }.single().doClick(0)
+        fun details() = find<JLabel>(pane()) { it.name == "Go trace details" }.single().text
+        fun select(state: String, position: Int) {
+            val previous = edt {
+                val old = chart()
+                val id = find<JTextField>(pane()) { it.name == "Go trace goroutine" }.single()
+                id.text = region.goroutine.toString()
+                combo("state").selectedItem = "Running"
+                combo("state").selectedItem = state
+                old
+            }
+            await("filtered $state", 20) { edt { chart()?.let { it !== previous } == true } }
+            edt {
+                val c = requireNotNull(chart())
+                repeat(position + 1) { c.actionMap.get("RIGHT").actionPerformed(java.awt.event.ActionEvent(c, 0, "RIGHT")) }
+            }
+        }
+        try {
+            edt { importGoTrace(project, source) }
+            await("imported trace", 40) { edt { window.contentManager.selectedContent != null && chart() != null } }
+            val item = store.list().single { it !in prior }
+            check(store.read(item.id).contentEquals(reference.bytes))
+            val width = edt { requireNotNull(chart()).width.also { click("+") } }
+            await("trace zoom", 10) { edt { (chart()?.width ?: 0) > width } }
+            edt { click("Fit") }
+            select("Region", 0)
+            check(edt { "blocked" in details() })
+            shots["region"] = traceShot("region")
+            select("Waiting", index)
+            val wait = waits[index]
+            edt {
+                check("chan receive" in details() && "${wait.duration} ns" in details())
+                val stack = combo("stack")
+                stack.selectedIndex = wait.event.transitionStack.indexOfFirst { it.file.endsWith("calc_test.go") && it.line == 9 }
+                click("Go to Source")
+            }
+            var line = 0
+            await("trace source line", 20) { edt {
+                val editor = FileEditorManager.getInstance(project).selectedTextEditor ?: return@edt false
+                line = editor.caretModel.logicalPosition.line + 1
+                editor.virtualFile?.goCoveragePath() == file && line == 9
+            } }
+            shots["source"] = traceShot("source")
+            Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(model.recordedMillis + 60_000))
+            edt { click("Go to Source") }
+            await("newer trace source rejected", 20) { edt { details().startsWith("Source was edited") } }
+            shots["stale"] = traceShot("stale")
+            edt { showGoProfileHistory(project, trace = true) }
+            fun records() = find<JTable>(pane()) { it.name == "Go trace records" && it.isShowing }.singleOrNull()
+            await("trace history", 20) { edt { records()?.rowCount == prior.size + 1 } }
+            edt {
+                val table = requireNotNull(records())
+                val row = (0 until table.rowCount).single { table.getValueAt(it, 0).toString().startsWith(item.id.toString().take(8)) }
+                table.setRowSelectionInterval(row, row)
+            }
+            shots["history"] = traceShot("history")
+            edt { click("Open") }
+            await("trace reopened", 40) { edt {
+                window.contentManager.contentCount == original.getValue(window).size + 3 && chart() != null
+            } }
+            check(store.list().size == prior.size + 1)
+            val observed = linkedMapOf<String, Any>()
+            val copies = goProfileStore(project)
+            val results = linkedMapOf<GoTraceProfile, GoPprof>()
+            for (kind in GoTraceProfile.entries) {
+                val flag = kind.flag
+                val command = listOf("tool", "trace", "-pprof=$flag", source.fileName.toString())
+                val target = dir.resolve("$flag.pb")
+                val process = ProcessBuilder(listOf(sdk.executable) + command).directory(dir.toFile())
+                    .redirectOutput(target.toFile()).apply { environment().apply { clear(); putAll(sdk.environment) } }.start()
+                try { check(process.waitFor(30, TimeUnit.SECONDS) && process.exitValue() == 0) }
+                finally { goStopBoundedProcess(process) }
+                val cli = GoPprof.read(target)
+                edt { window.show() }
+                await("trace selector $flag", 20) { edt { chart() != null && combo("profiles").isEnabled } }
+                edt { combo("profiles").selectedItem = kind }
+                fun selected() = requireNotNull(profiles.contentManager.selectedContent).component
+                await("derived $flag", 40) { edt {
+                    profiles.contentManager.selectedContent?.let {
+                        it.displayName.startsWith(kind.toString()) && it.component.isShowing
+                    } == true
+                } }
+                val entry = copies.list().single { it.origin?.id == item.id && it.origin.kind == kind }
+                val data = copies.read(entry.id)
+                check(data.metrics == cli.metrics && data.samples.size == cli.samples.size)
+                results[kind] = data
+                val totals = edt {
+                    find<JComboBox<*>>(selected()) { it.name == "Go profile views" }.single().selectedItem = "Summary"
+                    val table = find<JTable>(selected()) { it.name == "Go profile totals" }.single()
+                    (0 until table.rowCount).map { row -> (0..2).map { table.getValueAt(row, it) } }
+                }
+                check(totals == cli.metrics.map { listOf(it.name, it.total, it.unit) })
+                observed[flag] = mapOf("command" to command, "totals" to totals, "samples" to data.samples.size,
+                    "cli" to cli.metrics.map { listOf(it.name, it.total, it.unit) }, "traceId" to entry.origin?.id.toString())
+                shots[flag] = traceShot(flag)
+            }
+            val sync = results.getValue(GoTraceProfile.SYNC)
+            val incompatible = compatibleGoMetrics(sync, results.getValue(GoTraceProfile.SCHED)).isEmpty()
+            check(incompatible)
+            val target = dir.resolve("export.trace")
+            exportGoRecording(target, goTraceStore(project).read(item.id))
+            store.delete(item.id)
+            check(store.list() == prior && Files.mismatch(source, target) == -1L)
+            writeJson(traces.resolve("$activeCase-trace.json"), mapOf("runId" to runId, "shots" to shots, "command" to args,
+                "traceId" to item.id.toString(), "profiles" to observed, "incompatible" to incompatible,
+                "region" to region.title, "wait" to wait.title, "duration" to wait.duration, "line" to line,
+                "stale" to true, "reopened" to true, "deletedCopy" to (store.list() == prior), "exportMatches" to (Files.mismatch(source, target) == -1L)))
+        } finally {
+            edt {
+                for ((tool, initial) in original) {
+                    tool.contentManager.contents.filter { it !in initial }.forEach { tool.contentManager.removeContent(it, true) }
+                    if (initial.isEmpty()) tool.hide()
+                }
+            }
+        }
     }
 
     private fun profiling() = coverageFixture { dir ->
@@ -3548,7 +3836,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
     private fun execute(kind: GoExecutionKind, buildOnly: Boolean = false, before: GoBeforeRunTask? = null,
                         toolCommand: String = "version", traceLabel: String = activeCase,
                         expectedExit: Int? = 0, onStarted: ((ProcessHandler) -> Unit)? = null, beforeTasks: List<GoBeforeRunTask> = listOfNotNull(before), customize: ((GoExecutionConfiguration) -> Unit)? = null,
-                        expectedConsoleMarker: String? = null, debug: Boolean = false, coverage: Boolean = false, profile: Boolean = false, verify: ((Int, String) -> Unit)? = null) {
+                        expectedConsoleMarker: String? = null, debug: Boolean = false, coverage: Boolean = false, profile: Boolean = false, tracing: Boolean = false, verify: ((Int, String) -> Unit)? = null) {
         val directory = root.resolve("project")
         val executable = root.resolve("build-output")
         val marker = directory.resolve(if (kind == GoExecutionKind.TEST) "test-marker.txt" else "run-marker.txt")
@@ -3607,6 +3895,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             })
             edt {
                 val executor = when {
+                    tracing -> requireNotNull(com.intellij.execution.ExecutorRegistry.getInstance().getExecutorById(GO_TRACE_ID))
                     profile -> requireNotNull(com.intellij.execution.ExecutorRegistry.getInstance().getExecutorById(GO_PROFILE_ID))
                     coverage -> requireNotNull(goCoverageExecutor())
                     debug -> com.intellij.execution.executors.DefaultDebugExecutor.getDebugExecutorInstance()
@@ -3644,7 +3933,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 "buildOnly" to buildOnly, "handler" to handler.get()?.javaClass?.name,
                 "beforeLaunchRequested" to beforeTasks.isNotEmpty(), "preparationMarkerPresent" to Files.isRegularFile(directory.resolve("prepare-marker.txt")),
                 "executionMarkerPresent" to Files.isRegularFile(marker),
-                "consolePrefix" to synchronized(console) { console.toString() }) + if (coverage) mapOf("coverage" to true) else emptyMap())
+                "consolePrefix" to synchronized(console) {
+                    if (!tracing) console.toString()
+                    else listOf("See Go Trace.", "Go test execution stopped by user").filter { it in console }.joinToString(" ")
+                }) + if (coverage) mapOf("coverage" to true) else emptyMap())
             try {
                 handler.get()?.takeUnless { it.isProcessTerminated }?.let { running ->
                     edt { running.destroyProcess() }
@@ -6175,7 +6467,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val unsubscribe = edt { sync.observe { transitions.add(it.status.name) } }
         editorFixtureRestorationFailed = true
         try {
-            edt { TrustedProjects.setProjectTrusted(project, false) }
+            val revoked = AtomicBoolean()
+            val recording = watchGoRecording(project) { revoked.set(true) }
+            try {
+                edt { TrustedProjects.setProjectTrusted(project, false) }
+                check(revoked.get()) { "Go recording missed trust revocation" }
+            } finally { recording.disconnect() }
             await("trust revoked; actual native client removed", 90) { edt {
                 !TrustedProjects.isProjectTrusted(project) && !sync.canRefreshPackages() && !sync.packageRefreshPending() &&
                     manager.getClients(GoLspIntegrationProvider::class.java).isEmpty() && events.snapshot().any { it.first == "removed" && it.second === old }
@@ -8375,7 +8672,12 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                 val liveRetention = edt { retention(opened) }
                 check(liveRetention.values.all { it }) { "Run settings not published before native close: $liveRetention" }
                 val storageBefore = storageEvidence()
-                edt { check(manager.closeAndDispose(opened)) }
+                val closing = AtomicBoolean()
+                val recording = watchGoRecording(opened) { closing.set(true) }
+                try {
+                    edt { check(manager.closeAndDispose(opened)) }
+                    check(closing.get()) { "Go recording missed project close" }
+                } finally { recording.disconnect() }
                 check(opened.isDisposed && edt { manager.openProjects.toSet() == knownProjects })
                 val storageAfter = storageEvidence()
                 writeJson(traces.resolve("$activeCase-close-storage.json"), mapOf("runId" to runId,

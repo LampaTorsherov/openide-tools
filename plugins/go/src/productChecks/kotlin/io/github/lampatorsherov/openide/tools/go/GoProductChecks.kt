@@ -24,6 +24,7 @@ object GoProductChecks {
         GoWorkspaceChecks.main(emptyArray())
         GoCoverageChecks.main(emptyArray())
         GoPprofChecks.main(emptyArray())
+        GoTraceChecks.main(emptyArray())
         GoHoverChecks.main(emptyArray())
         GoEditorParityChecks.main(emptyArray())
         GoInlayResponseChecks.main(emptyArray())

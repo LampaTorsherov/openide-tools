@@ -99,6 +99,16 @@ object GoPprofChecks {
         } finally { dir.toFile().deleteRecursively() }
     }
 
+    // Go may sample a goroutine without a stack. The CLI includes its weight
+    // in the total but has no function row for our synthetic [no stack] node.
+    private fun namedLeaf(profile: GoPprof, costs: GoProfileAnalysis): GoProfileCost {
+        val noStack = profile.samples.filter { it.stack.isEmpty() }.sumOf { it.values[0] }
+        check((costs.hot.singleOrNull { it.name == "[no stack]" }?.flat ?: 0L) == noStack)
+        check(costs.hot.sumOf { it.flat } == profile.metrics.first().total)
+        val symbols = profile.functions.values.mapTo(hashSetOf()) { it.name }
+        return costs.hot.first { it.flat != 0L && it.name in symbols }
+    }
+
     private fun analysis() {
         val functions = mapOf(1L to GoProfileFunction("entry", "demo/main.go", 2),
             2L to GoProfileFunction("visit", "demo/file.go", 4), 3L to GoProfileFunction("inline", "demo/file.go", 6))
@@ -110,6 +120,10 @@ object GoPprofChecks {
         fun fixture(vararg samples: GoProfileSample) = GoPprof(byteArrayOf(),
             listOf(GoProfileMetric("cpu", "nanoseconds", 10), GoProfileMetric("delta", "bytes", -1)),
             samples.toList(), locations, functions, 0, "cpu")
+        val partial = fixture(GoProfileSample(longArrayOf(), longArrayOf(7, 0)),
+            GoProfileSample(longArrayOf(2, 1), longArrayOf(3, -1)))
+        val partialCosts = GoProfileAnalysis.build(partial, 0)
+        check(partialCosts.hot.first().name == "[no stack]" && namedLeaf(partial, partialCosts).name == "visit")
         val profile = fixture(GoProfileSample(longArrayOf(3, 2, 1), longArrayOf(6, -4)),
             GoProfileSample(longArrayOf(2, 1), longArrayOf(3, 3)), GoProfileSample(longArrayOf(4), longArrayOf(1, 0)))
         fun compareSample(name: String, unit: String, index: Long, value: Long) = GoPprof(byteArrayOf(),
@@ -218,7 +232,7 @@ object GoPprofChecks {
                 val goroutines = GoPprof.read(root.resolve("stack.pb.gz"))
                 val top = run("tool", "pprof", "-top", "-nodecount=0", "-nodefraction=0", binary.toString(), root.resolve("stack.pb.gz").toString())
                 val costs = GoProfileAnalysis.build(goroutines, 0)
-                val leaf = costs.hot.first { it.flat != 0L }
+                val leaf = namedLeaf(goroutines, costs)
                 val topLeaf = top.lineSequence().map { it.trim().split(Regex("""\s+""")) }.single { it.getOrNull(5) == leaf.name }
                 check(topLeaf[0].toLong() == leaf.flat && topLeaf[3].toLong() == leaf.cumulative)
                 for (symbol in listOf("capture", "TestStack", "runtime/pprof.writeGoroutine")) {

@@ -1,5 +1,22 @@
 # API audit — evidence and compatibility history
 
+## Go Trace T3
+
+- Go 1.27.5. The pprof branch in cmd/trace/main.go uses the goroutine profiles in cmd/trace/pprof.go. With no region or goroutine request the CLI operates on the full trace. The adapter passes exactly one of `-pprof=net`, `-pprof=sync`, `-pprof=syscall`, `-pprof=sched`. The time selection has no role in this command.
+- The SDK gets a private copy. T1's 30-second execution and 64 KiB stderr limits also apply here. A separate pipe reads up to 32 MiB of binary stdout plus an overflow byte. A nonzero exit, timeout or overflow rejects the output. GoPprof retains its 64 MiB decoded limit. GoTraceChecks compares sample counts and both totals with a separate SDK export read by `go tool pprof -raw`.
+- IC-263.7307.200.5. The Go Trace History Run action reuses the P3 tool-window, confirmation and file-saver APIs. Background tasks share the native execution listeners for project closing and trust revocation and detach on completion. Trace profiles extend the archive header with a source UUID, kind and timestamp covered by the digest. Ordinary profile payloads and export bytes stay unchanged. No SDK or runtime dependency was added.
+
+## Go Trace T2
+
+- Go 1.27.5. Compared internal/trace/resources.go and Event.String and Event.Range in internal/trace/event.go against real parsed output. Use the transition resource GoID or ProcID for a lane. The header G may be the goroutine waking the target. Range scope distinguishes global GC, processor sweeps and goroutine assists. RangeActive can repeat across sync boundaries. Region nesting is per goroutine. Task pairing uses the task ID across goroutines.
+- OpenIDE IC-263.7307.200.5. GoTraceBrowser uses a content disposer, showing changes, pooled work and EDT publication. GoTraceChart uses a JBScrollPane with row and column headers and clips painting to visible rows and time. The frame selector reuses the Go Profiles source checks and OpenFileDescriptor. The first Sync wall clock, if present, supplies a conservative file modification cutoff. It cannot prove the binary and current sources match.
+
+## Go Trace T1
+
+- OpenIDE IC-263.7307.200.5. A second Executor ID routes through GoProfileRunner and the same CommandLineState, SM process adapter and lifecycle gate. The tool window uses ContentFactory and JBTable. Import uses a cancellable background task. Save uses the single-extension FileSaverDescriptor and CREATE_NEW.
+- Go 1.27.5. Checked cmd/trace/main.go, internal/trace/event.go and actual `go tool trace -d=parsed` output. This SDK emits a Go 1.26 binary header. The adapter checks ordered M/P/G, kind, nanosecond Time, sequential Sync boundaries and known event shapes. It keeps original detail text, decodes Go quoted fields and separates Stack from TransitionStack. Each frame has a function and PC line followed by file and line number. The last colon separates the line number on Windows.
+- Limits per operation are 16 MiB input, 32 MiB parsed output, 64 KiB per line, 64 KiB stderr, 200,000 events, 300,000 frames and 30 seconds for the SDK. Bounded streaming limits retained IDE data. The SDK runs as a separate process without an OS memory quota. Unrecognized formats, missing final Sync, overflow and SDK failure discard all events. Diagnostics distinguish only failures detectable from the header, stream and SDK status. A successful decode cannot prove that the recording covered the entire application lifetime.
+
 ## dev.51 cold start
 
 OpenIDE IC-263.7307.200.5. The Light 100% I51 seed dump on b725653 shows the EDT waiting in getService from refreshGoSdk. The first client on a pooled thread was blocked in ReadAction.computeBlocking during GoLibrarySynchronizer construction. All eight freeze samples show the same initialization path.

@@ -2,9 +2,9 @@
 
 **[Coverage Final](COVERAGE_PLAN.md#final) closed on dev.47.** The owner confirmed full acceptance, including R30 and W1–W2. See [evidence limits](STATUS.md). Keep W3 and W4 deferred.
 
-## Go Trace · next T1
+## Go Trace · dev.54 acceptance pending
 
-Follow the [three-stage plan](TRACE_PLAN.md). T1 covers capture, import and the SDK event format. T2 adds a timeline and source navigation. T3 connects derived profiles to Go Profiles and completes history and stabilization. Run targeted checks during development and one full same-revision acceptance after T3.
+Follow the [three-stage plan](TRACE_PLAN.md). T1 in dev.52 covers capture, import and the SDK event format. T2 in dev.53 adds a timeline and source navigation. Retain the SDK timing and stale source checks. T3 adds whole-recording profiles, project history and permanent I77/I78 evidence. Keep I51, I52 and I76. Use the [same-revision collector](SMOKE_TEST.md#go-trace-t3) once on the final candidate. Require Build, both Host lanes and 724 validated executions before closing Trace.
 
 ## Go profiling
 

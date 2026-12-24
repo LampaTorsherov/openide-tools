@@ -48,6 +48,9 @@
         <stepsBeforeRunProvider implementation="io.github.lampatorsherov.openide.tools.go.GoBeforeRunTaskProvider"/>
         <programRunner implementation="io.github.lampatorsherov.openide.tools.go.GoDebugRunner"/>
         <executor implementation="io.github.lampatorsherov.openide.tools.go.GoProfileExecutor"/>
+        <executor implementation="io.github.lampatorsherov.openide.tools.go.GoTraceExecutor"/>
+        <toolWindow id="Go Trace" anchor="bottom" canCloseContents="true" icon="AllIcons.Actions.ShowAsTree"
+                    factoryClass="io.github.lampatorsherov.openide.tools.go.GoTraceWindow"/>
         <programRunner implementation="io.github.lampatorsherov.openide.tools.go.GoProfileRunner"/>
         <toolWindow id="Go Profiles" anchor="bottom" canCloseContents="true" icon="AllIcons.Actions.Profile"
                     factoryClass="io.github.lampatorsherov.openide.tools.go.GoProfileWindow"/>
@@ -71,6 +74,12 @@
     </projectListeners>
     <actions>
         <action id="OpenIDETools.GoProfileHistory" class="io.github.lampatorsherov.openide.tools.go.GoProfileHistoryAction" text="Go Profile History">
+            <add-to-group group-id="RunMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoTraceHistory" class="io.github.lampatorsherov.openide.tools.go.GoTraceHistoryAction" text="Go Trace History">
+            <add-to-group group-id="RunMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoImportTrace" class="io.github.lampatorsherov.openide.tools.go.GoImportTrace" text="Import Go Trace…">
             <add-to-group group-id="RunMenu" anchor="last"/>
         </action>
         <action id="OpenIDETools.GoImportProfile" class="io.github.lampatorsherov.openide.tools.go.GoImportProfile" text="Import Go pprof Profile…">

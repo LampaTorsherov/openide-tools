@@ -2,7 +2,7 @@
 
 Go Tools adds Go project support, editing, builds, tests and debugging to open-source OpenIDE. Remote Tools is a separate experimental plugin. Go Tools works independently.
 
-**Development build** `0.2.0-dev.51` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. The owner confirmed full [Coverage acceptance](docs/COVERAGE_PLAN.md#final) on dev.47. The owner confirmed the green [pprof P1–P3 matrix](docs/STATUS.md#pprof-final) on dev.51. [Go Trace](docs/TRACE_PLAN.md) is next. Release approval is separate.
+**Development build** `0.2.0-dev.54` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. The owner confirmed full [Coverage acceptance](docs/COVERAGE_PLAN.md#final) on dev.47. The owner confirmed the green [pprof P1–P3 matrix](docs/STATUS.md#pprof-final) on dev.51. [Go Trace T3](docs/TRACE_PLAN.md) adds whole-recording profiles and trace history. Full acceptance is pending. Release approval is separate.
 
 ## Install
 
@@ -18,6 +18,39 @@ Go Tools adds Go project support, editing, builds, tests and debugging to open-s
 - Open the **Go Modules** context menu on an applicable manifest for explicit maintenance or dependency version changes. Review the selected context before modifying dependencies.
 - For `go.mod`, choose **Diagrams → Show Diagram** (default Ctrl+Alt+Shift+U). For `go.work`, choose **Diagrams → Show Workspace Diagram**. Search, zoom, fit, show direct requirements or refresh the diagram. Nodes retain distinct versions. Double-click navigation requires a current matching observation. In workspace mode a member diagram can show the active workspace.
 
+## Trace Go execution
+
+1. In a trusted local Go project, select **Go Test** for one package or selected test files. Choose Test or Benchmark and start **Trace Go**. Remove conflicting output and profiling flags from Go flags, test arguments and `GOFLAGS`. Recursive package sets, shards and active fuzzing are excluded.
+2. For a runnable **Go Build**, use **Modify options → Go Tracing → Application trace flag**. Enter the flag your program already supports, such as `-record`. Trace Go supplies `-record=<private path>` as one argument. The application must start and stop `runtime/trace` and close its file before exit. Ordinary Run leaves the arguments alone.
+3. Open an existing local file with **Run → Import Go Trace…**. The selected Go SDK decodes a temporary copy in the background. **Go Trace** opens the timeline. Choose **Summary** for elapsed nanoseconds and counts by event kind. A failing test can still produce a readable trace.
+4. Choose **Save trace…** before closing the tab. It writes the original bytes to a new file, even if the SDK cannot read them. Input is limited to 16 MiB. Keep traces private as they can contain source paths and application messages. Readable recordings are also copied into project history.
+
+### Explore a trace
+
+- Read time from the first SDK sync. P rows show logical processor states. G rows show goroutines. GC, stop-the-world pauses, tasks and regions have separate rows. A question mark marks an unknown boundary. These intervals have no reported duration.
+- Click a span for its start, duration and any wait reason. Left and Right step through the same row, including events too short to distinguish at the current scale. Drag across time to measure a range. Choose **+** to zoom to it, **−** to zoom out and **Fit** to restore the full view.
+- Enter the goroutine number in **G** and press Enter. Clear the field and press Enter for all rows. Select a state such as **Waiting** to isolate waits. For a wakeup, the row identifies the target goroutine and the details identify the initiator when known.
+- Choose a frame in the bottom selector and click **Go to Source**. When the target and event stacks match, the selector lists them once. Source paths must resolve uniquely in the current Go model. Unsaved edits and known newer files block navigation. Trace files contain no source digest, so an exact revision cannot be guaranteed.
+
+### Profile a trace
+
+In **Go Trace → Profile…**, choose a kind. The selected Go SDK processes the **entire recording**, including events outside the visible range and filters. A selection on the timeline only measures elapsed time.
+
+| Kind | What contributes to the profile |
+|---|---|
+| Network wait (`net`) | Time waiting for network I/O |
+| Synchronization wait (`sync`) | Blocking on channels, select and synchronization primitives |
+| System calls (`syscall`) | Time in system calls |
+| Scheduler latency (`sched`) | Time runnable before execution |
+
+**Go Profiles** opens with delay in nanoseconds. Switch to contention counts or use Hot Spots, Call Tree, Flame Graph and Summary. A valid profile can have zero samples. Concurrent waits can add up to more than the elapsed time. The short ID in the tab links the profile to its trace. **Save pprof…** exports the SDK bytes. The link and profile kind belong to IDE history and are not embedded into the exported file. Reimporting a standalone pprof cannot establish its origin.
+
+### Manage traces
+
+**Run → Go Trace History** lists IDE copies for the trusted project. **Open** decodes a copy using the current SDK. **Export** writes the original bytes to a new file without needing an SDK. **Delete** asks for confirmation and removes only the selected IDE copy. It leaves the original file, open tabs and derived profiles intact.
+
+History holds 32 recordings or 128 MiB of trace data per project, separate from profile history. No automatic eviction occurs. If history is full or unavailable, use **Save trace…** before closing the tab. Unreadable inputs remain available only in the tab. Clearing IDE system data can erase both histories.
+
 ## Profile Go tests and benchmarks
 
 1. In a trusted local Go project, create or select a **Go Test** configuration. Choose **Package** with one explicit target (for example `.`) or **Files** from one package. Select Test or Benchmark and set the pattern. Directory, recursive patterns, multi-package reruns and active fuzzing are excluded.
@@ -25,7 +58,7 @@ Go Tools adds Go project support, editing, builds, tests and debugging to open-s
 3. See **Go Profiles** for a tab per result. Use the first selector to switch views and the second to choose a metric. **Summary** shows all recorded totals in their original units. A short CPU run can have zero samples. Try a longer benchmark. Use **Save pprof…** to write the original bytes to a new file. Closing a tab leaves its history copy available.
 4. Use **Run → Import Go pprof Profile…** for local gzip or raw binary pprof, including a goroutine snapshot written with debug level 0. Input is limited to 32 MiB and decoded data to 64 MiB with additional structural limits. Source paths and labels in profiles may be private.
 
-Go Tools stages the binary and profile separately from configured output. Remove conflicting profiling, output or trace flags from the configuration and GOFLAGS. The test tree and exit code remain visible. A valid profile from a failing test is marked with its exit code. Closing a result releases its views. Saved history is planned for P3.
+Go Tools stages the binary and profile separately from configured output. Remove conflicting profiling, output or trace flags from the configuration and GOFLAGS. The test tree and exit code remain visible. A valid profile from a failing test is marked with its exit code. Closing a result releases its views.
 
 ### Explore a Go profile
 
@@ -46,7 +79,7 @@ The application must already support this flag and finish writing its profile be
 
 **Run → Go Profile History** lists local captures and imports for the current trusted project. Use **Refresh** to reload, **Open** to inspect a copy, **Export** to write the original bytes to a new file, and **Delete** to remove only the history copy. Open tabs and the imported source file remain available.
 
-Choose a row, **Set baseline**, select a second row and choose **Compare**. Select a metric shared by name and unit. The table shows flat and cumulative costs by function name with the baseline subtracted from the current values. Missing functions count as zero. Compare like workloads and sample periods. Totals are raw and the tool cannot infer equivalent workloads or distinguish two identically named functions from different builds.
+Choose a row, **Set baseline**, select a second row and choose **Compare**. Select a metric shared by name and unit. For a trace profile, choose another trace profile of the same kind. Ordinary pprof imports and trace-derived entries cannot be compared to one another. The table shows flat and cumulative costs by function name with the baseline subtracted from the current values. Missing functions count as zero. Compare like workloads and sample periods. Totals are raw and the tool cannot infer equivalent workloads or distinguish two identically named functions from different builds.
 
 Each completed profile is copied under the IDE system directory, including paths, labels and any sensitive data in the original profile. History holds up to 32 entries and 128 MiB of profile data per project. If full or unavailable, the new result stays in its tab with a warning. Save it before closing. Delete unwanted entries explicitly. Clearing the IDE system directory can remove history.
 
@@ -81,7 +114,7 @@ Each completed profile is copied under the IDE system directory, including paths
 - Debug uses a fresh temporary binary with optimizations and inlining disabled. It leaves the configured output untouched. Choose Package for tests. Recursive directory tests, multi-package patterns, failed-test shards, fuzz mutation, build-only and Go Tool configurations use Run. Remove conflicting `-gcflags` and symbol stripping flags before debugging.
 - Set Go line breakpoints and conditions in the editor. Use the Debug window for goroutines, frames, scopes, watches, expression evaluation, stepping, Run to Cursor, Pause, Resume and Stop. Test Debug uses the debugger console. Use ordinary Run for the SM test tree.
 - **Run → Debug Go Binary or Attach…** opens a session-only form for a precompiled executable, core dump, local PID or an existing headless Delve server reached through a trusted loopback port. Use **Add mapping** for each local source root and its corresponding build or remote prefix. Create a secure tunnel separately for remote hosts. Use a multi-client server if the target must survive disconnection. A single-client server can terminate the program it launched. A paused multi-client target can remain paused.
-- [Acceptance and limits](docs/STATUS.md) cover this development candidate. Application profiling, Go Trace, golangci-lint and remote projects remain outside this build. See [requirements](docs/REQUIREMENTS.md) and [architecture](docs/ARCHITECTURE.md).
+- [Acceptance and limits](docs/STATUS.md) cover this development candidate. golangci-lint and remote projects remain outside this build. See [requirements](docs/REQUIREMENTS.md) and [architecture](docs/ARCHITECTURE.md).
 
 ### Debugger controls
 

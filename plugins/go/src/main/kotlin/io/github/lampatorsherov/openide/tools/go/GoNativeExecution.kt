@@ -68,6 +68,11 @@ internal class GoNativeExecution(private val project: Project, private val debug
     private val coverageInput = if (coverageBuild) GoProcessInput() else null
     private var lifecycle: com.intellij.util.messages.MessageBusConnection? = null
     private val pending = ArrayDeque<GoNativeInvocationPlan>()
+    private val applicationCapture = when (profiling) {
+        is GoApplicationProfile -> profiling
+        is GoTraceCapture -> profiling.application
+        else -> null
+    }
     private var expectedProfiles = 0
     private val parts = mutableListOf<GoCoveragePart>()
     private var coverageExit: Int? = null
@@ -133,13 +138,13 @@ internal class GoNativeExecution(private val project: Project, private val debug
                 project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.checkExternalInputs()
                 val plan = prepare { if (!allowed()) throw java.util.concurrent.CancellationException("Go execution canceled") }
                 if (profiling != null) {
-                    if (profiling is GoApplicationProfile) {
+                    if (applicationCapture != null) {
                         require(plan.kind == GoExecutionKind.BUILD && plan.runAfterBuild) { "Select a runnable Go application" }
                     } else require(plan.kind == GoExecutionKind.TEST && goSinglePackageTarget(plan.targets) && plan.testShards.isEmpty()) {
-                        "Profile one Go test package or selected files"
+                        "Select one Go test package or selected files"
                     }
                     if (plan.output.isNotBlank()) notifyTextAvailable(
-                        "Go profiling uses a private binary. Configured output is unchanged.\n", ProcessOutputTypes.SYSTEM)
+                        "Go capture uses a private binary. Configured output is unchanged.\n", ProcessOutputTypes.SYSTEM)
                 }
                 if (debug != null) {
                     require(plan.runAfterBuild || plan.kind == GoExecutionKind.TEST && goSinglePackageTarget(plan.targets) &&
@@ -170,17 +175,9 @@ internal class GoNativeExecution(private val project: Project, private val debug
     }
 
     private fun watchCollectionLifecycle() {
-        val connection = app.messageBus.connect()
-        lifecycle = connection
-        fun stop(owner: Project) {
-            if (owner === project && !isProcessTerminated && !isProcessTerminating) destroyProcess()
+        lifecycle = watchGoRecording(project) {
+            if (!isProcessTerminated && !isProcessTerminating) destroyProcess()
         }
-        connection.subscribe(TrustedProjectsListener.TOPIC, object : TrustedProjectsListener {
-            override fun onProjectUntrusted(project: Project) = stop(project)
-        })
-        connection.subscribe(ProjectManager.TOPIC, object : ProjectManagerListener {
-            override fun projectClosing(project: Project) = stop(project)
-        })
     }
 
     private fun startCoverage(plan: GoNativeInvocationPlan) {
@@ -223,7 +220,8 @@ internal class GoNativeExecution(private val project: Project, private val debug
             fun field(key: String) = effective.get(key)?.asString ?: throw IllegalArgumentException("Go environment preflight returned incomplete data")
             val effectiveFlags = goEffectiveFlagList(field("GOFLAGS")) + plan.flags
             validateGoCompileFlags(plan.kind, effectiveFlags)
-            if (profiling is GoProfileKind) validateGoProfileFlags(effectiveFlags + plan.arguments + plan.testOptions)
+            if (profiling is GoTraceCapture && applicationCapture != null) validateGoProfileFlags(effectiveFlags)
+            else if (profiling != null && applicationCapture == null) validateGoProfileFlags(effectiveFlags + plan.arguments + plan.testOptions)
             validateGoTestTuning(plan.testTuning, effectiveFlags + plan.arguments)
             testCountExplicit = testCountExplicit || (effectiveFlags + plan.testOptions + plan.arguments).any { it.startsWith("-") && goFlagName(it) in setOf("count", "test.count") }
             if (debug != null) require(effectiveFlags.none { goFlagName(it) == "gcflags" }) {
@@ -283,7 +281,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
                 values.singleOrNull()?.let { name to it }
             }.toMap()
             val identity = entries.singleOrNull()?.first
-            if (profiling != null) require(data.size == 1 && identity != null) { "Profiling requires one resolved Go package" }
+            if (profiling != null) require(data.size == 1 && identity != null) { "Select one resolved Go package" }
             require(picked == null || (data.size == entries.size && identity != null && picked.matches(identity.name, identity.directory, workspace))) {
                 "The selected Go package directory or workspace changed; select it again in Run settings"
             }
@@ -450,32 +448,54 @@ internal class GoNativeExecution(private val project: Project, private val debug
     private fun profile(plan: GoNativeInvocationPlan, platform: GoCompilePlatform, capture: GoProfileCapture) {
         val owned = GoBuildArtifact.create(plan.cwd, "", platform.executableSuffix)
         artifact = owned
-        when (capture) {
-            is GoProfileKind -> {
-                val request = plan.copy(testOptions = plan.testOptions + capture.option(owned.directory))
-                val pkg = testPackages.keys.singleOrNull()
-                launch(request.compile(owned.file), test = true, benchmarkMode = plan.benchmarkMode, input = true,
-                    filePackage = pkg.takeIf { plan.testFiles.isNotEmpty() }) { exit ->
-                    completeProfile(capture.output(owned.directory), capture, pkg ?: "Go Test", exit)
-                }
-            }
-            is GoApplicationProfile -> {
-                val file = owned.directory.resolve("application.pprof")
-                val args = capture.arguments(plan.arguments, file)
-                launch(plan.compile(owned.file)) { exit ->
-                    if (exit != 0 || !allowed()) { finish(if (exit == 0) 1 else exit); return@launch }
-                    val binary = owned.fresh()
-                    require(goRunnableArtifact(binary)) { "Profiling requires a runnable Go application" }
-                    launch(plan.command(listOf(binary.toString()) + args, plan.runtimeCwd, plan.runtimeEnvironment),
-                        input = true) { code -> completeProfile(file, null, plan.cwd.fileName?.toString() ?: "Go Build", code) }
-                }
+        val kind = capture as? GoProfileKind
+        val file = when (capture) {
+            is GoProfileKind -> capture.output(owned.directory)
+            is GoApplicationProfile -> owned.directory.resolve("application.pprof")
+            is GoTraceCapture -> owned.directory.resolve("execution.trace")
+        }
+        fun complete(source: String, exit: Int) {
+            if (capture is GoTraceCapture) completeTrace(plan, file, source, exit)
+            else completeProfile(file, kind, source, exit)
+        }
+        if (applicationCapture == null) {
+            val option = kind?.option(owned.directory) ?: "-trace=$file"
+            val request = plan.copy(testOptions = plan.testOptions + option)
+            val pkg = testPackages.keys.singleOrNull()
+            launch(request.compile(owned.file), test = true, benchmarkMode = plan.benchmarkMode, input = true,
+                filePackage = pkg.takeIf { plan.testFiles.isNotEmpty() }) { exit -> complete(pkg ?: "Go Test", exit) }
+        } else {
+            val args = applicationCapture.arguments(plan.arguments, file)
+            launch(plan.compile(owned.file)) { exit ->
+                if (exit != 0 || !allowed()) { finish(if (exit == 0) 1 else exit); return@launch }
+                val binary = owned.fresh()
+                require(goRunnableArtifact(binary)) { "Select a runnable Go application" }
+                launch(plan.command(listOf(binary.toString()) + args, plan.runtimeCwd, plan.runtimeEnvironment),
+                    input = true) { code -> complete(plan.cwd.fileName?.toString() ?: "Go Build", code) }
             }
         }
     }
 
+    private fun checkActive() { if (!allowed()) throw java.util.concurrent.CancellationException() }
+
+    private fun completeTrace(plan: GoNativeInvocationPlan, file: Path, source: String, exit: Int) {
+        val result = try {
+            GoTrace.read(file, plan.invocation, plan.cwd, ::checkActive)
+        } catch (e: java.util.concurrent.CancellationException) { throw e }
+        catch (_: Exception) {
+            fail("Go trace unavailable. Check that the program writes a regular trace file up to 16 MiB.", exit)
+            return
+        }
+        if (!gate.reserve { allowed() }) { finish(1); return }
+        val title = source + if (exit == 0) "" else " (exit $exit)"
+        val saved = rememberGoTrace(project, title, result, ::checkActive)
+        notifyTextAvailable("Go trace: " + result.summary + ". See Go Trace.\n", ProcessOutputTypes.SYSTEM)
+        app.invokeLater { if (allowed()) showGoTrace(project, title, result, saved) }
+        finish(exit)
+    }
+
     private fun completeProfile(file: Path, kind: GoProfileKind?, source: String, exit: Int) {
         if (!allowed()) { finish(1); return }
-        fun checkActive() { if (!allowed()) throw java.util.concurrent.CancellationException() }
         val result = try {
             GoPprof.read(file, ::checkActive).also { profile ->
                 require(kind == null || profile.metrics.any { it.name == kind.metric })
@@ -657,4 +677,17 @@ internal class GoNativeExecution(private val project: Project, private val debug
     override fun detachIsDefault() = false
     override fun getProcessInput(): OutputStream? =
         if (debug != null) debug.stdin else coverageInput ?: if (inputAllowed) active.get()?.processInput else null
+}
+
+// Collection, import, profile derivation and history share the same cancellation events.
+internal fun watchGoRecording(owner: Project, cancel: () -> Unit): com.intellij.util.messages.MessageBusConnection {
+    val connection = ApplicationManager.getApplication().messageBus.connect()
+    fun stop(project: Project) { if (owner === project) cancel() }
+    connection.subscribe(TrustedProjectsListener.TOPIC, object : TrustedProjectsListener {
+        override fun onProjectUntrusted(project: Project) = stop(project)
+    })
+    connection.subscribe(ProjectManager.TOPIC, object : ProjectManagerListener {
+        override fun projectClosing(project: Project) = stop(project)
+    })
+    return connection
 }

@@ -268,36 +268,46 @@ internal class GoProfileBrowser(
         if (project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return
         val version = generation.get()
         val request = ++navigation
-        val sync = project.getServiceIfCreated(GoLibrarySynchronizer::class.java) ?: return
-        val snapshot = sync.snapshot
-        status.text = "Checking source…"
-        app.executeOnPooledThread {
-            var reason = "Source unavailable or ambiguous in the current Go project"
-            val path = goProfileSource(snapshot, site.file)
-            val target = try {
-                if (path == null || !current(version)) null else {
-                    val file = LocalFileSystem.getInstance().findFileByNioFile(path)
-                    val cutoff = profile.timeNanos / 1_000_000L
-                    reason = "Source was edited, is unavailable or no longer contains this line"
-                    if (file == null || !file.isValid || file.length > 16L * 1024 * 1024 ||
-                        !Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
-                        path.toRealPath() != path ||
-                        cutoff > 0 && Files.getLastModifiedTime(path).toMillis() > cutoff) null
-                    else ReadAction.computeBlocking<GoCoverageSourceStamp?, RuntimeException> {
-                        val stamp = GoCoverageSourceStamp(file, file.modificationStamp)
-                        val document = FileDocumentManager.getInstance().getDocument(file)
-                        stamp.takeIf { document != null && site.line <= document.lineCount && stamp.current(path) }
-                    }
+        navigateGoProfileSource(project, site, profile.origin?.recordedMillis ?: (profile.timeNanos / 1_000_000L), status, { current(version) }, { request == navigation })
+    }
+}
+
+/** Shared with Go Trace. Only the EDT reads the current Swing selection. */
+internal fun navigateGoProfileSource(project: Project, site: GoProfileSite, cutoff: Long, status: JBLabel,
+                                     current: () -> Boolean, selected: () -> Boolean) {
+    if (site.line < 1 || !current() || !TrustedProjects.isProjectTrusted(project)) return
+    val app = ApplicationManager.getApplication()
+    val sync = project.getServiceIfCreated(GoLibrarySynchronizer::class.java) ?: run {
+        status.text = "Source unavailable in the current Go project"
+        return
+    }
+    val snapshot = sync.snapshot
+    status.text = "Checking source…"
+    app.executeOnPooledThread {
+        var reason = "Source unavailable or ambiguous in the current Go project"
+        val path = goProfileSource(snapshot, site.file)
+        val target = try {
+            if (path == null || !current()) null else {
+                val file = LocalFileSystem.getInstance().findFileByNioFile(path)
+                reason = "Source was edited, is unavailable or no longer contains this line"
+                if (file == null || !file.isValid || file.length > 16L * 1024 * 1024 ||
+                    !Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
+                    path.toRealPath() != path ||
+                    cutoff > 0 && Files.getLastModifiedTime(path).toMillis() > cutoff) null
+                else ReadAction.computeBlocking<GoCoverageSourceStamp?, RuntimeException> {
+                    val stamp = GoCoverageSourceStamp(file, file.modificationStamp)
+                    val document = FileDocumentManager.getInstance().getDocument(file)
+                    stamp.takeIf { document != null && site.line <= document.lineCount && stamp.current(path) }
                 }
-            } catch (_: java.io.IOException) { null }
-            app.invokeLater {
-                if (current(version) && request == navigation && TrustedProjects.isProjectTrusted(project)) {
-                    if (target == null || path == null || !target.file.isValid || sync.snapshot !== snapshot ||
-                        !sync.packagesCurrent() || !target.current(path)) status.text = reason
-                    else {
-                        status.text = "${site.file.takeLast(250)}:${site.line}    ·    Source revision unverified"
-                        OpenFileDescriptor(project, target.file, site.line - 1, 0).navigate(true)
-                    }
+            }
+        } catch (_: java.io.IOException) { null }
+        app.invokeLater {
+            if (current() && selected() && TrustedProjects.isProjectTrusted(project)) {
+                if (target == null || path == null || !target.file.isValid || sync.snapshot !== snapshot ||
+                    !sync.packagesCurrent() || !target.current(path)) status.text = reason
+                else {
+                    status.text = "${site.file.takeLast(250)}:${site.line}    ·    Source revision unverified"
+                    OpenFileDescriptor(project, target.file, site.line - 1, 0).navigate(true)
                 }
             }
         }

@@ -9,7 +9,7 @@ import java.util.zip.GZIPInputStream
 
 internal sealed interface GoProfileCapture
 
-/** Opt in only for applications that already implement a -flag=path pprof writer. */
+/** Opt in only for applications that already implement a -flag=path pprof or runtime/trace writer. */
 internal class GoApplicationProfile(val flag: String) : GoProfileCapture {
     init { require(valid(flag)) { "Use one application flag such as -cpuprofile, without a value" } }
     companion object {
@@ -18,7 +18,7 @@ internal class GoApplicationProfile(val flag: String) : GoProfileCapture {
 
     fun arguments(original: List<String>, output: Path): List<String> {
         require(original.none { it.startsWith('-') && goFlagName(it) == goFlagName(flag) }) {
-            "Remove the profile output flag from Program arguments"
+            "Remove the capture output flag from Program arguments"
         }
         return listOf("$flag=${output.toAbsolutePath()}") + original
     }
@@ -39,7 +39,7 @@ internal fun validateGoProfileFlags(flags: List<String>) {
     val reserved = setOf("cpuprofile", "memprofile", "blockprofile", "mutexprofile", "trace",
         "outputdir", "coverprofile", "o", "c", "exec", "fuzz", "args", "list", "n")
     require(flags.none { it.startsWith('-') && goFlagName(it).removePrefix("test.") in reserved }) {
-        "Go profiling requires private outputs. Remove conflicting test, trace or profile flags, including GOFLAGS."
+        "Go profiling and tracing require private outputs. Remove conflicting test, trace or profile flags, including GOFLAGS."
     }
 }
 
@@ -53,8 +53,12 @@ internal data class GoProfileSample(val stack: LongArray, val values: LongArray)
 internal class GoPprof(
     val bytes: ByteArray, val metrics: List<GoProfileMetric>, val samples: List<GoProfileSample>,
     val locations: Map<Long, GoProfileLocation>, val functions: Map<Long, GoProfileFunction>,
-    val durationNanos: Long, val defaultMetric: String, val timeNanos: Long = 0
+    val durationNanos: Long, val defaultMetric: String, val timeNanos: Long = 0,
+    val origin: GoTraceOrigin? = null
 ) {
+    fun withOrigin(source: GoTraceOrigin) = GoPprof(bytes, metrics, samples, locations, functions,
+        durationNanos, "delay", timeNanos, source)
+
     companion object {
         private const val INPUT = 32 * 1024 * 1024
         private const val INFLATED = 64 * 1024 * 1024

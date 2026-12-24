@@ -20,7 +20,17 @@ Manifest-context operations use the existing one-shot native Go execution profil
 
 ## Execution
 
-Native RunManager Build/Run/Test/Go Tool configurations, Go execution plans with argument lists (not shell concatenation), effective working directory and environment, native console and SM test event tree. Before Launch uses a one-shot profile with the same execution engine. The SM locator resolves nested test events to an unambiguous current parent declaration. Failed-test selection preserves package and subtest identity across shards. Local execution is independent of Remote Tools. Portable/shared vs local configuration state must not leak machine paths or sensitive environment. Coverage runs on the same execution path. Profiling, trace and remote project execution are separate work.
+Native RunManager Build/Run/Test/Go Tool configurations, Go execution plans with argument lists (not shell concatenation), effective working directory and environment, native console and SM test event tree. Before Launch uses a one-shot profile with the same execution engine. The SM locator resolves nested test events to an unambiguous current parent declaration. Failed-test selection preserves package and subtest identity across shards. Local execution is independent of Remote Tools. Portable/shared vs local configuration state must not leak machine paths or sensitive environment. Coverage runs on the same execution path. Profiling and tracing use this runner too. Remote execution remains deferred.
+
+### Go Trace
+
+Trace Go reuses the native configuration snapshot, package preflight, private build artifact and Stop gate. Tests supply a private `-trace` path. Applications receive one explicit flag before the original argument list. Import and capture share the [bounded SDK adapter](API_AUDIT.md#go-trace-t1). It snapshots regular files without following a final symlink, invokes the selected Go executable on a private copy and drains both pipes in parallel. Cancellation is checked during SDK execution and before publication. Project shutdown and trust loss cancel collection. Each tab owns the bytes and event model for its lifetime. Export creates a new file. No web server is started.
+
+[Whole-trace profiles](API_AUDIT.md#go-trace-t3) pass a fixed SDK option and a snapshot to the same adapter. GoPprof decodes binary stdout after a successful exit. The trace UUID, kind and first Sync timestamp stay with the profile in memory and on disk. A matching kind is required before matching name and unit. Navigation retains the recording time cutoff. A standalone pprof carries no trusted trace association.
+
+GoTraceStore uses system/go-tools/traces/<project location hash>. It shares archive publication, checked reads and the history panel with GoProfileStore. The two quotas are independent. Only successfully decoded recordings enter history. Reopening retains the trace UUID and never inserts another record. An invalid archive can be removed. Profile generation, import and history tasks observe trust loss and project closing, even if trust returns before the next checkpoint. Tab disposal also cancels outstanding derivation.
+
+The [timeline](API_AUDIT.md#go-trace-t2) stores relative nanoseconds and references to original events. Transitions close the preceding state on the same resource. Open boundaries and left-censored states retain unknown duration. Rows contain ordered, non-overlapping spans. The painter binary-searches visible bounds, skips subpixel runs and retains individual events for keyboard selection. A filter change or hidden or disposed tab invalidates pending work. A completed index is reused within its tab. Summary and byte export remain usable if an event sequence cannot be indexed.
 
 ### Go profiling
 

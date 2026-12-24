@@ -2,6 +2,25 @@
 
 [Coverage Final closed on dev.47](STATUS.md). Keep the following cases for regression testing.
 
+## Go Trace T3
+
+- Run Host GoTraceChecks for four SDK profiles, empty network data, stderr isolation, output limits, nonzero exit, cancellation, private copy removal, comparison and history. A second JVM reads the persisted trace and profile origins. The fixture checks full, concurrent and damaged history.
+- I77 uses native test, benchmark, failing test and application configurations. Require observed trace arguments, event counts, test exit 1, Stop, child exit, staging removal and unchanged tab and record counts after Stop. I78 imports a CLI trace, selects a region and channel wait, checks line 9 and a stale source, opens history, reopens the same record, compares all four profiles with independent CLI output and checks byte export and deletion through storage. Inspect the screenshots and verify the evidence against the same run ID. I41 and U28 check the recording listeners on actual trust revocation and project close.
+- During final review, exercise the Save and Export choosers, both answers to Delete, a full history and an unreadable copy. Restart the IDE, compare two profiles of one kind and try a different kind. Check that selecting a range does not change totals. Revoke trust or close the project while deriving a large profile and confirm cleanup and no new result.
+- Once the candidate is on dev, run `bash tools/acceptance/r29-final-6-ci.sh run` from that checkout. Retain the Build and both Host results and validate all six GUI profiles and Native on one SHA. Keep I51, I52 and I76. See the collector instructions below.
+
+## Go Trace T2
+
+- Run GoTraceChecks for nested regions, wakeup attribution, open boundaries, filtering, 100,000 transitions and cancellation. The CLI fixture cross-checks the channel wait and named region against the same file decoded independently by the selected SDK.
+- Trace a test with a task, nested regions, channel receive, another goroutine closing the channel and runtime.GC. Check GC and STW rows, a Running to Waiting transition, the wakeup and a source frame. Verify exact line navigation, refusal after a source edit and disabled navigation without a stack.
+- Try zoom, Fit, range measurement, rapid state changes, the G filter, arrow keys and scrolling in a dense trace. Switch tabs while indexing and close one. Check that the selected trace alone updates and Summary and Save remain available. Repeat at 200% in both themes during T3.
+
+## Go Trace T1
+
+- Run GoTraceChecks with the pinned Go SDK. Check concurrent test-file and benchmark recording, a failing test, an application flag with spaced arguments, reimport and no-overwrite export. Check escaped strings, malformed streams, both stack kinds, conflicts, truncation, unsupported versions and cancellation.
+- In the IDE run Trace Go on one package and selected files. Compare Before Launch, environment, cwd, SM output and exit with Run. Check that the Build flag stays local by default, that the app receives its original arguments and that configured output stays untouched. Check that an existing -test.trace in GOFLAGS is rejected.
+- Import the trace and compare counts with the SDK. Export to a new file and compare bytes. Stop a waiting test, close the project and revoke trust during collection in separate runs. Check child exit, staging removal and absence of an unfinished tab. Repeat with an incompatible SDK and verify original-byte export.
+
 ## Go profiling P3
 
 - Run GoPprofChecks for parallel saves, reopen, digest failure, cancellation, input and history limits, explicit application flags, duplicate rejection, signed costs, missing functions, incompatible units and overflow.
@@ -236,7 +255,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-Require `success=true` and `validatedPass=712`. The current registry has 127 unique scenarios. Each profile runs 76 integration and 41 UI cases. Six profiles produce 702 executions, plus 10 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
+Require `success=true` and `validatedPass=724`. The current registry has 129 unique scenarios. Each profile runs 78 integration and 41 UI cases. Six profiles produce 714 executions, plus 10 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
 
 ## Visual review
 

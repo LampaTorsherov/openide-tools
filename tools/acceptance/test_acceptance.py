@@ -31,6 +31,7 @@ import h15_fixtures as h15
 import h16_fixtures as h16
 import delve_fixtures as delve
 import coverage_fixtures as cov
+import trace_fixtures as tf
 import cold_starts as cold
 
 
@@ -203,6 +204,8 @@ class ReportTests(unittest.TestCase):
                             for phase in ('secondary', 'goflags-conflict', 'rejections'):
                                 self.write(f'execution-traces/{id}-{phase}-isolation.json', dict(runId='fixture-run', configurationSame=True,
                                     graphSame=True, snapshotIdentitySame=False, clientSame=True, events=[]))
+                    elif id in tf.SHOTS and path.endswith('-trace.json'):
+                        self.write(path, self.trace_fixture(id))
                     elif path.endswith('-pprof.json'):
                         self.write(path, dict(runId='fixture-run', metrics=report.PROFILE_METRICS, childExited=True,
                                               views=dict(costs=[0, 1], recursiveFrames=4, expectedLine=24, actualLine=24),
@@ -308,6 +311,70 @@ class ReportTests(unittest.TestCase):
                 (self.root/path/'cold-serve.log').write_text(''.join(f'{n}\n' for n in serve))
                 shot=self.root/path/'screenshots'/f'cold-{topology}-{phase}-observed.png'
                 shot.parent.mkdir(exist_ok=True); shot.write_bytes(b'test-only')
+
+    def trace_fixture(self, case):
+        import hashlib
+        shots = {label: hashlib.sha256(b'test-only').hexdigest() for label in tf.SHOTS[case]}
+        proof = dict(runId='fixture-run', shots=shots)
+        if case == tf.CAPTURE:
+            runs = {}
+            for label in (*tf.SHOTS[case], 'stop'):
+                flags = ['-record=<private>', 'one value'] if label == 'application' else [tf.COMMANDS[label], '-test.trace=<private>']
+                if label == 'stop':
+                    proof['stopCommand'] = flags
+                else:
+                    runs[label] = dict(events=dict(Sync=2, StateTransition=29), command=flags)
+                self.write(f'execution-traces/{case}-{label}.json', dict(runId='fixture-run', buildOnly=False,
+                    kind='BUILD' if label == 'application' else 'TEST', exitCode=int(label in ('failure', 'stop')),
+                    handler='io.github.lampatorsherov.openide.tools.go.GoNativeExecution',
+                    consolePrefix='Go test execution stopped by user' if label == 'stop' else 'See Go Trace.'))
+            return dict(proof, runs=runs, tabs=4, copies=4, childExited=True, stagingRemoved=True)
+        profiles = {}
+        identity = 'ca421836-9543-429d-8a8e-4e8febf82d13'
+        for kind in tf.KINDS:
+            n = int(kind != 'net')
+            totals = [['contentions', n, 'count'], ['delay', n * 350, 'nanoseconds']]
+            profiles[kind] = dict(command=['tool', 'trace', '-pprof=' + kind, 'control.trace'],
+                                  totals=totals, cli=totals, traceId=identity, samples=n)
+        return dict(proof, command=tf.RECORD, traceId=identity, profiles=profiles, duration=100, line=9, stale=True,
+                    region='blocked', wait='Waiting · chan receive', reopened=True, incompatible=True,
+                    exportMatches=True, deletedCopy=True)
+
+    def test_trace_run_binding_and_observations(self):
+        self.fill_ide('integration')
+        traces = self.root / 'execution-traces'
+        for case in tf.SHOTS:
+            data = report.json_file(traces / f'{case}-trace.json')
+            def valid(**updates):
+                return tf.valid_evidence(case, dict(data, **updates), traces, 'fixture-run')
+            self.assertTrue(valid())
+            self.assertFalse(valid(runId='foreign'))
+            self.assertFalse(valid(shots={}))
+            if case == tf.CAPTURE:
+                for wrong in (dict(stagingRemoved=False), dict(childExited=False), dict(tabs=5), dict(copies=True),
+                              dict(stopCommand=['-password=value']), dict(runs={})):
+                    self.assertFalse(valid(**wrong))
+                for label in (*tf.SHOTS[case], 'stop'):
+                    path = traces / f'{case}-{label}.json'
+                    row = report.json_file(path)
+                    for wrong in (dict(runId='old'), dict(exitCode=False), dict(consolePrefix='')):
+                        self.write(path, dict(row, **wrong))
+                        self.assertFalse(valid())
+                    self.write(path, row)
+                for wrong in (dict(events={}), dict(events=dict(Sync=2, StateTransition=True)), dict(command=[])):
+                    self.assertFalse(valid(runs=dict(data['runs'], test=dict(data['runs']['test'], **wrong))))
+            else:
+                for wrong in (dict(profiles={}), dict(duration=True), dict(line=10), dict(stale=False), dict(wait=''),
+                              dict(incompatible=False), dict(exportMatches=False), dict(deletedCopy=False), dict(reopened=False)):
+                    self.assertFalse(valid(**wrong))
+                for kind, row in data['profiles'].items():
+                    for wrong in (dict(traceId='bad'), dict(samples=True), dict(command=[]), dict(cli=[]), dict(totals=[])):
+                        self.assertFalse(valid(profiles=dict(data['profiles'], **{kind: dict(row, **wrong)})))
+            shot = self.root / 'screenshots' / f'{case}-{tf.SHOTS[case][0]}-observed.png'
+            shot.write_bytes(b'changed')
+            self.assertFalse(valid())
+            shot.unlink()
+            self.assertFalse(valid())
 
     def test_profile_requires_observed_metrics_and_both_executions(self):
         self.fill_ide('integration')
@@ -1825,7 +1892,7 @@ class ReportTests(unittest.TestCase):
         with patch.object(final_r28, 'check_log') as checked:
             final = final_r28.reconcile(root, revision)
             self.assertTrue(final['success'], final['errors'])
-            self.assertEqual(712, final['validatedPass'])
+            self.assertEqual(724, final['validatedPass'])
             self.assertEqual(3, checked.call_count)
             self.assertFalse(final['r28ReleaseAccepted'])
             self.assertEqual(0, final['r28OriginalPass'])

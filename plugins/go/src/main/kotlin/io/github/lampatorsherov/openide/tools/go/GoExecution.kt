@@ -97,6 +97,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
     var fuzzTime = ""
     var profileKind = GoProfileKind.CPU
     var applicationProfileFlag = ""
+    var applicationTraceFlag = ""
     var coveragePolicy: GoCoveragePolicy? = null
     var shareIntent = false
     var local = GoRunLocalState()
@@ -129,13 +130,15 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         if (next != local) { local = next; localRevision = newGoRunLocalId(); localDirty = true }
     }
     private fun intentFields() = mapOf("goTarget" to target, "goDirectory" to directory, "goFlags" to flags,
-        "goApplicationProfileFlag" to applicationProfileFlag, "goArguments" to arguments, "goRuntimeDirectory" to runtimeDirectory, "goOutput" to output,
+        "goApplicationProfileFlag" to applicationProfileFlag, "goApplicationTraceFlag" to applicationTraceFlag,
+        "goArguments" to arguments, "goRuntimeDirectory" to runtimeDirectory, "goOutput" to output,
         "goPattern" to pattern, "goFuzzTime" to fuzzTime, "goTestCount" to testCount, "goTestTimeout" to testTimeout,
         "goCoverage" to coveragePolicy?.encode().orEmpty())
     private fun restoreIntent(values: Map<String, String>) {
         coveragePolicy = GoCoveragePolicy.decode(values["goCoverage"])
         target = values["goTarget"].orEmpty(); directory = values["goDirectory"].orEmpty()
         applicationProfileFlag = values["goApplicationProfileFlag"].orEmpty()
+        applicationTraceFlag = values["goApplicationTraceFlag"].orEmpty()
         flags = values["goFlags"].orEmpty(); arguments = values["goArguments"].orEmpty()
         runtimeDirectory = values["goRuntimeDirectory"].orEmpty(); output = values["goOutput"].orEmpty()
         pattern = values["goPattern"].orEmpty(); fuzzTime = values["goFuzzTime"].orEmpty()
@@ -200,6 +203,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         directory = element.getAttributeValue("goDirectory").orEmpty()
         flags = element.getAttributeValue("goFlags").orEmpty()
         applicationProfileFlag = element.getAttributeValue("goApplicationProfileFlag").orEmpty()
+        applicationTraceFlag = element.getAttributeValue("goApplicationTraceFlag").orEmpty()
         arguments = element.getAttributeValue("goArguments").orEmpty()
         runtimeDirectory = element.getAttributeValue("goRuntimeDirectory").orEmpty()
         output = element.getAttributeValue("goOutput").orEmpty()
@@ -321,7 +325,8 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
         if (executor.id == "Debug" && supportsGoDebug()) return GoDebugState(clone() as GoExecutionConfiguration)
         val coverage = executor.id == com.intellij.coverage.CoverageExecutor.EXECUTOR_ID && supportsGoCoverage()
         val profile = executor.id == GO_PROFILE_ID && supportsGoProfile()
-        if (!coverage && !profile && executor.id != "Run") return null
+        val trace = executor.id == GO_TRACE_ID && supportsGoTrace()
+        if (!coverage && !profile && !trace && executor.id != "Run") return null
         val frozen = clone() as GoExecutionConfiguration
         val renewal = replacementOrigin ?: frozen
         return object : CommandLineState(environment) {
@@ -349,6 +354,7 @@ internal class GoExecutionConfiguration(project: Project, factory: Configuration
                 if (!TrustedProjects.isProjectTrusted(project)) throw ExecutionException("Trust the project first")
                 return GoNativeExecution(project, coverage = coverage, coverageBuild = coverage && !test,
                     profiling = when {
+                        trace -> GoTraceCapture(if (test) null else GoApplicationProfile(frozen.applicationTraceFlag))
                         !profile -> null
                         test -> frozen.profileKind
                         else -> GoApplicationProfile(frozen.applicationProfileFlag)
@@ -467,6 +473,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
     private val editingTemplate by lazy { isLiveTemplate(original) }
     private val kind = configuration.kind
     private val profileFlag = JBTextField(22).apply { accessibleContext.accessibleName = "Application profile flag" }
+    private val traceFlag = JBTextField(22).apply { accessibleContext.accessibleName = "Application trace flag" }
     private val profileKind = JComboBox(GoProfileKind.entries.toTypedArray())
     private val coverageFields = GoCoverageFields()
     private val goFragments = linkedMapOf<String, SettingsEditorFragment<GoExecutionConfiguration, JComponent>>()
@@ -663,6 +670,7 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
         testMode.selectedItem = s.testMode; pattern.text = s.pattern; includeTests.isSelected = s.includeTests; fuzzTime.text = s.fuzzTime
         testCount.text = s.testCount; testTimeout.text = s.testTimeout; setTestShards(s.local.testShards)
         profileFlag.text = s.applicationProfileFlag
+        traceFlag.text = s.applicationTraceFlag
         profileKind.selectedItem = s.profileKind
         if (!tool) coverageFields.reset(s.coveragePolicy ?: GoCoverageSettings.policy())
         share.isSelected = s.shareIntent
@@ -716,7 +724,9 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
                     }
                 }
                 s.applicationProfileFlag = if (!test && !tool && visible("go.profiling")) profileFlag.text.trim() else ""
+                s.applicationTraceFlag = if (!test && !tool && visible("go.tracing")) traceFlag.text.trim() else ""
                 if (s.applicationProfileFlag.isNotEmpty()) GoApplicationProfile(s.applicationProfileFlag)
+                if (s.applicationTraceFlag.isNotEmpty()) GoApplicationProfile(s.applicationTraceFlag)
                 s.profileKind = if (test && visible("go.profiling")) profileKind.selectedItem as GoProfileKind else GoProfileKind.CPU
                 s.coveragePolicy = if (!tool && visible("go.coverage")) coverageFields.value() else null
                 s.shareIntent = share.isSelected
@@ -825,6 +835,9 @@ private class GoRunEditor(configuration: GoExecutionConfiguration) : RunConfigur
                 field("Profile type", profileKind, "Profile one package or selected test files. Default is CPU.")
             } else fragment("go.profiling", "Go Profiling", selected = { it.applicationProfileFlag.isNotEmpty() }) {
                 field("Application profile flag", profileFlag, "Example: -cpuprofile. Profile Go passes -flag=path to a program that writes binary pprof.")
+            }
+            if (!test) fragment("go.tracing", "Go Tracing", selected = { it.applicationTraceFlag.isNotEmpty() }) {
+                field("Application trace flag", traceFlag, "Example: -trace. Trace Go passes -flag=path to a program that writes runtime/trace data.")
             }
             fragment("go.coverage", "Go Coverage", selected = { it.coveragePolicy != null }) { coverageFields.addTo(this) }
             fragment("go.build", "Build options", selected = { it.flags.isNotBlank() || it.output.isNotBlank() || it.outputKind != GoOutputKind.FILE || it.replaceOutput }) {
