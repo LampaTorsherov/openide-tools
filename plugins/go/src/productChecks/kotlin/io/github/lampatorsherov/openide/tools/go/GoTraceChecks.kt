@@ -9,7 +9,11 @@ import java.util.concurrent.TimeUnit
 object GoTraceChecks {
     @JvmStatic fun main(args: Array<String>) {
         if (args.firstOrNull() == "reopen") {
-            val root = Path.of(args[1])
+            // ProcessBuilder sets the Unicode working directory directly. On Windows
+            // the Java launcher can replace Ω in command-line arguments with '?'.
+            check(args.size == 1)
+            val root = Path.of("").toRealPath()
+            check("Ω" in root.fileName.toString())
             val traces = GoTraceStore(root.resolve("history"))
             val entry = traces.list().single()
             check(traces.read(entry.id).contentEquals(Files.readAllBytes(root.resolve("copy.trace"))))
@@ -21,6 +25,8 @@ object GoTraceChecks {
             }.toSet() == GoTraceProfile.entries.toSet())
             return
         }
+        // GoProductChecks runs the pure suite once. The Host CLI task owns only SDK checks.
+        if (args.isNotEmpty()) return cli(Path.of(args.single()))
         val head = "M=-1 P=-1 G=-1 Sync Time=11 N=1\n"
         val body = "M=8 P=2 G=3 StateTransition Time=12 GoID=3 Running->Waiting Reason=\"chan receive\"\n" +
             "TransitionStack=\n\tworker @ 0x1\n\t\tC:\\src dir\\main.go:123\n\nStack=\n\tcall @ 0x2\n\t\t/a.go:9\n\n" +
@@ -43,7 +49,6 @@ object GoTraceChecks {
         }
         check(runCatching { GoApplicationProfile("-trace").arguments(listOf("--trace=x"), Path.of("out")) }.isFailure)
         timeline()
-        if (args.isNotEmpty()) cli(Path.of(args.single()))
     }
 
     private fun timeline() {
@@ -184,7 +189,7 @@ object GoTraceChecks {
             check(runCatching { compareGoProfiles(sync, other, pair) }.isFailure)
         }
         val launcher = Path.of(System.getProperty("java.home"), "bin", "java" + GoHost.current().executableSuffix)
-        run(listOf(launcher.toString(), "-cp", System.getProperty("java.class.path"), GoTraceChecks::class.java.name, "reopen", root.toString()))
+        run(listOf(launcher.toString(), "-cp", System.getProperty("java.class.path"), GoTraceChecks::class.java.name, "reopen"))
         checks = 0
         check(runCatching { trace.profile(GoTraceProfile.SYNC, sdk, root) { if (++checks == 3) throw CancellationException() } }
             .exceptionOrNull() is CancellationException)
@@ -239,6 +244,8 @@ object GoTraceChecks {
             Files.writeString(root.resolve("work_test.go"), """
                 package traces
                 import ("context"; "time"; "runtime"; "runtime/trace"; "testing")
+                // Keep runtime.GC's scheduler loop from dominating the trace on small runners.
+                func init() { runtime.GOMAXPROCS(1) }
                 func TestRecord(t *testing.T) {
                     ctx, task := trace.NewTask(context.Background(), "task")
                     defer task.End()

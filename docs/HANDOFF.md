@@ -1,6 +1,6 @@
 # Go Tools handoff
 
-**[Coverage Final](COVERAGE_PLAN.md#final) closed on dev.47.** The owner confirmed full acceptance, including R30 and W1–W2. See [evidence limits](STATUS.md). Keep W3 and W4 deferred.
+**[Coverage Final](COVERAGE_PLAN.md#final) closed on dev.47.** The owner confirmed full acceptance, including R30 and W1–W2. See [evidence limits](STATUS.md). The owner accepted W3 and W4 for OpenIDE and the planned IntelliJ IDEA Community light port. Both are off the remediation list.
 
 ## Go Trace · dev.54 acceptance pending
 

@@ -2794,8 +2794,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
         """.trimIndent() + "\n" else "")
         if (activeCase.startsWith("I77")) Files.writeString(dir.resolve("calc_test.go"),
-            Files.readString(dir.resolve("calc_test.go")).replace("import (", "import (\"strings\"; \"path/filepath\"; ") + """
+            Files.readString(dir.resolve("calc_test.go")).replace("import (", "import (\"runtime\"; \"strings\"; \"path/filepath\"; ") + """
                 func init() {
+                    // Bound scheduler noise from testing.B's forced GC on small runners.
+                    runtime.GOMAXPROCS(1)
                     var flags []string
                     for _, arg := range os.Args[1:] {
                         switch arg {
@@ -2823,6 +2825,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 })
                 runtime.GC()
             }
+            func init() { runtime.GOMAXPROCS(1) }
         """.trimIndent())
         try {
             edt {

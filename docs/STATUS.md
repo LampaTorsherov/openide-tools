@@ -1,5 +1,16 @@
 # Go Tools status
 
+## 2026-12-24 · dev.54 · Trace Host checks
+
+Build run 51527470044 on f0ae8f3 packaged both plugins. Both independent Host jobs failed in cliGoTraceChecks. This correction changes only fixtures and documentation. The dev.54 product ZIP and decoder limits are unchanged.
+
+- Ubuntu failed on the concurrent benchmark with a decoder limit. The CI log did not contain the recording. On two Linux CPUs, Go 1.27.5 produced 50,023,572 bytes of parsed output from a 415,347-byte benchmark trace. Repeated runtime.Gosched calls inside runtime.GC from testing.(*B).runN dominated the stacks. The packaged decoder rejected a second 40,136,813-byte output with TraceLimit.
+- Only the disposable Host and I77/I78 Go tests set runtime.GOMAXPROCS(1) before tracing. The test and benchmark still launch concurrently in separate processes. Across 50 two-CPU benchmark runs the largest fixed trace was 8,664 bytes. The packaged decoder read 253 events in the sampled result.
+- Windows passed a directory containing Ω to the restart JVM as a command argument. The child received '?' and rejected the path. It now resolves its working directory and checks for Ω before reading the trace and four profile origins.
+- A local Gradle run then passed, but the Host validator found duplicate timeline evidence. Both cliGoTraceChecks and GoProductChecks ran the pure suite. Only GoProductChecks runs it now. The CLI task runs SDK checks and the validator still requires each marker exactly once.
+- Local Linux Gradle Host passed with the Delve fixture. All four Trace markers occurred once. The full Host validator still requires live Delve, unavailable here. The constrained two-CPU CLI run, regular companion build, 24 CI tests and seven selected Dark 100% scenarios including I70 and I76–I78 passed. The report validator accepted the selected cases. Confirm both hosts, including the Windows Unicode restart, in CI on the corrected revision.
+- The owner accepted W3 and W4 as platform constraints. Neither blocks release.
+
 ## 2026-12-24 · dev.54 · Go Trace T3
 
 [Whole-trace profiles](../README.md#profile-a-trace) and [trace history](../README.md#manage-traces) are implemented. The [T3 acceptance gate](SMOKE_TEST.md#go-trace-t3) is open. The registry now contains 78 integration, 41 UI and 10 Native cases. Require 724 executions, Build and both Host results on one revision before closing Trace.

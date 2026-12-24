@@ -1,5 +1,6 @@
 ## Go Tools — dev.54 · Go Trace T3 (2026-12-24)
 
+- Stabilized trace fixtures on small runners and removed a lossy Windows command-line path from the restart check. The plugin ZIP is unchanged.
 - Added network, synchronization, system-call and scheduler profiles for whole traces in Go Profiles. History retains the source recording and kind association. Comparison checks kind, metric and unit.
 - Added project-local trace history with checked reopening, original-byte export and confirmed deletion of IDE copies.
 - Added I77 and I78, CLI and restart checks, and report validation for observed commands, results and screenshots. Full same-revision acceptance remains pending.

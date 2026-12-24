@@ -18,6 +18,8 @@ Read `docs/STATUS.md`, `docs/R29_CORRECTION_PLAN.md`, `docs/REQUIREMENTS.md`, `d
 
 - **No backward compatibility until the owner explicitly says «да, учитывай бэк компат».** Do not retain obsolete keys, IDs, formats, internal APIs, alias or migration scaffolding solely for legacy compatibility. This does not relax the exact SDK, supported environments, safety, or accepted functional behavior.
 
+- W3 and W4 in GoLifecycleCoordinator.kt are accepted API constraints for the OpenIDE target and the planned IntelliJ IDEA Community light port. Keep the two existing warning checks. They do not block release. Review new warnings independently.
+
 ## Workflow
 
 1. Read current repository revision and evidence; reproduce failures with exact build and minimal fixture. Investigate upstream source before adding an API dependency.
