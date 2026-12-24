@@ -22,6 +22,14 @@ Manifest-context operations use the existing one-shot native Go execution profil
 
 Native RunManager Build/Run/Test/Go Tool configurations, Go execution plans with argument lists (not shell concatenation), effective working directory and environment, native console and SM test event tree. Before Launch uses a one-shot profile with the same execution engine. The SM locator resolves nested test events to an unambiguous current parent declaration. Failed-test selection preserves package and subtest identity across shards. Local execution is independent of Remote Tools. Portable/shared vs local configuration state must not leak machine paths or sensitive environment. Coverage runs on the same execution path. Profiling and tracing use this runner too. Remote execution remains deferred.
 
+### Compiler optimizations
+
+[Opt O1](API_AUDIT.md#opt-o1) takes an explicit editor or Project View selection. GoToolchain and GoInvocation supply the project configuration. A background task queries go env and go list before building exactly one package into a private GoBuildArtifact. The compiler writes separate versioned JSON files there. Only package-scoped flags are added. The same lifecycle as trace collection stops child processes and discards late results. The staged artifact is removed without publication.
+
+[Opt O2](API_AUDIT.md#opt-o2) joins compiler declaration records and text diagnostics while the private logs are available. The finished result carries separate escape and inlining rows and indexes declarations and nested locations. Mode changes filter that same snapshot without starting a process. Filter generations prevent a late result from replacing the active view. Only explicit inlined calls in the visible rows count toward the call total.
+
+The UI renders decisions and ordered flow locations from the completed snapshot. Per-tab generations separate reruns, filters and navigation. A source jump checks the settings, file digests, membership, document content and VFS stamp. It converts one-based UTF-8 byte columns to UTF-16 document offsets. No project edits or inspections are generated.
+
 ### Go Trace
 
 Trace Go reuses the native configuration snapshot, package preflight, private build artifact and Stop gate. Tests supply a private `-trace` path. Applications receive one explicit flag before the original argument list. Import and capture share the [bounded SDK adapter](API_AUDIT.md#go-trace-t1). It snapshots regular files without following a final symlink, invokes the selected Go executable on a private copy and drains both pipes in parallel. Cancellation is checked during SDK execution and before publication. Project shutdown and trust loss cancel collection. Each tab owns the bytes and event model for its lifetime. Export creates a new file. No web server is started.

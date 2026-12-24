@@ -1,3 +1,15 @@
+## Go Tools — dev.56 · Opt O2 (2026-12-24)
+
+- Added Inlining to the existing Go Optimizations window. Switching views uses the same package build.
+- Separated eligibility, compiler refusals and explicit inlined calls. Added costs, budgets, nested locations, file and text filters, and guarded navigation to calls and unambiguous declarations.
+- Added Linux and Windows Host checks against independent compiler diagnostics and required the new evidence in CI.
+
+## Go Tools — dev.55 · Opt O1 (2026-12-24)
+
+- Added Analyze Go Optimizations to editor and Project View menus for a single local Go package.
+- Added an Escape view with compiler decisions, related locations, file and text filters, Stop, Rerun and guarded source navigation.
+- Added cross-host CLI checks for escape analysis, warm builds, parallel targets, limits and cancellation. The permanent GUI registry update is planned for O3.
+
 ## Go Tools — dev.54 · Go Trace T3 (2026-12-24)
 
 - Stabilized trace fixtures on small runners and removed a lossy Windows command-line path from the restart check. The plugin ZIP is unchanged.

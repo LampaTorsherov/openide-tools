@@ -1,5 +1,20 @@
 # API audit — evidence and compatibility history
 
+## Opt O2
+
+- Go 1.27.5, cmd/compile/internal/inline/inl.go and cmd/compile/internal/logopt/log_opts.go. The JSON v0 canInlineFunction and cannotInlineFunction records omit the symbol. Pair one record with one -m=2 declaration at the same package file, line and byte column using decision kind and cost or reason. Preserve unmatched structured decisions without assigning an invented name. A cannotInlineCall record may have an empty explanation.
+- Count each explicit `inlining call to` at a selected Go source once. Ignore synthetic positions outside those files. Preserve occurrences at equal outer coordinates and distinguish a score from a cost. Only leading inlineLoc positions describe the containing diagnostic in outer-to-inner order. Subsequent chains after escflow belong to individual escape steps. Same-site reports are displayed in compiler order without assigning a caller.
+- Compiler output can print the same v.Twice for two imported packages and a local value method, even with separate import aliases. The existing go list query now requests Imports. Require a unique local eligible position and exact compiler spelling for a declaration jump. Suppress potentially qualified names when imports are present. Retain the full receiver and type arguments. All jumps use the [O1 source checks](#opt-o1).
+- No new IDE API or dependency. Both views share [O1 limits](#opt-o1), cancellation and cleanup. Related positions are stored by outer site. Text-only decisions use the same message cap as JSON.
+
+## Opt O1
+
+- Target IC-263.7307.200.5. The action uses the existing EditorPopupMenu and ProjectViewPopupMenu contexts, ProjectFileIndex, FileDocumentManager and ToolWindowFactory. Each tab uses the recording task lifecycle, the coverage source stamp and OpenFileDescriptor. Document and VFS listeners are scoped to that tab. No additional language server or dependency.
+- Go 1.27.5. The package-specific compiler argument combines -m=2 and -json=0 with a fresh file URI. In cmd/compile/internal/logopt/log_opts.go the compiler writes versioned JSON lines and related positions. The adapter checks version, compiler, package and platform. The main package uses the header name main even when its import path differs. Normalize the Windows file://C:/ form from logopt.uriIfy only at this boundary. Paths must still match selected package inputs.
+- JSON escape and leak records own the explanation. Text contributes moved-to-heap and does-not-escape rows. One row represents one decision. Ignore unrelated optimization codes. Missing JSON is flagged explicitly. Malformed or incompatible logs fail analysis. No partial table is published on overflow or cancellation.
+- Per command, allow 60 seconds of process execution, 1 MiB stdout and 8 MiB stderr. Cap structured logs at 16 MiB, 256 files, 128 KiB per diagnostic line, 30,000 records including supplemental text rows and 60,000 related locations. The local preview is limited to 65,536 characters. The source set has at most 256 Go files, 4 MiB per file and 16 MiB across sources and configuration snapshots.
+- Scope is the selected package's Go inputs and known environment and module files. Source checks do not prove the identity of transitive dependencies or native CGO inputs. Go may perform its usual configured module and toolchain resolution. No server, persistent analysis history, auto-build or user executable launch.
+
 ## Opt
 
 Preliminary CLI probes on Linux amd64 with Go 1.27.5. [O1–O3](OPT_PLAN.md) are planned. No new IDE API or dependency is in use.

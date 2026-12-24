@@ -25,6 +25,7 @@ object GoProductChecks {
         GoCoverageChecks.main(emptyArray())
         GoPprofChecks.main(emptyArray())
         GoTraceChecks.main(emptyArray())
+        GoOptimizationChecks.main(emptyArray())
         GoHoverChecks.main(emptyArray())
         GoEditorParityChecks.main(emptyArray())
         GoInlayResponseChecks.main(emptyArray())

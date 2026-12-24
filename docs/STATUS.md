@@ -1,5 +1,27 @@
 # Go Tools status
 
+## 2026-12-24 · dev.56 · Opt O2
+
+[Inlining](../README.md#inspect-inlining) and Escape use one compiler capture. [Format and navigation limits](API_AUDIT.md#opt-o2) and [regressions](SMOKE_TEST.md#opt-o2). Next is [O3 and full acceptance](OPT_PLAN.md). Trace Final remains the cumulative patch base.
+
+- Linux amd64, OpenIDE IC-263.7307.200.5, Java 25 and Go 1.27.5. The first Kotlin compile exposed recursive type inference for the shared grid. Giving it the explicit JBTable return type resolved it. The Go ZIP built and passed distribution checks. SHA-256 `df2ed958f3318dee6a0a9d37a7f89e9b3ad01bdf16674ad0dce0678b504e8ec7`. Product checks compiled and all 20 test_build unit tests passed.
+- GoOptimizationChecks and cliGoOptimizationChecks passed. Compared named declarations and every reported inlined call in the fixture against independent -m=2 output. Covered unused, noinline, over-budget, nested, method, generic and imported calls, an ambiguous symbol, CRLF, Unicode and replacing an input. Kept escape analysis and cancellation checks.
+- A temporary Linux Dark 100% probe first queried the table before it became visible. After correcting that wait, it checked name and file filters, empty results, the visible call count, exact call and declaration offsets, switching views, edit invalidation and Rerun. It occupied the I78 slot only in the disposable companion. The standard validator correctly reported missing Trace evidence for that slot. No I78 regression or full GUI pass is claimed. The environment also blocked the separate JCEF helper's socket. The optimization view uses Swing.
+- The permanent case registry is unchanged. Full Host, Native and GUI acceptance remain with CI. W3 and W4 remain accepted.
+
+## 2026-12-24 · dev.55 · Opt O1
+
+[Escape analysis](../README.md#inspect-escape-analysis) builds a single package on request and shows compiler decisions and flow locations in Go Optimizations. [Adapter boundaries](API_AUDIT.md#opt-o1) and [regression checks](SMOKE_TEST.md#opt-o1). O2 and O3 remain open. The [full matrix](OPT_PLAN.md) is planned once at the end of O3.
+
+- Linux amd64, OpenIDE IC-263.7307.200.5, Java 25, Gradle 9.7.0 and Go 1.27.5. Both plugin builds and distribution checks passed with the two accepted Kotlin warnings. The Go ZIP SHA-256 is `5244dd8627dd3497a5580e85522220c65e1501b821f2d75b76a5331bc9cf4e20`. Both context menu registrations and the tool window were present in the packaged descriptor.
+- GoOptimizationChecks matched escape, move, leak and non-escape positions and messages against independent -m=2 output. A warm rebuild and concurrent main and library builds passed. The program marker was absent. Checks covered changed input, excluded and test-only sources, empty results, compilation errors, invalid headers, truncated logs, size and count limits. A blocking substitute launcher verified cancellation, timeout and staging removal.
+- A separate two-module go.work probe with GOFLAGS build tags accepted two Go sources, excluded a third and invalidated the result after the workspace changed. Both linux/amd64 and windows/amd64 targets passed on the Linux host. The Windows host and actual Windows path handling still require CI.
+- The independent Linux Gradle check passed with the Delve fixture. The full Host checker requires live Delve evidence. This environment rejected a standalone debug launch with fork/exec operation not permitted. The 24 CI tests and 122 acceptance harness tests passed.
+- The first offline Native task lacked test JARs. After dependency resolution, both the initial test run and the offline rerun with the compact toolbar passed all 10 Native tests. The regular acceptance companion built and the modal, focus and geometry self-checks passed.
+- Initial focused runs passed behavioral checks but a Light 200% screenshot showed that the control rows left too little room for the tables. The new single toolbar switches between Rerun and Stop. A temporary companion build timed out on a shared Gradle journal lock. The retry used a separate cache.
+- With the final Go ZIP and a disposable filtered companion, I01, I02, I07 and I76–I78 passed in Linux Dark 100% and Light 200%. A temporary I78 extension invoked the registered action on a CRLF source containing Cyrillic and a supplementary character. It checked the exact variable and related return offsets, compiler output, search, Stop, Rerun and stale navigation after an edit. Both table viewports had 92 pixels for 40-pixel rows at 200% and 200 pixels for 21-pixel rows at 100%.
+- Menu clicks, the save prompt, closing a project and revoking trust during an optimization build remain unverified in the IDE. The permanent case registry is unchanged. These were targeted checks only.
+
 ## Trace Final
 
 **Closed for development on dev.54, 2026-12-24, by owner decision.** The owner reported green checks after the Host corrections and requested closure of [T1–T3](TRACE_PLAN.md). Keep [I77 and I78](SMOKE_TEST.md#go-trace-t3), the independent CLI comparisons, I51, I52 and I76 in regression testing.

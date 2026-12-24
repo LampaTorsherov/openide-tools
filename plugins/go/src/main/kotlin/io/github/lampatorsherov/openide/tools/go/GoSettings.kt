@@ -255,6 +255,7 @@ internal object GoSettings {
         runCatching { project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION) }
     }
     fun reconcileProjectCore(project: Project, diff: GoConfigurationDiff) {
+        if (diff.needsResolution || diff.build) invalidateGoOptimizations(project)
         if (diff.provenance && !diff.launcher) project.getServiceIfCreated(GoLibrarySynchronizer::class.java)?.refreshInputOrigins()
         if (diff.launcher) {
             GoToolchain.clear()
@@ -607,6 +608,7 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
                 val diff = if (previous == null) GoConfigurationDiff(true, true, true, true, false) else
                     goConfigurationDiff(previous, GoSettings.projectConfiguration(project), true, true, otherServerChanged)
                 val sdkChanged = diff.launcher
+                if (sdkChanged) invalidateGoOptimizations(project)
                 if (oldAutoUnusedImports != GoSettings.autoUnusedImports()) GoEditorDecorations.resetAutoImports(project)
                 if (oldMarkers != GoSettings.enabled("markers") || otherServerChanged || sdkChanged) GoEditorDecorations.refresh(project)
                 if (sdkChanged && isDedicatedGoProject(project)) refreshGoSdk(project, restart = true)

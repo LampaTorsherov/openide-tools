@@ -13,7 +13,7 @@ PLUGIN_IDS = {'go': 'io.github.lampatorsherov.go.tools', 'remote': 'io.github.la
 TASKS = {
     'plugins': ('go-tools:compileKotlin', 'go-tools:compileProductChecksKotlin', 'go-tools:goProductChecks',
                 'remote-tools:compileKotlin', 'go-tools:buildPlugin', 'remote-tools:buildPlugin'),
-    'host': ('compileKotlin', 'run', 'cliGoFoundationChecks', 'cliGoNewProjectChecks', 'cliGoWorkspaceChecks', 'cliGoCoverageChecks', 'cliGoPprofChecks', 'cliGoTraceChecks'),
+    'host': ('compileKotlin', 'run', 'cliGoFoundationChecks', 'cliGoNewProjectChecks', 'cliGoWorkspaceChecks', 'cliGoCoverageChecks', 'cliGoPprofChecks', 'cliGoTraceChecks', 'cliGoOptimizationChecks'),
 }
 # Accepted only on IC-263.7307.200.5. Keep warnings visible. See docs/API_AUDIT.md.
 BOUNDARIES = {
@@ -62,6 +62,8 @@ def check_log(kind, content, *, windows=False):
         raise ValueError('Native Delve fixture did not run')
     # D4 includes a stalled and a lost loopback connection.
     required = ['Go pprof binary profiles and flags PASS',
+                'Go optimization flags and source mapping PASS',
+                'Go optimization inlining identity and call count PASS',
                 'Go trace timeline bounds, filtering, selection index and cancellation PASS',
                 'Go coverage profile and source checks PASS',
                 'Go coverage visualization, functions, statement totals and block navigation PASS',
@@ -73,6 +75,8 @@ def check_log(kind, content, *, windows=False):
     if kind == 'plugins':
         required.append('Go coverage SDK ProjectData and gutter line mapping PASS')
     if kind == 'host':
+        required.append('Go optimization CLI escape, flow, isolation, limits and cancellation PASS')
+        required.append('Go optimization CLI inlining decisions, calls, context and navigation PASS')
         required.append('Go trace timeline SDK wait, wake, GC, STW and region PASS')
         required.append('Go trace net, sync, syscall, sched CLI totals, comparison, restart and history PASS')
         required.append('Go trace test/files, benchmark, failure, application, import/export, cancellation and diagnostics passed')

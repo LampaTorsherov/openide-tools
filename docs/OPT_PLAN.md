@@ -1,6 +1,6 @@
 # Go Tools · План Opt
 
-**Следующий этап после [Trace Final](STATUS.md#trace-final) на dev.54.** Opt показывает решения компилятора Go для конкретной сборки. Реализация ещё не начата. Результаты предварительных [проб Go 1.27.5](API_AUDIT.md#opt) относятся к Linux amd64.
+**O1 и O2 реализованы в dev.56 от [Trace Final](STATUS.md#trace-final) на dev.54. Далее O3.** [Порядок работы](../README.md#inspect-escape-analysis), [Inlining](../README.md#inspect-inlining), [ограничения](API_AUDIT.md#opt-o2) и [результаты проверок](STATUS.md). Полная приёмка остаётся в конце O3.
 
 Пользователь выбирает пакет, находит причину переноса значения в кучу, проверяет встраивание в месте вызова и переходит к листингу нужной функции. Время и число фактических аллокаций исследуются отдельно через [Go Profiles](../README.md#profile-go-tests-and-benchmarks).
 

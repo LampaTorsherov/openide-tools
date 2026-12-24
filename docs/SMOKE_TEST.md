@@ -2,6 +2,17 @@
 
 [Trace Final](STATUS.md#trace-final) closed on dev.54. Retain the following regression checks. Planned [Opt acceptance](OPT_PLAN.md) will extend the registry.
 
+## Opt O2
+
+- GoOptimizationChecks covers equal-cost instantiations, ambiguous names, costs, optional score and explicit call counts. cliGoOptimizationChecks compares positions and decisions with a separate -m=2 build, including an unused function, noinline, an over-budget function, imported calls, receivers, generic instances, nested calls and a changed package.
+- Build once. Switch Escape → Inlining → Compiler output → Inlining and check that the package is built once. Search by function, filter by file, check zero matches and compare the call count with the visible Inlined call rows. Check both the call and Declaration offsets after non-ASCII text on CRLF. Inspect the nested locations in an inlined heap escape. Confirm a source edit blocks navigation, then rerun and verify that the count changes.
+
+## Opt O1
+
+- Run GoOptimizationChecks for byte-to-document positions and flags, then cliGoOptimizationChecks with Go 1.27.5 on both hosts. Check CLI parity, a library with a build tag, a main package that would write a marker if launched, repeated builds, independent concurrent targets, malformed headers, limits, timeout and cancellation cleanup.
+- In the editor and Project View invoke Analyze Go Optimizations. On a CRLF source with Unicode before a local variable, verify the decision and a related return location against the CLI. Check file filtering, search, no matching rows, compiler output and a clean rerun. At 200% in a standard bottom window, confirm both tables have room for the header and at least two rows. Verify that Stop replaces Rerun during a build. Check an unsaved edit, refusing save, a new build tag, a test-only source, an excluded file and a compiler error.
+- Stop during compilation, close a tab, revoke trust and close the project in separate runs. Require no late rows, orphaned process or published program. Keep the existing GUI registry until O3 and retain I51, I52, I76–I78.
+
 ## Go Trace T3
 
 - Run Host GoTraceChecks for four SDK profiles, empty network data, stderr isolation, output limits, nonzero exit, cancellation, private copy removal, comparison and history. A second JVM reads the persisted trace and profile origins. The fixture checks full, concurrent and damaged history.

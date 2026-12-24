@@ -49,6 +49,8 @@
         <programRunner implementation="io.github.lampatorsherov.openide.tools.go.GoDebugRunner"/>
         <executor implementation="io.github.lampatorsherov.openide.tools.go.GoProfileExecutor"/>
         <executor implementation="io.github.lampatorsherov.openide.tools.go.GoTraceExecutor"/>
+        <toolWindow id="Go Optimizations" anchor="bottom" canCloseContents="true" icon="AllIcons.Actions.ShowAsTree"
+                    factoryClass="io.github.lampatorsherov.openide.tools.go.GoOptimizationWindow"/>
         <toolWindow id="Go Trace" anchor="bottom" canCloseContents="true" icon="AllIcons.Actions.ShowAsTree"
                     factoryClass="io.github.lampatorsherov.openide.tools.go.GoTraceWindow"/>
         <programRunner implementation="io.github.lampatorsherov.openide.tools.go.GoProfileRunner"/>
@@ -75,6 +77,10 @@
     <actions>
         <action id="OpenIDETools.GoProfileHistory" class="io.github.lampatorsherov.openide.tools.go.GoProfileHistoryAction" text="Go Profile History">
             <add-to-group group-id="RunMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoOptimize" class="io.github.lampatorsherov.openide.tools.go.GoOptimizeAction" text="Analyze Go Optimizations" description="Build the selected Go package and inspect escape analysis">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
         </action>
         <action id="OpenIDETools.GoTraceHistory" class="io.github.lampatorsherov.openide.tools.go.GoTraceHistoryAction" text="Go Trace History">
             <add-to-group group-id="RunMenu" anchor="last"/>

@@ -16,9 +16,9 @@
 | P2 · Visualization | Implemented in dev.49. Hot Spots, Call Tree, Flame Graph, metric selection and guarded source navigation. Keep [I76 and the CLI comparisons](SMOKE_TEST.md#go-profiling-p2) in regression testing. |
 | P3 · Management and stabilization | Implemented in dev.50. Project history, compatible metric comparison, original export and deletion, opt-in application output flag and [stabilization checks](SMOKE_TEST.md#go-profiling-p3). |
 
-## Opt · next O1
+## Opt · next O3
 
-Start from Trace Final. Follow [Opt O1–O3](OPT_PLAN.md) and the [initial CLI probes](API_AUDIT.md#opt). O1 covers package compilation, source mapping and escape analysis. O2 distinguishes inlining eligibility from actual calls. O3 adds the compiler assembly listing and final acceptance. Use targeted checks during development and one full matrix at the end of O3.
+Start from dev.56 and follow [Opt O1–O3](OPT_PLAN.md). Escape and Inlining share one compiler capture. Preserve [O2 decision and identity checks](API_AUDIT.md#opt-o2). For O3 request a separate package-scoped -S listing only on demand. Check the original input snapshot before and after that build. Add permanent IDE scenarios, update the registry and run the full matrix once at the end of O3. Keep the cumulative patch based on Trace Final.
 
 Assess golangci-lint separately after Opt. Reconcile the original R28 requirements and remaining editor and settings gaps before a Go release. Remote Tools follows the Go feature release, with SSH first and WSL later.
 

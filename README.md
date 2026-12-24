@@ -2,7 +2,7 @@
 
 Go Tools adds Go project support, editing, builds, tests and debugging to open-source OpenIDE. Remote Tools is a separate experimental plugin. Go Tools works independently.
 
-**Development build** `0.2.0-dev.54` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. The owner confirmed full [Coverage acceptance](docs/COVERAGE_PLAN.md#final) on dev.47. The owner confirmed the green [pprof P1–P3 matrix](docs/STATUS.md#pprof-final) on dev.51. [Go Trace T1–T3](docs/STATUS.md#trace-final) closed on dev.54. [Opt](docs/OPT_PLAN.md) is planned next. Release approval is separate.
+**Development build** `0.2.0-dev.56` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. The owner confirmed full [Coverage acceptance](docs/COVERAGE_PLAN.md#final) on dev.47. The owner confirmed the green [pprof P1–P3 matrix](docs/STATUS.md#pprof-final) on dev.51. [Go Trace T1–T3](docs/STATUS.md#trace-final) closed on dev.54. [Opt O1–O2](#inspect-escape-analysis) shows escape decisions and [inlining](#inspect-inlining) for one package. Release approval is separate.
 
 ## Install
 
@@ -17,6 +17,28 @@ Go Tools adds Go project support, editing, builds, tests and debugging to open-s
 - Use the gutter beside a runnable main, test or benchmark. The Run menu creates or reuses a matching configuration. The test tree supports declaration navigation, selected subtests and failed-test reruns. Test settings include a function chooser for observed packages, patterns, count and timeout.
 - Open the **Go Modules** context menu on an applicable manifest for explicit maintenance or dependency version changes. Review the selected context before modifying dependencies.
 - For `go.mod`, choose **Diagrams → Show Diagram** (default Ctrl+Alt+Shift+U). For `go.work`, choose **Diagrams → Show Workspace Diagram**. Search, zoom, fit, show direct requirements or refresh the diagram. Nodes retain distinct versions. Double-click navigation requires a current matching observation. In workspace mode a member diagram can show the active workspace.
+
+## Inspect escape analysis
+
+1. In a trusted local Go project, right-click a Go source file in the editor or select one package directory in Project View. Choose **Analyze Go Optimizations**. Save pending package edits when prompted. Select an ordinary build input, since test files and files excluded by build constraints cannot be analyzed individually.
+2. **Go Optimizations → Escape** shows the import path, toolchain, target and compiler decisions. The action builds one package with the configured project SDK, build tags and environment. It uses a temporary output and never starts the program or tests. Both libraries and main packages are supported.
+3. Filter by file or search the message and flow text. Select a decision to see its explanation. Select a related step and choose **Go to Source**, or double-click the step. Positions in the tables are compiler lines and byte columns. Editor navigation accounts for UTF-8 and CRLF.
+4. Use **Stop** to cancel and **Rerun** after edits. Each tab owns its build. **Compiler output** previews up to 65,536 characters locally. Output can include private paths and code. When the SDK produces no structured log, only matching text decisions are available. An empty table does not prove that the program allocates nothing.
+
+**Escapes** describes a value leaving its current scope, **Moved to heap** is an explicit compiler placement decision, and **Parameter leak** can describe a pointer passed through to the result. A single value can appear in several rows. For measured allocations use [Go Profiles](#profile-go-tests-and-benchmarks).
+
+Use a real package directory. Analysis refuses conflicting settings such as -gcflags, -o, -overlay, -trimpath, -modfile and -buildmode. Navigation is limited to verified local package sources. Generated or redirected positions can remain unavailable. [Limits and checks](docs/API_AUDIT.md#opt-o1).
+
+## Inspect inlining
+
+Choose **Inlining** in **Go Optimizations** after running **Analyze Go Optimizations**. Switching views reuses the captured build. Search for a function, decision or reason such as `go:noinline`. The file filter uses the location in the left table. Clear the search to see all decisions for that file.
+
+- **Can inline** and **Cannot inline** describe a declaration. Select a row to inspect the compiler message, cost and budget when reported.
+- **Inlined call** marks a specific compiler report at a call site. Only these rows contribute to the filtered call count. **Call refused** requires an explicit compiler diagnostic. Silence leaves the outcome unknown.
+- Double-click a call to open its reported position. In the right table, double-click **Declaration** for a unique local match or an **Inline context** row for a related position. The compiler can report several calls at one outer position. Their order alone does not establish nesting.
+- Names retain package qualifiers, receiver types and generic arguments as printed. Some printed names are ambiguous. In particular, a value method can look identical to an imported function. In packages with imports these calls retain their call-site navigation but omit uncertain declaration links.
+
+After editing, choose **Rerun** to refresh both views. [Compiler formats and limits](docs/API_AUDIT.md#opt-o2). Assembly is planned for O3.
 
 ## Trace Go execution
 
