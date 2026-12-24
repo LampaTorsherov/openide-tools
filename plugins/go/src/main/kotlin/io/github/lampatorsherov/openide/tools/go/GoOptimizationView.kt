@@ -10,6 +10,7 @@ import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
 import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
@@ -84,6 +85,20 @@ internal fun invalidateGoOptimizations(project: Project) {
     }
 }
 
+private const val ASSEMBLY_VIEW = "Assembly"
+private class AssemblyChoices(private val entries: List<String>) : AbstractListModel<String>(), ComboBoxModel<String> {
+    private var selected = entries.firstOrNull()
+    override fun getSize() = entries.size
+    override fun getElementAt(index: Int) = entries.getOrNull(index)
+    override fun getSelectedItem() = selected
+    override fun setSelectedItem(item: Any?) {
+        if (item != selected) {
+            selected = item as? String
+            fireContentsChanged(this, -1, -1)
+        }
+    }
+}
+
 private const val INLINE_VIEW = "Inlining"
 private const val OUTPUT_VIEW = "Compiler output"
 
@@ -103,8 +118,29 @@ private class GoOptimizationView(private val project: Project, private val direc
     }
     private val table = grid("Go escape decisions")
     private val flow = grid("Go escape flow")
+    private val assembly = grid("Go assembly listing")
+    private val symbols = JComboBox<String>().apply {
+        name = "Go assembly symbols"
+        prototypeDisplayValue = "All instructions"
+        isVisible = false
+        renderer = object : DefaultListCellRenderer() {
+            init { putClientProperty("html.disable", true) }
+        }
+    }
+    private val caret = JButton("At caret").apply {
+        isVisible = false
+        isEnabled = false
+        toolTipText = "Show instructions for the current editor line in every symbol"
+    }
+    private var listing: GoAssembly? = null
+    private var fromCall: GoInline? = null
+    private var lineFilter: GoOptSite? = null
+    private var assembling = false
+    private var assemblyMode = false
+    private var otherQuery = ""
+    private var assemblyRows = emptyList<GoAsmRow>()
     private val raw = JTextArea().apply { isEditable = false }
-    private val view = JComboBox(arrayOf("Escape", INLINE_VIEW, OUTPUT_VIEW))
+    private val view = JComboBox(arrayOf("Escape", INLINE_VIEW, ASSEMBLY_VIEW, OUTPUT_VIEW))
     private val cards = CardLayout()
     private val results = JPanel(cards)
     private val run = JButton("Rerun")
@@ -167,6 +203,8 @@ private class GoOptimizationView(private val project: Project, private val direc
             })
             add(open)
             add(files)
+            add(symbols)
+            add(caret)
         }
         add(JPanel(BorderLayout()).apply {
             add(controls, BorderLayout.WEST)
@@ -178,6 +216,10 @@ private class GoOptimizationView(private val project: Project, private val direc
             rightComponent.minimumSize = JBUI.size(90, 30)
         }
         results.add(split, "decisions")
+        results.add(JBScrollPane(assembly), "assembly")
+        symbols.addActionListener { clearLine(); if (assemblyMode) refresh() }
+        caret.addActionListener { atCaret() }
+        assembly.selectionModel.addListSelectionListener { navigation++; enableSource() }
         results.add(JBScrollPane(raw), "output")
         add(results)
         add(JPanel(BorderLayout(JBUI.scale(10), 0)).apply {
@@ -196,19 +238,7 @@ private class GoOptimizationView(private val project: Project, private val direc
         })
         table.selectionModel.addListSelectionListener { if (!it.valueIsAdjusting) details() }
         flow.selectionModel.addListSelectionListener { navigation++; enableSource() }
-        view.addActionListener {
-            val output = view.selectedItem == OUTPUT_VIEW
-            cards.show(results, if (output) "output" else "decisions")
-            files.isEnabled = !output
-            search.isEnabled = !output
-            filter++
-            navigation++
-            open.isEnabled = false
-            if (!output) {
-                display(emptyList())
-                refresh()
-            }
-        }
+        view.addActionListener { showMode() }
         app.messageBus.connect(this).subscribe(VirtualFileManager.VFS_CHANGES, object : BulkFileListener {
             override fun after(events: List<VFileEvent>) {
                 if (events.any { affects(goAbsoluteHostPath(it.path)) || affects(it.file?.goCoveragePath()) })
@@ -243,11 +273,14 @@ private class GoOptimizationView(private val project: Project, private val direc
         version++
         filter++
         watched.disconnect()
+        listing = null
         result = null
     }
 
     private fun cancel(message: String) {
         version++
+        assembling = false
+        caret.isEnabled = false
         stop.isEnabled = false
         run.isEnabled = true
         open.isEnabled = false
@@ -272,6 +305,13 @@ private class GoOptimizationView(private val project: Project, private val direc
         val ticket = ++version
         stale = false
         result = null
+        listing = null
+        fromCall = null
+        otherQuery = ""
+        clearLine()
+        symbols.model = AssemblyChoices(emptyList())
+        caret.isEnabled = false
+        displayAssembly(emptyList())
         filter++
         run.isEnabled = false
         stop.isEnabled = true
@@ -305,14 +345,13 @@ private class GoOptimizationView(private val project: Project, private val direc
                 config = settings
                 stop.isEnabled = false
                 run.isEnabled = true
-                caption.text = "${value.pkg} · ${value.version} · ${value.platform} · -m=2"
-                caption.toolTipText = caption.text
+                updateCaption(value)
                 raw.text = value.output.take(65536) + if (value.output.length > 65536) "\n… (preview truncated)" else ""
                 raw.caretPosition = 0
                 files.addItem("All files")
                 value.sources.map { it.fileName.toString() }.sorted().forEach { files.addItem(it.replace('<', '‹')) }
                 result = value
-                refresh()
+                if (assemblyMode) loadAssembly(value) else refresh()
             }
             override fun onCancel() { if (ticket == version) cancel("Canceled") }
             override fun onThrowable(error: Throwable) {
@@ -329,6 +368,10 @@ private class GoOptimizationView(private val project: Project, private val direc
     private fun refresh() {
         val data = result ?: return
         if (view.selectedItem == OUTPUT_VIEW) return
+        if (assemblyMode) {
+            listing?.let(::selectAssembly)
+            return
+        }
         val ticket = ++filter
         val inlining = view.selectedItem == INLINE_VIEW
         val decisions = if (inlining) data.inlining.rows else data.rows
@@ -401,17 +444,204 @@ private class GoOptimizationView(private val project: Project, private val direc
         enableSource()
     }
 
+    private fun updateCaption(value: GoOptResult) {
+        val flags = if (assemblyMode) "-S" else "-m=2"
+        caption.text = "${value.pkg} · ${value.version} · ${value.platform} · $flags"
+        caption.toolTipText = caption.text
+    }
+
+    private fun showMode() {
+        val output = view.selectedItem == OUTPUT_VIEW
+        val asm = view.selectedItem == ASSEMBLY_VIEW
+        if (!asm && assembling) cancel("Assembly canceled")
+        val previous = visibleRows.getOrNull(table.selectedRow) as? GoInline
+        fromCall = previous?.takeIf { asm && it.kind == GoInlineKind.CALL }
+        cards.show(results, when { output -> "output"; asm -> "assembly"; else -> "decisions" })
+        files.isVisible = !asm
+        files.isEnabled = !output
+        symbols.isVisible = asm
+        caret.isVisible = asm
+        search.emptyText.text = if (asm) "Search assembly" else "Search decisions"
+        search.isEnabled = !output
+        if (asm != assemblyMode) {
+            val old = search.text
+            assemblyMode = asm
+            search.text = otherQuery
+            otherQuery = old
+        }
+        filter++
+        navigation++
+        open.isEnabled = false
+        result?.let(::updateCaption)
+        if (output) return
+        if (asm) {
+            val data = result ?: return
+            if (listing == null && !stale) loadAssembly(data)
+            else { focusCall(data); refresh() }
+        } else {
+            display(emptyList())
+            refresh()
+        }
+    }
+
+    private fun loadAssembly(data: GoOptResult) {
+        if (assembling || stale || disposed || !traceAllowed(project)) return
+        val settings = config ?: return
+        val ticket = ++version
+        assembling = true
+        stop.isEnabled = true
+        run.isEnabled = false
+        caret.isEnabled = false
+        status.text = "Compiling assembly with -S…"
+        object : GoRecordingTask(project, "Compile Go assembly", { version == ticket }) {
+            private lateinit var value: GoAssembly
+            private lateinit var options: List<String>
+            override fun collect(check: () -> Unit) {
+                if (GoSettings.projectConfiguration(project) != settings) throw GoAssemblyStale()
+                val sdk = GoToolchain.invocation(settings, checkCanceled = check) ?: throw GoAssemblyStale()
+                value = assembleGoPackage(data, sdk, check = check)
+                options = GoAsmKind.entries.map { it.label } + value.symbols.keys
+                check()
+                if (GoSettings.projectConfiguration(project) != settings) throw GoAssemblyStale()
+            }
+            override fun onSuccess() {
+                if (!active()) return
+                assembling = false
+                stop.isEnabled = false
+                run.isEnabled = true
+                listing = value
+                caret.isEnabled = data.mapped
+                symbols.model = AssemblyChoices(options)
+                focusCall(data)
+                refresh()
+            }
+            override fun onCancel() { if (ticket == version) cancel("Assembly canceled") }
+            override fun onThrowable(error: Throwable) {
+                if (ticket != version) return
+                if (error is GoAssemblyStale) invalidateResult()
+                else cancel((error as? GoOptFailure)?.message ?: "Assembly unavailable · Rerun analysis")
+            }
+        }.queue()
+    }
+
+    // Only use recorded line associations. Inlined bodies need not have their own symbol or CALL.
+    private fun focusCall(data: GoOptResult) {
+        val call = fromCall ?: return
+        fromCall = null
+        val asm = listing ?: return
+        if (!data.mapped) return
+        clearLine()
+        search.text = ""
+        symbols.selectedIndex = 0
+        val at = call.site.copy(column = 1)
+        val rows = asm.lines[at].orEmpty()
+        if (rows.isNotEmpty()) {
+            lineFilter = at
+        } else {
+            val declaration = data.inlining.declaration(call)?.copy(column = 1)
+            if (declaration != null && declaration in asm.lines) {
+                lineFilter = declaration
+            }
+        }
+        caret.text = if (lineFilter == null) "At caret" else "All lines"
+    }
+
+    private fun atCaret() {
+        if (lineFilter != null) {
+            symbols.selectedIndex = 0
+            clearLine()
+            refresh()
+            return
+        }
+        val editor = FileEditorManager.getInstance(project).selectedTextEditor
+        val path = editor?.let { documents.getFile(it.document)?.goCoveragePath() }
+        if (editor == null || path == null || result?.sources?.contains(path) != true) {
+            status.text = "Place the caret in a source file of this package"
+            return
+        }
+        val line = editor.document.getLineNumber(editor.caretModel.offset) + 1
+        checkSource(GoOptSite(path, line, 1), true)
+    }
+
+    private fun clearLine() {
+        lineFilter = null
+        caret.text = "At caret"
+    }
+
+    private fun selectAssembly(asm: GoAssembly) {
+        val selection = symbols.selectedItem as? String ?: return
+        val category = GoAsmKind.entries.firstOrNull { it.label == selection }
+        val kind = category ?: GoAsmKind.CODE
+        val symbol = selection.takeIf { category == null }
+        symbols.toolTipText = symbol?.replace('<', '‹')
+        val at = lineFilter
+        val query = search.text.trim()
+        val ticket = ++filter
+        navigation++
+        open.isEnabled = false
+        app.executeOnPooledThread {
+            val matches = try {
+                asm.select(kind, symbol, at, query) {
+                    if (ticket != filter) throw java.util.concurrent.CancellationException()
+                }
+            } catch (_: java.util.concurrent.CancellationException) { return@executeOnPooledThread }
+            app.invokeLater {
+                if (ticket != filter || disposed) return@invokeLater
+                displayAssembly(matches, kind)
+                if (!stale) {
+                    val location = at?.let { " · ${it.file?.fileName}:${it.line}" }.orEmpty()
+                    status.text = when {
+                        result?.mapped == false -> "Line directives detected · Source navigation disabled"
+                        matches.isEmpty() -> "No matching ${kind.label.lowercase()}$location"
+                        matches.size == 1 -> "1 ${kind.label.lowercase().removeSuffix("s")}$location"
+                        else -> "${matches.size} ${kind.label.lowercase()}$location"
+                    }
+                }
+            }
+        }
+    }
+
+    private fun displayAssembly(rows: List<GoAsmRow>, kind: GoAsmKind = GoAsmKind.CODE) {
+        assemblyRows = rows
+        val labels = listOf("Symbol", if (kind == GoAsmKind.RELOCATION) "Byte+size" else "Offset",
+            if (kind == GoAsmKind.CODE) "Instruction" else "Kind", "Operands", "Source")
+        assembly.model = model(labels, rows.size) { i, col ->
+            val row = rows[i]
+            when (col) {
+                0 -> row.symbol
+                1 -> row.offset
+                2 -> row.op
+                3 -> row.operands
+                else -> row.source
+            }
+        }
+        listOf(160, 70, 90, 205, 105).forEachIndexed { column, size ->
+            assembly.columnModel.getColumn(column).preferredWidth = JBUI.scale(size)
+        }
+        if (rows.isNotEmpty()) {
+            assembly.setRowSelectionInterval(0, 0)
+            assembly.scrollRectToVisible(assembly.getCellRect(0, 0, true))
+        }
+        enableSource()
+    }
+
+    private fun selectedSite() = if (assemblyMode) assemblyRows.getOrNull(assembly.selectedRow)?.site
+        else steps.getOrNull(flow.selectedRow)?.site
+
     private fun enableSource() {
-        val site = steps.getOrNull(flow.selectedRow)?.site
+        val site = selectedSite()
         open.isEnabled = !stale && view.selectedItem != OUTPUT_VIEW && result?.mapped == true &&
             site?.file != null && site.line > 0 && site.column > 0
     }
 
     private fun navigate() {
+        if (open.isEnabled) selectedSite()?.let { checkSource(it, false) }
+    }
+
+    private fun checkSource(site: GoOptSite, reverse: Boolean) {
         val data = result ?: return
-        val site = steps.getOrNull(flow.selectedRow)?.site ?: return
         val path = site.file ?: return
-        if (!open.isEnabled || !traceAllowed(project)) return
+        if (stale || !traceAllowed(project)) return
         val request = ++navigation
         val ticket = version
         val settings = config
@@ -443,8 +673,14 @@ private class GoOptimizationView(private val project: Project, private val direc
                 val pos = offset
                 if (changed) invalidateResult()
                 else if (pos == null || stamp == null || !stamp.current(path)) status.text = "Source position unavailable or ambiguous"
-                else {
-                    status.text = site.label()
+                else if (reverse) {
+                    symbols.selectedIndex = 0
+                    search.text = ""
+                    lineFilter = site
+                    caret.text = "All lines"
+                    refresh()
+                } else {
+                    status.text = if (assemblyMode) "${path.fileName}:${site.line}" else site.label()
                     OpenFileDescriptor(project, stamp.file, pos).navigate(true)
                 }
             }

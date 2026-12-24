@@ -1,5 +1,15 @@
 # Go Tools status
 
+## 2026-12-24 · dev.57 · Opt O3
+
+[Assembly](../README.md#inspect-compiler-assembly) completes the development scope of [O1–O3](OPT_PLAN.md). [API checks and limits](API_AUDIT.md#opt-o3) and [new scenarios](SMOKE_TEST.md#opt-o3). **Full CI acceptance pending.** Use a single revision for both Host lanes, Build, Native and the six GUI profiles. The registry now contains 80 integration cases including the two cold starts, 41 UI cases and 10 Native cases. The expected total is 736. Keep Opt open until the [collector](SMOKE_TEST.md#full-candidate-checks) reconciles the results.
+
+- Linux amd64, OpenIDE IC-263.7307.200.5, Java 25, Gradle 9.7.0 and Go 1.27.5. The Go ZIP and regular acceptance companion built, product checks compiled and the Go distribution check passed. ZIP SHA-256 `c3e69bb757b4c8b9c36e4c6fb60500562c8c1351c567b3fe2dcc22dd7511db52`.
+- GoOptimizationChecks and cliGoOptimizationChecks passed. The fixture matched the compiler's CALL offset to the difference between the objdump call PC and symbol start. An inlined addition was attributed to its original body inside the caller. Checks covered the original Escape and Inlining paths, an added package member, changed source and flags, a 35,000-row index, missing locations, Windows drive syntax, limits and cancellation. All 123 Python acceptance tests and 20 test_build tests passed.
+- The initial I80 probe read an empty symbol model while finding the mode selector after Stop. Guarded the lookup and made model access tolerate an empty list. The first successful screenshots revealed that the package caption still showed -m=2 in Assembly. It now shows -S.
+- The focused companion selected only I01, I02, I79 and I80. All four passed on the final ZIP in Linux Dark 100% and Light 200% with no evidence validation errors. The test package showed CALL main.Force at 0x0017. All nine offsets for line 12 matched the control listing in both profiles.
+- No full Host, Native or six-profile matrix was run locally. Windows, actual project close and trust revocation during assembly, and full regression acceptance remain unverified. W3 and W4 are unchanged.
+
 ## 2026-12-24 · dev.56 · Opt O2
 
 [Inlining](../README.md#inspect-inlining) and Escape use one compiler capture. [Format and navigation limits](API_AUDIT.md#opt-o2) and [regressions](SMOKE_TEST.md#opt-o2). Next is [O3 and full acceptance](OPT_PLAN.md). Trace Final remains the cumulative patch base.

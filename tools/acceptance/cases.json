@@ -75,7 +75,9 @@
     "I75-coverage-parallel-special",
     "I76-go-profiling",
     "I77-go-trace",
-    "I78-trace-analysis"
+    "I78-trace-analysis",
+    "I79-go-optimizations",
+    "I80-go-assembly"
   ],
   "ui": [
     "U01-environment",

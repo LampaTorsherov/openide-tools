@@ -1,3 +1,9 @@
+## Go Tools — dev.57 · Opt O3 (2026-12-24)
+
+- Added on-demand Go compiler assembly, symbol and instruction search, separate directive, data symbol and relocation views and two-way source line navigation.
+- Recheck package selection, build settings and inputs around the assembly build. Stop and tab disposal discard pending results.
+- Added Host comparisons with -S and go tool objdump, I79 and I80, and run-bound evidence checks. Final acceptance is pending.
+
 ## Go Tools — dev.56 · Opt O2 (2026-12-24)
 
 - Added Inlining to the existing Go Optimizations window. Switching views uses the same package build.

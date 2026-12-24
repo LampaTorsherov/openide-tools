@@ -24,6 +24,7 @@ import h16_fixtures as h16
 import delve_fixtures as delve
 import coverage_fixtures as cov
 import trace_fixtures as trace
+import opt_fixtures as opt
 import cold_starts as cold
 from h_fixtures import SCREENSHOTS as H_SCREENSHOTS, valid_evidence as valid_h_evidence, valid_execution_traces as valid_h_execution_traces
 
@@ -42,6 +43,8 @@ PROFILE_METRICS = {'CPU': ['samples', 'cpu'],
                    'MEMORY': ['alloc_objects', 'alloc_space', 'inuse_objects', 'inuse_space'],
                    'import': ['contentions', 'delay']}
 FEATURE_CASES = {
+    'go-opt-escape-inlining-navigation-and-rerun': [opt.DECISIONS],
+    'go-opt-assembly-stop-cli-and-source-roundtrip': [opt.ASSEMBLY],
     'go-trace-test-benchmark-failure-application-stop': [trace.CAPTURE],
     'go-trace-import-timeline-source-and-history': [trace.ANALYSIS],
     'go-trace-derived-profiles-and-cli-parity': [trace.ANALYSIS],
@@ -168,6 +171,8 @@ MINIMUM_GEOMETRY = {'U02-project-structure': 28, 'U03-global-settings': 4,
                     'U09-new-project-wizard': 1, 'U15-sdk-registry-switch': 6,
                     'U16-run-build-options': 2, 'U17-run-test-options': 2, 'U18-run-tool-options': 2}
 REQUIRED_EVIDENCE = {
+    **{case: [f'execution-traces/{case}-opt.json',
+              *(f'screenshots/{case}-{label}-observed.png' for label in shots)] for case, shots in opt.SHOTS.items()},
     **{case: [f'execution-traces/{case}-trace.json',
               *(f'screenshots/{case}-{label}-observed.png' for label in shots)] for case, shots in trace.SHOTS.items()},
     PROFILE: [f'execution-traces/{PROFILE}-pprof.json',
@@ -492,6 +497,8 @@ def read_ide(report, suite):
                     valid = valid and h13.valid_evidence(id, data) and h13.valid_traces(id, data, evidence.parent, run_id)
                 elif id in h14.SCREENSHOTS:
                     valid = valid and h14.valid_evidence(id, data) and h14.valid_traces(data, evidence.parent, run_id, id)
+                elif id in opt.SHOTS:
+                    valid = valid and opt.valid_evidence(id, data, evidence.parent, run_id)
                 elif id in trace.SHOTS:
                     valid = valid and trace.valid_evidence(id, data, evidence.parent, run_id)
                 elif id == PROFILE:

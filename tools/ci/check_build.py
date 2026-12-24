@@ -64,6 +64,7 @@ def check_log(kind, content, *, windows=False):
     required = ['Go pprof binary profiles and flags PASS',
                 'Go optimization flags and source mapping PASS',
                 'Go optimization inlining identity and call count PASS',
+                'Go optimization assembly indexing, positions and limits PASS',
                 'Go trace timeline bounds, filtering, selection index and cancellation PASS',
                 'Go coverage profile and source checks PASS',
                 'Go coverage visualization, functions, statement totals and block navigation PASS',
@@ -77,6 +78,7 @@ def check_log(kind, content, *, windows=False):
     if kind == 'host':
         required.append('Go optimization CLI escape, flow, isolation, limits and cancellation PASS')
         required.append('Go optimization CLI inlining decisions, calls, context and navigation PASS')
+        required.append('Go optimization assembly CLI listing, objdump, inlining and stale inputs PASS')
         required.append('Go trace timeline SDK wait, wake, GC, STW and region PASS')
         required.append('Go trace net, sync, syscall, sched CLI totals, comparison, restart and history PASS')
         required.append('Go trace test/files, benchmark, failure, application, import/export, cancellation and diagnostics passed')

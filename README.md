@@ -2,7 +2,7 @@
 
 Go Tools adds Go project support, editing, builds, tests and debugging to open-source OpenIDE. Remote Tools is a separate experimental plugin. Go Tools works independently.
 
-**Development build** `0.2.0-dev.56` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. The owner confirmed full [Coverage acceptance](docs/COVERAGE_PLAN.md#final) on dev.47. The owner confirmed the green [pprof P1–P3 matrix](docs/STATUS.md#pprof-final) on dev.51. [Go Trace T1–T3](docs/STATUS.md#trace-final) closed on dev.54. [Opt O1–O2](#inspect-escape-analysis) shows escape decisions and [inlining](#inspect-inlining) for one package. Release approval is separate.
+**Development build** `0.2.0-dev.57` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. The owner confirmed full [Coverage acceptance](docs/COVERAGE_PLAN.md#final) on dev.47. The owner confirmed the green [pprof P1–P3 matrix](docs/STATUS.md#pprof-final) on dev.51. [Go Trace T1–T3](docs/STATUS.md#trace-final) closed on dev.54. [Opt O1–O3](#inspect-escape-analysis) shows escape decisions, [inlining](#inspect-inlining) and [compiler assembly](#inspect-compiler-assembly) for one package. Release approval is separate.
 
 ## Install
 
@@ -38,7 +38,16 @@ Choose **Inlining** in **Go Optimizations** after running **Analyze Go Optimizat
 - Double-click a call to open its reported position. In the right table, double-click **Declaration** for a unique local match or an **Inline context** row for a related position. The compiler can report several calls at one outer position. Their order alone does not establish nesting.
 - Names retain package qualifiers, receiver types and generic arguments as printed. Some printed names are ambiguous. In particular, a value method can look identical to an imported function. In packages with imports these calls retain their call-site navigation but omit uncertain declaration links.
 
-After editing, choose **Rerun** to refresh both views. [Compiler formats and limits](docs/API_AUDIT.md#opt-o2). Assembly is planned for O3.
+After editing, choose **Rerun** to refresh both views. [Compiler formats and limits](docs/API_AUDIT.md#opt-o2).
+
+## Inspect compiler assembly
+
+1. Run **Analyze Go Optimizations**. Choose **Assembly** to request a separate package-scoped `go build` with `-S`. The plugin compares the selected SDK, target, package files and build settings with the original analysis. Use **Rerun** after changing them.
+2. Select a symbol or **Instructions** for the whole package. Search by symbol, instruction, operand, offset or source. **Directives**, **Relocations** and **Data symbols** have separate entries in the same selector. Offsets are relative to the symbol. Relocations show a byte offset and width. The listing contains no live process addresses.
+3. Double-click an instruction or choose **Go to Source** to open its verified source line. Place the caret on a line and choose **At caret** to see all matching instructions across symbols. **All lines** clears the line filter. Instructions without a verified location remain visible.
+4. To inspect an inlined call, select it in **Inlining** and switch to **Assembly**. Where possible, the view filters by the call line or the local declaration line. Check the symbol column for the containing function. A single line can contribute to multiple functions. The compiler can omit both a separate body and an explicit call.
+
+Switching back to a completed listing reuses the result. **Stop** cancels a pending build. Closing the tab discards its analysis. See [limits and mapping](docs/API_AUDIT.md#opt-o3).
 
 ## Trace Go execution
 

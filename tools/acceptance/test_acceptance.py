@@ -32,6 +32,7 @@ import h16_fixtures as h16
 import delve_fixtures as delve
 import coverage_fixtures as cov
 import trace_fixtures as tf
+import opt_fixtures as opt
 import cold_starts as cold
 
 
@@ -204,6 +205,8 @@ class ReportTests(unittest.TestCase):
                             for phase in ('secondary', 'goflags-conflict', 'rejections'):
                                 self.write(f'execution-traces/{id}-{phase}-isolation.json', dict(runId='fixture-run', configurationSame=True,
                                     graphSame=True, snapshotIdentitySame=False, clientSame=True, events=[]))
+                    elif id in opt.SHOTS and path.endswith('-opt.json'):
+                        self.write(path, self.opt_fixture(id))
                     elif id in tf.SHOTS and path.endswith('-trace.json'):
                         self.write(path, self.trace_fixture(id))
                     elif path.endswith('-pprof.json'):
@@ -311,6 +314,35 @@ class ReportTests(unittest.TestCase):
                 (self.root/path/'cold-serve.log').write_text(''.join(f'{n}\n' for n in serve))
                 shot=self.root/path/'screenshots'/f'cold-{topology}-{phase}-observed.png'
                 shot.parent.mkdir(exist_ok=True); shot.write_bytes(b'test-only')
+
+    def opt_fixture(self, case):
+        import hashlib
+        shots = {label: hashlib.sha256(b'test-only').hexdigest() for label in opt.SHOTS[case]}
+        record = dict(runId='fixture-run', command=opt.command(case), shots=shots, positions=opt.POSITIONS[case])
+        if case == opt.DECISIONS:
+            return dict(record, locations=opt.LOCATIONS, cliCalls=2, rerun=True)
+        offsets = ['0x0017', '0x001c']
+        return dict(record, call=['main.Use', offsets[0], 'CALL', 'main.Force(SB)', 'calc.go:12'],
+                    cliOffset=offsets[0], cliOffsets=offsets, offsets=offsets, stopped=True, inlineBodyLine=7)
+
+    def test_opt_evidence_and_identity(self):
+        self.fill_ide('integration')
+        traces = self.root / 'execution-traces'
+        for case in opt.SHOTS:
+            data = report.json_file(traces / f'{case}-opt.json')
+            self.assertTrue(opt.valid_evidence(case, data, traces, 'fixture-run'))
+            bad = [dict(runId='foreign'), dict(shots={}), dict(command=['build', '-gcflags=all=-S']),
+                   dict(positions={}), dict(environment={})]
+            if case == opt.DECISIONS:
+                bad.extend([dict(locations=[]), dict(cliCalls=True), dict(rerun=False)])
+            else:
+                bad.extend([dict(stopped=False), dict(offsets=['0x0000']), dict(cliOffset='0x0001'),
+                            dict(call=[]), dict(cliOffsets=[]), dict(inlineBodyLine=12)])
+            for change in bad:
+                self.assertFalse(opt.valid_evidence(case, dict(data, **change), traces, 'fixture-run'))
+            png = self.root / 'screenshots' / f'{case}-{opt.SHOTS[case][0]}-observed.png'
+            png.write_bytes(b'changed')
+            self.assertFalse(opt.valid_evidence(case, data, traces, 'fixture-run'))
 
     def trace_fixture(self, case):
         import hashlib
@@ -1892,7 +1924,7 @@ class ReportTests(unittest.TestCase):
         with patch.object(final_r28, 'check_log') as checked:
             final = final_r28.reconcile(root, revision)
             self.assertTrue(final['success'], final['errors'])
-            self.assertEqual(724, final['validatedPass'])
+            self.assertEqual(736, final['validatedPass'])
             self.assertEqual(3, checked.call_count)
             self.assertFalse(final['r28ReleaseAccepted'])
             self.assertEqual(0, final['r28OriginalPass'])

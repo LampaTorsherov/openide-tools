@@ -20,6 +20,7 @@ class BuildTests(unittest.TestCase):
         output += 'Go pprof binary profiles and flags PASS\n'
         output += 'Go optimization flags and source mapping PASS\n'
         output += 'Go optimization inlining identity and call count PASS\n'
+        output += 'Go optimization assembly indexing, positions and limits PASS\n'
         output += 'Go trace timeline bounds, filtering, selection index and cancellation PASS\n'
         output += 'Go coverage profile and source checks PASS\n'
         output += 'Go coverage visualization, functions, statement totals and block navigation PASS\n'
@@ -35,6 +36,7 @@ class BuildTests(unittest.TestCase):
         if kind == 'host':
             output += 'Go optimization CLI escape, flow, isolation, limits and cancellation PASS\n'
             output += 'Go optimization CLI inlining decisions, calls, context and navigation PASS\n'
+            output += 'Go optimization assembly CLI listing, objdump, inlining and stale inputs PASS\n'
             output += 'Go trace timeline SDK wait, wake, GC, STW and region PASS\n'
             output += 'Go trace net, sync, syscall, sched CLI totals, comparison, restart and history PASS\n'
             output += 'Go trace test/files, benchmark, failure, application, import/export, cancellation and diagnostics passed\n'

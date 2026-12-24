@@ -38,11 +38,26 @@ internal data class GoEscape(
         flow.any { it.message.contains(query, true) }
 }
 
+internal class GoOptPackage(
+    val sdk: GoInvocation, val directory: Path, val pkg: String, val packageId: String,
+    val version: String, val os: String, val arch: String, val cgo: String, val flags: String,
+    val sources: Set<Path>, val inputs: Map<Path, String?>, val imports: Boolean
+) {
+    fun same(other: GoOptPackage) = sdk == other.sdk && directory == other.directory && pkg == other.pkg &&
+        packageId == other.packageId && version == other.version && os == other.os && arch == other.arch &&
+        cgo == other.cgo && flags == other.flags && sources == other.sources && inputs == other.inputs
+}
+
 internal class GoOptResult(
-    val directory: Path, val pkg: String, val version: String, val platform: String,
-    val sources: Set<Path>, val inputs: Map<Path, String?>, val rows: List<GoEscape>, val inlining: GoInlining,
+    val target: GoOptPackage, val rows: List<GoEscape>, val inlining: GoInlining,
     val output: String, val hasLog: Boolean, val mapped: Boolean
 ) {
+    val directory get() = target.directory
+    val pkg get() = target.pkg
+    val version get() = target.version
+    val platform get() = "${target.os}/${target.arch} · CGO=${target.cgo}"
+    val sources get() = target.sources
+    val inputs get() = target.inputs
     fun current(check: () -> Unit): Boolean = optSnapshot(inputs.keys, check) == inputs
 }
 
@@ -159,10 +174,9 @@ private fun JsonObject.optString(key: String) = get(key)?.takeIf { it.isJsonPrim
 private fun optObject(value: String): JsonObject = try { JsonParser.parseString(value).asJsonObject }
 catch (_: RuntimeException) { throw GoOptFailure("Incompatible Go JSON output") }
 
-internal fun analyzeGoPackage(
-    sdk: GoInvocation, directory: Path, selected: String? = null,
-    limits: GoOptLimits = GoOptLimits(), check: () -> Unit = {}
-): GoOptResult {
+private fun resolveOptPackage(
+    sdk: GoInvocation, directory: Path, selected: String?, limits: GoOptLimits, check: () -> Unit
+): GoOptPackage {
     check()
     val cwd = directory.toRealPath()
     ensureOpt(cwd == directory.toAbsolutePath().normalize(), "Select the real package directory instead of a link")
@@ -207,15 +221,50 @@ internal fun analyzeGoPackage(
     }
     val snapshot = optSnapshot(inputs, check)
     ensureOpt(sources.all { snapshot[it] != null }, "A package source disappeared")
-    return GoBuildArtifact.create(cwd, "", GoHost.current().executableSuffix, checkCanceled = check).use { stage ->
-        val log = stage.directory.resolve("opt")
-        val gc = "-gcflags=$name=-m=2 -json=0," + log.toUri().toASCIIString()
-        val output = run(GoCommandIntent.BUILD, listOf("build") + buildFlags +
-            listOf(gc, "-o", stage.file.toString(), ".")).stderr
-        stage.fresh()
+    val packageId = if (pkg.optString("Name") == "main") "main" else name
+    return GoOptPackage(sdk, cwd, name, packageId, version, os, arch, env.optString("CGO_ENABLED"),
+        env.optString("GOFLAGS"), sources, snapshot, (pkg.getAsJsonArray("Imports")?.size() ?: 0) > 0)
+}
+
+private fun GoOptPackage.build(
+    stage: GoBuildArtifact, flags: String, limits: GoOptLimits, check: () -> Unit
+): String {
+    val args = listOf("build") + sdk.flags(GoCommandIntent.BUILD) +
+        listOf("-gcflags=$pkg=$flags", "-o", stage.file.toString(), ".")
+    val output = optRun(sdk.command(GoCommandIntent.BUILD, directory, args), limits, check).stderr
+    stage.fresh()
+    check()
+    return output
+}
+
+internal fun assembleGoPackage(
+    result: GoOptResult, sdk: GoInvocation, limits: GoOptLimits = GoOptLimits(), check: () -> Unit = {}
+): GoAssembly {
+    val target = result.target
+    fun verify() {
         check()
-        val packageId = if (pkg.optString("Name") == "main") "main" else name
-        val parser = GoOptReader(cwd, sources, packageId, os, arch, version, limits, check)
+        if (sdk != target.sdk || !result.current(check) ||
+            !target.same(resolveOptPackage(sdk, target.directory, null, limits, check))) throw GoAssemblyStale()
+    }
+    verify()
+    return GoBuildArtifact.create(target.directory, "", GoHost.current().executableSuffix, checkCanceled = check).use { stage ->
+        val text = target.build(stage, "-S", limits, check)
+        val listing = parseGoAssembly(text, target.directory, target.sources, limits.line, check = check)
+        verify()
+        listing
+    }
+}
+
+internal fun analyzeGoPackage(
+    sdk: GoInvocation, directory: Path, selected: String? = null,
+    limits: GoOptLimits = GoOptLimits(), check: () -> Unit = {}
+): GoOptResult {
+    val target = resolveOptPackage(sdk, directory, selected, limits, check)
+    return GoBuildArtifact.create(target.directory, "", GoHost.current().executableSuffix, checkCanceled = check).use { stage ->
+        val log = stage.directory.resolve("opt")
+        val output = target.build(stage, "-m=2 -json=0," + log.toUri().toASCIIString(), limits, check)
+        val parser = GoOptReader(target.directory, target.sources, target.packageId, target.os, target.arch,
+            target.version, limits, check)
         try {
             parser.read(log, output)
         } catch (e: GoOptFailure) {
@@ -227,10 +276,8 @@ internal fun analyzeGoPackage(
         } catch (_: IllegalStateException) {
             throw GoOptFailure("Incompatible Go optimization log", output.take(65536))
         }
-        ensureOpt(optSnapshot(inputs, check) == snapshot, "Build inputs changed. Run again.")
-        GoOptResult(cwd, name, version, "$os/$arch · CGO=" + env.optString("CGO_ENABLED"),
-            sources, snapshot, parser.rows, parser.inline.finish((pkg.getAsJsonArray("Imports")?.size() ?: 0) > 0),
-            output, parser.hasLog, parser.mapped)
+        ensureOpt(optSnapshot(target.inputs.keys, check) == target.inputs, "Build inputs changed. Run again.")
+        GoOptResult(target, parser.rows, parser.inline.finish(target.imports), output, parser.hasLog, parser.mapped)
     }
 }
 

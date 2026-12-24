@@ -10,7 +10,7 @@ val goPlugin = layout.projectDirectory.dir("../../plugins/go")
 kotlin.sourceSets.named("main") {
     kotlin.srcDirs(goPlugin.dir("src/main/kotlin"), goPlugin.dir("src/productChecks/kotlin"))
     // Explicit pure source boundary; a native import cannot silently turn this into an IDE test.
-    val pure = listOf("GoAutoImportPolicy", "GoChoiceFields", "GoConsolePosition", "GoContextRunPolicy", "GoInlining", "GoOptimization", "GoTrace", "GoTraceTimeline", "GoPprof", "GoProfileStore", "GoProfileAnalysis", "GoCoverageCollection", "GoCoverageProfile", "GoCoveragePresentation", "GoCoverageSources", "GoCoverageRun", "GoCoveragePolicy", "GoCoverageStore", "GoDecorationAnchor", "GoDependencyRoots", "GoDiagnostics",
+    val pure = listOf("GoAutoImportPolicy", "GoChoiceFields", "GoConsolePosition", "GoContextRunPolicy", "GoInlining", "GoAssembly", "GoOptimization", "GoTrace", "GoTraceTimeline", "GoPprof", "GoProfileStore", "GoProfileAnalysis", "GoCoverageCollection", "GoCoverageProfile", "GoCoveragePresentation", "GoCoverageSources", "GoCoverageRun", "GoCoveragePolicy", "GoCoverageStore", "GoDecorationAnchor", "GoDependencyRoots", "GoDiagnostics",
         "GoDelve", "GoDap", "GoDapBreakpoints", "GoDapInspection", "GoDebugOptions", "GoExecutionPlan", "GoHostEnvironment", "GoHoverSpan", "GoIndent", "GoInlayResponse",
         "GoLibrarySyncState", "GoLifecycleState", "GoLocalBootstrap", "GoManifestLex", "GoModuleActionPolicy", "GoModuleGraph", "GoNavigationLogic", "GoNewFilePolicy",
         "GoNewProjectPolicy", "GoRunUiPolicy", "GoPackagePresentation", "GoObservationPolicy", "GoSettingsPolicy", "GoPresentation", "GoProjectConfiguration", "GoSdkHome", "GoStagedOwnership", "GoSemanticKind",

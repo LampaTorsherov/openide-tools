@@ -28,6 +28,8 @@ Native RunManager Build/Run/Test/Go Tool configurations, Go execution plans with
 
 [Opt O2](API_AUDIT.md#opt-o2) joins compiler declaration records and text diagnostics while the private logs are available. The finished result carries separate escape and inlining rows and indexes declarations and nested locations. Mode changes filter that same snapshot without starting a process. Filter generations prevent a late result from replacing the active view. Only explicit inlined calls in the visible rows count toward the call total.
 
+[O3](API_AUDIT.md#opt-o3) requests assembly only when selected. The build reuses the package resolver and staging boundary. A completed listing belongs to the originating tab and snapshot. An index maps each source line to all its instructions, including instructions emitted in other symbols. Selecting another mode cancels an active assembly request. Source changes, settings changes, tab disposal, trust loss and project closing invalidate pending work.
+
 The UI renders decisions and ordered flow locations from the completed snapshot. Per-tab generations separate reruns, filters and navigation. A source jump checks the settings, file digests, membership, document content and VFS stamp. It converts one-based UTF-8 byte columns to UTF-16 document offsets. No project edits or inspections are generated.
 
 ### Go Trace

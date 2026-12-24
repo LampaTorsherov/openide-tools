@@ -1,6 +1,13 @@
 # Current smoke and acceptance procedure
 
-[Trace Final](STATUS.md#trace-final) closed on dev.54. Retain the following regression checks. Planned [Opt acceptance](OPT_PLAN.md) will extend the registry.
+[Trace Final](STATUS.md#trace-final) closed on dev.54. Retain the following regression checks. [Opt acceptance](OPT_PLAN.md) adds I79 and I80.
+
+## Opt O3
+
+- GoOptimizationChecks exercises unbound positions, Windows drives, metadata separation, a 35,000-row index, limits and cancellation. cliGoOptimizationChecks checks -S and go tool objdump independently, inlined code, a real call and changed flags, sources and package membership on each Host.
+- I79 compares Escape, a return flow step, a call site and its declaration with -m=2. Check exact CRLF and Unicode editor offsets, a filtered call count and invalidation before rerunning after an edit.
+- I80 stops the first assembly request, requests it again and selects main.Use. Compare the offset of CALL main.Force with -S. Check the body line of inlined Small and no CALL to Small. Jump to the source line and back to the full ordered list of associated offsets. The report binds the disposable package's CLI arguments, observed offsets and screenshot digests to the run ID. Keep I51, I52 and I76–I78 in the matrix.
+- Also check a tab close, target switch and project close during compilation. Verify unchanged startup and idle behavior, a local module with no network access, and editor responsiveness during a large listing. Use the [full candidate procedure](#full-candidate-checks) on one SHA before closing Opt.
 
 ## Opt O2
 
@@ -11,7 +18,7 @@
 
 - Run GoOptimizationChecks for byte-to-document positions and flags, then cliGoOptimizationChecks with Go 1.27.5 on both hosts. Check CLI parity, a library with a build tag, a main package that would write a marker if launched, repeated builds, independent concurrent targets, malformed headers, limits, timeout and cancellation cleanup.
 - In the editor and Project View invoke Analyze Go Optimizations. On a CRLF source with Unicode before a local variable, verify the decision and a related return location against the CLI. Check file filtering, search, no matching rows, compiler output and a clean rerun. At 200% in a standard bottom window, confirm both tables have room for the header and at least two rows. Verify that Stop replaces Rerun during a build. Check an unsaved edit, refusing save, a new build tag, a test-only source, an excluded file and a compiler error.
-- Stop during compilation, close a tab, revoke trust and close the project in separate runs. Require no late rows, orphaned process or published program. Keep the existing GUI registry until O3 and retain I51, I52, I76–I78.
+- Stop during compilation, close a tab, revoke trust and close the project in separate runs. Require no late rows, orphaned process or published program. Keep I51, I52 and I76–I78.
 
 ## Go Trace T3
 
@@ -266,7 +273,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-Require `success=true` and `validatedPass=724`. The current registry has 129 unique scenarios. Each profile runs 78 integration and 41 UI cases. Six profiles produce 714 executions, plus 10 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
+Require `success=true` and `validatedPass=736`. The current registry has 131 unique scenarios. Each profile runs 80 integration and 41 UI cases. Six profiles produce 726 executions, plus 10 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
 
 ## Visual review
 

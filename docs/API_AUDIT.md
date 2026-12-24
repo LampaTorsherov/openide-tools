@@ -1,5 +1,12 @@
 # API audit — evidence and compatibility history
 
+## Opt O3
+
+- Go 1.27.5. Pass `-gcflags=<import path>=-S` to a separate private package build. Keep the project's optimization settings. Re-resolve the environment and package on both sides of the build. Compare the SDK invocation, target, toolchain version, GOFLAGS, source set and the [O1 input snapshot](#opt-o1). The same transitive dependency and native input limitations apply. No plugin-managed network access.
+- Read stderr within the existing 8 MiB limit. Bound each line to 128 KiB and the listing to 100,000 rows. Index STEXT rows by symbol and verified file and line. Check the decimal and hexadecimal offsets agree. Keep pseudo-ops, data symbol headers and relocation records separate. Omit hex dumps. A drive colon and parentheses in a path are independent of the final line separator.
+- Go's compiler listing gives line positions. Navigation uses the start of the verified line. An inlined instruction can point to its original body inside a caller. Multiple rows can share an offset or a line. No instruction is synthesized for a missing CALL. The Host fixture compares a real call with -S and normalizes objdump addresses relative to the symbol's first instruction. The product never invokes objdump.
+- IC-263.7307.200.5. Reuse the existing tool window, editor selection, document and navigation contracts. A virtual table reads the visible cells of a completed result. Indexing and filtering run off the event thread. No new platform dependency or background project scan.
+
 ## Opt O2
 
 - Go 1.27.5, cmd/compile/internal/inline/inl.go and cmd/compile/internal/logopt/log_opts.go. The JSON v0 canInlineFunction and cannotInlineFunction records omit the symbol. Pair one record with one -m=2 declaration at the same package file, line and byte column using decision kind and cost or reason. Preserve unmatched structured decisions without assigning an invented name. A cannotInlineCall record may have an empty explanation.

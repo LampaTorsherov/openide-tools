@@ -256,6 +256,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("I76-go-profiling", ::profiling)
                     case("I77-go-trace", ::traceCapture)
                     case("I78-trace-analysis", ::traceAnalysis)
+                    case("I79-go-optimizations") { optimizations(false) }
+                    case("I80-go-assembly") { optimizations(true) }
                 }
             }
             if (suite == "all" || suite == "ui") {
@@ -2759,7 +2761,19 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         check(previous.isEmpty())
         val source = dir.resolve("calc.go")
         val text = "package main\nfunc Choose(v bool) int { if v { return 1 }; return 2 }\nfunc Never() int { return 3 }\n"
-        Files.write(source, text.replace("\n", "\r\n").toByteArray())
+        val opt = if (activeCase.startsWith("I79") || activeCase.startsWith("I80")) """
+            func Keep() *int { /*Ж🚀*/ number := 1; return &number }
+            func Leak(p *int) *int { return p }
+            func Read(p *int) int { return *p }
+            func Small(n int) int { return n+1 }
+            //go:noinline
+            func Force(n int) int { return n+1 }
+            func Use(n int) int {
+                /*Ж🚀*/ x := Small(n)
+                return Force(x) + x
+            }
+        """.trimIndent() + "\n" else ""
+        Files.write(source, (text + opt).replace("\n", "\r\n").toByteArray())
         Files.writeString(dir.resolve("main.go"), "package main\nfunc main() { Choose(true) }\n")
         Files.writeString(dir.resolve("calc_test.go"), """
             package main
@@ -3195,6 +3209,172 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             edt {
                 window.contentManager.contents.filter { it !in original }.forEach { window.contentManager.removeContent(it, true) }
                 if (original.isEmpty()) window.hide()
+            }
+        }
+    }
+
+    private fun optimizations(assembly: Boolean) = coverageFixture { dir ->
+        val file = requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(dir.resolve("calc.go")))
+        val window = edt { requireNotNull(com.intellij.openapi.wm.ToolWindowManager.getInstance(project).getToolWindow(GO_OPT)) }
+        val sdk = requireNotNull(GoToolchain.invocation(GoSettings.projectConfiguration(project)))
+        val flag = if (assembly) "-S" else "-m=2"
+        val args = listOf("build", "-gcflags=example.invalid/acceptance/${dir.fileName}=$flag", "-o", "control.bin", ".")
+        val log = dir.resolve("control.txt")
+        val process = ProcessBuilder(listOf(sdk.executable) + args).directory(dir.toFile()).redirectErrorStream(true)
+            .redirectOutput(log.toFile()).apply { environment().apply { clear(); putAll(sdk.environment) } }.start()
+        try { check(process.waitFor(60, TimeUnit.SECONDS) && process.exitValue() == 0) }
+        finally { goStopBoundedProcess(process) }
+        check(Files.size(log) <= 8 * 1024 * 1024)
+        val control = Files.readAllLines(log)
+        Files.delete(log)
+        Files.delete(dir.resolve("control.bin"))
+        val shots = linkedMapOf<String, String>()
+        val positions = linkedMapOf<String, Int>()
+        val evidence = linkedMapOf<String, Any>("runId" to runId, "shots" to shots, "command" to args, "positions" to positions)
+        val before = edt { window.contentManager.contents.toSet() }
+        fun pane() = requireNotNull(window.contentManager.selectedContent).component
+        fun grid(name: String) = find<JTable>(pane()) { it.name == name }.single()
+        fun button(name: String) = find<JButton>(pane()) { it.text == name }.single()
+        fun mode(value: String) {
+            find<JComboBox<*>>(pane()) { it.itemCount > 0 && it.getItemAt(0) == "Escape" }.single().selectedItem = value
+        }
+        fun search() = find<JTextField>(pane()) { it.name == "Go optimization search" }.single()
+        fun calls(n: Int) = find<JLabel>(pane()) { it.text?.contains("· $n inlined call") == true }.isNotEmpty()
+        fun goto(label: String, expected: String) {
+            edt { check(button("Go to Source").isEnabled); button("Go to Source").doClick(0) }
+            await("opt goto $label", 20) { edt {
+                val ed = FileEditorManager.getInstance(project).selectedTextEditor ?: return@edt false
+                val offset = ed.caretModel.offset
+                if (ed.virtualFile != file || offset != ed.document.text.indexOf(expected)) return@edt false
+                positions[label] = offset
+                true
+            } }
+        }
+        fun choose(table: JTable, index: Int) {
+            table.setRowSelectionInterval(index, index)
+            table.scrollRectToVisible(table.getCellRect(index, 0, true))
+        }
+        try {
+            edt {
+                val action = requireNotNull(ActionManager.getInstance().getAction("OpenIDETools.GoOptimize"))
+                val data = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project)
+                    .add(CommonDataKeys.VIRTUAL_FILE, file).build()
+                action.actionPerformed(AnActionEvent.createEvent(action, data, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+            }
+            await("escape decisions", 90) { edt {
+                find<JTable>(pane()) { it.name == "Go escape decisions" && it.rowCount >= 4 }.isNotEmpty()
+            } }
+            if (!assembly) {
+                val left = "Go inlining decisions"
+                val right = "Go inlining details"
+                val escape = edt {
+                    val table = grid("Go escape decisions")
+                    val index = (0 until table.rowCount).single { table.getValueAt(it, 2) == "number escapes to heap" }
+                    choose(table, index)
+                    table.getValueAt(index, 1).toString()
+                }
+                check(control.any { "$escape: number escapes to heap" in it })
+                shots["escape"] = traceShot("escape")
+                goto("escape", "number :=")
+                val step = edt {
+                    val table = grid("Go escape flow")
+                    val index = (0 until table.rowCount).single { "from return &number" in table.getValueAt(it, 1).toString() }
+                    choose(table, index)
+                    table.getValueAt(index, 0).toString()
+                }
+                check(control.any { "from return &number" in it && it.endsWith(step) })
+                goto("return", "return &number")
+                edt { mode("Inlining") }
+                await("inlining count", 20) { edt { grid(left).rowCount > 5 && calls(2) } }
+                edt {
+                    check((0 until grid(left).rowCount).any {
+                        grid(left).getValueAt(it, 0) == "Cannot inline" && grid(left).getValueAt(it, 2) == "Force"
+                    })
+                    search().text = "Small"
+                }
+                await("inlining filter", 20) { edt { grid(left).rowCount == 2 && calls(1) } }
+                val call = edt {
+                    val table = grid(left)
+                    val index = (0 until table.rowCount).single { table.getValueAt(it, 0) == "Inlined call" }
+                    choose(table, index)
+                    table.getValueAt(index, 1).toString()
+                }
+                check(control.single { it.endsWith("inlining call to Small") }.contains("$call:"))
+                shots["inlining"] = traceShot("inlining")
+                goto("call", "(n)\n")
+                val declaration = edt {
+                    val table = grid(right)
+                    val index = (0 until table.rowCount).single { table.getValueAt(it, 1) == "Declaration · Small" }
+                    choose(table, index)
+                    table.getValueAt(index, 0).toString()
+                }
+                check(control.any { "$declaration: can inline Small" in it })
+                goto("declaration", "Small(n int)")
+                evidence["locations"] = listOf(escape, step, call, declaration)
+                evidence["cliCalls"] = control.count { ": inlining call to " in it }
+                edt {
+                    val doc = requireNotNull(FileDocumentManager.getInstance().getDocument(file))
+                    val off = doc.text.indexOf("Small(n)\n")
+                    check(off > 0)
+                    WriteCommandAction.runWriteCommandAction(project, Runnable { doc.replaceString(off, off+5, "Force") })
+                    check(!button("Go to Source").isEnabled)
+                    FileDocumentManager.getInstance().saveDocument(doc)
+                    button("Rerun").doClick(0)
+                }
+                await("updated inlining count", 90) { edt { grid(left).rowCount > 5 && calls(1) } }
+                evidence["rerun"] = true
+            } else {
+                val name = "main.Use"
+                val body = control.dropWhile { !it.startsWith("$name STEXT ") }.drop(1).takeWhile { it.startsWith("\t") }
+                val cli = body.single { "\tCALL\tmain.Force(SB)" in it }
+                check("calc.go:12)" in cli && body.none { "\tCALL\tmain.Small(SB)" in it })
+                val offset = cli.trimStart().substringBefore(' ')
+                fun listing() = grid("Go assembly listing")
+                edt {
+                    mode("Assembly")
+                    button("Stop").doClick(0)
+                    check(listing().rowCount == 0)
+                    mode("Escape")
+                    mode("Assembly")
+                }
+                await("assembly index", 100) { edt { listing().rowCount > 0 } }
+                edt { find<JComboBox<*>>(pane()) { it.name == "Go assembly symbols" }.single().selectedItem = name }
+                await("assembly symbol", 20) { edt {
+                    val t = listing()
+                    t.rowCount > 1 && (0 until t.rowCount).all { t.getValueAt(it, 0) == name }
+                } }
+                edt {
+                    val t = listing()
+                    check((0 until t.rowCount).none { t.getValueAt(it, 3) == "main.Small(SB)" })
+                    check((0 until t.rowCount).any { t.getValueAt(it, 4) == "calc.go:7" })
+                    search().text = "Force(SB)"
+                }
+                await("assembly call", 20) { edt { listing().rowCount == 1 } }
+                val observed = edt {
+                    val t = listing()
+                    check(t.getValueAt(0, 1) == offset && t.getValueAt(0, 2) == "CALL" && t.getValueAt(0, 4) == "calc.go:12")
+                    (0..4).map { t.getValueAt(0, it).toString() }
+                }
+                shots["assembly"] = traceShot("assembly")
+                goto("instruction", "    return Force")
+                edt { button("At caret").doClick(0) }
+                await("source line instructions", 20) { edt {
+                    val t = listing()
+                    t.rowCount > 1 && (0 until t.rowCount).all { t.getValueAt(it, 4) == "calc.go:12" }
+                } }
+                val offsets = edt { val t = listing(); (0 until t.rowCount).map { t.getValueAt(it, 1).toString() } }
+                val expected = body.filter { "calc.go:12)\t" in it && "\tPCDATA\t" !in it && "\tFUNCDATA\t" !in it }
+                    .map { it.trimStart().substringBefore(' ') }
+                check(offsets == expected)
+                shots["line"] = traceShot("line")
+                evidence.putAll(mapOf("call" to observed, "cliOffset" to offset, "offsets" to offsets,
+                    "cliOffsets" to expected, "stopped" to true, "inlineBodyLine" to 7))
+            }
+            writeJson(traces.resolve("$activeCase-opt.json"), evidence)
+        } finally {
+            edt {
+                window.contentManager.contents.filterNot { it in before }.forEach { window.contentManager.removeContent(it, true) }
+                if (before.isEmpty()) window.hide()
             }
         }
     }
