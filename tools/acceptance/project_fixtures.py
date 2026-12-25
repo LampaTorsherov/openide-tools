@@ -50,7 +50,7 @@ SCREENSHOTS = {
     MULTI_APPLY: ('build-only', 'combined', 'cancel', 'restored'),
     **{case: ('plan', 'created') for case in CREATION_CASES},
     CONFIGURED: ('plan', 'created', 'reopened-tabs', 'reopened-empty'),
-    'U14-wizard-create-empty': ('plan', 'created') + tuple('structure-'+page for page in ('Project','Modules','Workspace','Dependencies','Build','Environment','SDKs')),
+    'U14-wizard-create-empty': ('plan', 'created') + tuple('structure-'+page for page in ('Project','Modules','Workspace','Dependencies','Build','Environment','Analyzers','SDKs')),
 }
 
 
@@ -121,7 +121,7 @@ def reopen_fixture():
 
 
 def empty_structure_fixture():
-    return dict(pages=['Project','Modules','Workspace','Dependencies','Build','Environment','SDKs'], action='OpenIDETools.GoProjectStructure', settingsUnchanged=True, diagnostics=0, status='RESOLVED')
+    return dict(pages=['Project','Modules','Workspace','Dependencies','Build','Environment','Analyzers','SDKs'], action='OpenIDETools.GoProjectStructure', settingsUnchanged=True, diagnostics=0, status='RESOLVED')
 
 def valid_reopen(row):
     expected = reopen_fixture()

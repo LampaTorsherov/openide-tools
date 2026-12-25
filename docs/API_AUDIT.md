@@ -1,5 +1,30 @@
 # API audit — evidence and compatibility history
 
+## golangci-lint · planning only
+
+The [L1 plan](GOLANGCI_LINT_PLAN.md) references the upstream [CLI](https://golangci-lint.run/docs/configuration/cli/) and [configuration](https://golangci-lint.run/docs/configuration/file/). Before exposing analysis, confirm config discovery, output paths, fix precedence, exit status, JSON shape and source offsets against the locally discovered executable on each host. Check capabilities without pinning a version. Check [Go compatibility](https://golangci-lint.run/docs/welcome/faq/) against the test SDK. No golangci-lint binary or new IDE API was exercised for this planning patch.
+
+## gopls G2
+
+- dev.59 groups analyzers by the documentation URL in local `api-json`. The v0.25.0 fixture supplied 46 Go Analysis, 155 Staticcheck, 30 Modernize and 17 gopls entries. Unrecognized or missing URLs map to Other. No URL is fetched. The group selector requires a boolean `staticcheck` option.
+- Five direct LSP probes with the same fixture checked omission, false, true, false with S1002 enabled, and true with SA4000 disabled. Omission retains the server subset. Individual analyses take precedence over the group. The settings merge resolves each key across scopes first, so an application rule also wins over a project group setting. A project rule can override that application rule.
+- The existing `GoLspDescriptor` diagnostics customizer observes the source and severity passed to `createAnnotation`. Keep up to 4096 short source identifiers with sets of distinct severity values in the descriptor. Retain no messages or file references for this feature. The table shows observations for matching analyzer IDs in the active session on page load or Refresh. They describe past reports, not the current count or a configurable severity. [U43](SMOKE_TEST.md#gopls-g2) observes an actual SA4000 Warning in OpenIDE.
+
+## gopls G1
+
+- dev.58 uses the existing GoToolchain resolver and the executable's local `api-json` command. The reader accepts user option descriptions, enum choices and keys, analyzer defaults and documentation, hints and lenses. Unknown fields are ignored. Unsupported structure, ambiguous keys, non-boolean analyzer defaults and invalid UTF-8 fail without publishing a partial catalog. No fixed analyzer IDs, release check or external catalog fetch in production.
+- Run in the executable directory with the inherited tool environment. Use the existing bounded process cleanup, a six-second process deadline, 4 MiB stdout limit and a bounded stream join. Discard stderr. Cache only in one settings view, comparing selected path, resolved path, file key, size and modification time. Recheck after reading. Refresh forces a new probe, including for an explicitly selected unsaved path.
+- Reuse the JBTable and DefaultCellEditor pattern from GoEnvironmentEditor. A filtered row carries its analyzer name. Display server metadata as plain text. The application override uses an absent key, true or false. Preserve unlisted rules and other JSON values. Group replacement into one Undo operation. Reuse the existing configuration merge, validation and LSP lifecycle.
+- The [dev.57 audit](#gopls-settings-audit) describes the earlier gap. G1 adds the application table. [G2](#gopls-g2) extends it to projects and Staticcheck.
+
+## gopls settings audit
+
+On dev.57, the [diagnostics and gopls UI requirements](REQUIREMENTS.md) are partially implemented. GoSettingsView exposes the executable, formatting and semantic highlighting, module actions and eight hint categories. GoAdvancedJson checks JSON structure and reserved keys. It does not validate names and types against the selected server. GoSettings.configuration merges application and local project maps recursively. GoLspIntegration supplies the result at initialization and via workspace/configuration. H15 checks a JSON override for unusedparams in the effective map.
+
+There is no searchable analyzer catalog, individual analyzer UI, Staticcheck selector, per-warning severity control or comprehensive typed settings view with effective values and import/export. Errors have explicit highlighting in GoLspIntegration. Other severities use the platform mapping. Keep reported severity distinct from [analyzer selection](https://go.dev/gopls/analyzers). The [Staticcheck setting](https://go.dev/gopls/settings#staticcheck) distinguishes omission from explicit false.
+
+Local Linux probe, 2026-12-25, Go 1.27.5 and gopls v0.25.0. The installed `gopls api-json` listed 43 user options and 248 distinct analyzers, 161 with Default true and 87 with Default false. These are sample metadata, not a fixed list or a count of warning messages. In two direct LSP sessions with `func f(x int) int { x = x; return x; return 3 }`, enabling assign and unreachable produced two warnings and an unusedfunc information diagnostic. With assign disabled, the other two diagnostics remained. This checks server behavior only. No IDE acceptance was run for this documentation change.
+
 ## Opt O3
 
 - Go 1.27.5. Pass `-gcflags=<import path>=-S` to a separate private package build. Keep the project's optimization settings. Re-resolve the environment and package on both sides of the build. Compare the SDK invocation, target, toolchain version, GOFLAGS, source set and the [O1 input snapshot](#opt-o1). The same transitive dependency and native input limitations apply. No plugin-managed network access.

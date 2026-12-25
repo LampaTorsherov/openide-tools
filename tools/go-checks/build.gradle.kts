@@ -10,7 +10,7 @@ val goPlugin = layout.projectDirectory.dir("../../plugins/go")
 kotlin.sourceSets.named("main") {
     kotlin.srcDirs(goPlugin.dir("src/main/kotlin"), goPlugin.dir("src/productChecks/kotlin"))
     // Explicit pure source boundary; a native import cannot silently turn this into an IDE test.
-    val pure = listOf("GoAutoImportPolicy", "GoChoiceFields", "GoConsolePosition", "GoContextRunPolicy", "GoInlining", "GoAssembly", "GoOptimization", "GoTrace", "GoTraceTimeline", "GoPprof", "GoProfileStore", "GoProfileAnalysis", "GoCoverageCollection", "GoCoverageProfile", "GoCoveragePresentation", "GoCoverageSources", "GoCoverageRun", "GoCoveragePolicy", "GoCoverageStore", "GoDecorationAnchor", "GoDependencyRoots", "GoDiagnostics",
+    val pure = listOf("GoGoplsSchema", "GoAutoImportPolicy", "GoChoiceFields", "GoConsolePosition", "GoContextRunPolicy", "GoInlining", "GoAssembly", "GoOptimization", "GoTrace", "GoTraceTimeline", "GoPprof", "GoProfileStore", "GoProfileAnalysis", "GoCoverageCollection", "GoCoverageProfile", "GoCoveragePresentation", "GoCoverageSources", "GoCoverageRun", "GoCoveragePolicy", "GoCoverageStore", "GoDecorationAnchor", "GoDependencyRoots", "GoDiagnostics",
         "GoDelve", "GoDap", "GoDapBreakpoints", "GoDapInspection", "GoDebugOptions", "GoExecutionPlan", "GoHostEnvironment", "GoHoverSpan", "GoIndent", "GoInlayResponse",
         "GoLibrarySyncState", "GoLifecycleState", "GoLocalBootstrap", "GoManifestLex", "GoModuleActionPolicy", "GoModuleGraph", "GoNavigationLogic", "GoNewFilePolicy",
         "GoNewProjectPolicy", "GoRunUiPolicy", "GoPackagePresentation", "GoObservationPolicy", "GoSettingsPolicy", "GoPresentation", "GoProjectConfiguration", "GoSdkHome", "GoStagedOwnership", "GoSemanticKind",
@@ -20,7 +20,7 @@ kotlin.sourceSets.named("main") {
 sourceSets.named("main") { resources.srcDir(goPlugin.dir("src/main/resources")) }
 application { mainClass.set("io.github.lampatorsherov.openide.tools.go.GoProductChecks") }
 val goFixture = providers.environmentVariable("GO_CHECK_EXECUTABLE")
-val cliChecks = listOf("GoFoundationChecks", "GoNewProjectChecks", "GoWorkspaceChecks", "GoCoverageChecks", "GoPprofChecks", "GoTraceChecks", "GoOptimizationChecks").map { suite ->
+val cliChecks = listOf("GoFoundationChecks", "GoNewProjectChecks", "GoWorkspaceChecks", "GoCoverageChecks", "GoPprofChecks", "GoTraceChecks", "GoOptimizationChecks", "GoGoplsSchemaChecks").map { suite ->
     tasks.register<JavaExec>("cli$suite") {
         dependsOn(tasks.named("classes"))
         classpath = sourceSets.named("main").get().runtimeClasspath

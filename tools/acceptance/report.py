@@ -38,11 +38,15 @@ NATIVE_CASES = ['testGoDebugRegistration', 'testDocumentLexicalInvalidation', 't
 
 # Feature coverage is intentionally narrower than product capability or the 92-case R28 plan.
 # A feature outside this registry has no PASS inferred from a related scenario.
+ANALYZERS = 'U42-gopls-analyzers'
+PROJECT_ANALYZERS = 'U43-project-analyzers'
 PROFILE = 'I76-go-profiling'
 PROFILE_METRICS = {'CPU': ['samples', 'cpu'],
                    'MEMORY': ['alloc_objects', 'alloc_space', 'inuse_objects', 'inuse_space'],
                    'import': ['contentions', 'delay']}
 FEATURE_CASES = {
+    'gopls-project-staticcheck-and-analyzer-precedence': [PROJECT_ANALYZERS],
+    'gopls-analyzer-table-draft-and-apply': [ANALYZERS],
     'go-opt-escape-inlining-navigation-and-rerun': [opt.DECISIONS],
     'go-opt-assembly-stop-cli-and-source-roundtrip': [opt.ASSEMBLY],
     'go-trace-test-benchmark-failure-application-stop': [trace.CAPTURE],
@@ -165,12 +169,16 @@ UNCOVERED_FEATURES = [
     'visual-density-other-layouts-custom-painted-contrast-and-pixel-review',
     'all-theme-scale-combinations-same-revision',
 ]
-MINIMUM_GEOMETRY = {'U02-project-structure': 28, 'U03-global-settings': 4,
+MINIMUM_GEOMETRY = {'U02-project-structure': 32, 'U03-global-settings': 4,
                     'U04-run-build': 4, 'U05-run-test': 4, 'U06-run-tool': 4,
                     'U07-settings-apply-cancel': 1, 'U08-populated-project': 4,
                     'U09-new-project-wizard': 1, 'U15-sdk-registry-switch': 6,
                     'U16-run-build-options': 2, 'U17-run-test-options': 2, 'U18-run-tool-options': 2}
 REQUIRED_EVIDENCE = {
+    PROJECT_ANALYZERS: [f'execution-traces/{PROJECT_ANALYZERS}-layers.json',
+                        *(f'screenshots/{PROJECT_ANALYZERS}-{label}.png' for label in ('global', 'project', 'severity'))],
+    ANALYZERS: [f'execution-traces/{ANALYZERS}-analyzers.json', f'screenshots/{ANALYZERS}-catalog.png',
+                f'screenshots/{ANALYZERS}-override.png'],
     **{case: [f'execution-traces/{case}-opt.json',
               *(f'screenshots/{case}-{label}-observed.png' for label in shots)] for case, shots in opt.SHOTS.items()},
     **{case: [f'execution-traces/{case}-trace.json',
@@ -355,6 +363,26 @@ def valid_profile_evidence(data, traces, run_id):
     return True
 
 
+def valid_analyzers(data):
+    return (set(data) == {'runId', 'count', 'filtered', 'states', 'applied', 'cancelPreserved', 'restored'}
+            and type(data.get('count')) is int and type(data.get('filtered')) is int
+            and 0 < data['filtered'] < data['count'] <= 4096
+            and data['states'] == ['Off', 'On', 'Inherit', 'On', 'Off', 'On']
+            and all(data[key] is True for key in ('applied', 'cancelPreserved', 'restored')))
+
+
+def valid_analyzer_layers(data):
+    families = data.get('families')
+    return (set(data) == {'runId', 'families', 'rows', 'severity', 'cancelPreserved', 'restored'}
+            and isinstance(families, dict) and set(families) == {'Go Analysis', 'Modernize', 'gopls', 'Staticcheck'}
+            and all(type(n) is int and n > 0 for n in families.values()) and sum(families.values()) <= 4096
+            and data['rows'] == ['S1002/On/On/Application', 'S1002/Inherit/On/Application',
+                                 'SA4000/Inherit/Off/Application · Staticcheck', 'SA4000/Inherit/On/Project · Staticcheck',
+                                 'S1002/Inherit/On/Application', 'S1002/Off/Off/Project', 'SA4000/On/On/Project',
+                                 'SA4000/On/On/Project', 'SA4000/Inherit/Off/Application · Staticcheck']
+            and data['severity'] == 'Warning' and data['cancelPreserved'] is True and data['restored'] is True)
+
+
 def read_ide(report, suite):
     expected = expected_cases(suite, include_cold=False)
     records, errors = {}, go_plugin_errors(report)
@@ -493,6 +521,10 @@ def read_ide(report, suite):
                     valid = valid and valid_h_evidence(id, data, system) and valid_h_execution_traces(id, data, evidence.parent, run_id)
                 elif id in batch.SCREENSHOTS:
                     valid = valid and batch.valid_evidence(id, data) and batch.valid_execution_traces(id, data, evidence.parent, run_id)
+                elif id == PROJECT_ANALYZERS:
+                    valid = valid and valid_analyzer_layers(data)
+                elif id == ANALYZERS:
+                    valid = valid and valid_analyzers(data)
                 elif id in h13.SCREENSHOTS:
                     valid = valid and h13.valid_evidence(id, data) and h13.valid_traces(id, data, evidence.parent, run_id)
                 elif id in h14.SCREENSHOTS:

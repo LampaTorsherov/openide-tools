@@ -302,6 +302,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("U39-coverage-settings", ::coverageSettings)
                     case("U40-coverage-chooser", ::coverageChooser)
                     case("U41-coverage-import-delete", ::coverageImportDelete)
+                    case("U42-gopls-analyzers", ::goplsAnalyzers)
+                    case("U43-project-analyzers", ::projectAnalyzers)
                 }
             }
         } catch (e: Throwable) {
@@ -6240,7 +6242,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val original = Files.readString(manifest)
         val incompatible = original.replace("go 1.23.0", "go 1.99.0")
         check(original != incompatible && GoSettings.autoLibraries(project))
-        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")
         val received = java.util.concurrent.ConcurrentLinkedQueue<com.intellij.notification.Notification>()
         val connection = project.messageBus.connect()
         connection.subscribe(com.intellij.notification.Notifications.TOPIC, object : com.intellij.notification.Notifications {
@@ -6902,7 +6904,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val manager = LspClientManager.getInstance(project)
         val client = edt { manager.getClients(GoLspIntegrationProvider::class.java).single() }
         val graph = edt { sync.snapshot }
-        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")
         val config = edt { GoProjectConfigurable(project) }
         var rejection = ""
         editorFixtureRestorationFailed = true
@@ -7678,7 +7680,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
     }
 
     private fun projectStructure() {
-        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val expected = java.util.concurrent.atomic.AtomicReference<GoProjectSnapshot>()
         await("resolved graph before opening Settings", 180) { edt {
@@ -7814,7 +7816,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         val original = Files.readAllBytes(manifest)
         val baseline = GoSettings.coreDraft(project)
         val sync = project.getService(GoLibrarySynchronizer::class.java)
-        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")
         val go = requireNotNull(GoToolchain.resolve("go", ""))
         val home = requireNotNull(GoToolchain.configuredHome(GoSettings.projectConfiguration(project)))
         val sdkTable = com.intellij.openapi.projectRoots.ProjectJdkTable.getInstance(project)
@@ -7992,7 +7994,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         val replacement = "../r28-c-alternate"
         val baseline = GoSettings.coreDraft(project)
         val sync = project.getService(GoLibrarySynchronizer::class.java)
-        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")
         val usePaths = (listOf(".") + listOf("./member").filter { Files.isRegularFile(base.resolve("member/go.mod")) } + "../r28-c-member").sorted()
         val initial = "go 1.23.0\n\nuse (\n" + usePaths.joinToString("") { "\t$it\n" } + ")\n"
         val added = initial + "\nreplace $dependency => $replacement\n"
@@ -8768,7 +8770,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             }
             screenshot("$activeCase-created", null)
             if (kind == GoProjectKind.EMPTY) {
-                val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+                val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")
                 val action = requireNotNull(ActionManager.getInstance().getAction("OpenIDETools.GoProjectStructure"))
                 val beforeCore = edt { GoSettings.coreDraft(opened) }
                 val viewed = mutableListOf<String>()
@@ -9010,7 +9012,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
     }
 
     private fun applyCancel() {
-        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")
         val configuration = edt { GoProjectConfigurable(project) }
         val initial = GoSettings.autoLibraries(project)
         withSettings(configuration, "GoTools.ProjectStructure", { dialog -> navigation(dialog, pages) != null }) { dialog ->
@@ -9063,7 +9065,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         val secondFlags = listOf("-ldflags=-w")
         val first = baseline.copy(local = baseline.local.copy(buildFlags = firstFlags))
         val second = baseline.copy(local = baseline.local.copy(buildFlags = secondFlags, dependencyMode = GoDependencyMode.MOD))
-        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")
         val transitions = mutableListOf<String>()
         val rootEvents = java.util.concurrent.atomic.AtomicInteger()
         val connection = project.messageBus.connect()
@@ -9254,7 +9256,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         val sdks = mutableListOf<com.intellij.openapi.projectRoots.Sdk>()
         val base = root.resolve("project").toRealPath()
         val sync = project.getService(GoLibrarySynchronizer::class.java)
-        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")
         val phases = mutableListOf<Map<String, Any?>>()
         val guards = linkedMapOf<String, Boolean>()
         fun observe(index: Int, phase: String) {
@@ -10262,7 +10264,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
     }
 
     private fun projectKeyboard() {
-        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")
         val saved = GoSettings.autoLibraries(project)
         val config = edt { GoProjectConfigurable(project) }
         val result = linkedMapOf<String, Any>()
@@ -10294,7 +10296,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
 
     private fun globalKeyboard() {
         val config = edt { GoSettingsConfigurable() }
-        val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Advanced")
+        val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Analyzers", "Advanced")
         fun tabs(dialog: Dialog) = find<JTabbedPane>(dialog) { tab -> (0 until tab.tabCount).map(tab::getTitleAt) == sections }.singleOrNull()
         val groups = linkedMapOf<String, Any>()
         withSettings(config, "GoTools.Acceptance.Settings", { tabs(it) != null }) { dialog ->
@@ -10333,9 +10335,257 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         writeJson(traces.resolve("$activeCase-keyboard.json"), mapOf("runId" to runId, "groups" to groups))
     }
 
+    private fun resizeAnalyzerDialog(dialog: Dialog) {
+        // Keep the selected rule and its description in the same frame at all CI scales.
+        resize(dialog, com.intellij.util.ui.JBUI.scale(930), com.intellij.util.ui.JBUI.scale(550))
+    }
+
+    private fun analyzerScreenshot(dialog: Dialog, label: String) {
+        robot.waitForIdle()
+        val bounds = ui {
+            dialog.validate()
+            val root = SwingUtilities.getRootPane(dialog) ?: error("No analyzer root pane")
+            root.paintImmediately(0, 0, root.width, root.height)
+            dialog.toolkit.sync()
+            Rectangle(dialog.locationOnScreen, dialog.size)
+        }
+        screenshot("$activeCase-$label", bounds)
+    }
+
+    private fun goplsAnalyzers() {
+        val baseline = edt { GoSettings.get("advanced") }
+        val observed = mutableListOf<String>()
+        var total = 0
+        var filtered = 0
+        fun open(commit: Boolean) {
+            val config = edt { GoSettingsConfigurable() }
+            withSettings(config, "GoTools.Acceptance.Analyzers", { dialog ->
+                find<JTabbedPane>(dialog) { it.indexOfTab("Analyzers") >= 0 }.size == 1
+            }, accept = commit) { dialog ->
+                resizeAnalyzerDialog(dialog)
+                ui { requireNotNull(config.enableSearch("gopls analyzers")).run() }
+                fun table() = find<JTable>(dialog) { it.accessibleContext.accessibleName == "gopls analyzers" }.single()
+                await("installed gopls analyzer catalog", 15) { ui { table().rowCount > 0 } }
+                val field = ui { GoAcceptanceGeometry.descendants(dialog).filterIsInstance<GoAdvancedJson>().single() }
+                val filter = ui { find<JTextField>(dialog) { it.accessibleContext.accessibleName == "Filter gopls analyzers" }.single() }
+                fun row() = (0 until table().rowCount).single { table().getValueAt(it, 0) == "assign" }
+                fun choose(value: String) {
+                    ui {
+                        val target = table()
+                        val index = row()
+                        target.setRowSelectionInterval(index, index)
+                        check(target.editCellAt(index, 2))
+                        val editor = target.editorComponent as JComboBox<*>
+                        editor.selectedItem = value
+                        target.cellEditor?.stopCellEditing()
+                        check(target.getValueAt(index, 2) == value)
+                        observed.add(target.getValueAt(index, 2).toString())
+                    }
+                }
+                if (commit) {
+                    total = ui { table().rowCount }
+                    check(ui { !config.isModified() && table().getValueAt(row(), 1) == "On" })
+                    analyzerScreenshot(dialog, "catalog")
+                    ui { filter.text = "assign" }
+                    filtered = ui { table().rowCount }
+                    check(filtered in 1 until total)
+                    choose("Off")
+                    check(ui { config.isModified() && (GoSettings.semanticObject(field.text)["analyses"] as Map<*, *>)["assign"] == false })
+                    analyzerScreenshot(dialog, "override")
+                    choose("On")
+                    choose("Inherit")
+                    check(ui { !config.isModified() && field.text == baseline })
+                    choose("On")
+                    ui { config.reset() }
+                    await("Reset analyzer override", 15) { ui { table().rowCount == total && !config.isModified() } }
+                    ui { filter.text = "assign" }
+                    choose("Off")
+                    check(edt { GoSettings.get("advanced") == baseline })
+                } else {
+                    check(ui { table().getValueAt(row(), 2) == "Off" && !config.isModified() })
+                    choose("On")
+                    check(ui { config.isModified() })
+                }
+            }
+        }
+        try {
+            open(true)
+            val saved = edt { GoSettings.get("advanced") }
+            check(edt { (GoSettings.configuration()["analyses"] as Map<*, *>)["assign"] == false })
+            open(false)
+            check(edt { GoSettings.get("advanced") == saved })
+        } finally {
+            edt {
+                if (GoSettings.get("advanced") != baseline) {
+                    val config = GoSettingsConfigurable()
+                    try {
+                        val view = config.createComponent()
+                        GoAcceptanceGeometry.descendants(view).filterIsInstance<GoAdvancedJson>().single().text = baseline
+                        config.apply()
+                    } finally { config.disposeUIResources() }
+                }
+                check(GoSettings.get("advanced") == baseline)
+            }
+        }
+        writeJson(traces.resolve("$activeCase-analyzers.json"), mapOf("runId" to runId, "count" to total,
+            "filtered" to filtered, "states" to observed, "applied" to true, "cancelPreserved" to true, "restored" to true))
+    }
+
+    private fun projectAnalyzers() {
+        val original = edt { GoSettings.coreDraft(project) }
+        val global = edt { GoSettings.get("advanced") }
+        var severity = ""
+        val counts = linkedMapOf<String, Int>()
+        val observations = mutableListOf<String>()
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")
+        fun table(dialog: Dialog) = find<JTable>(dialog) { it.accessibleContext.accessibleName == "gopls analyzers" }.single()
+        fun combo(dialog: Dialog, name: String) = find<JComboBox<*>>(dialog) { it.accessibleContext.accessibleName == name }.single()
+        fun index(grid: JTable, name: String) = (0 until grid.rowCount).single { grid.getValueAt(it, 0) == name }
+        fun checkRow(grid: JTable, name: String, expected: String) {
+            val row = index(grid, name)
+            val actual = (2..4).joinToString("/") { grid.getValueAt(row, it).toString() }
+            check(actual == expected) { "$name: $actual vs $expected" }
+            observations.add("$name/$actual")
+        }
+        fun setRule(grid: JTable, name: String, choice: String) {
+            val row = index(grid, name)
+            grid.setRowSelectionInterval(row, row)
+            check(grid.editCellAt(row, 2))
+            (grid.editorComponent as JComboBox<*>).selectedItem = choice
+            grid.cellEditor?.stopCellEditing()
+        }
+        fun setApplication(text: String) {
+            val config = GoSettingsConfigurable()
+            try {
+                val view = config.createComponent()
+                GoAcceptanceGeometry.descendants(view).filterIsInstance<GoAdvancedJson>().single().text = text
+                config.apply()
+            } finally { config.disposeUIResources() }
+        }
+        fun projectPage(commit: Boolean, action: (Dialog) -> Unit) {
+            val config = edt { GoProjectConfigurable(project).apply { initialPage = "Analyzers" } }
+            withSettings(config, "GoTools.ProjectStructure", { navigation(it, pages) != null }, accept = commit) { dialog ->
+                resizeAnalyzerDialog(dialog)
+                await("project analyzer catalog", 20) { ui { table(dialog).rowCount > 0 } }
+                check(!edt { config.isModified() })
+                action(dialog)
+                check(edt { config.isModified() })
+            }
+        }
+        try {
+            val app = edt { GoSettingsConfigurable() }
+            withSettings(app, "GoTools.Acceptance.Analyzers", { dialog ->
+                find<JTabbedPane>(dialog) { it.indexOfTab("Analyzers") >= 0 }.size == 1
+            }, accept = true) { dialog ->
+                resizeAnalyzerDialog(dialog)
+                ui { requireNotNull(app.enableSearch("Staticcheck")).run() }
+                await("application analyzer catalog", 20) { ui { table(dialog).rowCount > 0 } }
+                ui {
+                    val grid = table(dialog)
+                    val source = combo(dialog, "Analyzer source")
+                    val state = combo(dialog, "Analyzer state")
+                    val group = combo(dialog, "Staticcheck")
+                    val total = grid.rowCount
+                    for (family in listOf("Go Analysis", "Modernize", "gopls", "Staticcheck")) {
+                        source.selectedItem = family
+                        counts[family] = grid.rowCount
+                        check(grid.rowCount > 0 && (0 until grid.rowCount).all { grid.getValueAt(it, 5) == family })
+                    }
+                    check(counts.values.sum() == total && group.selectedItem == "Default" && !app.isModified())
+                    state.selectedItem = "Enabled"
+                    val enabled = grid.rowCount
+                    state.selectedItem = "Disabled"
+                    check(enabled in 1 until counts.getValue("Staticcheck") && grid.rowCount + enabled == counts["Staticcheck"])
+                    group.selectedItem = "On"
+                    check(grid.rowCount == 0)
+                    group.selectedItem = "Off"
+                    check(grid.rowCount == counts["Staticcheck"])
+                    group.selectedItem = "Default"
+                    check(!app.isModified())
+                    state.selectedItem = "All"
+                    group.selectedItem = "Off"
+                    setRule(grid, "S1002", "On")
+                    state.selectedItem = "Overridden"
+                    check(grid.rowCount == 1)
+                    checkRow(grid, "S1002", "On/On/Application")
+                }
+                analyzerScreenshot(dialog, "global")
+            }
+            val savedApp = edt { GoSettings.get("advanced") }
+            projectPage(true) { dialog ->
+                ui {
+                    val grid = table(dialog)
+                    val group = combo(dialog, "Staticcheck")
+                    check(group.selectedItem == "Inherit")
+                    checkRow(grid, "S1002", "Inherit/On/Application")
+                    checkRow(grid, "SA4000", "Inherit/Off/Application · Staticcheck")
+                    group.selectedItem = "On"
+                    checkRow(grid, "SA4000", "Inherit/On/Project · Staticcheck")
+                    group.selectedItem = "Off"
+                    checkRow(grid, "S1002", "Inherit/On/Application")
+                    setRule(grid, "S1002", "Off")
+                    setRule(grid, "SA4000", "On")
+                    combo(dialog, "Analyzer state").selectedItem = "Overridden"
+                    check(grid.rowCount == 2)
+                    checkRow(grid, "S1002", "Off/Off/Project")
+                    checkRow(grid, "SA4000", "On/On/Project")
+                }
+                analyzerScreenshot(dialog, "project")
+            }
+            val saved = edt { GoSettings.coreDraft(project) }
+            check(saved.copy(advanced = original.advanced) == original)
+            check(edt { GoSettings.get("advanced") == savedApp })
+            val effective = edt { GoSettings.configuration(project) }
+            val rules = effective["analyses"] as Map<*, *>
+            check(effective["staticcheck"] == false && rules["S1002"] == false && rules["SA4000"] == true)
+            withEditorFixture("r28_format.go") { _, editor, text ->
+                edt { WriteCommandAction.runWriteCommandAction(project, Runnable {
+                    editor.document.setText(text + "\nfunc G2Comparison(x int) bool { return x == x }\n")
+                }) }
+                await("SA4000 warning in the active gopls session", 45) { edt {
+                    val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).singleOrNull()
+                    val server = client?.descriptor as? GoLspDescriptor
+                    server?.analyzerSeverities()?.get("SA4000") == "Warning"
+                } }
+                projectPage(false) { dialog ->
+                    ui {
+                        val grid = table(dialog)
+                        combo(dialog, "Analyzer state").selectedItem = "Overridden"
+                        checkRow(grid, "SA4000", "On/On/Project")
+                        val row = index(grid, "SA4000")
+                        grid.setRowSelectionInterval(row, row)
+                        val doc = find<JTextArea>(dialog) { it.accessibleContext.accessibleName == "Analyzer description" }.single()
+                        severity = doc.text.substringBefore('\n').removePrefix("Observed in this gopls session: ")
+                        check(severity == "Warning")
+                        check(grid.visibleRect.intersects(grid.getCellRect(row, 0, true)))
+                        check(doc.visibleRect.contains(4, doc.getFontMetrics(doc.font).height))
+                    }
+                    analyzerScreenshot(dialog, "severity")
+                    ui { setRule(table(dialog), "SA4000", "Inherit") }
+                    await("refilter after removing the override", 10) { ui { table(dialog).rowCount == 1 } }
+                    ui {
+                        combo(dialog, "Analyzer state").selectedItem = "All"
+                        combo(dialog, "Staticcheck").selectedItem = "Inherit"
+                        checkRow(table(dialog), "SA4000", "Inherit/Off/Application · Staticcheck")
+                    }
+                }
+            }
+            check(edt { GoSettings.coreDraft(project) == saved && GoSettings.get("advanced") == savedApp })
+        } finally {
+            edt {
+                val now = GoSettings.coreDraft(project)
+                if (now != original) GoSettings.applyProjectCore(project, original, now)
+                if (GoSettings.get("advanced") != global) setApplication(global)
+                check(GoSettings.coreDraft(project) == original && GoSettings.get("advanced") == global)
+            }
+        }
+        writeJson(traces.resolve("$activeCase-layers.json"), mapOf("runId" to runId, "families" to counts,
+            "rows" to observations, "severity" to severity, "cancelPreserved" to true, "restored" to true))
+    }
+
     private fun globalSettings() {
         val configuration = edt { GoSettingsConfigurable() }
-        val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Advanced")
+        val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Analyzers", "Advanced")
         fun tabs(dialog: Dialog) = find<JTabbedPane>(dialog) { tab -> (0 until tab.tabCount).map(tab::getTitleAt) == sections }.singleOrNull()
         var pickers = emptyList<GoBrowsePicker>()
         withSettings(configuration, "GoTools.Acceptance.Settings", { dialog -> tabs(dialog) != null }) { dialog ->
@@ -11582,7 +11832,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         val secondary = Path.of(requireNotNull(System.getenv("GO_ACCEPTANCE_SECONDARY_HOME"))).toRealPath()
         check(Files.isExecutable(secondary.resolve("bin/go${GoHost.current().executableSuffix}")))
         check(baseline.none { it.sdkType is GoSdkType && goAbsoluteHostPath(it.homePath)?.let { path -> goSameSdkHome(path, secondary) } == true })
-        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")
         val phases = mutableListOf<Map<String, Any>>()
         fun registry(dialog: Dialog) = ui { find<JList<*>>(dialog) { it.accessibleContext.accessibleName == "Registered Go SDKs" }.single() }
         fun rows(list: JList<*>) = ui { (0 until list.model.size).map { list.model.getElementAt(it).toString() } }
@@ -11701,7 +11951,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         val edits = mapOf(keys[0] to canary, keys[1] to "", keys[2] to null)
         check(keys.none { it in baseline.local.environment })
         val desired = baseline.copy(advanced = json, local = baseline.local.copy(environment = baseline.local.environment + edits))
-        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")
+        val pages = listOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")
         fun edit(accept: Boolean, body: (Dialog) -> Unit) {
             val config = edt { GoProjectConfigurable(project) }
             withSettings(config, "GoTools.ProjectStructure", { navigation(it, pages) != null }, accept = accept) { dialog ->
@@ -11863,7 +12113,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
 
     private fun advancedOwnedSettingsRejection() {
         val config = edt { GoSettingsConfigurable() }
-        val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Advanced")
+        val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Analyzers", "Advanced")
         val baseline = edt { GoSettings.get("advanced") }
         val defaults = edt { GoSettings.configuration(project) }
         val keys = listOf("env", "buildFlags", "PATH", "path", "hints", "semanticTokens", "gofumpt", "local", "codelenses", "vulncheck", "linksInHover", "importShortcut")
@@ -11897,8 +12147,9 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
 
     /** P16-11: exercise the real Configure gopls action, not a directly constructed configurable. */
     private fun configureGoplsAction() {
-        openGoSource(); awaitEditorSession()
-        val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Advanced")
+        val source = openGoSource()
+        awaitEditorSession()
+        val sections = listOf("Tools", "Build", "Environment", "Editor", "Inlay hints", "Analyzers", "Advanced")
         val launcher = GoToolchain.gopls()
         val core = edt { GoSettings.coreDraft(project) }
         val manager = LspClientManager.getInstance(project)
@@ -11911,7 +12162,12 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         var observed: List<String> = emptyList()
         try {
             withRegisteredSettings("Configure gopls", { tabs(it) != null }, open = {
-                val editor = requireNotNull(FileEditorManager.getInstance(project).selectedTextEditor)
+                // A delayed Welcome tab can take selection while gopls initializes.
+                // Bind the action to the fixture in the same EDT turn as dispatch.
+                val files = FileEditorManager.getInstance(project)
+                if (source !in files.selectedFiles) OpenFileDescriptor(project, source).navigate(true)
+                val editor = requireNotNull(files.selectedTextEditor)
+                check(FileDocumentManager.getInstance().getFile(editor.document) == source)
                 val context = DataManager.getInstance().getDataContext(editor.contentComponent)
                 check(context.getData(CommonDataKeys.PROJECT) === project)
                 action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
@@ -12204,6 +12460,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         var dialog: Dialog? = null
         try {
             await("registered Settings $name", 45) {
+                if (result.isDone) result.get() // Surface a failed opener instead of waiting for a missing dialog.
                 dialog = ui { Window.getWindows().filterIsInstance<Dialog>().singleOrNull { it !in existing && it.isShowing && match(it) } }
                 dialog != null
             }

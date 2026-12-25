@@ -57,7 +57,7 @@ def valid_focus_evidence(case, data):
     expected = set(GROUPS[case])
     if case == 'U20-project-keyboard':
         expected.add('navigation')
-        if groups.get('navigation') != [0, 6, 0]:
+        if groups.get('navigation') != [0, 7, 0]:
             return False
     if set(groups) != expected:
         return False

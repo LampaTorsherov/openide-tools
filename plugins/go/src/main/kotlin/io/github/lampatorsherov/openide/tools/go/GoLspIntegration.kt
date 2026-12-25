@@ -252,6 +252,21 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
     internal val intent = GoLspIntent(executable, workingDirectory, invocation.executable, invocation.environment, serverConfiguration,
         goRoots.workspace.toSet(), goRoots.routing.toSet(), goRoots.contexts, goRoots.manifests)
 
+    // Session-local metadata only. Never retain messages, files, PSI or documents.
+    private val observed = mutableMapOf<String, MutableSet<DiagnosticSeverity>>()
+    private fun recordSeverity(diagnostic: Diagnostic) {
+        val name = diagnostic.source ?: return
+        val severity = diagnostic.severity ?: return
+        if (name.length !in 1..160 || name.any { !it.isLetterOrDigit() && it !in "._-" }) return
+        synchronized(observed) {
+            if (observed.size < 4096 || name in observed) observed.getOrPut(name) { mutableSetOf() }.add(severity)
+        }
+    }
+
+    internal fun analyzerSeverities(): Map<String, String> = synchronized(observed) {
+        observed.mapValues { (_, values) -> values.sorted().joinToString { it.name } }
+    }
+
     // Internal connector hook in the pinned SDK; isolate the temporary adapter.
     override fun wrapLsp4jServer(lsp4jServer: LanguageServer): LanguageServer = wrapGoInlayServer(lsp4jServer)
 
@@ -346,6 +361,7 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
         override val diagnosticsCustomizer = object : LspDiagnosticsSupport() {
             override fun createAnnotation(holder: AnnotationHolder, diagnostic: Diagnostic, textRange: TextRange, quickFixes: List<IntentionAction>) {
                 super.createAnnotation(holder, diagnostic, textRange, quickFixes)
+                recordSeverity(diagnostic)
                 if (GoSettings.autoUnusedImports() && diagnostic.severity == DiagnosticSeverity.Error) {
                     val psiFile = holder.currentAnnotationSession.file
                     if (psiFile.virtualFile?.let(::isGoTextMateSource) == true) {

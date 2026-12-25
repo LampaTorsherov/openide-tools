@@ -1,8 +1,25 @@
+## OpenIDE Tools · Licensing (2026-12-25)
+
+- Added Roman Bakaldin's [source-available license](LICENSE.md) to the repository and both plugin distributions. Existing third-party terms remain in effect.
+- Permitted noncommercial forks under the same terms. Clarified separate commercial rights for upstream code and later contributions, paid licensing for fork sales, patent ownership and defensive termination.
+
+## Go Tools — dev.59 · gopls G2 (2026-12-25)
+
+- Added project analyzer overrides and a Staticcheck selector in both settings views. Filter by source and state and inspect the effective value and its origin.
+- Show severity levels observed during the current gopls session in the project analyzer description.
+- Added U43 for filters, inheritance, project isolation, cancellation and a real SA4000 warning. Updated navigation, geometry checks and evidence validation.
+
+## Go Tools — dev.58 · gopls G1 (2026-12-25)
+
+- Browse and filter the installed gopls analyzer catalog under Settings → Go → Analyzers. Read each analyzer's documentation and change its application override directly in the table.
+- Share the Advanced JSON draft and its cancellation and reset behavior. Keep the editor available if schema discovery fails.
+- Added real Host schema checks, Native settings assertions and U42 for the analyzer table. Updated existing settings scenarios for the new tab.
+
 ## Go Tools — dev.57 · Opt O3 (2026-12-24)
 
 - Added on-demand Go compiler assembly, symbol and instruction search, separate directive, data symbol and relocation views and two-way source line navigation.
 - Recheck package selection, build settings and inputs around the assembly build. Stop and tab disposal discard pending results.
-- Added Host comparisons with -S and go tool objdump, I79 and I80, and run-bound evidence checks. Final acceptance is pending.
+- Added Host comparisons with -S and go tool objdump, I79 and I80, and run-bound evidence checks. The owner confirmed green acceptance and closed [Opt O1–O3](docs/STATUS.md#opt-final) on 2026-12-25. [golangci-lint](docs/GOLANGCI_LINT_PLAN.md) is planned separately.
 
 ## Go Tools — dev.56 · Opt O2 (2026-12-24)
 

@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.lampatorsherov.openide.tools"
-version = "0.2.0-dev.57"
+version = "0.2.0-dev.59"
 
 val sdkHome = providers.gradleProperty("openideHome")
     .orElse(providers.environmentVariable("OPENIDE_HOME"))
@@ -43,6 +43,10 @@ dependencies {
 kotlin {
     jvmToolchain(25)
     if (nativeChecks) sourceSets.named("test") { kotlin.srcDir("src/nativeChecks/kotlin") }
+}
+
+tasks.processResources {
+    from(rootProject.file("LICENSE.md")) { into("META-INF") }
 }
 
 intellijPlatform {

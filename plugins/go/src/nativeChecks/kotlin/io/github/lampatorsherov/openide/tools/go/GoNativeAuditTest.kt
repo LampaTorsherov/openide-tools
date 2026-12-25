@@ -259,6 +259,21 @@ class GoNativeAuditTest : BasePlatformTestCase() {
             assertFalse(config.isModified())
             assertEquals(before, GoSettings.get("debug.entry"))
             val tabs = children(component).filterIsInstance<javax.swing.JTabbedPane>().single()
+            config.enableSearch("gopls analyzers")!!.run()
+            assertEquals("Analyzers", tabs.getTitleAt(tabs.selectedIndex))
+            val table = children(tabs.selectedComponent).filterIsInstance<javax.swing.JTable>().single()
+            assertEquals("Override", table.getColumnName(2))
+            assertEquals("Effective", table.getColumnName(3))
+            assertEquals("From", table.getColumnName(4))
+            assertEquals("Source", table.getColumnName(5))
+            val controls = children(tabs.selectedComponent).filterIsInstance<javax.swing.JComboBox<*>>().toList()
+            val group = controls.single { it.accessibleContext.accessibleName == "Staticcheck" }
+            assertFalse(group.isEnabled)
+            assertEquals("Default", group.selectedItem)
+            controls.single { it.accessibleContext.accessibleName == "Analyzer source" }.selectedItem = "Modernize"
+            controls.single { it.accessibleContext.accessibleName == "Analyzer state" }.selectedItem = "Overridden"
+            assertEquals(0, table.rowCount)
+            assertFalse(config.isModified())
             config.enableSearch("advanced gopls JSON")!!.run()
             assertEquals("Advanced", tabs.getTitleAt(tabs.selectedIndex))
             val json = children(component).filterIsInstance<GoAdvancedJson>().single()
@@ -267,6 +282,10 @@ class GoNativeAuditTest : BasePlatformTestCase() {
             json.resetRaw(raw)
             assertEquals(raw, json.text)
             assertEquals(true, GoSettings.semanticObject(json.text)["uiFixture"])
+            json.replaceDraft(GoAnalyzerDraft(raw).edit("assign", false))
+            assertEquals(false, (GoSettings.semanticObject(json.text)["analyses"] as Map<*, *>)["assign"])
+            json.actionMap.get("go.json.undo").actionPerformed(java.awt.event.ActionEvent(json, 0, "undo"))
+            assertEquals(raw, json.text)
             json.document.insertString(json.document.length, " ", null)
             json.actionMap.get("go.json.undo").actionPerformed(java.awt.event.ActionEvent(json, 0, "undo"))
             assertEquals(raw, json.text)
@@ -332,18 +351,18 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         // Reproduce the short HiDPI Settings region without changing window minima.
         // Navigation must scroll the last row, and wrapped toolbar actions must
         // not steal the viewport allocated to the settings/observation content.
-        val nav = javax.swing.JList(arrayOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")).apply {
-            fixedCellHeight = 40; visibleRowCount = 7
+        val nav = javax.swing.JList(arrayOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")).apply {
+            fixedCellHeight = 40; visibleRowCount = 8
         }
         val navScroll = goProjectNavigationScroll(nav)
         navScroll.setSize(200, 180)
         repeat(4) { visit(navScroll) }
-        nav.ensureIndexIsVisible(6)
-        assertTrue("last navigation row must be visible", nav.visibleRect.contains(nav.getCellBounds(6, 6)))
+        nav.ensureIndexIsVisible(7)
+        assertTrue("last navigation row must be visible", nav.visibleRect.contains(nav.getCellBounds(7, 7)))
         // Recreate the 2.0-scale stress allocation: a 496px host, a ~230px
         // sidebar, and a form with a genuine minimum wider than 266px.
-        val compactNav = javax.swing.JList(arrayOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "SDKs")).apply {
-            fixedCellWidth = 186; fixedCellHeight = 40; visibleRowCount = 7; selectedIndex = 5
+        val compactNav = javax.swing.JList(arrayOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")).apply {
+            fixedCellWidth = 186; fixedCellHeight = 40; visibleRowCount = 8; selectedIndex = 5
         }
         val compactDraft = JBTextField("retained workspace draft", 12)
         val compactForm = GoForm().apply {

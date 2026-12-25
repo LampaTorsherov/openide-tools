@@ -17,6 +17,8 @@ class BuildTests(unittest.TestCase):
     @staticmethod
     def output(kind='plugins'):
         output = ''.join(f'> Task :{task}\n' for task in TASKS[kind])
+        output += 'Go gopls analyzer inheritance, sources and state filters PASS\n'
+        output += 'Go gopls schema and analyzer drafts PASS\n'
         output += 'Go pprof binary profiles and flags PASS\n'
         output += 'Go optimization flags and source mapping PASS\n'
         output += 'Go optimization inlining identity and call count PASS\n'
@@ -34,6 +36,7 @@ class BuildTests(unittest.TestCase):
         if kind == 'plugins':
             output += 'Go coverage SDK ProjectData and gutter line mapping PASS\n'
         if kind == 'host':
+            output += 'Go gopls CLI schema, defaults, invalidation and cancellation PASS\n'
             output += 'Go optimization CLI escape, flow, isolation, limits and cancellation PASS\n'
             output += 'Go optimization CLI inlining decisions, calls, context and navigation PASS\n'
             output += 'Go optimization assembly CLI listing, objdump, inlining and stale inputs PASS\n'
@@ -60,6 +63,13 @@ class BuildTests(unittest.TestCase):
 
     prefix = 'w: file:///work/plugins/go/src/main/kotlin/io/github/lampatorsherov/openide/tools/go/'
     visibility = prefix + "GoLifecycleCoordinator.kt:20:30 Suppression of error 'INVISIBLE_REFERENCE' is unsafe\n"
+
+    def test_missing_gopls_evidence(self):
+        for kind, proof in [('host', 'Go gopls CLI schema, defaults, invalidation and cancellation PASS'),
+                            ('plugins', 'Go gopls schema and analyzer drafts PASS'),
+                            ('plugins', 'Go gopls analyzer inheritance, sources and state filters PASS')]:
+            with self.assertRaises(ValueError):
+                check_log(kind, self.output(kind).replace(proof, ''))
 
     def test_allowed_sites(self):
         wizard = self.visibility.replace('GoLifecycleCoordinator.kt', 'GoNewProjectWizard.kt')

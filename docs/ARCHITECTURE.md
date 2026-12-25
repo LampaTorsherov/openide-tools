@@ -14,6 +14,14 @@ GoLibrarySynchronizer may be created by a worker while the UI thread requests th
 
 One native platform LSP client for gopls, sole Go semantic authority. TextMate/lexical helpers supply non-semantic highlighting and editing; theme-aware semantic attributes and manifest highlighting use native color settings. Code Vision, relations, navigation, hover, imports and supported actions reuse that session. Work is bounded, revision-aware and cancellable; do not publish stale counts/targets or fake unknown results. Preserve narrowly scoped native compatibility boundaries identified in [API_AUDIT](API_AUDIT.md); no speculative timers, repeated synthetic events or duplicate indexing. Do not infer platform feature absence solely from missing plugin code.
 
+## gopls settings
+
+The Analyzers tab loads metadata from the user-selected executable on demand. A visible settings view owns one snapshot. On return, recheck executable identity on a worker. Explicit Refresh bypasses the cache. Cancellation and worker identity guard publication after a path change or disposal. No project import, second language server, startup scan or background polling is involved.
+
+GoAnalyzerDraft edits explicit `analyses` entries and the optional `staticcheck` boolean in the current Advanced JSON or project Environment draft. Inherit removes a key. Returning to the original overrides restores the original text. Table edits may reformat JSON. An invalid or ambiguous draft disables table edits without rewriting the text. No server defaults are persisted.
+
+Resolve project and application values per key. A named override wins over the Staticcheck group. Use the server default for remaining rules. Resolve before filtering. The project view requires trust and reads the saved application draft. On load or Refresh it snapshots the active descriptor's observed diagnostic levels by source. [G2](API_AUDIT.md#gopls-g2) describes the metadata boundary.
+
 ## Explicit module maintenance
 
 Manifest-context operations use the existing one-shot native Go execution profile, with exact active manifest/workspace preflight and saved project SDK/environment. Version discovery is an explicit bounded Go CLI query, followed by user selection and exact `go get`; never a separate proxy client, automatic upgrade or vendor/replacement override. Current dependency observations provide source/manifest navigation only, not a new graph resolver. `go mod graph` supplies actual edges for an ephemeral native editor diagram (F17); `go list -m` supplies active roots. JGraphX is presentation-only; the existing bounded CLI path and exact current observation navigation remain authoritative. No broadened watcher scope or project-root traversal.

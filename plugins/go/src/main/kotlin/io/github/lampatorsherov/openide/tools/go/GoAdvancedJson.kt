@@ -9,11 +9,13 @@ import java.awt.event.KeyEvent
 import javax.swing.*
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
+import javax.swing.undo.CompoundEdit
 import javax.swing.undo.UndoManager
 
 /** Optional raw semantic configuration. No formatter or writer runs implicitly. */
 internal class GoAdvancedJson : JBTextArea(6, 32) {
     private val undo = UndoManager()
+    private var batch: CompoundEdit? = null
     private val validation = GoComment()
     private val open = JCheckBox("Edit advanced gopls JSON")
     private val body = JPanel(BorderLayout(0, JBUI.scale(4)))
@@ -29,7 +31,7 @@ internal class GoAdvancedJson : JBTextArea(6, 32) {
         // Invoke Swing's lazy getter, not the inherited uninitialized field.
         getAccessibleContext().accessibleName = "Advanced gopls JSON"
         toolTipText = "JSON object, for example {}. Blank uses defaults."
-        document.addUndoableEditListener { if (!resetting) undo.addEdit(it.edit) }
+        document.addUndoableEditListener { if (!resetting) (batch ?: undo).addEdit(it.edit) }
         document.addDocumentListener(object : DocumentListener {
             private fun changed() { if (!resetting) scheduleValidation() }
             override fun insertUpdate(e: DocumentEvent) = changed()
@@ -52,6 +54,15 @@ internal class GoAdvancedJson : JBTextArea(6, 32) {
     // explicit validation navigation reveals the field through its viewports.
     override fun scrollRectToVisible(aRect: java.awt.Rectangle) {
         if (isFocusOwner) super.scrollRectToVisible(aRect)
+    }
+    /** Replacing a nonempty document emits a removal and an insertion. Undo the table edit as one action. */
+    fun replaceDraft(raw: String) {
+        if (text == raw) return
+        val change = CompoundEdit()
+        batch = change
+        try { text = raw } finally { batch = null; change.end() }
+        undo.addEdit(change)
+        if (raw.isNotBlank()) reveal()
     }
     fun resetRaw(raw: String) {
         resetting = true

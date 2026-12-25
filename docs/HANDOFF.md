@@ -16,11 +16,19 @@
 | P2 · Visualization | Implemented in dev.49. Hot Spots, Call Tree, Flame Graph, metric selection and guarded source navigation. Keep [I76 and the CLI comparisons](SMOKE_TEST.md#go-profiling-p2) in regression testing. |
 | P3 · Management and stabilization | Implemented in dev.50. Project history, compatible metric comparison, original export and deletion, opt-in application output flag and [stabilization checks](SMOKE_TEST.md#go-profiling-p3). |
 
-## Opt · awaiting full CI acceptance
+## Opt · dev.57
 
-Use dev.57 for [Opt O1–O3](OPT_PLAN.md). Keep [I79 and I80](SMOKE_TEST.md#opt-o3), both Host comparisons and the existing regressions. Run the [collector](SMOKE_TEST.md#full-candidate-checks) for one pushed dev revision. Reconcile Build, both Host lanes, Native and all six GUI profiles. Require 736 validated executions before closing Opt. Preserve failed evidence. Keep the cumulative patch based on Trace Final.
+**[Opt O1–O3 closed on dev.57](STATUS.md#opt-final).** The owner confirmed green acceptance. Retain [I79 and I80](SMOKE_TEST.md#opt-o3), both Host comparisons and the existing regressions.
 
-Assess golangci-lint separately after Opt. Reconcile the original R28 requirements and remaining editor and settings gaps before a Go release. Remote Tools follows the Go feature release, with SSH first and WSL later.
+## gopls G2 · dev.59
+
+Start G3 from [G2](API_AUDIT.md#gopls-g2). Keep cumulative patches from Opt Final. Finish the [remaining typed settings](GOLANGCI_LINT_PLAN.md), effective configuration, reset, import and export alongside Advanced JSON. Retain [U42](SMOKE_TEST.md#gopls-g1) and [U43](SMOKE_TEST.md#gopls-g2). Verify disabling a warning preserves unrelated diagnostics. Run full acceptance at the end of G3 before starting L1.
+
+## After G3 · golangci-lint L1
+
+Start from accepted G3. Follow the [L1–L3 plan](GOLANGCI_LINT_PLAN.md). Start with a trusted, explicit package check. Use the optional local tool resolver and a separate default-off settings section. Require both explicit opt-in and an available tool. Check capabilities on both hosts without pinning a release. Keep gopls as the semantic authority. Carry cumulative patches from G3 Final and perform one full acceptance run at the end of L3.
+
+Reconcile the original R28 requirements and remaining editor and settings gaps before a Go release. Remote Tools follows the Go feature release, with SSH first and WSL later.
 
 ## Earlier milestones
 

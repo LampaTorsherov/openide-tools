@@ -120,6 +120,8 @@
     "U38-live-theme-switch",
     "U39-coverage-settings",
     "U40-coverage-chooser",
-    "U41-coverage-import-delete"
+    "U41-coverage-import-delete",
+    "U42-gopls-analyzers",
+    "U43-project-analyzers"
   ]
 }

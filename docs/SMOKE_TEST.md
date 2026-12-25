@@ -1,13 +1,27 @@
 # Current smoke and acceptance procedure
 
-[Trace Final](STATUS.md#trace-final) closed on dev.54. Retain the following regression checks. [Opt acceptance](OPT_PLAN.md) adds I79 and I80.
+[Opt Final](STATUS.md#opt-final) closed on dev.57 after [Trace Final](STATUS.md#trace-final) on dev.54. Keep the following regression checks, including I79 and I80. Recalculate totals when the [golangci-lint plan](GOLANGCI_LINT_PLAN.md) adds cases.
+
+## gopls G2
+
+- Require the analyzer inheritance, sources and state filters marker in Go product checks. Retain the Host schema checks and both Native layout and settings tests.
+- U43 filters all four families in the CI fixture and checks Enabled, Disabled and Overridden. Save Staticcheck Off with S1002 On globally. Verify inheritance, switch the project group, save project S1002 Off and SA4000 On, then check the merged configuration and unchanged application settings.
+- Trigger SA4000 on an integer self-comparison in the editor. Reopen the project table, require the observed Warning and remove the override. Cancel and verify both layers. Restore the fixture. Require the three dialog screenshots and the run-bound layers trace with source counts, row transitions, severity and restoration.
+- Retain U02, U03, U14, U20, U29 and U36 for navigation and settings. The project dialog has eight pages, with Analyzers between Environment and SDKs.
+
+## gopls G1
+
+- On both Hosts run cliGoGoplsSchemaChecks with GO_CHECK_GOPLS pointing to the existing CI gopls fixture. Compare analyzer names and defaults against the independently emitted analyses enum keys. Check executable replacement, cancellation, missing binary, malformed metadata, new analyzer IDs and JSON round trips. GoProductChecks includes the pure tests.
+- U42 opens Settings → Go → Analyzers with the real local gopls. Require the catalog and filtered override screenshots, a smaller nonempty filtered set and the observed Off → On → Inherit → On → Reset → Off sequence. Save, reopen, change to On, cancel and confirm restoration of the fixture. The validator checks the run ID, counts, states and publication results.
+- Retain U03, U21, U32, U34 and U36. Verify in Native that an undisplayed settings panel does not load the catalog and that Undo restores the previous JSON in one operation. Check a missing executable, invalid Advanced draft, changed path, Refresh and disposal during a probe. No raw JSON, user paths or tool logs in analyzer evidence.
+- Run targeted checks during G1 and G2. Full acceptance is scheduled at the end of G3.
 
 ## Opt O3
 
 - GoOptimizationChecks exercises unbound positions, Windows drives, metadata separation, a 35,000-row index, limits and cancellation. cliGoOptimizationChecks checks -S and go tool objdump independently, inlined code, a real call and changed flags, sources and package membership on each Host.
 - I79 compares Escape, a return flow step, a call site and its declaration with -m=2. Check exact CRLF and Unicode editor offsets, a filtered call count and invalidation before rerunning after an edit.
 - I80 stops the first assembly request, requests it again and selects main.Use. Compare the offset of CALL main.Force with -S. Check the body line of inlined Small and no CALL to Small. Jump to the source line and back to the full ordered list of associated offsets. The report binds the disposable package's CLI arguments, observed offsets and screenshot digests to the run ID. Keep I51, I52 and I76–I78 in the matrix.
-- Also check a tab close, target switch and project close during compilation. Verify unchanged startup and idle behavior, a local module with no network access, and editor responsiveness during a large listing. Use the [full candidate procedure](#full-candidate-checks) on one SHA before closing Opt.
+- Also check a tab close, target switch and project close during compilation. Verify unchanged startup and idle behavior, a local module with no network access, and editor responsiveness during a large listing. Use the [full candidate procedure](#full-candidate-checks) on one SHA for final acceptance.
 
 ## Opt O2
 
@@ -273,7 +287,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-Require `success=true` and `validatedPass=736`. The current registry has 131 unique scenarios. Each profile runs 80 integration and 41 UI cases. Six profiles produce 726 executions, plus 10 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
+Require `success=true` and `validatedPass=748`. The current registry has 133 unique scenarios. Each profile runs 80 integration and 43 UI cases. Six profiles produce 738 executions, plus 10 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
 
 ## Visual review
 

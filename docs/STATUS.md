@@ -1,8 +1,35 @@
 # Go Tools status
 
+## gopls G2
+
+**dev.59, 2026-12-25.** [Go Project Structure → Analyzers](../README.md#work-with-go) edits project exceptions in the existing Environment draft. Both tables filter by source and state and show the winning setting. [G2 audit](API_AUDIT.md#gopls-g2) covers Staticcheck precedence and observed diagnostic levels.
+
+- Linux amd64, IC-263.7307.200.5, Java 25. Built the plugin ZIP and unfiltered acceptance companion. Go product checks and cliGoGoplsSchemaChecks passed with gopls v0.25.0. Passed 12 BuildTests, 95 ReportTests, Native testGlobalSettingsDraftDoesNotPublish and testAdaptiveNativeFieldLayout.
+- Focused U01, U02, U03, U20, U36, U42 and [U43](SMOKE_TEST.md#gopls-g2) passed on Dark 100% and Light 200%. Both reports passed validation for the selected cases. U43 observed SA4000 Warning after saving the project exception with Staticcheck disabled and verified cancellation and restoration.
+- Early screenshots could capture the previous table selection. The companion now paints the dialog before capture. At Light 200% the description was below the viewport in a fixed-size window. Dedicated analyzer captures scale the dialog and check that the SA4000 row and warning are visible. U02 and U03 still exercise small windows.
+- Windows Host and the full 748-execution matrix remain for CI. Finish typed settings and full acceptance in G3 before [golangci-lint](GOLANGCI_LINT_PLAN.md).
+
+## gopls G1
+
+**dev.58, 2026-12-25.** [Settings → Go → Analyzers](../README.md#work-with-go) reads the installed gopls schema lazily. Search names or descriptions, inspect the server default and edit application overrides in one table. Advanced JSON remains available. The [dev.57 audit](API_AUDIT.md#gopls-settings-audit) and [G1 changes](API_AUDIT.md#gopls-g1) distinguish warning severity from analyzer selection.
+
+- Linux amd64, IC-263.7307.200.5, Java 25. Built the plugin ZIP and the acceptance companion. Passed Go product checks, cliGoGoplsSchemaChecks with the local gopls v0.25.0 fixture (43 options, 248 analyzers, eight hints and eight lenses), 12 BuildTests and 94 ReportTests. Native testGlobalSettingsDraftDoesNotPublish passed, including one-step JSON Undo and lazy initialization.
+- The first Light 200% U03 run exposed a collapsed table at 690 × 520 and 540 × 420. The tab now scrolls and reserves a minimum of four table rows. The simultaneous Dark run ended before completing the selected cases. Keep [U42 and the existing settings regressions](SMOKE_TEST.md#gopls-g1).
+- U03 passed after the layout change. A later Light 200% U32 run timed out with Welcome selected after main.go opened. The companion now reselects the fixture if needed and checks its document immediately before invoking the registered Configure gopls action. A failed dialog opener propagates its exception.
+- Final focused companion runs on Dark 100% and Light 200% passed U01, U03, U32, U34 and U42 with matching report evidence. The unfiltered companion was built separately.
+- G2 covers project-level analyzer controls, filters and Staticcheck. G3 covers the rest of the typed settings and full acceptance. The current registry expects 742 executions including Native. Full matrix and Windows results are pending CI. The optional [golangci-lint integration](GOLANGCI_LINT_PLAN.md) follows G3.
+
+## Opt Final
+
+**Opt O1–O3 closed on dev.57, 2026-12-25.** The owner confirmed green acceptance and requested closure. [Escape analysis](../README.md#inspect-escape-analysis), [inlining](../README.md#inspect-inlining) and [assembly](../README.md#inspect-compiler-assembly) are complete. Retain the Host comparisons with the compiler and objdump, I79 and I80, and the I51/I52 and I76–I78 regressions.
+
+The closing registry defines 80 integration and 41 UI cases per profile, plus 10 Native cases. The expected total is 736. The final CI SHA, run IDs and collected reports were not supplied for independent reconciliation. The local results and failed probes below document development only. Release approval is separate.
+
+The closure patch changes documentation only. The [golangci-lint L1–L3 plan](GOLANGCI_LINT_PLAN.md) follows gopls settings. L1 uses an optional locally discovered tool with a separate opt-in. The [gopls settings audit](API_AUDIT.md#gopls-settings-audit) identified missing analyzer controls in that build. No linter integration ships in dev.57.
+
 ## 2026-12-24 · dev.57 · Opt O3
 
-[Assembly](../README.md#inspect-compiler-assembly) completes the development scope of [O1–O3](OPT_PLAN.md). [API checks and limits](API_AUDIT.md#opt-o3) and [new scenarios](SMOKE_TEST.md#opt-o3). **Full CI acceptance pending.** Use a single revision for both Host lanes, Build, Native and the six GUI profiles. The registry now contains 80 integration cases including the two cold starts, 41 UI cases and 10 Native cases. The expected total is 736. Keep Opt open until the [collector](SMOKE_TEST.md#full-candidate-checks) reconciles the results.
+[Assembly](../README.md#inspect-compiler-assembly) completed the development scope of [O1–O3](OPT_PLAN.md). [API checks and limits](API_AUDIT.md#opt-o3) and [new scenarios](SMOKE_TEST.md#opt-o3). The following results predate [Opt Final](#opt-final).
 
 - Linux amd64, OpenIDE IC-263.7307.200.5, Java 25, Gradle 9.7.0 and Go 1.27.5. The Go ZIP and regular acceptance companion built, product checks compiled and the Go distribution check passed. ZIP SHA-256 `c3e69bb757b4c8b9c36e4c6fb60500562c8c1351c567b3fe2dcc22dd7511db52`.
 - GoOptimizationChecks and cliGoOptimizationChecks passed. The fixture matched the compiler's CALL offset to the difference between the objdump call PC and symbol start. An inlined addition was attributed to its original body inside the caller. Checks covered the original Escape and Inlining paths, an added package member, changed source and flags, a 35,000-row index, missing locations, Windows drive syntax, limits and cancellation. All 123 Python acceptance tests and 20 test_build tests passed.

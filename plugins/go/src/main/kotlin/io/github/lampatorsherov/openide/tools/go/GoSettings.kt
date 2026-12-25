@@ -375,6 +375,7 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
     )
     private val hints = GoSettings.hintKeys.associateWith { key -> JBCheckBox(hintDescriptions.getValue(key).first).apply { toolTipText = hintDescriptions.getValue(key).second } }
     private val advanced = GoAdvancedJson()
+    private val analyzers = GoGoplsAnalyzers(advanced, executable = gopls)
     private val status = JLabel(" ")
     private var generation = 0
     init {
@@ -443,6 +444,7 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
         full(GoComment("These categories configure gopls. The IDE renders the returned hints; Code Vision counts have separate native settings."))
         hints.forEach { (key, box) -> full(withGoHelp(box, hintDescriptions.getValue(key).second)) }
         }
+        tabs.addTab("Analyzers", goFormScroll(analyzers))
         page("Advanced") { full(advanced.disclosure(alwaysOpen = true)) }
         root.add(tabs, java.awt.BorderLayout.CENTER)
         return root
@@ -505,9 +507,11 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
         autoUnusedImports.isSelected = GoSettings.autoUnusedImports()
         hints.forEach { (key, box) -> box.isSelected = GoSettings.hintEnabled(key) }
         advanced.resetRaw(GoSettings.get("advanced")); status.text = "Use Detect to validate installed tools."
+        analyzers.reset()
     }
     override fun apply() {
         if (recovery.active) { recovery.apply(); return }
+        analyzers.finishEdit()
         val current = storedFields()
         val edited = editedFields()
         val delta = edited.filter { (key, value) -> globalBaseline[key] != value }
@@ -628,7 +632,7 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
     }
     override fun disposeUIResources() {
         generation++; sections = null; settingsRoot = null
-        defaults.dispose(); advanced.dispose(); delve.disposeUi()
+        defaults.dispose(); analyzers.dispose(); advanced.dispose(); delve.disposeUi()
         goDisposeBrowsePicker(goPicker); goDisposeBrowsePicker(goplsPicker)
         recovery.clear()
     }

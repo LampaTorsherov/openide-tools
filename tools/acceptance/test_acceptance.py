@@ -205,6 +205,16 @@ class ReportTests(unittest.TestCase):
                             for phase in ('secondary', 'goflags-conflict', 'rejections'):
                                 self.write(f'execution-traces/{id}-{phase}-isolation.json', dict(runId='fixture-run', configurationSame=True,
                                     graphSame=True, snapshotIdentitySame=False, clientSame=True, events=[]))
+                    elif id == report.PROJECT_ANALYZERS and path.endswith('-layers.json'):
+                        self.write(path, dict(runId='fixture-run', severity='Warning', cancelPreserved=True, restored=True,
+                            families={'Go Analysis': 46, 'Modernize': 30, 'gopls': 17, 'Staticcheck': 155},
+                            rows=['S1002/On/On/Application', 'S1002/Inherit/On/Application',
+                                  'SA4000/Inherit/Off/Application · Staticcheck', 'SA4000/Inherit/On/Project · Staticcheck',
+                                  'S1002/Inherit/On/Application', 'S1002/Off/Off/Project', 'SA4000/On/On/Project',
+                                  'SA4000/On/On/Project', 'SA4000/Inherit/Off/Application · Staticcheck']))
+                    elif id == report.ANALYZERS and path.endswith('-analyzers.json'):
+                        self.write(path, dict(runId='fixture-run', count=248, filtered=5, applied=True,
+                                              states=['Off', 'On', 'Inherit', 'On', 'Off', 'On'], cancelPreserved=True, restored=True))
                     elif id in opt.SHOTS and path.endswith('-opt.json'):
                         self.write(path, self.opt_fixture(id))
                     elif id in tf.SHOTS and path.endswith('-trace.json'):
@@ -314,6 +324,29 @@ class ReportTests(unittest.TestCase):
                 (self.root/path/'cold-serve.log').write_text(''.join(f'{n}\n' for n in serve))
                 shot=self.root/path/'screenshots'/f'cold-{topology}-{phase}-observed.png'
                 shot.parent.mkdir(exist_ok=True); shot.write_bytes(b'test-only')
+
+    def test_project_analyzer_report(self):
+        self.fill_ide('ui')
+        path = self.root / 'execution-traces' / f'{report.PROJECT_ANALYZERS}-layers.json'
+        proof = report.json_file(path)
+        self.assertTrue(report.valid_analyzer_layers(proof))
+        for bad in (dict(families={}), dict(families=dict(proof['families'], gopls=True)),
+                    dict(families=dict(proof['families'], Staticcheck=4096)), dict(severity='Error'),
+                    dict(rows=proof['rows'][:-1]), dict(restored=False), dict(cancelPreserved=1), dict(extra=1)):
+            self.assertFalse(report.valid_analyzer_layers(dict(proof, **bad)))
+        self.write(path, dict(proof, severity='Hint'))
+        self.assertTrue(any(report.PROJECT_ANALYZERS in err for err in report.read_ide(self.root, 'ui')[1]))
+
+    def test_analyzer_report(self):
+        self.fill_ide('ui')
+        path = self.root / 'execution-traces' / f'{report.ANALYZERS}-analyzers.json'
+        proof = report.json_file(path)
+        self.assertTrue(report.valid_analyzers(proof))
+        for bad in (dict(filtered=True), dict(count=5), dict(states=[]), dict(applied=False),
+                    dict(restored=False), dict(cancelPreserved=1), dict(extra='unexpected')):
+            self.assertFalse(report.valid_analyzers(dict(proof, **bad)))
+        self.write(path, dict(proof, runId='foreign'))
+        self.assertTrue(any(report.ANALYZERS in err for err in report.read_ide(self.root, 'ui')[1]))
 
     def opt_fixture(self, case):
         import hashlib
@@ -871,7 +904,7 @@ class ReportTests(unittest.TestCase):
                                  alignment=[dict(labels=2, spread=0, tolerance=2)], density=[dict(rows=3, gaps=[6, 6], expectedGap=6)], skippedContrast=0, violations=[]))
                   for name in ff.GROUPS[case]}
         if case == 'U20-project-keyboard':
-            groups['navigation'] = [0, 6, 0]
+            groups['navigation'] = [0, 7, 0]
         return dict(groups=groups)
 
     def test_r28_e_focus_contract_rejects_skipped_target_reverse_and_missing_page(self):
@@ -1924,7 +1957,7 @@ class ReportTests(unittest.TestCase):
         with patch.object(final_r28, 'check_log') as checked:
             final = final_r28.reconcile(root, revision)
             self.assertTrue(final['success'], final['errors'])
-            self.assertEqual(736, final['validatedPass'])
+            self.assertEqual(748, final['validatedPass'])
             self.assertEqual(3, checked.call_count)
             self.assertFalse(final['r28ReleaseAccepted'])
             self.assertEqual(0, final['r28OriginalPass'])

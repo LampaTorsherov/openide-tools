@@ -28,6 +28,10 @@ dependencies {
 
 kotlin { jvmToolchain(25) }
 
+tasks.processResources {
+    from(rootProject.file("LICENSE.md")) { into("META-INF") }
+}
+
 intellijPlatform {
     pluginVerification { ides { local(sdk) } }
     pluginConfiguration {

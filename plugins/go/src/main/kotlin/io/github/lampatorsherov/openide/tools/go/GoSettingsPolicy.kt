@@ -9,6 +9,7 @@ internal val goSettingsOptions = linkedMapOf(
     "Environment" to listOf("Environment variables", "Local overrides"),
     "Editor" to listOf("Use stricter gofumpt formatting", "Semantic highlighting", "Local import prefixes", "Optimize unused imports on the fly", "Show module maintenance actions in go.mod", "Interface implementation gutter markers", "Code Vision"),
     "Inlay hints" to listOf("Inlay hints", "Inferred variable types", "Composite literal fields", "Composite literal types", "Constant values", "Generic type arguments", "Ignored errors", "Parameter names", "Range variable types"),
+    "Analyzers" to listOf("gopls analyzers", "analyses", "Warnings", "Diagnostics", "Analyzer overrides", "Staticcheck", "Go Analysis", "Modernize"),
     "Advanced" to listOf("Advanced gopls JSON", "Additional semantic options")
 )
 internal fun goSettingsSection(query: String): String? {

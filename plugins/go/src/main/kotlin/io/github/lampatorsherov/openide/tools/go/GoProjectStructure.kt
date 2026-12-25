@@ -138,7 +138,7 @@ internal class GoProjectStructurePage(form: JComponent, private val observed: JC
     fun showSettings() { toggle.isSelected = false; toggle.text = "Go to observations"; resetPosition() }
 }
 
-/** A single Configurable, seven views of one draft. Observations never change the draft.
+/** A single Configurable, eight views of one draft. Observations never change the draft.
  * No additional resolver or process is launched by creating the pages. */
 class GoProjectConfigurable(private val project: Project) : Configurable {
     internal var initialPage = "Project"
@@ -162,6 +162,7 @@ class GoProjectConfigurable(private val project: Project) : Configurable {
 
 private class GoProjectStructureView(private val project: Project, private val initialPage: String) : Configurable {
     private val fields = GoProjectDraftFields(project)
+    private val analyzers = GoGoplsAnalyzers(fields.advanced, project = project)
     private val registry = GoSdkRegistryEditor(project, fields.sdk)
     private val roots = GoContentRootsEditor(project)
     private val workspaceEditor = GoWorkspaceEditor(project)
@@ -236,6 +237,7 @@ private class GoProjectStructureView(private val project: Project, private val i
                 full(fields.environmentPage()); heading("Additional gopls semantic options (JSON)")
                 full(fields.advanced.disclosure()); finish()
             }, effectiveEnv, "Effective environment (masked)"),
+            "Analyzers" to goFormScroll(analyzers),
             "SDKs" to longPage(GoForm().apply {
                 full(registry); heading("Optional tools — Delve"); full(fields.delve); finish()
             }, sdks, "Observed toolchains (not registrations)")
@@ -309,7 +311,7 @@ private class GoProjectStructureView(private val project: Project, private val i
     }
     private fun reloadSettings() {
         val initial = GoSettings.coreDraft(project)
-        baseline = initial; fields.reset(initial); registry.reset()
+        baseline = initial; fields.reset(initial); analyzers.reset(); registry.reset()
         if (!project.isDisposed) render(project.getService(GoLibrarySynchronizer::class.java).snapshot)
     }
     override fun apply() {
@@ -317,6 +319,7 @@ private class GoProjectStructureView(private val project: Project, private val i
         if (recovery.active) { recovery.apply(); return }
         if (!TrustedProjects.isProjectTrusted(project)) throw ConfigurationException("Trust the project before applying Go settings that may execute local tools.")
         val initial = baseline ?: throw ConfigurationException("Reload Go settings before applying")
+        analyzers.finishEdit()
         val draft = try { fields.read() } catch (e: GoDraftValidation) {
             revealError?.invoke(e)
             throw ConfigurationException("${e.page}: ${e.message}")
@@ -407,7 +410,7 @@ private class GoProjectStructureView(private val project: Project, private val i
     }
 
     override fun disposeUIResources() {
-        unsubscribe?.invoke(); unsubscribe = null; fields.dispose(); baseline = null; revealError = null; settingsRoot = null; recovery.clear()
+        unsubscribe?.invoke(); unsubscribe = null; analyzers.dispose(); fields.dispose(); baseline = null; revealError = null; settingsRoot = null; recovery.clear()
         lastRenderedObservation = null; dependencyRevision++; pendingDependencies.set(null)
         listOf(projectInfo, sdks, modules, workspace, effectiveBuild, effectiveEnv, dependencies).forEach { it.dispose() }
     }

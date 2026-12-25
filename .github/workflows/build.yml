@@ -34,6 +34,7 @@ jobs:
         with:
           version: ${{ env.GO_HOST_VERSION }}
       - uses: ./.github/actions/delve-fixture
+      - uses: ./.github/actions/gopls-fixture
       - name: Run independent Go host checks
         shell: bash
         run: |
@@ -50,6 +51,9 @@ jobs:
           GO_CHECK_EXECUTABLE="$(python -c 'import shutil; print(shutil.which("go") or "")')"
           test -n "$GO_CHECK_EXECUTABLE"
           GO_CHECK_DELVE_FIXTURE="$(python -c 'import os, pathlib; print(pathlib.Path(os.environ["RUNNER_TEMP"]) / "Go Delve fixture.exe")')"
+          GO_CHECK_GOPLS="$(python -c 'import shutil; print(shutil.which("gopls") or "")')"
+          test -n "$GO_CHECK_GOPLS"
+          export GO_CHECK_GOPLS
           export GO_CHECK_EXECUTABLE GO_CHECK_DELVE_FIXTURE
           go build -o "$GO_CHECK_DELVE_FIXTURE" tools/go-checks/delve_fixture.go
           gradle --no-daemon --no-build-cache --rerun-tasks --console=plain --warning-mode=all -p tools/go-checks check 2>&1 | tee host-gradle.log
