@@ -22,7 +22,7 @@
 
 ## gopls G3 · dev.60
 
-[G3](API_AUDIT.md#gopls-g3) is ready for [full candidate checks](SMOKE_TEST.md#full-candidate-checks). The registry now expects 754 executions. Keep U42–U44 and the existing settings checks. Close G1–G3 only after same-SHA acceptance. The next stage is [golangci-lint L1](GOLANGCI_LINT_PLAN.md), with explicit opt-in, no pinned tool version and no blocking if absent. Preserve the repository license in both plugin distributions.
+**[G1–G3 closed on dev.60](STATUS.md#gopls-final).** The owner confirmed green acceptance after the Host fix. Retain U42–U44, the existing settings checks and the combined Host log validation. Preserve the repository license in both plugin distributions.
 
 ## After G3 · golangci-lint L1
 

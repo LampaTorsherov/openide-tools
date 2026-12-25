@@ -8,6 +8,7 @@
 - Preview the merged configuration, transfer validated JSON and reset draft options. Retained Build, Environment and vulnerability protections.
 - Added U44 to verify settings edits, import, export and selective suppression of a real gopls warning. Updated the settings and navigation checks.
 - Fixed duplicate gopls checks in the Linux and Windows Host jobs. Each required result now appears once.
+- Closed [gopls G1–G3](docs/STATUS.md#gopls-final) after the owner confirmed green acceptance.
 
 ## OpenIDE Tools · Licensing (2026-12-25)
 

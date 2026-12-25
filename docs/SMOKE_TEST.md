@@ -1,6 +1,6 @@
 # Current smoke and acceptance procedure
 
-[Opt Final](STATUS.md#opt-final) closed on dev.57 after [Trace Final](STATUS.md#trace-final) on dev.54. Keep the following regression checks, including I79 and I80. Recalculate totals when the [golangci-lint plan](GOLANGCI_LINT_PLAN.md) adds cases.
+[gopls G1–G3](STATUS.md#gopls-final) closed on dev.60 after [Opt](STATUS.md#opt-final) on dev.57 and [Trace](STATUS.md#trace-final) on dev.54. Keep the following regression checks, including I79 and I80. Recalculate totals when the [golangci-lint plan](GOLANGCI_LINT_PLAN.md) adds cases.
 
 ## gopls G3
 
