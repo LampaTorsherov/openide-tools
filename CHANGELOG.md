@@ -1,3 +1,22 @@
+## Go Tools — dev.63 · golangci-lint L3 (2026-12-25)
+
+- Added an optional package check after saving Go files. Repeated saves coalesce, dirty packages are skipped and manual checks take priority.
+- Added a preview and confirmation for a verified single replacement from the CLI. Applying it creates one undoable edit and schedules a package recheck.
+- Reduced repeated document comparisons and filter lookups on large reports. Added [U46](docs/SMOKE_TEST.md#golangci-lint-l3), offline CLI comparison and Native coverage for a 10,000-row result table.
+
+## Go Tools — dev.62 · golangci-lint L2 (2026-12-25)
+
+- Run the local linter for a module or selected go.work members. Inspect each configuration and failure independently.
+- Filter by module, file, rule and severity. Jump between the result table and editor and see verified findings in Problems when available.
+- Mark affected results stale after edits and failed checks. Successful reruns replace findings in the checked scope.
+- Extended [U45](docs/SMOKE_TEST.md#golangci-lint-l2) and the optional Host CLI comparison.
+
+## Go Tools — dev.61 · golangci-lint L1 (2026-12-25)
+
+- Added optional local golangci-lint discovery, an explicit enable switch and Auto, Explicit file and No config choices under Settings → Go → golangci-lint.
+- Run a package check from the editor or Project view. Search and filter results, jump to a source location, stop or rerun the check.
+- Added Host checks for report integrity and tool availability, optional CLI comparison and [U45](docs/SMOKE_TEST.md#golangci-lint-l1) for settings and package checks.
+
 ## OpenIDE Tools · License R3 (2026-12-25)
 
 - Opened AI model training to all individuals and organizations subject to the [Anthropic and Claude exclusion](LICENSE.md#4-anthropic-and-claude). Commercial training and dataset distribution rules remain unchanged.

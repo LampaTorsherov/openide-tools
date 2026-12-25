@@ -17,6 +17,9 @@ class BuildTests(unittest.TestCase):
     @staticmethod
     def output(kind='plugins'):
         output = ''.join(f'> Task :{task}\n' for task in TASKS[kind])
+        output += 'Go lint structured replacement guards and 10000 issues PASS\n'
+        output += 'Go lint byte offsets, ranges and source identity PASS\n'
+        output += 'Go lint report integrity, limits and cancellation PASS\n'
         output += 'Go gopls typed options, policy and JSON exchange PASS\n'
         output += 'Go gopls analyzer inheritance, sources and state filters PASS\n'
         output += 'Go gopls schema and analyzer drafts PASS\n'
@@ -37,6 +40,8 @@ class BuildTests(unittest.TestCase):
         if kind == 'plugins':
             output += 'Go coverage SDK ProjectData and gutter line mapping PASS\n'
         if kind == 'host':
+            output += 'Go lint disabled and unavailable PASS\n'
+            output += 'Go lint real CLI comparison SKIP (golangci-lint unavailable)\n'
             output += 'Go gopls CLI schema, defaults, invalidation and cancellation PASS\n'
             output += 'Go optimization CLI escape, flow, isolation, limits and cancellation PASS\n'
             output += 'Go optimization CLI inlining decisions, calls, context and navigation PASS\n'
@@ -64,6 +69,27 @@ class BuildTests(unittest.TestCase):
 
     prefix = 'w: file:///work/plugins/go/src/main/kotlin/io/github/lampatorsherov/openide/tools/go/'
     visibility = prefix + "GoLifecycleCoordinator.kt:20:30 Suppression of error 'INVISIBLE_REFERENCE' is unsafe\n"
+
+    def test_lint_comparison_has_one_outcome(self):
+        log = self.output('host') + 'Go Delve native executable fixtures PASS (not real dlv)\n'
+        skip = 'Go lint real CLI comparison SKIP (golangci-lint unavailable)'
+        live = 'Go lint real CLI comparison and file preservation PASS'
+        workspace = 'Go lint workspace, module CLI equivalence, test package, partial failure and scoped replacement PASS'
+        reference = log.replace(skip, workspace + '\n' + live)
+        with self.assertRaises(ValueError):
+            check_log('host', reference)
+        for result in ('Go lint offline local dependency, real suggestion and clean recheck PASS',
+                       'Go lint offline local dependency PASS, structured suggestion SKIP (diagnostic only)'):
+            self.assertFalse(check_log('host', reference + result + '\n'))
+            with self.assertRaises(ValueError):
+                check_log('host', log + result + '\n')
+        for inconsistent in (log.replace(skip, live), log + workspace + '\n'):
+            with self.assertRaises(ValueError):
+                check_log('host', inconsistent)
+        self.assertFalse(check_log('host', log.replace('golangci-lint unavailable', 'unsupported CLI capabilities')))
+        for bad in (log + live + '\n', log.replace(skip, ''), log.replace('Go lint disabled and unavailable PASS', '')):
+            with self.assertRaises(ValueError):
+                check_log('host', bad)
 
     def test_gopls_evidence_exactly_once(self):
         for kind in ('plugins', 'host'):

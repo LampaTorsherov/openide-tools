@@ -205,6 +205,11 @@ class ReportTests(unittest.TestCase):
                             for phase in ('secondary', 'goflags-conflict', 'rejections'):
                                 self.write(f'execution-traces/{id}-{phase}-isolation.json', dict(runId='fixture-run', configurationSame=True,
                                     graphSame=True, snapshotIdentitySame=False, clientSame=True, events=[]))
+                    elif id == report.LINT_SAVE and path.endswith('-save.json'):
+                        self.write(path, dict(runId='fixture-run', disabled=True, live='skipped-unavailable', restored=True))
+                    elif id == report.LINT_SETTINGS and path.endswith('-lint.json'):
+                        self.write(path, dict(runId='fixture-run', missingDisabled=True, cancelPreserved=True,
+                                              reopened='NONE', restored=True, live='skipped-unavailable'))
                     elif id == report.GOPLS_SETTINGS and path.endswith('-options.json'):
                         self.write(path, dict(runId='fixture-run', cancelPreserved=True, restored=True,
                             edits=['diagnosticsTrigger=Save', 'diagnosticsDelay=250ms', 'analysisProgressReporting=Off',
@@ -329,6 +334,42 @@ class ReportTests(unittest.TestCase):
                 (self.root/path/'cold-serve.log').write_text(''.join(f'{n}\n' for n in serve))
                 shot=self.root/path/'screenshots'/f'cold-{topology}-{phase}-observed.png'
                 shot.parent.mkdir(exist_ok=True); shot.write_bytes(b'test-only')
+
+    def test_lint_save_evidence(self):
+        import hashlib
+        self.fill_ide('ui')
+        path = self.root / 'execution-traces' / f'{report.LINT_SAVE}-save.json'
+        skipped = report.json_file(path)
+        self.assertTrue(report.valid_lint_save(skipped, self.root))
+        self.assertFalse(report.valid_lint_save(dict(skipped, runs=1), self.root))
+        live = dict(skipped, live='diagnostic-only', arguments=['run', '--config=<path>', '--output.json.path=<path>',
+                    '--path-mode=abs', '--fix=false', '.'], version='2.0', runs=1, dirtySkipped=True, manualPriority=True, pendingCanceled=True,
+                    expected=[2, 4], observed=[2, 4])
+        for key in ('results', 'preview'):
+            if key == 'preview':
+                live.update(live='preview-cancel-apply-recheck-undo', rechecked=2)
+            live[key] = hashlib.sha256(key.encode()).hexdigest()
+            self.assertFalse(report.valid_lint_save(live, self.root))
+            (self.root / 'screenshots' / f'{report.LINT_SAVE}-{key}-observed.png').write_bytes(key.encode())
+            self.write(path, live)
+            self.assertFalse(report.read_ide(self.root, 'ui')[1])
+        for bad in (dict(runs=True), dict(observed=[2, 5]), dict(arguments=['run', '--fix']), dict(version='/tmp'),
+                    dict(manualPriority=False), dict(pendingCanceled=False), dict(rechecked=3), dict(results=live['preview']), dict(dirtySkipped=1)):
+            self.assertFalse(report.valid_lint_save(dict(live, **bad), self.root))
+
+    def test_lint_settings_report(self):
+        self.fill_ide('ui')
+        path = self.root / 'execution-traces' / f'{report.LINT_SETTINGS}-lint.json'
+        proof = report.json_file(path)
+        self.assertTrue(report.valid_lint_settings(proof))
+        self.assertTrue(report.valid_lint_settings(dict(proof, live='skipped-unsupported')))
+        for bad in (dict(missingDisabled=False), dict(live='pass'), dict(restored=1), dict(reopened='FILE')):
+            self.assertFalse(report.valid_lint_settings(dict(proof, **bad)))
+        self.write(path, dict(proof, live='errcheck-editor-problems-reopen-stale-clean'))
+        for view in ('results', 'workspace'):
+            self.assertTrue(any(report.LINT_SETTINGS in err for err in report.read_ide(self.root, 'ui')[1]))
+            (self.root / 'screenshots' / f'{report.LINT_SETTINGS}-{view}.png').write_bytes(b'fixture')
+        self.assertFalse(report.read_ide(self.root, 'ui')[1])
 
     def test_gopls_settings_report(self):
         self.fill_ide('ui')
@@ -1974,7 +2015,7 @@ class ReportTests(unittest.TestCase):
         with patch.object(final_r28, 'check_log') as checked:
             final = final_r28.reconcile(root, revision)
             self.assertTrue(final['success'], final['errors'])
-            self.assertEqual(754, final['validatedPass'])
+            self.assertEqual(766, final['validatedPass'])
             self.assertEqual(3, checked.call_count)
             self.assertFalse(final['r28ReleaseAccepted'])
             self.assertEqual(0, final['r28OriginalPass'])

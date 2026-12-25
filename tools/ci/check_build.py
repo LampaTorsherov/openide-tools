@@ -13,7 +13,7 @@ PLUGIN_IDS = {'go': 'io.github.lampatorsherov.go.tools', 'remote': 'io.github.la
 TASKS = {
     'plugins': ('go-tools:compileKotlin', 'go-tools:compileProductChecksKotlin', 'go-tools:goProductChecks',
                 'remote-tools:compileKotlin', 'go-tools:buildPlugin', 'remote-tools:buildPlugin'),
-    'host': ('compileKotlin', 'run', 'cliGoFoundationChecks', 'cliGoNewProjectChecks', 'cliGoWorkspaceChecks', 'cliGoCoverageChecks', 'cliGoPprofChecks', 'cliGoTraceChecks', 'cliGoOptimizationChecks', 'cliGoGoplsSchemaChecks'),
+    'host': ('compileKotlin', 'run', 'cliGoFoundationChecks', 'cliGoNewProjectChecks', 'cliGoWorkspaceChecks', 'cliGoCoverageChecks', 'cliGoPprofChecks', 'cliGoTraceChecks', 'cliGoOptimizationChecks', 'cliGoGoplsSchemaChecks', 'cliGoLintChecks'),
 }
 # Accepted only on IC-263.7307.200.5. Keep warnings visible. See docs/API_AUDIT.md.
 BOUNDARIES = {
@@ -61,7 +61,10 @@ def check_log(kind, content, *, windows=False):
     if kind == 'host' and 'Go Delve native executable fixtures PASS (not real dlv)' not in lines:
         raise ValueError('Native Delve fixture did not run')
     # D4 includes a stalled and a lost loopback connection.
-    required = ['Go gopls schema and analyzer drafts PASS',
+    required = ['Go lint structured replacement guards and 10000 issues PASS',
+                'Go lint byte offsets, ranges and source identity PASS',
+                'Go lint report integrity, limits and cancellation PASS',
+                'Go gopls schema and analyzer drafts PASS',
                 'Go gopls analyzer inheritance, sources and state filters PASS',
                 'Go gopls typed options, policy and JSON exchange PASS',
                 'Go pprof binary profiles and flags PASS',
@@ -79,6 +82,19 @@ def check_log(kind, content, *, windows=False):
     if kind == 'plugins':
         required.append('Go coverage SDK ProjectData and gutter line mapping PASS')
     if kind == 'host':
+        required.append('Go lint disabled and unavailable PASS')
+        comparison = ('Go lint real CLI comparison and file preservation PASS',
+                      'Go lint real CLI comparison SKIP (golangci-lint unavailable)',
+                      'Go lint real CLI comparison SKIP (unsupported CLI capabilities)')
+        if sum(lines.count(marker) for marker in comparison) != 1:
+            raise ValueError('Missing or duplicate optional golangci-lint comparison outcome')
+        workspace = 'Go lint workspace, module CLI equivalence, test package, partial failure and scoped replacement PASS'
+        if lines.count(workspace) != lines.count(comparison[0]):
+            raise ValueError('Missing or inconsistent golangci-lint workspace comparison')
+        fixes = ('Go lint offline local dependency, real suggestion and clean recheck PASS',
+                 'Go lint offline local dependency PASS, structured suggestion SKIP (diagnostic only)')
+        if sum(lines.count(key) for key in fixes) != lines.count(comparison[0]):
+            raise ValueError('Missing or inconsistent golangci-lint suggestion outcome')
         required.append('Go gopls CLI schema, defaults, invalidation and cancellation PASS')
         required.append('Go optimization CLI escape, flow, isolation, limits and cancellation PASS')
         required.append('Go optimization CLI inlining decisions, calls, context and navigation PASS')

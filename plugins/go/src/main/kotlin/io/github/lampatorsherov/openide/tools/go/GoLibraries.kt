@@ -132,6 +132,7 @@ internal class GoLibrarySynchronizer(private val project: Project) : Disposable 
 
     /** Project settings and future Project Structure consume the snapshot, never change the launcher from it. */
     fun configuredSdkChanged(home: Path?) {
+        if (!project.isDisposed && configuredHome != home) project.getServiceIfCreated(GoLintSession::class.java)?.invalidate()
         configuredHome = home
         if (closed || project.isDisposed) return
         // Show the configured SDK provisionally until the first effective toolchain query.

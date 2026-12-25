@@ -2,6 +2,26 @@
 
 [gopls G1–G3](STATUS.md#gopls-final) closed on dev.60 after [Opt](STATUS.md#opt-final) on dev.57 and [Trace](STATUS.md#trace-final) on dev.54. Keep the following regression checks, including I79 and I80. Recalculate totals when the [golangci-lint plan](GOLANGCI_LINT_PLAN.md) adds cases.
 
+## golangci-lint L3
+
+- Preserve [L1](#golangci-lint-l1), [L2](#golangci-lint-l2), U42–U45, I51/I52 and I76–I80. Host must exercise disabled and missing tools. With a compatible local CLI, also compare a module using a local replacement with network resolution disabled in the fixture. Check structured changes against an independent CLI report and verify a clean rerun. Record a distinct diagnostic-only outcome for tools without matching edits.
+- Native checks reset and disabled state, no pending save while disabled, a 10,000-row table, filtering by its last file, clearing and disposal. Product checks reject malformed and ambiguous suggestions, stale lines and invalid byte offsets.
+- U46 opens the settings page and checks the default and restored state. With the tool available, save with a dirty sibling, then save a burst and expect one background check. Verify that the tool window stays hidden until requested. Check the recorded CLI position and anonymized arguments. For a verified suggestion, cancel once, then confirm, observe a clean recheck and undo once. Verify manual priority, Stop and disabling with work pending. Require matching screenshot hashes for the applicable branches. Keep missing or unsupported tools explicit.
+- Run [full candidate checks](#full-candidate-checks) on the same dev commit for all jobs. The final integration decision follows the collected evidence.
+
+## golangci-lint L2
+
+- Retain [L1](#golangci-lint-l1). In both Host jobs check UTF-8 coordinates, LF and CRLF, supplementary characters, spaces, relative paths, escapes and native path identity. With a compatible local CLI compare a test package and two nested workspace modules to separate CLI runs. Check errcheck and dupl, an empty module load failure, duplicate suppression and scoped replacement. The log validator requires workspace evidence only for a live comparison.
+- U45 still runs without a linter. With a usable CLI check editor and Problems counts, reverse navigation, reopen, stale state and a clean rerun. Confirm the native gopls diagnostic survives disabling lint. Select three go.work members in the dialog. Two must produce distinct findings and the empty one must fail separately. Filter the results, navigate over a tab, Cyrillic and a supplementary character in CRLF text, then edit one module and verify the other remains published. Require both results and workspace screenshots.
+- On a manual check, edit a resolved config, go.mod and go.work, switch SDK and close Results during collection. Confirm stale markers disappear without a new process. Check a module with Problems disabled. Reserve the full matrix for L3.
+
+## golangci-lint L1
+
+- Run product checks and both Host jobs. Require exactly one pure lint result from the shared suite and one disabled and unavailable result from cliGoLintChecks. The CLI comparison uses GO_CHECK_GOLANGCI_LINT or an executable on PATH. Distinguish unavailable and unsupported CLI skips from a successful comparison. Never install a version for this check.
+- Compare the plugin result to a separate CLI run in a disposable module. Check Auto in nested directories and the home directory, explicit and ignored configs, malformed config, clean and failing packages, //nolint, tags, tests, go.work, executable replacement, limits and cancellation. Verify the source, config and existing text and JSON files remain unchanged with fixes configured.
+- Native checks that an unverified path disables opt-in and Reset discards the draft. U45 opens the registered page, checks a missing executable, Cancel, config mode changes, Apply and reopen. When available, verify the executable, change its path, check it again, opt in, run, stop, rerun, filter an errcheck finding, navigate and disable. Require the live result screenshot only for this branch. A skipped comparison is recorded separately.
+- Keep full acceptance for L3. Recalculate totals after each registry change.
+
 ## gopls G3
 
 - Require the typed settings, policy and JSON exchange marker in both Host and product checks. Exercise booleans, enums, durations, integer limits, ordered lists, token maps, per-key inheritance, protected options, duplicate keys and file size and overwrite rejection. Use the installed gopls in Host checks.
@@ -295,7 +315,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-Require `success=true` and `validatedPass=754`. The current registry has 134 unique scenarios. Each profile runs 80 integration and 44 UI cases. Six profiles produce 744 executions, plus 10 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
+Require `success=true` and `validatedPass=766`. The current registry has 136 unique scenarios. Each profile runs 80 integration and 46 UI cases. Six profiles produce 756 executions, plus 10 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
 
 ## Visual review
 

@@ -8,6 +8,7 @@
     <depends>com.intellij.modules.coverage</depends>
     <depends>com.intellij.modules.lsp</depends>
     <depends>com.intellij.platform.testRunner</depends>
+    <depends optional="true" config-file="go-lint-problems.xml">com.intellij.problemsView</depends>
     <depends optional="true" config-file="go-textmate.xml">org.jetbrains.plugins.textmate</depends>
     <depends optional="true" config-file="go-java-actions.xml">com.intellij.java</depends>
     <extensions defaultExtensionNs="com.intellij.platform.lsp">
@@ -20,6 +21,7 @@
         <search.optionContributor implementation="io.github.lampatorsherov.openide.tools.go.GoSettingsSearch"/>
         <applicationConfigurable groupId="root" groupWeight="1000" id="openide.tools.go" displayName="Go" instance="io.github.lampatorsherov.openide.tools.go.GoSettingsConfigurable"/>
         <applicationConfigurable parentId="openide.tools.go" id="openide.tools.go.coverage" displayName="Coverage" instance="io.github.lampatorsherov.openide.tools.go.GoCoverageConfigurable"/>
+        <applicationConfigurable parentId="openide.tools.go" id="openide.tools.go.lint" displayName="golangci-lint" instance="io.github.lampatorsherov.openide.tools.go.GoLintConfigurable"/>
         <projectConfigurable id="openide.tools.go.project" groupId="root" groupWeight="999" displayName="Go Project Structure" nonDefaultProject="true" provider="io.github.lampatorsherov.openide.tools.go.GoProjectConfigurableProvider"/>
         <additionalTextAttributes scheme="Default" file="colorSchemes/GoDefault.xml"/>
         <additionalTextAttributes scheme="Darcula" file="colorSchemes/GoDarcula.xml"/>
@@ -49,6 +51,8 @@
         <programRunner implementation="io.github.lampatorsherov.openide.tools.go.GoDebugRunner"/>
         <executor implementation="io.github.lampatorsherov.openide.tools.go.GoProfileExecutor"/>
         <executor implementation="io.github.lampatorsherov.openide.tools.go.GoTraceExecutor"/>
+        <toolWindow id="golangci-lint" anchor="bottom" canCloseContents="true" icon="AllIcons.Actions.ShowAsTree"
+                    factoryClass="io.github.lampatorsherov.openide.tools.go.GoLintWindow"/>
         <toolWindow id="Go Optimizations" anchor="bottom" canCloseContents="true" icon="AllIcons.Actions.ShowAsTree"
                     factoryClass="io.github.lampatorsherov.openide.tools.go.GoOptimizationWindow"/>
         <toolWindow id="Go Trace" anchor="bottom" canCloseContents="true" icon="AllIcons.Actions.ShowAsTree"
@@ -71,12 +75,21 @@
         <configurationType implementation="io.github.lampatorsherov.openide.tools.go.GoCommandType"/>
     </extensions>
     <projectListeners>
+        <listener class="io.github.lampatorsherov.openide.tools.go.GoLintSaveListener" topic="com.intellij.openapi.fileEditor.FileDocumentManagerListenerBackgroundable"/>
         <listener class="io.github.lampatorsherov.openide.tools.go.GoEditorDemandListener" topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
         <listener class="io.github.lampatorsherov.openide.tools.go.GoRunLocalListener" topic="com.intellij.execution.RunManagerListener"/>
     </projectListeners>
     <actions>
         <action id="OpenIDETools.GoProfileHistory" class="io.github.lampatorsherov.openide.tools.go.GoProfileHistoryAction" text="Go Profile History">
             <add-to-group group-id="RunMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoLint" class="io.github.lampatorsherov.openide.tools.go.GoLintAction" text="Run golangci-lint" description="Check the selected Go package">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoLintModule" class="io.github.lampatorsherov.openide.tools.go.GoLintModuleAction" text="Run golangci-lint on Module" description="Check modules selected in the project or an active Go workspace">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
         </action>
         <action id="OpenIDETools.GoOptimize" class="io.github.lampatorsherov.openide.tools.go.GoOptimizeAction" text="Analyze Go Optimizations" description="Build the selected Go package and inspect escape analysis">
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>

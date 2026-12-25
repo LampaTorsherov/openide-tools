@@ -241,6 +241,53 @@ class GoNativeAuditTest : BasePlatformTestCase() {
                 yield(c)
                 if (c is Container) for (child in c.components) yieldAll(children(child))
             }
+            val lint = GoLintConfigurable()
+            val initial = GoLintSettings.get().state.copy()
+            try {
+                val page = lint.createComponent()
+                lint.reset()
+                val path = children(page).filterIsInstance<javax.swing.JTextField>().single { it.name == "Go lint executable" }
+                val optIn = children(page).filterIsInstance<javax.swing.JCheckBox>().single { it.text == "Enable golangci-lint" }
+                val afterSave = children(page).filterIsInstance<javax.swing.JCheckBox>()
+                    .single { it.text == "Check package after saving Go files" }
+                assertFalse(afterSave.isSelected)
+                assertFalse(afterSave.isEnabled)
+                assertFalse(initial.onSave)
+                path.text = "missing-lint-fixture"
+                assertTrue(lint.isModified())
+                assertFalse(optIn.isEnabled)
+                assertFalse(optIn.isSelected)
+                assertFalse(afterSave.isEnabled)
+                assertFalse(afterSave.isSelected)
+                assertEquals(initial, GoLintSettings.get().state)
+                lint.reset()
+                assertFalse(lint.isModified())
+                assertEquals(initial.executable, path.text)
+            } finally { lint.disposeUIResources() }
+            val session = project.getService(GoLintSession::class.java)
+            val view = GoLintView(project, session)
+            session.pane = view
+            try {
+                val file = myFixture.addFileToProject("lintsave/saved.go", "package lintsave\n").virtualFile
+                session.saved(file)
+                assertFalse(session.pendingSave)
+                assertFalse(view.busy)
+                val root = java.nio.file.Path.of("lintFixture").toAbsolutePath()
+                val rows = (1..10000).map {
+                    GoLintRow(GoLintIssue("rule", "finding $it", "", root.resolve("file$it.go").toString(), it, 0), null, null)
+                }
+                val batch = GoLintBatch(GoLintTarget(root, false), GoLintReport(null, root, null, "fixture", emptyList()),
+                    rows, emptyMap(), emptyMap())
+                view.publish(listOf(GoLintRun(batch, emptyMap())), emptyMap())
+                val table = children(view).filterIsInstance<javax.swing.JTable>().single { it.name == "Go lint results" }
+                val files = children(view).filterIsInstance<javax.swing.JComboBox<*>>().single { it.name == "Go lint files" }
+                assertEquals(10000, table.rowCount)
+                files.selectedIndex = files.itemCount - 1
+                assertEquals(1, table.rowCount)
+                session.clear()
+                assertEquals(0, table.rowCount)
+            } finally { Disposer.dispose(view) }
+            assertNull(session.pane)
             val checkbox = children(component).filterIsInstance<javax.swing.JCheckBox>()
                 .single { it.text == "Semantic highlighting" }
             assertEquals(enabled, checkbox.isSelected)

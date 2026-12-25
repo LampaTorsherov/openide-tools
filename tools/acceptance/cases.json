@@ -123,6 +123,8 @@
     "U41-coverage-import-delete",
     "U42-gopls-analyzers",
     "U43-project-analyzers",
-    "U44-gopls-settings"
+    "U44-gopls-settings",
+    "U45-lint-settings",
+    "U46-lint-save"
   ]
 }

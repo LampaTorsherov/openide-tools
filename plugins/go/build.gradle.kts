@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.lampatorsherov.openide.tools"
-version = "0.2.0-dev.60"
+version = "0.2.0-dev.63"
 
 val sdkHome = providers.gradleProperty("openideHome")
     .orElse(providers.environmentVariable("OPENIDE_HOME"))
@@ -27,6 +27,7 @@ repositories {
 // of published JetBrains test artifacts (the pinned OpenIDE SDK is a local fork).
 val nativeChecks = providers.gradleProperty("goNativeChecks").map(String::toBoolean).orElse(false).get()
 dependencies {
+    compileOnly(files(sdk.resolve("plugins/platform-problemView-plugin/lib/modules/intellij.platform.problemView.shared.jar")))
     implementation("com.github.vlsi.mxgraph:jgraphx:4.2.2")
     intellijPlatform {
         local(sdk.absolutePath)

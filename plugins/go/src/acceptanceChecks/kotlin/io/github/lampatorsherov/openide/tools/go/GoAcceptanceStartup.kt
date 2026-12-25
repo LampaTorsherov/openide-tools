@@ -305,6 +305,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     case("U42-gopls-analyzers", ::goplsAnalyzers)
                     case("U43-project-analyzers", ::projectAnalyzers)
                     case("U44-gopls-settings", ::typedGoplsSettings)
+                    case("U45-lint-settings", ::lintSettings)
+                    case("U46-lint-save", ::lintSave)
                 }
             }
         } catch (e: Throwable) {
@@ -10582,6 +10584,498 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         }
         writeJson(traces.resolve("$activeCase-layers.json"), mapOf("runId" to runId, "families" to counts,
             "rows" to observations, "severity" to severity, "cancelPreserved" to true, "restored" to true))
+    }
+
+    private fun lintWorkspace(window: com.intellij.openapi.wm.ToolWindow) {
+        val rootDir = root.resolve("project").toRealPath()
+        val work = rootDir.resolve("go.work")
+        val members = listOf("lintone", "linttwo", "lintempty").map { rootDir.resolve(it) }
+        check((members + listOf(work, rootDir.resolve("go.work.sum"))).none { Files.exists(it) })
+        val baseline = edt { GoSettings.coreDraft(project) }
+        val sync = project.getService(GoLibrarySynchronizer::class.java)
+        val fs = LocalFileSystem.getInstance()
+        val service = GoLintSettings.get()
+        val lint = service.state
+        fun pane() = window.contentManager.contents.single().component
+        fun grid() = find<JTable>(pane()) { it.name == "Go lint results" }.single()
+        fun summary() = find<JLabel>(pane()) { it.name == "Go lint summary" }.single().text
+        fun ready() = find<JButton>(pane()) { it.text == "Rerun" }.single().isEnabled
+        val manager = FileEditorManager.getInstance(project)
+        try {
+            for ((index, dir) in members.withIndex()) {
+                Files.createDirectory(dir)
+                Files.writeString(dir.resolve("go.mod"), "module example.invalid/${dir.fileName}\n\ngo 1.23.0\n")
+                val rule = if (index == 1) "ineffassign" else "errcheck"
+                Files.writeString(dir.resolve(".golangci.yml"), "version: \"2\"\nlinters:\n  default: none\n  enable: [$rule]\n")
+            }
+            val source = Files.writeString(members[0].resolve("one_test.go"),
+                "package one\r\nimport \"os\"\r\nfunc Bad(){\r\n\t/*Ж🚀*/ os.Chdir(\".\")\r\n}\r\n")
+            val other = Files.writeString(members[1].resolve("two.go"),
+                "package two\nfunc Bad() int { x := 1; x = 2; return x }\n")
+            Files.writeString(work, "go 1.23.0\n\nuse (\n .\n ./lintone\n ./linttwo\n ./lintempty\n)\n")
+            val manifest = requireNotNull(fs.refreshAndFindFileByNioFile(work))
+            val first = requireNotNull(fs.refreshAndFindFileByNioFile(source))
+            val second = requireNotNull(fs.refreshAndFindFileByNioFile(other))
+            edt {
+                val next = baseline.copy(local = baseline.local.copy(environment = baseline.local.environment + ("GOWORK" to work.toString())))
+                GoSettings.applyProjectCore(project, next, baseline)
+                service.publish(lint.copy(config = GoLintConfig.AUTO))
+                sync.request(explicit = true)
+            }
+            await("lint workspace model", 120) { edt { sync.snapshot.lintModules(work).containsAll(members) } }
+            val existing = visibleWindows()
+            val task = postModal {
+                val action = requireNotNull(ActionManager.getInstance().getAction("OpenIDETools.GoLintModule"))
+                val data = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).add(CommonDataKeys.VIRTUAL_FILE, manifest).build()
+                action.actionPerformed(AnActionEvent.createEvent(action, data, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+            }
+            val dialog = awaitDialog("Select Go Modules for golangci-lint", existing)
+            val run = dialogButton(dialog, "Run")
+            ui {
+                val list = find<javax.swing.JList<*>>(dialog) { it.name == "Go lint workspace modules" }.single()
+                check(list.model.size == 4)
+                list.selectedIndices = (0 until list.model.size).filter { list.model.getElementAt(it).toString() != rootDir.toString() }.toIntArray()
+                check(list.selectedIndices.size == 3)
+                run.doClick()
+            }
+            task.get(30, TimeUnit.SECONDS)
+            val sink = edt { requireNotNull(project.getService(GoLintProblemSink::class.java)) }
+            await("two modules and one failed target", 150) { edt {
+                if (!ready()) false else {
+                    check(summary().contains("1 failed") && grid().rowCount == 2) {
+                        summary() + " " + find<JLabel>(pane()) { it.name == "Go lint context" }.single().text
+                    }
+                    sink.count(first) == 1 && sink.count(second) == 1
+                }
+            } }
+            edt {
+                val filter = find<JComboBox<*>>(pane()) { it.name == "Go lint modules" }.single()
+                filter.selectedIndex = 1
+                check(grid().rowCount == 1 && grid().getValueAt(0, 0) == "errcheck")
+                filter.selectedIndex = 2
+                check(grid().rowCount == 1 && grid().getValueAt(0, 0) == "ineffassign")
+                filter.selectedIndex = 0
+                val row = (0 until 2).single { grid().getValueAt(it, 0) == "errcheck" }
+                grid().setRowSelectionInterval(row, row)
+                find<JButton>(pane()) { it.text == "Go to Source" }.single().doClick()
+            }
+            await("UTF-8 byte to UTF-16 navigation", 25) { edt {
+                manager.selectedTextEditor?.let { it.virtualFile == first &&
+                    it.caretModel.offset == it.document.text.indexOf("(\".\")") } == true
+            } }
+            edt {
+                val editor = requireNotNull(manager.selectedTextEditor)
+                WriteCommandAction.runWriteCommandAction(project, Runnable { editor.document.insertString(0, "// edit\n") })
+                FileDocumentManager.getInstance().saveDocument(editor.document)
+                check(summary().contains("1 stale"))
+            }
+            await("independent Problems after edit", 20) { edt { sink.count(first) == 0 && sink.count(second) == 1 } }
+            screenshot("$activeCase-workspace", null)
+        } finally {
+            edt {
+                manager.openFiles.filter { file -> members.any { file.goCoveragePath()?.startsWith(it) == true } }.forEach(manager::closeFile)
+                service.publish(lint)
+                GoSettings.applyProjectCore(project, baseline, GoSettings.coreDraft(project))
+            }
+            Files.deleteIfExists(work)
+            Files.deleteIfExists(rootDir.resolve("go.work.sum"))
+            members.forEach { if (Files.exists(it)) check(it.toFile().deleteRecursively()) }
+            fs.refreshAndFindFileByNioFile(rootDir)?.refresh(false, true)
+            edt { sync.request(explicit = true) }
+        }
+    }
+
+    private fun lintSave() {
+        val settings = GoLintSettings.get()
+        val saved = settings.state
+        check(!saved.active && !saved.onSave)
+        val manager = FileEditorManager.getInstance(project)
+        val docs = FileDocumentManager.getInstance()
+        val window = edt { requireNotNull(com.intellij.openapi.wm.ToolWindowManager.getInstance(project).getToolWindow(GO_LINT)) }
+        val dir = Files.createDirectory(root.resolve("project/lintsave"))
+        val file = dir.resolve("save.go")
+        val sibling = dir.resolve("sibling.go")
+        val cfg = dir.resolve(".golangci.yml")
+        val source = "package autosave\n// teh spelling\n"
+        val fixed = source.replace("teh", "the")
+        val evidence = mutableMapOf<String, Any>("runId" to runId)
+        try {
+            Files.writeString(cfg, "version: \"2\"\nlinters:\n  default: none\n  enable: [misspell]\n")
+            Files.writeString(file, "package autosave\n")
+            Files.writeString(sibling, "package autosave\n")
+            val fs = LocalFileSystem.getInstance()
+            val vf = requireNotNull(fs.refreshAndFindFileByNioFile(file))
+            val other = requireNotNull(fs.refreshAndFindFileByNioFile(sibling))
+            val doc = edt { requireNotNull(docs.getDocument(vf)) }
+            val dirty = edt { requireNotNull(docs.getDocument(other)) }
+            fun write(document: com.intellij.openapi.editor.Document, value: String, save: Boolean = true) {
+                WriteCommandAction.runWriteCommandAction(project, Runnable { document.setText(value) })
+                if (save) docs.saveDocument(document)
+            }
+            fun pane() = project.getServiceIfCreated(GoLintSession::class.java)?.pane
+            edt {
+                check(pane() == null)
+                write(doc, source)
+                check(pane() == null)
+            }
+            evidence["disabled"] = true
+            val discovered = GoToolchain.resolve("golangci-lint", "") != null
+            fun toggle(dialog: Dialog) = find<JCheckBox>(dialog) { it.text == "Check package after saving Go files" }.single()
+            fun enabled(dialog: Dialog) = find<JCheckBox>(dialog) { it.text == "Enable golangci-lint" }.single()
+            fun page(dialog: Dialog) = find<JCheckBox>(dialog) { it.text == "Check package after saving Go files" }.size == 1
+            withSettings(edt { GoLintConfigurable() }, "GoTools.SaveLint", ::page, accept = true) { dialog ->
+                ui { check(!toggle(dialog).isEnabled && !toggle(dialog).isSelected) }
+                if (discovered) {
+                    val button = dialogButton(dialog, "Check executable")
+                    ui { button.doClick() }
+                    await("check save tool", 25) { ui { button.isEnabled } }
+                    ui {
+                        if (enabled(dialog).isEnabled) {
+                            enabled(dialog).doClick()
+                            check(toggle(dialog).isEnabled && !toggle(dialog).isSelected)
+                            toggle(dialog).doClick()
+                        } else check(find<JTextArea>(dialog) { it.name == "Go lint status" }.single().text.startsWith("Unsupported"))
+                    }
+                }
+                analyzerScreenshot(dialog, "save")
+            }
+            check(settings.state.active == settings.state.onSave)
+            withSettings(edt { GoLintConfigurable() }, "GoTools.SaveLint", ::page) { dialog ->
+                ui { check(toggle(dialog).isSelected == settings.state.active) }
+            }
+            if (!settings.state.active) {
+                evidence["live"] = if (discovered) "skipped-unsupported" else "skipped-unavailable"
+            } else {
+                edt {
+                    write(dirty, "package autosave\n// dirty\n", false)
+                    write(doc, source + "\n")
+                }
+                val session = edt { project.getService(GoLintSession::class.java) }
+                await("save debounce consumed dirty package", 15) { edt { !session.pendingSave } }
+                edt {
+                    check(pane() == null && docs.isDocumentUnsaved(dirty))
+                    docs.saveDocument(dirty)
+                    write(doc, source + "// older\n")
+                    write(doc, source)
+                }
+                await("automatic package result", 135) { edt { pane()?.let { !it.busy && it.completed == 1 } == true } }
+                val view = edt { requireNotNull(pane()) }
+                fun table() = find<JTable>(view) { it.name == "Go lint results" }.single()
+                fun preview() = find<JButton>(view) { it.text == "Preview Fix…" }.single()
+                edt {
+                    check(!window.isVisible)
+                    window.show()
+                }
+                await("save results visible", 20) { edt {
+                    window.isVisible && find<JTable>(view) { it.name == "Go lint results" }.size == 1
+                } }
+                edt {
+                    check(table().rowCount == 1 && table().getValueAt(0, 0) == "misspell") {
+                        find<JLabel>(view) { it.name == "Go lint context" }.single().text
+                    }
+                    evidence["arguments"] = requireNotNull(view.lastReport).arguments
+                    evidence["version"] = view.lastVersion
+                    evidence["runs"] = view.completed
+                    val location = table().getValueAt(0, 3).toString().split(':').takeLast(2).map(String::toInt)
+                    evidence["expected"] = listOf(2, 4)
+                    evidence["observed"] = location
+                    check(location == listOf(2, 4))
+                    table().setRowSelectionInterval(0, 0)
+                }
+                evidence["results"] = traceShot("results")
+                val hasFix = edt { preview().isEnabled }
+                if (hasFix) {
+                    fun openPreview(): Dialog {
+                        val before = visibleWindows()
+                        edt { preview().doClick() }
+                        val dialog = awaitDialog("Preview golangci-lint Fix", before)
+                        ui {
+                            check(find<JTextArea>(dialog) { it.name == "Go lint Before" }.single().text == "// teh spelling")
+                            check(find<JTextArea>(dialog) { it.name == "Go lint After" }.single().text == "// the spelling")
+                        }
+                        return dialog
+                    }
+                    val canceled = openPreview()
+                    evidence["preview"] = traceShot("preview")
+                    val cancel = dialogButton(canceled, "Cancel")
+                    ui { cancel.doClick() }
+                    await("preview dismissal", 15) { ui { !canceled.isShowing } }
+                    check(Files.readString(file) == source && edt { doc.text == source && view.completed == 1 })
+                    val dialog = openPreview()
+                    val apply = dialogButton(dialog, "Apply and Recheck")
+                    ui { apply.doClick() }
+                    await("saved fix and clean recheck", 135) { edt {
+                        doc.text == fixed && !docs.isDocumentUnsaved(doc) && !view.busy && view.completed == 2 &&
+                            table().rowCount == 0 && find<JLabel>(view) { it.name == "Go lint summary" }.single().text == "No issues"
+                    } }
+                    check(Files.readString(file) == fixed)
+                    edt {
+                        com.intellij.openapi.fileEditor.OpenFileDescriptor(project, vf, 0).navigate(true)
+                    }
+                    await("saved fix undo target", 15) { edt { manager.selectedTextEditor?.document === doc } }
+                    edt {
+                        val editor = requireNotNull(manager.selectedEditor)
+                        val undo = com.intellij.openapi.command.undo.UndoManager.getInstance(project)
+                        check(undo.isUndoAvailable(editor))
+                        undo.undo(editor)
+                    }
+                    await("one undo restores spelling", 15) { edt { doc.text == source } }
+                    evidence["live"] = "preview-cancel-apply-recheck-undo"
+                    evidence["rechecked"] = 2
+                } else evidence["live"] = "diagnostic-only"
+                edt {
+                    write(doc, source + "// superseded by manual\n")
+                    check(session.pendingSave)
+                    find<JButton>(view) { it.text == "Rerun" }.single().doClick()
+                    check(!session.pendingSave && view.busy)
+                    find<JButton>(view) { it.text == "Stop" }.single().doClick()
+                    check(!view.busy)
+                    write(doc, source + "// cancel pending\n")
+                    check(session.pendingSave)
+                    settings.publish(saved)
+                    check(!session.pendingSave && !view.busy && table().rowCount == 0)
+                }
+                evidence["manualPriority"] = true
+                evidence["dirtySkipped"] = true
+                evidence["pendingCanceled"] = true
+            }
+        } finally {
+            edt {
+                settings.publish(saved)
+                window.contentManager.contents.forEach { window.contentManager.removeContent(it, true) }
+                window.hide()
+                for (path in listOf(file, sibling)) {
+                    val vf = LocalFileSystem.getInstance().findFileByNioFile(path) ?: continue
+                    docs.getCachedDocument(vf)?.let { if (docs.isDocumentUnsaved(it)) docs.saveDocument(it) }
+                    manager.closeFile(vf)
+                }
+            }
+            check(dir.toFile().deleteRecursively())
+        }
+        check(settings.state == saved)
+        evidence["restored"] = true
+        writeJson(traces.resolve("$activeCase-save.json"), evidence)
+    }
+
+    private fun lintSettings() {
+        val service = GoLintSettings.get()
+        val saved = service.state
+        check(!saved.active)
+        val unavailable = root.resolve("missing-lint-executable").toString()
+        val discovered = GoToolchain.resolve("golangci-lint", "") != null
+        var available = false
+        fun path(dialog: Dialog) = find<JTextField>(dialog) { it.name == "Go lint executable" }.single()
+        fun checkbox(dialog: Dialog) = find<JCheckBox>(dialog) { it.text == "Enable golangci-lint" }.single()
+        fun page(dialog: Dialog) = find<JTextField>(dialog) { it.name == "Go lint executable" }.size == 1
+        fun probe(dialog: Dialog) {
+            val button = dialogButton(dialog, "Check executable")
+            ui { button.doClick() }
+            await("lint availability", 25) { ui { button.isEnabled } }
+        }
+        val window = edt { requireNotNull(com.intellij.openapi.wm.ToolWindowManager.getInstance(project).getToolWindow(GO_LINT)) }
+        val dir = root.resolve("project/lintfixture")
+        var created = false
+        try {
+            withRegisteredSettings(GO_LINT, ::page, open = {
+                ShowSettingsUtil.getInstance().showSettingsDialog(project, GoLintConfigurable::class.java)
+            }) { dialog ->
+                ui {
+                    check(!checkbox(dialog).isSelected && !checkbox(dialog).isEnabled)
+                    path(dialog).text = unavailable
+                }
+                probe(dialog)
+                ui {
+                    check(!checkbox(dialog).isEnabled)
+                    check(find<JTextArea>(dialog) { it.name == "Go lint status" }.single().text.contains("not found"))
+                }
+                analyzerScreenshot(dialog, "missing")
+            }
+            check(service.state == saved)
+            withSettings(edt { GoLintConfigurable() }, "GoTools.Lint", ::page, accept = true) { dialog ->
+                ui {
+                    val mode = find<JComboBox<*>>(dialog) { it.name == "Go lint config" }.single()
+                    val file = find<JTextField>(dialog) { it.name == "Go lint file" }.single()
+                    mode.selectedIndex = 1
+                    check(file.isEnabled)
+                    mode.selectedIndex = 2
+                    check(!file.isEnabled)
+                }
+                if (discovered) {
+                    probe(dialog)
+                    available = ui { checkbox(dialog).isEnabled }
+                    if (!available) ui {
+                        check(find<JTextArea>(dialog) { it.name == "Go lint status" }.single().text.startsWith("Unsupported"))
+                    }
+                }
+                if (available) {
+                    ui {
+                        check(checkbox(dialog).isEnabled && !checkbox(dialog).isSelected)
+                        checkbox(dialog).doClick()
+                        path(dialog).text = unavailable
+                        check(!checkbox(dialog).isEnabled && !checkbox(dialog).isSelected)
+                        path(dialog).text = ""
+                    }
+                    probe(dialog)
+                    ui { checkbox(dialog).doClick(); check(checkbox(dialog).isSelected) }
+                }
+                check(service.state == saved)
+                analyzerScreenshot(dialog, "options")
+            }
+            check(service.state.config == GoLintConfig.NONE && service.state.active == available)
+            withSettings(edt { GoLintConfigurable() }, "GoTools.Lint", ::page) { dialog ->
+                ui {
+                    check(checkbox(dialog).isSelected == available)
+                    check(find<JComboBox<*>>(dialog) { it.name == "Go lint config" }.single().selectedIndex == 2)
+                }
+            }
+            if (available) {
+                Files.createDirectory(dir)
+                created = true
+                val source = Files.writeString(dir.resolve("lint.go"), "package lintfixture\nimport \"os\"\nfunc Bad() { os.Chdir(\".\") }\n")
+                val file = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(source))
+                val action = requireNotNull(ActionManager.getInstance().getAction("OpenIDETools.GoLint"))
+                fun launch() {
+                    val data = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).add(CommonDataKeys.VIRTUAL_FILE, file).build()
+                    action.actionPerformed(AnActionEvent.createEvent(action, data, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+                }
+                fun pane() = window.contentManager.contents.single().component
+                fun grid() = find<JTable>(pane()) { it.name == "Go lint results" }.single()
+                fun button(label: String) = find<JButton>(pane()) { it.text == label }.single()
+                await("lint package in dedicated Go project", 45) { edt {
+                    isDedicatedGoProject(project) && isGoTextMateSource(file) &&
+                        com.intellij.openapi.roots.ProjectFileIndex.getInstance(project).isInContent(file)
+                } }
+                edt {
+                    launch()
+                    check(window.contentManager.contents.size == 1) { "Package action did not create a result pane" }
+                }
+                await("lint tool window", 15) { edt {
+                    window.isVisible && window.contentManager.contents.singleOrNull()?.component?.let { panel ->
+                        find<JButton>(panel) { it.text == "Stop" }.size == 1
+                    } == true
+                } }
+                edt {
+                    if (button("Rerun").isEnabled) button("Rerun").doClick()
+                    check(button("Stop").isEnabled)
+                    button("Stop").doClick()
+                    check(grid().rowCount == 0 && button("Rerun").isEnabled && !button("Stop").isEnabled)
+                    check(find<JLabel>(pane()) { it.name == "Go lint summary" }.single().text == "Canceled")
+                    button("Rerun").doClick()
+                }
+                await("lint result", 135) { edt {
+                    if (!button("Rerun").isEnabled) false else {
+                        check(grid().rowCount > 0) { find<JLabel>(pane()) { it.name == "Go lint summary" }.single().text }
+                        true
+                    }
+                } }
+                edt {
+                    val search = find<JTextField>(pane()) { it.name == "Go lint search" }.single()
+                    search.text = "missing-rule-fixture"
+                    check(grid().rowCount == 0)
+                    search.text = "errcheck"
+                    check(grid().rowCount == 1 && grid().getValueAt(0, 0) == "errcheck")
+                    check(grid().getValueAt(0, 3).toString().startsWith("lint.go:3:"))
+                    grid().setRowSelectionInterval(0, 0)
+                    button("Go to Source").doClick()
+                }
+                await("visible lint source", 15) { edt {
+                    val editor = FileEditorManager.getInstance(project).selectedTextEditor ?: return@edt false
+                    val caret = editor.caretModel.logicalPosition
+                    val column = grid().getValueAt(0, 3).toString().substringAfterLast(':').toInt()
+                    editor.virtualFile == file && editor.contentComponent.isShowing && caret.line == 2 &&
+                        caret.column + 1 == column && editor.scrollingModel.visibleArea.contains(editor.logicalPositionToXY(caret))
+                } }
+                robot.waitForIdle()
+                edt {
+                    val rootPane = requireNotNull(SwingUtilities.getRootPane(pane()))
+                    rootPane.paintImmediately(0, 0, rootPane.width, rootPane.height)
+                    rootPane.toolkit.sync()
+                }
+                screenshot("$activeCase-results", null)
+                val manager = FileEditorManager.getInstance(project)
+                fun gutters() = manager.selectedTextEditor?.markupModel?.allHighlighters.orEmpty()
+                    .mapNotNull { it.gutterIconRenderer as? GoLintGutter }
+                val sink = edt { requireNotNull(project.getService(GoLintProblemSink::class.java)) }
+                await("lint in Problems and editor", 15) { edt { sink.count(file) == 1 && gutters().size == 1 } }
+                edt {
+                    manager.closeFile(file)
+                    com.intellij.openapi.fileEditor.OpenFileDescriptor(project, file, 0).navigate(true)
+                }
+                await("lint on reopen", 15) { edt { gutters().size == 1 && sink.count(file) == 1 } }
+                edt {
+                    val search = find<JTextField>(pane()) { it.name == "Go lint search" }.single()
+                    search.text = "hidden"
+                    val click = gutters().single().clickAction
+                    val data = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
+                    click.actionPerformed(AnActionEvent.createEvent(click, data, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
+                    check(grid().selectedRow == 0 && search.text.isEmpty())
+                    for (name in listOf("modules", "files", "rules", "severities")) {
+                        val filter = find<JComboBox<*>>(pane()) { it.name == "Go lint $name" }.single()
+                        filter.selectedIndex = 1
+                        check(grid().rowCount == 1 && sink.count(file) == 1)
+                    }
+                    val doc = requireNotNull(manager.selectedTextEditor).document
+                    WriteCommandAction.runWriteCommandAction(project, Runnable { doc.setText("package lintfixture\n") })
+                    check(grid().getValueAt(0, 5) == "Stale" && gutters().isEmpty())
+                    FileDocumentManager.getInstance().saveDocument(doc)
+                    button("Rerun").doClick()
+                }
+                await("clean package replaces lint findings", 90) { edt {
+                    button("Rerun").isEnabled && grid().rowCount == 0 && sink.count(file) == 0 &&
+                        find<JLabel>(pane()) { it.name == "Go lint summary" }.single().text == "No issues"
+                } }
+                val doc = edt {
+                    com.intellij.openapi.fileEditor.OpenFileDescriptor(project, file, 0).navigate(true)
+                    requireNotNull(FileDocumentManager.getInstance().getDocument(file))
+                }
+                await("active lint document", 20) { edt { manager.selectedTextEditor?.document === doc } }
+                edt {
+                    WriteCommandAction.runWriteCommandAction(project, Runnable {
+                        doc.setText("package lintfixture\nvar _ = missingLintName\n")
+                    })
+                    FileDocumentManager.getInstance().saveDocument(doc)
+                }
+                fun nativeError() = com.intellij.openapi.editor.impl.DocumentMarkupModel.forDocument(doc, project, false)
+                    ?.allHighlighters.orEmpty().any { it.isValid && it.startOffset == doc.text.indexOf("missingLintName") &&
+                        it.errorStripeTooltip?.toString()?.contains("missingLintName") == true }
+                await("gopls unresolved name", 60) { edt { nativeError() } }
+                val client = edt {
+                    val current = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).single()
+                    button("Rerun").doClick()
+                    current
+                }
+                await("typecheck and gopls diagnostics coexist", 90) { edt {
+                    button("Rerun").isEnabled && grid().rowCount > 0 && nativeError() && sink.count(file) > 0
+                } }
+                edt {
+                    val active = service.state
+                    button("Rerun").doClick()
+                    check(button("Stop").isEnabled)
+                    service.publish(saved)
+                    check(grid().rowCount == 0 && !button("Rerun").isEnabled && gutters().isEmpty())
+                    check(nativeError() && LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).single() === client)
+                    service.publish(active)
+                    WriteCommandAction.runWriteCommandAction(project, Runnable { doc.setText("package lintfixture\n") })
+                    FileDocumentManager.getInstance().saveDocument(doc)
+                    manager.closeFile(file)
+                }
+                lintWorkspace(window)
+            }
+        } finally {
+            edt {
+                service.publish(saved)
+                window.contentManager.contents.forEach { window.contentManager.removeContent(it, true) }
+                window.hide()
+            }
+            if (created) {
+                Files.deleteIfExists(dir.resolve("lint.go"))
+                Files.deleteIfExists(dir)
+            }
+        }
+        check(service.state == saved)
+        writeJson(traces.resolve("$activeCase-lint.json"), mapOf("runId" to runId, "missingDisabled" to true,
+            "cancelPreserved" to true, "reopened" to "NONE", "restored" to true,
+            "live" to if (available) "errcheck-editor-problems-reopen-stale-clean" else if (discovered) "skipped-unsupported" else "skipped-unavailable"))
     }
 
     private fun typedGoplsSettings() {

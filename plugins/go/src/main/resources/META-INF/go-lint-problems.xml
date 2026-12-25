@@ -1,0 +1,6 @@
+<idea-plugin>
+    <extensions defaultExtensionNs="com.intellij">
+        <projectService serviceInterface="io.github.lampatorsherov.openide.tools.go.GoLintProblemSink"
+                        serviceImplementation="io.github.lampatorsherov.openide.tools.go.GoLintProblems"/>
+    </extensions>
+</idea-plugin>

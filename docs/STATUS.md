@@ -1,10 +1,38 @@
 # Go Tools status
 
+## golangci-lint L3
+
+**dev.63, 2026-12-25.** [L1–L3](GOLANGCI_LINT_PLAN.md) are implemented. The optional save switch defaults to off. A confirmed single-line replacement creates one undoable command and rechecks the package. See the [API audit](API_AUDIT.md#golangci-lint-l3) and [acceptance procedure](SMOKE_TEST.md#golangci-lint-l3).
+
+- Linux amd64, IC-263.7307.200.5, Java 25 and Go 1.27.5. The Go ZIP, unfiltered companion, product checks, targeted Host tasks and two Native tests passed. The CLI comparison exercised a local replacement offline, checked a real misspell suggestion in CRLF text and verified a clean rerun. A second Host invocation recorded the unavailable-tool skip. The Native table test selected the last of 10,000 files, checked the row count, cleared the model and disposed the tab.
+- The first U46 run looked for a visible table while the background result window was still hidden. The test now verifies that the window stayed hidden, opens it and waits for the actual table. The live branch checks preview cancellation, confirmed application, a clean recheck and one Undo.
+- Focused U01, U45 and U46 passed in Dark 100% with the CLI and Light 200% without it. Both reports validated. A temporary launcher recorded only the case ID and operation category before executing the real tool. No invocation was recorded during startup or U01. U46 issued two package checks, one for the save burst and one after applying the confirmed edit. It also verified that a manual rerun took priority and disabling canceled pending work.
+- Passed 26 CI unit tests and 98 ReportTests. Full acceptance is pending. Collect Build with both Host jobs, Native and all six Linux GUI profiles on one SHA. The expected total is 766. No release or closure decision yet.
+
+## golangci-lint L2
+
+**dev.62, 2026-12-25.** [Package, module and workspace checks](../README.md#check-a-package-with-golangci-lint) use the optional local CLI. Each selected workspace member has its own process and configuration. The table, gutter and optional Problems provider share verified positions. Document, VFS and settings events retire affected markers. [L2 audit](API_AUDIT.md#golangci-lint-l2) records the mapping rules and resource limits.
+
+- Linux amd64, IC-263.7307.200.5, Java 25 and Go 1.27.5. The distributable ZIP and acceptance companion built. Product checks and the targeted Host run with the gopls schema and disabled or missing lint cases passed. The installed CLI fixture also passed the independent workspace comparisons. The first run exposed over-invalidation when a nested module failed. Failures are now scoped to the target.
+- [U45](SMOKE_TEST.md#golangci-lint-l2) covers the existing settings and package flow plus editor and Problems publication, filters, reopen, stale state and scoped cleanup. The workspace fixture selects three members and leaves the project module unselected. The two working modules use errcheck and ineffassign. The empty module fails independently. The CLI fixture separately covers dupl ranges.
+- Focused U01 and U45 passed and both reports validated. Dark 100% used the real CLI. The live test verified that disabling lint removed its markers while the unresolved-name diagnostic and the same gopls client remained. Light 200% verified settings with no CLI. Two targeted Native settings and layout tests passed.
+- Passed 26 CI tests and 97 ReportTests. Windows Host and the full matrix remain for CI. The registry still expects 760 executions. Next is [L3](GOLANGCI_LINT_PLAN.md) with the full acceptance run at its end.
+
+## golangci-lint L1
+
+**dev.61, 2026-12-25.** [Run golangci-lint](../README.md#check-a-package-with-golangci-lint) checks one package from a trusted local Go project. The optional tool needs an explicit local opt-in and a successful capability check. [L1 audit](API_AUDIT.md#golangci-lint-l1) covers configuration, output isolation, limits, navigation and cancellation.
+
+- Linux amd64, IC-263.7307.200.5, Java 25 and Go 1.27.5. Built the distributable plugin and unfiltered acceptance companion. Product checks passed. The Host fixture compared results with a separate golangci-lint invocation. The combined Host run of :run and both gopls and lint CLI tasks also exercised the missing-linter branch.
+- The CLI probe found that an additional text output in the configuration overwrote a fixture file. With the explicit format path overrides and automatic fixes disabled, the input source, config and both pre-existing report files were preserved. Tests covered parent, nested and home configs, an explicit config, no config, combined tags, test files, //nolint, malformed config and go.work.
+- [U45](SMOKE_TEST.md#golangci-lint-l1) caught a modal availability callback blocked until dialog close. Fixed it with the initiating ModalityState. The test now awaits visible controls before pressing Stop. During a parallel cold start, the tool window remained hidden for the full indexing interval. Made its factory DumbAware, matching the action and the Trace window. Native testGlobalSettingsDraftDoesNotPublish and testAdaptiveNativeFieldLayout passed.
+- Passed 26 CI unit tests and 97 ReportTests. Focused U01 and U45 passed in Dark 100% with the real CLI and Light 200% without the CLI. Both focused reports validated. The live branch exercised Stop, Rerun, errcheck filtering, navigation and disabling during a run. Host recorded successful comparison, unavailable and unsupported outcomes in separate runs.
+- Windows Host and the full matrix remain for CI. The registry expects 760 executions. Next is [L2](GOLANGCI_LINT_PLAN.md). Run full acceptance at the end of L3.
+
 ## gopls Final
 
 **G1–G3 closed on dev.60, 2026-12-25.** The owner confirmed green acceptance after the Host fix. Keep [U42–U44](SMOKE_TEST.md#gopls-g3) and the checks for a single result per gopls test. The closing registry defines 80 integration and 44 UI cases across six profiles, plus 10 Native checks, for 754 expected executions. The final CI SHA and reports were unavailable for independent verification.
 
-The next stage is [golangci-lint L1](GOLANGCI_LINT_PLAN.md). Use this documentation-only closure as the base for cumulative patches. W3 and W4 remain accepted. Release approval is separate.
+This documentation-only closure is the base for the cumulative [golangci-lint patches](GOLANGCI_LINT_PLAN.md). W3 and W4 remain accepted. Release approval is separate.
 
 ## gopls G3
 

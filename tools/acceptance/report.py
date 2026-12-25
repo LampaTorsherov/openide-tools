@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fail-closed, portable report from native JUnit or actual IDE case records."""
 import argparse
+import hashlib
 import html
 import json
 import math
@@ -41,11 +42,15 @@ NATIVE_CASES = ['testGoDebugRegistration', 'testDocumentLexicalInvalidation', 't
 ANALYZERS = 'U42-gopls-analyzers'
 PROJECT_ANALYZERS = 'U43-project-analyzers'
 GOPLS_SETTINGS = 'U44-gopls-settings'
+LINT_SETTINGS = 'U45-lint-settings'
+LINT_SAVE = 'U46-lint-save'
 PROFILE = 'I76-go-profiling'
 PROFILE_METRICS = {'CPU': ['samples', 'cpu'],
                    'MEMORY': ['alloc_objects', 'alloc_space', 'inuse_objects', 'inuse_space'],
                    'import': ['contentions', 'delay']}
 FEATURE_CASES = {
+    'lint-save-coalescing-preview-undo-and-recheck': [LINT_SAVE],
+    'lint-optional-tool-settings-and-missing-executable': [LINT_SETTINGS],
     'gopls-typed-options-exchange-and-live-warnings': [GOPLS_SETTINGS],
     'gopls-project-staticcheck-and-analyzer-precedence': [PROJECT_ANALYZERS],
     'gopls-analyzer-table-draft-and-apply': [ANALYZERS],
@@ -177,6 +182,9 @@ MINIMUM_GEOMETRY = {'U02-project-structure': 36, 'U03-global-settings': 4,
                     'U09-new-project-wizard': 1, 'U15-sdk-registry-switch': 6,
                     'U16-run-build-options': 2, 'U17-run-test-options': 2, 'U18-run-tool-options': 2}
 REQUIRED_EVIDENCE = {
+    LINT_SAVE: [f'execution-traces/{LINT_SAVE}-save.json', f'screenshots/{LINT_SAVE}-save.png'],
+    LINT_SETTINGS: [f'execution-traces/{LINT_SETTINGS}-lint.json',
+                    *(f'screenshots/{LINT_SETTINGS}-{label}.png' for label in ('missing', 'options'))],
     GOPLS_SETTINGS: [f'execution-traces/{GOPLS_SETTINGS}-options.json',
                      *(f'screenshots/{GOPLS_SETTINGS}-{label}.png' for label in ('application', 'project', 'effective'))],
     PROJECT_ANALYZERS: [f'execution-traces/{PROJECT_ANALYZERS}-layers.json',
@@ -375,6 +383,44 @@ def valid_analyzers(data):
             and all(data[key] is True for key in ('applied', 'cancelPreserved', 'restored')))
 
 
+def valid_lint_save(data, root):
+    fields = {'runId', 'disabled', 'live', 'restored'}
+    if data.get('disabled') is not True or data.get('restored') is not True:
+        return False
+    mode = data.get('live')
+    if mode in ('skipped-unavailable', 'skipped-unsupported'):
+        return set(data) == fields
+    if mode not in ('diagnostic-only', 'preview-cancel-apply-recheck-undo'):
+        return False
+    fields |= {'arguments', 'version', 'runs', 'expected', 'observed', 'dirtySkipped', 'manualPriority', 'pendingCanceled', 'results'}
+    shots = ['results']
+    if mode != 'diagnostic-only':
+        fields |= {'preview', 'rechecked'}
+        shots.append('preview')
+        if type(data.get('rechecked')) is not int or data['rechecked'] != 2:
+            return False
+    if (set(data) != fields or data['arguments'] != ['run', '--config=<path>', '--output.json.path=<path>',
+                                                     '--path-mode=abs', '--fix=false', '.']
+            or not isinstance(data['version'], str) or not re.fullmatch(r'unknown|\d+\.\d+(?:\.\d+)?', data['version'])
+            or type(data['runs']) is not int or data['runs'] != 1
+            or data['manualPriority'] is not True or data['dirtySkipped'] is not True or data['pendingCanceled'] is not True):
+        return False
+    for key in ('expected', 'observed'):
+        if data[key] != [2, 4] or any(type(n) is not int for n in data[key]):
+            return False
+    for label in shots:
+        shot = root / 'screenshots' / f'{LINT_SAVE}-{label}-observed.png'
+        if not shot.is_file() or not shot.stat().st_size or hashlib.sha256(shot.read_bytes()).hexdigest() != data[label]:
+            return False
+    return True
+
+
+def valid_lint_settings(data):
+    return (set(data) == {'runId', 'missingDisabled', 'cancelPreserved', 'reopened', 'restored', 'live'}
+            and data['missingDisabled'] is True and data['cancelPreserved'] is True and data['restored'] is True
+            and data['reopened'] == 'NONE' and data['live'] in ('skipped-unavailable', 'skipped-unsupported', 'errcheck-editor-problems-reopen-stale-clean'))
+
+
 def valid_gopls_settings(data):
     return (set(data) == {'runId', 'edits', 'before', 'after', 'cancelPreserved', 'restored'}
             and data['edits'] == ['diagnosticsTrigger=Save', 'diagnosticsDelay=250ms', 'analysisProgressReporting=Off',
@@ -534,6 +580,14 @@ def read_ide(report, suite):
                     valid = valid and valid_h_evidence(id, data, system) and valid_h_execution_traces(id, data, evidence.parent, run_id)
                 elif id in batch.SCREENSHOTS:
                     valid = valid and batch.valid_evidence(id, data) and batch.valid_execution_traces(id, data, evidence.parent, run_id)
+                elif id == LINT_SAVE:
+                    valid = valid and valid_lint_save(data, report)
+                elif id == LINT_SETTINGS:
+                    valid = valid and valid_lint_settings(data)
+                    if valid and data['live'] == 'errcheck-editor-problems-reopen-stale-clean':
+                        for view in ('results', 'workspace'):
+                            shot = report / 'screenshots' / f'{id}-{view}.png'
+                            valid = valid and shot.is_file() and shot.stat().st_size > 0
                 elif id == GOPLS_SETTINGS:
                     valid = valid and valid_gopls_settings(data)
                 elif id == PROJECT_ANALYZERS:
