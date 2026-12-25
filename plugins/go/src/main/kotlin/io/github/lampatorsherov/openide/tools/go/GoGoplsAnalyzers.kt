@@ -8,23 +8,17 @@ import com.intellij.ui.table.JBTable
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import java.awt.Dimension
-import com.intellij.ide.trustedProjects.TrustedProjects
-import com.intellij.openapi.project.Project
 import com.intellij.platform.lsp.api.LspClientManager
 import java.awt.event.HierarchyEvent
-import java.nio.file.Path
-import java.util.concurrent.CancellationException
 import javax.swing.*
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 import javax.swing.table.AbstractTableModel
 
 /** Each level edits only its own Advanced draft. Resolve inheritance without writing defaults. */
-internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private val executable: JBTextField? = null,
-                                private val project: Project? = null) :
+internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private val catalog: GoGoplsCatalog) :
     JPanel(BorderLayout(0, JBUI.scale(6))) {
-    private var worker: SwingWorker<GoGoplsSnapshot?, Void>? = null
-    private var cached: GoGoplsSnapshot? = null
+    private val project = catalog.project
     private var disposed = false
     private var draft: GoAnalyzerDraft? = null
     private var current: String? = null
@@ -32,8 +26,6 @@ internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private va
     private var ready = false
     private var application: GoAnalyzerDraft? = null
     private var rows = emptyList<GoAnalyzerRow>()
-    private fun path() = executable?.text?.trim() ?: configuredGopls().orEmpty()
-    private fun trusted() = project == null || (!project.isDisposed && TrustedProjects.isProjectTrusted(project))
     private fun switch(value: Boolean) = if (value) "On" else "Off"
     private val sourceFilter = JComboBox(arrayOf("All") + GoAnalyzerSource.entries.map { it.label }).apply {
         getAccessibleContext().accessibleName = "Analyzer source"
@@ -82,7 +74,7 @@ internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private va
             }
         }
         override fun setValueAt(value: Any?, row: Int, column: Int) {
-            if (column != 2 || value !is String || value !in choices || current != advanced.text) return
+            if (column != 2 || value !is String || value !in choices || current != advanced.text || !catalog.ready()) return
             val rule = rows[row].rule
             val level = draft ?: return
             save(level.edit(rule.name, choices[value]))
@@ -144,7 +136,7 @@ internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private va
         sourceFilter.addActionListener { filter() }
         stateFilter.addActionListener { filter() }
         staticcheck.addActionListener {
-            if (ready && staticcheck.isEnabled && current == advanced.text) {
+            if (ready && catalog.ready() && staticcheck.isEnabled && current == advanced.text) {
                 finishEdit()
                 draft?.let { save(it.editStaticcheck(choices[staticcheck.selectedItem])) }
                 filter()
@@ -185,7 +177,7 @@ internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private va
     private fun filter() {
         if (!ready) return
         val level = draft ?: return
-        val all = cached?.schema?.analyzers ?: return
+        val all = catalog.schema()?.analyzers ?: return
         table.cellEditor?.stopCellEditing()
         val selected = rows.getOrNull(table.selectedRow)?.rule?.name
         val query = search.text.trim()
@@ -221,8 +213,7 @@ internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private va
     }
 
     private fun cancel() {
-        worker?.cancel(false)
-        worker = null
+        catalog.cancel(this)
         refresh.isEnabled = true
     }
 
@@ -239,25 +230,16 @@ internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private va
     private fun load(force: Boolean) {
         if (disposed) return
         cancel()
-        if (!trusted()) {
-            message("Trust the project to read the gopls catalog.")
-            return
-        }
-        val path = path()
-        if (!force && path != configuredGopls().orEmpty() && cached?.path?.toString() != path) {
-            message("Select Refresh to use the new gopls path.")
-            return
-        }
         val inherited = project?.let { GoSettings.get("advanced") }
-        fun parse(text: String) = runCatching { GoAnalyzerDraft(text).also { GoSettings.semanticObject(text) } }.getOrNull()
-        application = inherited?.let(::parse)
+        fun parse(text: String, local: Boolean) = runCatching { GoAnalyzerDraft(text).also { GoSettings.semanticObject(text, local) } }.getOrNull()
+        application = inherited?.let { parse(it, false) }
         if (inherited != null && application == null) {
             message("Check application settings in Go → Advanced.")
             return
         }
         val raw = advanced.text
         if (current != raw) {
-            draft = parse(raw)
+            draft = parse(raw, project != null)
             current = raw
         }
         if (draft == null) {
@@ -266,41 +248,25 @@ internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private va
         }
         message("Loading gopls analyzers…")
         refresh.isEnabled = false
-        val previous = cached.takeUnless { force }
-        val job = object : SwingWorker<GoGoplsSnapshot?, Void>() {
-            override fun doInBackground(): GoGoplsSnapshot? {
-                val env = GoToolchain.parentEnvironment()
-                val resolved = GoToolchain.resolve("gopls", path, env) ?: return null
-                return loadGoGoplsSchema(Path.of(resolved), env, previous) {
-                    if (isCancelled) throw CancellationException()
-                }
-            }
-            override fun done() {
-                if (worker !== this || isCancelled || disposed) return
-                worker = null; refresh.isEnabled = true
-                if (!trusted() || path() != path || advanced.text != raw || project?.let { GoSettings.get("advanced") } != inherited) { load(false); return }
-                val result = runCatching { get() }
-                cached = result.getOrNull()
-                when {
-                    result.isFailure -> message("Cannot read gopls api-json. Advanced JSON is still available.")
-                    cached == null -> message("Select a gopls executable in Tools, then refresh.")
-                    else -> {
-                        severities = project?.let { owner ->
-                            val client = LspClientManager.getInstance(owner).getClients(GoLspIntegrationProvider::class.java).singleOrNull()
-                            (client?.descriptor as? GoLspDescriptor)?.analyzerSeverities()
-                        }.orEmpty()
-                        staticcheck.selectedIndex = when (draft?.staticcheck) { true -> 1; false -> 2; null -> 0 }
-                        staticcheck.isEnabled = cached?.schema?.options?.get("staticcheck")?.type == "bool"
-                        ready = true
-                        filter()
-                    }
+        catalog.load(this, force) { error ->
+            refresh.isEnabled = true
+            when {
+                error != null -> message(error)
+                advanced.text != raw || project?.let { GoSettings.get("advanced") } != inherited -> load(false)
+                else -> {
+                    severities = project?.let { owner ->
+                        val client = LspClientManager.getInstance(owner).getClients(GoLspIntegrationProvider::class.java).singleOrNull()
+                        (client?.descriptor as? GoLspDescriptor)?.analyzerSeverities()
+                    }.orEmpty()
+                    staticcheck.selectedIndex = when (draft?.staticcheck) { true -> 1; false -> 2; null -> 0 }
+                    staticcheck.isEnabled = catalog.schema()?.options?.get("staticcheck")?.type == "bool"
+                    ready = true
+                    filter()
                 }
             }
         }
-        worker = job
-        job.execute()
     }
 
     fun finishEdit() { table.cellEditor?.stopCellEditing() }
-    fun dispose() { disposed = true; cancel(); cached = null; draft = null }
+    fun dispose() { disposed = true; cancel(); draft = null }
 }

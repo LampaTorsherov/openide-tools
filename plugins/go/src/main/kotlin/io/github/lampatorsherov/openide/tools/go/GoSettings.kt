@@ -95,8 +95,7 @@ internal object GoSettings {
     fun delveSelection(project: Project? = null, run: String = "") = goDelveSelection(get("dlv"), project?.let { localProjectGet(it, "dlv") }.orEmpty(), run)
     fun autoUnusedImports() = get("autoUnusedImports") == "true"
     fun autoLibraries(project: Project) = goAutoLibrariesEnabled(localProjectGet(project, "autoLibraries"))
-    val hintKeys = listOf("assignVariableTypes", "compositeLiteralFields", "compositeLiteralTypes", "constantValues",
-        "functionTypeParameters", "ignoredError", "parameterNames", "rangeVariableTypes")
+    val hintKeys = goEditorHints
     fun hintEnabled(key: String): Boolean = get("hint.$key").ifBlank {
         if (key == "parameterNames" || key == "assignVariableTypes") enabled("hints").toString() else "false"
     } == "true"
@@ -106,13 +105,16 @@ internal object GoSettings {
             throw IllegalArgumentException("Invalid JSON syntax", e)
         }
         require(json.isJsonObject) { "Expected a JSON object" }
+        return decodeObject(json.asJsonObject)
+    }
+    private fun decodeObject(json: com.google.gson.JsonObject): Map<String, Any> {
         fun decode(v: JsonElement): Any = when {
             v.isJsonObject -> v.asJsonObject.entrySet().associate { it.key to decode(it.value) }
             v.isJsonArray -> v.asJsonArray.map(::decode)
             v.isJsonPrimitive -> v.asJsonPrimitive.let { if (it.isBoolean) it.asBoolean else if (it.isNumber) it.asBigDecimal else it.asString }
             else -> throw IllegalArgumentException("Null settings are not supported; omit the key to inherit")
         }
-        return json.asJsonObject.entrySet().associate { it.key to decode(it.value) }
+        return json.entrySet().associate { it.key to decode(it.value) }
     }
     fun applicationCoreLayer() = readGoStoredLayer(GoStoredLayer.APPLICATION, get("core.local"))
     fun localCoreLayer(project: Project) = readGoStoredLayer(GoStoredLayer.PROJECT_LOCAL, localProjectGet(project, "core.local"))
@@ -161,7 +163,7 @@ internal object GoSettings {
      * normal lifecycle events reconcile after the native root commit. */
     fun initializeProjectCore(project: Project, draft: GoProjectCoreDraft) {
         resolveGoConfiguration(draft.selection.ifBlank { get("go") }, applicationCoreLayer(), draft.shared, draft.local)
-        semanticObject(draft.advanced)
+        semanticObject(draft.advanced, project = true)
         require(draft.delveSelection.isBlank() || validLocalToolPath(draft.delveSelection)) { "Invalid local Delve path" }
         val local = encodeGoConfigurationLayer(draft.local)
         val shared = encodeGoConfigurationLayer(draft.shared, shared = true)
@@ -182,7 +184,7 @@ internal object GoSettings {
         resolveGoConfiguration(draft.selection.ifBlank { get("go") }, applicationCoreLayer(), draft.shared, draft.local)
         encodeGoConfigurationLayer(draft.local)
         encodeGoConfigurationLayer(draft.shared, shared = true)
-        semanticObject(draft.advanced)
+        semanticObject(draft.advanced, project = true)
         if (draft.copy(shared = baseline.shared) != baseline) requireNotNull(localProjectKey(project, "go")) { "No local project descriptor identity" }
     }
     fun applyProjectCore(project: Project, draft: GoProjectCoreDraft, baseline: GoProjectCoreDraft,
@@ -196,7 +198,7 @@ internal object GoSettings {
         require(draft.delveSelection.isBlank() || validLocalToolPath(draft.delveSelection)) { "Invalid local Delve path" }
         val localJson = encodeGoConfigurationLayer(draft.local)
         val sharedJson = encodeGoConfigurationLayer(draft.shared, shared = true)
-        val semanticChanged = runCatching { semanticObject(baseline.advanced) }.getOrNull() != semanticObject(draft.advanced)
+        val semanticChanged = runCatching { semanticObject(baseline.advanced) }.getOrNull() != semanticObject(draft.advanced, project = true)
         val diff = old?.let { goConfigurationDiff(it, next, baseline.autoSync, draft.autoSync, semanticChanged) }
             ?: GoConfigurationDiff(true, true, true, true, baseline.autoSync != draft.autoSync, true)
         val writes = linkedMapOf<String, String>()
@@ -268,17 +270,24 @@ internal object GoSettings {
                 project.getService(GoLibrarySynchronizer::class.java).settingsChanged(invalidateObservation = diff.resolution)
         }
     }
-    fun semanticObject(text: String): Map<String, Any> = parseObject(text).also {
-        val owned = setOf("env", "buildFlags", "PATH", "path", "hints", "semanticTokens", "gofumpt", "local", "codelenses", "vulncheck", "linksInHover", "importShortcut")
-        require(it.keys.none { key -> key in owned }) { "Use the corresponding Go controls for owned gopls settings" }
+    fun semanticObject(text: String, project: Boolean = false, schema: GoGoplsSchema? = null): Map<String, Any> {
+        val obj = goOptionsObject(text)
+        checkGoOptions(obj, project, schema)
+        return decodeObject(obj)
     }
     fun configuration(project: Project? = null): Map<String, Any> {
+        val editor = mapOf("gofumpt" to enabled("gofumpt"), "semanticTokens" to enabled("semanticTokens"),
+            "hints" to hintKeys.associateWith(::hintEnabled), "local" to get("local"))
+        val application = runCatching { semanticObject(get("advanced")) }.getOrDefault(emptyMap())
+        val local = project?.let { runCatching { semanticObject(localProjectGet(it, "advanced"), true) }.getOrDefault(emptyMap()) }
+        return combineOptions(enabled("moduleActions"), editor, application, local.orEmpty())
+    }
+
+    fun combineOptions(modules: Boolean, vararg layers: Map<String, Any>): Map<String, Any> {
         val base = linkedMapOf<String, Any>(
-            "gofumpt" to enabled("gofumpt"), "semanticTokens" to enabled("semanticTokens"),
-            "hints" to hintKeys.associateWith(::hintEnabled), "local" to get("local"),
             "vulncheck" to "Off", "linksInHover" to false, "importShortcut" to "Definition",
-            "codelenses" to mapOf("test" to true, "tidy" to enabled("moduleActions"), "vendor" to enabled("moduleActions"),
-                "upgrade_dependency" to enabled("moduleActions"), "run_govulncheck" to false, "vulncheck" to false))
+            "codelenses" to mapOf("test" to true, "tidy" to modules, "vendor" to modules,
+                "upgrade_dependency" to modules, "run_govulncheck" to false, "vulncheck" to false))
         // Advanced parameters are explicit user settings. Deep-merge map values to preserve unrelated defaults.
         fun merge(into: MutableMap<String, Any>, other: Map<String, Any>) {
             other.forEach { (key, value) ->
@@ -292,8 +301,7 @@ internal object GoSettings {
                 } else into[key] = value
             }
         }
-        merge(base, runCatching { semanticObject(get("advanced")) }.getOrDefault(emptyMap()))
-        if (project != null) merge(base, runCatching { semanticObject(localProjectGet(project, "advanced")) }.getOrDefault(emptyMap()))
+        layers.forEach { merge(base, it) }
         return base
     }
 }
@@ -375,7 +383,21 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
     )
     private val hints = GoSettings.hintKeys.associateWith { key -> JBCheckBox(hintDescriptions.getValue(key).first).apply { toolTipText = hintDescriptions.getValue(key).second } }
     private val advanced = GoAdvancedJson()
-    private val analyzers = GoGoplsAnalyzers(advanced, executable = gopls)
+    private val catalog = GoGoplsCatalog(executable = gopls)
+    private val analyzers = GoGoplsAnalyzers(advanced, catalog)
+    private val options = GoGoplsSettings(advanced, catalog,
+        editor = { mapOf("gofumpt" to strict.isSelected, "semanticTokens" to tokens.isSelected,
+            "local" to local.text.trim(), "hints" to hints.mapValues { it.value.isSelected }) },
+        setEditor = { values ->
+            strict.isSelected = values["gofumpt"]?.asBoolean ?: true
+            tokens.isSelected = values["semanticTokens"]?.asBoolean ?: true
+            local.text = values["local"]?.asString.orEmpty()
+            hints.forEach { (key, box) ->
+                box.isSelected = values.getAsJsonObject("hints")?.get(key)?.asBoolean
+                    ?: (key == "parameterNames" || key == "assignVariableTypes")
+            }
+        }, modules = { moduleActions.isSelected },
+        build = { resolveGoConfiguration(go.text.trim(), defaults.readLocal(), GoConfigurationLayer(), GoConfigurationLayer()).packageFlags })
     private val status = JLabel(" ")
     private var generation = 0
     init {
@@ -445,6 +467,7 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
         hints.forEach { (key, box) -> full(withGoHelp(box, hintDescriptions.getValue(key).second)) }
         }
         tabs.addTab("Analyzers", goFormScroll(analyzers))
+        tabs.addTab("gopls", goFormScroll(options))
         page("Advanced") { full(advanced.disclosure(alwaysOpen = true)) }
         root.add(tabs, java.awt.BorderLayout.CENTER)
         return root
@@ -507,7 +530,7 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
         autoUnusedImports.isSelected = GoSettings.autoUnusedImports()
         hints.forEach { (key, box) -> box.isSelected = GoSettings.hintEnabled(key) }
         advanced.resetRaw(GoSettings.get("advanced")); status.text = "Use Detect to validate installed tools."
-        analyzers.reset()
+        analyzers.reset(); options.reset()
     }
     override fun apply() {
         if (recovery.active) { recovery.apply(); return }
@@ -534,7 +557,7 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
                 throw GoDraftValidation("Debugger", depth, IllegalArgumentException("Enter a stack depth from 1 to 4096"))
             if (desired.getValue("debug.stringBytes").toIntOrNull() !in 1..65536)
                 throw GoDraftValidation("Debugger", stringBytes, IllegalArgumentException("Enter a string limit from 1 to 65536 bytes"))
-            try { GoSettings.semanticObject(desired.getValue("advanced")) }
+            try { GoSettings.semanticObject(desired.getValue("advanced"), schema = catalog.schema()) }
             catch (e: IllegalArgumentException) { throw GoDraftValidation("Environment", advanced, e) }
             for ((key, field) in listOf("go" to go, "gopls" to gopls, "dlv" to delve)) if (desired.getValue(key).isNotBlank() && !validLocalToolPath(desired.getValue(key)))
                 throw GoDraftValidation("Local tools", field, IllegalArgumentException("Tool paths must be absolute local paths"))
@@ -632,7 +655,7 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
     }
     override fun disposeUIResources() {
         generation++; sections = null; settingsRoot = null
-        defaults.dispose(); analyzers.dispose(); advanced.dispose(); delve.disposeUi()
+        defaults.dispose(); analyzers.dispose(); options.dispose(); advanced.dispose(); delve.disposeUi()
         goDisposeBrowsePicker(goPicker); goDisposeBrowsePicker(goplsPicker)
         recovery.clear()
     }

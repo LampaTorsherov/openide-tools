@@ -20,9 +20,9 @@
 
 **[Opt O1–O3 closed on dev.57](STATUS.md#opt-final).** The owner confirmed green acceptance. Retain [I79 and I80](SMOKE_TEST.md#opt-o3), both Host comparisons and the existing regressions.
 
-## gopls G2 · dev.59
+## gopls G3 · dev.60
 
-Start G3 from [G2](API_AUDIT.md#gopls-g2). Keep cumulative patches from Opt Final. Finish the [remaining typed settings](GOLANGCI_LINT_PLAN.md), effective configuration, reset, import and export alongside Advanced JSON. Retain [U42](SMOKE_TEST.md#gopls-g1) and [U43](SMOKE_TEST.md#gopls-g2). Verify disabling a warning preserves unrelated diagnostics. Run full acceptance at the end of G3 before starting L1.
+[G3](API_AUDIT.md#gopls-g3) is ready for [full candidate checks](SMOKE_TEST.md#full-candidate-checks). The registry now expects 754 executions. Keep U42–U44 and the existing settings checks. Close G1–G3 only after same-SHA acceptance. The next stage is [golangci-lint L1](GOLANGCI_LINT_PLAN.md), with explicit opt-in, no pinned tool version and no blocking if absent. Preserve the repository license in both plugin distributions.
 
 ## After G3 · golangci-lint L1
 

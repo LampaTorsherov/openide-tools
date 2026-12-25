@@ -274,6 +274,19 @@ class GoNativeAuditTest : BasePlatformTestCase() {
             controls.single { it.accessibleContext.accessibleName == "Analyzer state" }.selectedItem = "Overridden"
             assertEquals(0, table.rowCount)
             assertFalse(config.isModified())
+            config.enableSearch("diagnosticsDelay")!!.run()
+            assertEquals("gopls", tabs.getTitleAt(tabs.selectedIndex))
+            val settings = children(tabs.selectedComponent).filterIsInstance<javax.swing.JTable>().single()
+            assertEquals(0, settings.rowCount)
+            assertEquals("Effective", settings.getColumnName(2))
+            assertFalse(config.isModified())
+            val local = GoSettings.semanticObject("""{"gofumpt":false,"hints":{"parameterNames":false},"codelenses":{"test":false}}""", true)
+            val merged = GoSettings.combineOptions(true, mapOf("hints" to mapOf("ignoredError" to true)), local)
+            assertEquals(mapOf("ignoredError" to true, "parameterNames" to false), merged["hints"])
+            assertEquals("Off", merged["vulncheck"])
+            assertEquals(false, (merged["codelenses"] as Map<*, *>)["run_govulncheck"])
+            assertEquals(false, (merged["codelenses"] as Map<*, *>)["test"])
+            assertTrue(runCatching { GoSettings.semanticObject("""{"codelenses":{"vulncheck":true}}""", true) }.isFailure)
             config.enableSearch("advanced gopls JSON")!!.run()
             assertEquals("Advanced", tabs.getTitleAt(tabs.selectedIndex))
             val json = children(component).filterIsInstance<GoAdvancedJson>().single()
@@ -351,18 +364,19 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         // Reproduce the short HiDPI Settings region without changing window minima.
         // Navigation must scroll the last row, and wrapped toolbar actions must
         // not steal the viewport allocated to the settings/observation content.
-        val nav = javax.swing.JList(arrayOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")).apply {
-            fixedCellHeight = 40; visibleRowCount = 8
+        val nav = javax.swing.JList(arrayOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "gopls", "SDKs")).apply {
+            fixedCellHeight = 40; visibleRowCount = model.size
         }
         val navScroll = goProjectNavigationScroll(nav)
         navScroll.setSize(200, 180)
         repeat(4) { visit(navScroll) }
-        nav.ensureIndexIsVisible(7)
-        assertTrue("last navigation row must be visible", nav.visibleRect.contains(nav.getCellBounds(7, 7)))
+        val last = nav.model.size - 1
+        nav.ensureIndexIsVisible(last)
+        assertTrue("last navigation row must be visible", nav.visibleRect.contains(nav.getCellBounds(last, last)))
         // Recreate the 2.0-scale stress allocation: a 496px host, a ~230px
         // sidebar, and a form with a genuine minimum wider than 266px.
-        val compactNav = javax.swing.JList(arrayOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "SDKs")).apply {
-            fixedCellWidth = 186; fixedCellHeight = 40; visibleRowCount = 8; selectedIndex = 5
+        val compactNav = javax.swing.JList(arrayOf("Project", "Modules", "Workspace", "Dependencies", "Build", "Environment", "Analyzers", "gopls", "SDKs")).apply {
+            fixedCellWidth = 186; fixedCellHeight = 40; visibleRowCount = model.size; selectedIndex = 5
         }
         val compactDraft = JBTextField("retained workspace draft", 12)
         val compactForm = GoForm().apply {

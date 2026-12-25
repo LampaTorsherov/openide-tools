@@ -16,7 +16,9 @@ One native platform LSP client for gopls, sole Go semantic authority. TextMate/l
 
 ## gopls settings
 
-The Analyzers tab loads metadata from the user-selected executable on demand. A visible settings view owns one snapshot. On return, recheck executable identity on a worker. Explicit Refresh bypasses the cache. Cancellation and worker identity guard publication after a path change or disposal. No project import, second language server, startup scan or background polling is involved.
+Analyzers and gopls share one GoGoplsCatalog per settings dialog. A visible page owns at most one pending worker. Recheck the executable stamp off the EDT on return. Refresh forces a read. An unsaved executable change requires explicit Refresh. Hiding the owning page or disposing the dialog cancels its job. Project reads require trust. No separate gopls session, startup scan or polling.
+
+GoGoplsSettings projects the current application controls and Advanced JSON or the project Environment draft. The application controls own formatting, semantic highlighting and their known hints. A new server hint can live in Advanced without shadowing those controls. Project options merge per key. GoSettings.combineOptions provides the same merge for preview and publication. Effective JSON includes the draft's package resolution flags, while portable settings exclude flags, environment, SDK and tool paths. The existing settings transaction triggers reconciliation after Apply.
 
 GoAnalyzerDraft edits explicit `analyses` entries and the optional `staticcheck` boolean in the current Advanced JSON or project Environment draft. Inherit removes a key. Returning to the original overrides restores the original text. Table edits may reformat JSON. An invalid or ambiguous draft disables table edits without rewriting the text. No server defaults are persisted.
 

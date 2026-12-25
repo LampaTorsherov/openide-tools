@@ -2,6 +2,13 @@
 
 [Opt Final](STATUS.md#opt-final) closed on dev.57 after [Trace Final](STATUS.md#trace-final) on dev.54. Keep the following regression checks, including I79 and I80. Recalculate totals when the [golangci-lint plan](GOLANGCI_LINT_PLAN.md) adds cases.
 
+## gopls G3
+
+- Require the typed settings, policy and JSON exchange marker in both Host and product checks. Exercise booleans, enums, durations, integer limits, ordered lists, token maps, per-key inheritance, protected options, duplicate keys and file size and overwrite rejection. Use the installed gopls in Host checks.
+- U44 opens the gopls page and edits diagnostic trigger and delay, analysis progress and an annotation. Add a semantic token override. Check that export excludes the environment. Reset, reject a mixed import containing a vulnerability setting without partial writes, reimport the exported settings and cancel a completion change. Merge project JSON and verify the effective draft retains unrelated options and disabled vulnerability actions.
+- Require assign and unreachable warnings in the initial session. After saving the project override, require a new configured descriptor reporting unreachable without assign. Confirm restoration of the application and project settings. Validate the run-bound trace and three screenshots. Use synthetic fixtures only.
+- Keep U02, U03, U14, U20, U21, U29, U32, U34, U36, U42 and U43. Project Structure now has nine pages and application settings have eight tabs. Check compact navigation, the last SDKs page, Advanced ownership and cancellation. Run the [full collector](#full-candidate-checks) on one candidate SHA.
+
 ## gopls G2
 
 - Require the analyzer inheritance, sources and state filters marker in Go product checks. Retain the Host schema checks and both Native layout and settings tests.
@@ -287,7 +294,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-Require `success=true` and `validatedPass=748`. The current registry has 133 unique scenarios. Each profile runs 80 integration and 43 UI cases. Six profiles produce 738 executions, plus 10 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
+Require `success=true` and `validatedPass=754`. The current registry has 134 unique scenarios. Each profile runs 80 integration and 44 UI cases. Six profiles produce 744 executions, plus 10 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
 
 ## Visual review
 

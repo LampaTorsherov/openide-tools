@@ -1,5 +1,14 @@
 # Go Tools status
 
+## gopls G3
+
+**dev.60, 2026-12-25.** [Settings → Go → gopls and Go Project Structure → gopls](../README.md#work-with-go) edit typed settings using the installed server catalog. [G3 audit](API_AUDIT.md#gopls-g3) describes the supported options, shared draft, portable JSON, effective configuration and protected fields.
+
+- Linux amd64, IC-263.7307.200.5, Java 25. The first compile caught an unsupported reset confirmation overload. Changed to the SDK's project overload. Built the plugin and unfiltered companion. Go product checks and cliGoGoplsSchemaChecks passed with the local gopls v0.25.0 fixture. Passed Native testGlobalSettingsDraftDoesNotPublish and testAdaptiveNativeFieldLayout, 12 BuildTests and 96 ReportTests.
+- The focused companion passed U01, U02, U03, U20, U21, U32, U34, U36, U42, U43 and [U44](SMOKE_TEST.md#gopls-g3) in Dark 100% and Light 200%. U32 initially failed report validation because the fixture expected seven application tabs. Updated it to require the new gopls tab, added a rejection test and revalidated both original reports. U44 observed assign and unreachable in one native session and only unreachable in the next after changing the project draft.
+- Rebuilt both companions after extending U44. Repeated U01 and U44 in both profiles. The semantic token override survived export, reset and import. A mixed import with a protected vulnerability setting left the draft untouched.
+- The [full candidate check](SMOKE_TEST.md#full-candidate-checks) is pending CI. Require Build, Linux and Windows Host checks, 744 GUI executions across six profiles and 10 Native checks on one SHA. Keep the existing W3 and W4 boundaries. [golangci-lint L1](GOLANGCI_LINT_PLAN.md) follows acceptance.
+
 ## gopls G2
 
 **dev.59, 2026-12-25.** [Go Project Structure → Analyzers](../README.md#work-with-go) edits project exceptions in the existing Environment draft. Both tables filter by source and state and show the winning setting. [G2 audit](API_AUDIT.md#gopls-g2) covers Staticcheck precedence and observed diagnostic levels.

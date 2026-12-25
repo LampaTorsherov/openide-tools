@@ -13,7 +13,7 @@ import javax.swing.undo.CompoundEdit
 import javax.swing.undo.UndoManager
 
 /** Optional raw semantic configuration. No formatter or writer runs implicitly. */
-internal class GoAdvancedJson : JBTextArea(6, 32) {
+internal class GoAdvancedJson(private val projectLevel: Boolean = false) : JBTextArea(6, 32) {
     private val undo = UndoManager()
     private var batch: CompoundEdit? = null
     private val validation = GoComment()
@@ -81,7 +81,7 @@ internal class GoAdvancedJson : JBTextArea(6, 32) {
         val revision = ticket
         val job = object : SwingWorker<String, Void>() {
             override fun doInBackground(): String = try {
-                GoSettings.semanticObject(raw)
+                GoSettings.semanticObject(raw, projectLevel)
                 if (raw.isBlank()) "Blank — use default semantic options." else "Valid semantic JSON."
             } catch (e: IllegalArgumentException) { "Invalid semantic JSON: ${e.message ?: "Check the object and reserved keys."}" }
             override fun done() {
@@ -97,7 +97,7 @@ internal class GoAdvancedJson : JBTextArea(6, 32) {
         body.isVisible = alwaysOpen || open.isSelected
         if (!alwaysOpen) full(open)
         body.removeAll()
-        body.add(GoComment("Enter a JSON object, e.g. {}. Visible settings cannot be overridden here."), BorderLayout.NORTH)
+        body.add(GoComment("Enter a JSON object, e.g. {}. Shared with Analyzers and gopls. Build and security settings are reserved."), BorderLayout.NORTH)
         body.add(goRowsScroll(this@GoAdvancedJson), BorderLayout.CENTER)
         body.add(validation, BorderLayout.SOUTH)
         full(body); finish()

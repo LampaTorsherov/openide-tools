@@ -10,9 +10,13 @@ internal val goSettingsOptions = linkedMapOf(
     "Editor" to listOf("Use stricter gofumpt formatting", "Semantic highlighting", "Local import prefixes", "Optimize unused imports on the fly", "Show module maintenance actions in go.mod", "Interface implementation gutter markers", "Code Vision"),
     "Inlay hints" to listOf("Inlay hints", "Inferred variable types", "Composite literal fields", "Composite literal types", "Constant values", "Generic type arguments", "Ignored errors", "Parameter names", "Range variable types"),
     "Analyzers" to listOf("gopls analyzers", "analyses", "Warnings", "Diagnostics", "Analyzer overrides", "Staticcheck", "Go Analysis", "Modernize"),
+    "gopls" to listOf("gopls settings", "diagnosticsTrigger", "diagnosticsDelay", "analysisProgressReporting",
+        "annotations", "compiler annotations", "directoryFilters", "templateExtensions", "completion", "symbolMatcher",
+        "navigation", "hoverKind", "semanticTokenTypes", "codelenses", "Effective JSON", "Import JSON", "Export JSON"),
     "Advanced" to listOf("Advanced gopls JSON", "Additional semantic options")
 )
 internal fun goSettingsSection(query: String): String? {
+    if (query.trim().equals("gopls", ignoreCase = true)) return "gopls"
     val words = query.lowercase(Locale.ROOT).trim().split(Regex("\\s+")).filter { it.length > 1 }
     if (words.isEmpty()) return null
     val scores = goSettingsOptions.mapValues { (section, labels) ->

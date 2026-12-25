@@ -62,7 +62,7 @@ internal data class GoGoplsSchema(val options: Map<String, GoGoplsOption>, val a
 private const val SCHEMA_LIMIT = 4 * 1024 * 1024
 
 // Reject ambiguous JSON before editing. A normal Gson tree silently keeps the last duplicate.
-private fun strictObject(text: String): JsonObject {
+internal fun strictObject(text: String): JsonObject {
     JsonReader(StringReader(text)).use { reader ->
         reader.strictness = Strictness.STRICT
         reader.nestingLimit = 64

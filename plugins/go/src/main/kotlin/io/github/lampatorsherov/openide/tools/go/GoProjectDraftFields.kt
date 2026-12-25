@@ -274,7 +274,7 @@ internal class GoProjectDraftFields(private val project: Project?) {
     val buildEnv = GoEnvironmentEditor(project) { GoHost.current().key(it) in GO_BUILD_ENV && GoHost.current().key(it) !in typedBuild }
     val workEnv = GoTypedEnvironmentField("GOWORK", listOf("auto", "off"), scale = JBUI::scale)
     val environment = GoEnvironmentEditor(project) { GoHost.current().key(it) !in GO_BUILD_ENV + setOf("GOWORK", "GOTOOLCHAIN") }
-    val advanced = GoAdvancedJson()
+    val advanced = GoAdvancedJson(projectLevel = true)
     private var baseline = GoProjectCoreDraft("", true, GoConfigurationLayer(), GoConfigurationLayer(), "")
     init {
         sdk.onChanged { sdkPreview.refresh() }; toolchain.onChanged { sdkPreview.refresh() }
@@ -398,7 +398,7 @@ internal class GoProjectDraftFields(private val project: Project?) {
         catch (e: GoConfigurationValidation) { throw validation(e) }
         checked("Project", sdk) { require(draft.selection.isBlank() || validLocalToolPath(draft.selection)) { "Invalid local Go executable" } }
         checked("SDKs", delve) { require(draft.delveSelection.isBlank() || validLocalToolPath(draft.delveSelection)) { "Invalid local Delve path" } }
-        checked("Environment", advanced) { GoSettings.semanticObject(draft.advanced) }
+        checked("Environment", advanced) { GoSettings.semanticObject(draft.advanced, project = true) }
         return draft
     }
     private fun goInheritedEnvironmentPreview(key: String, lower: Map<String, String?>): String {

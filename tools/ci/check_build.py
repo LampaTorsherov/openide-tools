@@ -63,6 +63,7 @@ def check_log(kind, content, *, windows=False):
     # D4 includes a stalled and a lost loopback connection.
     required = ['Go gopls schema and analyzer drafts PASS',
                 'Go gopls analyzer inheritance, sources and state filters PASS',
+                'Go gopls typed options, policy and JSON exchange PASS',
                 'Go pprof binary profiles and flags PASS',
                 'Go optimization flags and source mapping PASS',
                 'Go optimization inlining identity and call count PASS',

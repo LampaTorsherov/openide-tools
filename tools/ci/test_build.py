@@ -17,6 +17,7 @@ class BuildTests(unittest.TestCase):
     @staticmethod
     def output(kind='plugins'):
         output = ''.join(f'> Task :{task}\n' for task in TASKS[kind])
+        output += 'Go gopls typed options, policy and JSON exchange PASS\n'
         output += 'Go gopls analyzer inheritance, sources and state filters PASS\n'
         output += 'Go gopls schema and analyzer drafts PASS\n'
         output += 'Go pprof binary profiles and flags PASS\n'
@@ -67,7 +68,8 @@ class BuildTests(unittest.TestCase):
     def test_missing_gopls_evidence(self):
         for kind, proof in [('host', 'Go gopls CLI schema, defaults, invalidation and cancellation PASS'),
                             ('plugins', 'Go gopls schema and analyzer drafts PASS'),
-                            ('plugins', 'Go gopls analyzer inheritance, sources and state filters PASS')]:
+                            ('plugins', 'Go gopls analyzer inheritance, sources and state filters PASS'),
+                            ('host', 'Go gopls typed options, policy and JSON exchange PASS'), ('plugins', 'Go gopls typed options, policy and JSON exchange PASS')]:
             with self.assertRaises(ValueError):
                 check_log(kind, self.output(kind).replace(proof, ''))
 

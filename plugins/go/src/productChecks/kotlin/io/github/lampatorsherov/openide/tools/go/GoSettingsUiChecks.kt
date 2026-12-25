@@ -34,6 +34,8 @@ object GoSettingsUiChecks {
         check(goSettingsSection("parameter names") == "Inlay hints")
         check(goSettingsSection("gopls analyzers") == "Analyzers")
         check(goSettingsSection("warnings") == "Analyzers")
+        check(goSettingsSection("diagnosticsTrigger") == "gopls")
+        check(goSettingsSection("effective JSON") == "gopls")
         check(goSettingsSection("staticcheck") == "Analyzers")
         check(goSettingsSection("advanced gopls JSON") == "Advanced")
         check(goSettingsSection("toolchain policy") == "Tools")

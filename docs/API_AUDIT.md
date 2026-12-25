@@ -4,6 +4,12 @@
 
 The [L1 plan](GOLANGCI_LINT_PLAN.md) references the upstream [CLI](https://golangci-lint.run/docs/configuration/cli/) and [configuration](https://golangci-lint.run/docs/configuration/file/). Before exposing analysis, confirm config discovery, output paths, fix precedence, exit status, JSON shape and source offsets against the locally discovered executable on each host. Check capabilities without pinning a version. Check [Go compatibility](https://golangci-lint.run/docs/welcome/faq/) against the test SDK. No golangci-lint binary or new IDE API was exercised for this planning patch.
 
+## gopls G3
+
+- dev.60 uses the selected server's option hierarchy, type, enum choices, map keys, defaults, documentation and deprecation messages. The Linux v0.25.0 fixture supplies 43 options, expanded to 60 rows. This count is descriptive. Named analyzer rules stay in Analyzers. `staticcheckProvided` is internal. `memoryMode` is obsolete in this fixture. Deprecated options are read-only. Tool-owned environment and build flags, link policy, file watching and vulnerability controls are protected. Safe lens overrides merge with the existing Go Tools defaults.
+- Use the existing Configurable and DialogWrapper contracts on IC-263.7307.200.5. FileChooser and FileChooserFactory select a file on user action. ProgressManager runs bounded file reads and create-new writes outside the EDT. The dialog previews the imported text and merges only after validation. Reject duplicate keys, invalid input types, unknown import options and protected keys. Advanced accepts unlisted semantic keys for manually configured servers. Its validation uses the selected catalog when available and core type and policy checks otherwise.
+- Two local LSP probes with Edit, 100ms delay, progress disabled and escape annotations off confirmed that disabling assign preserves unreachable. [U44](SMOKE_TEST.md#gopls-g3) checks the same diagnostic transition across native gopls sessions. The descriptor still supplies the merged settings at initialization and in workspace/configuration. Environment remains on the invocation. Existing lifecycle reconciliation handles changes.
+
 ## gopls G2
 
 - dev.59 groups analyzers by the documentation URL in local `api-json`. The v0.25.0 fixture supplied 46 Go Analysis, 155 Staticcheck, 30 Modernize and 17 gopls entries. Unrecognized or missing URLs map to Other. No URL is fetched. The group selector requires a boolean `staticcheck` option.

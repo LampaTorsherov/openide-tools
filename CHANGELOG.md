@@ -1,3 +1,9 @@
+## Go Tools — dev.60 · gopls G3 (2026-12-25)
+
+- Added searchable gopls options in application and project settings, including diagnostic timing, compiler annotations, completion, navigation, formatting, hints and semantic tokens.
+- Preview the merged configuration, transfer validated JSON and reset draft options. Retained Build, Environment and vulnerability protections.
+- Added U44 to verify settings edits, import, export and selective suppression of a real gopls warning. Updated the settings and navigation checks.
+
 ## OpenIDE Tools · Licensing (2026-12-25)
 
 - Added Roman Bakaldin's [source-available license](LICENSE.md) to the repository and both plugin distributions. Existing third-party terms remain in effect.

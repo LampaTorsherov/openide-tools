@@ -40,8 +40,52 @@ object GoGoplsSchemaChecks {
         println("Go gopls analyzer inheritance, sources and state filters PASS")
     }
 
+    private fun typed() {
+        val good = goOptionsObject("""{"diagnosticsDelay":"1m0.25s","analysisProgressReporting":false,"diagnosticsTrigger":"Save","directoryFilters":["-gen","+gen/a"],"annotations":{"bounds":false}}""")
+        checkGoOptions(good, false)
+        for (bad in listOf("""{"diagnosticsDelay":"-1s"}""", """{"diagnosticsDelay":"9999999999h"}""",
+            """{"diagnosticsDelay":1}""", """{"diagnosticsTrigger":"Always"}""", """{"memoryLimit":-1}""",
+            """{"fileWatcher":"poll"}""", """{"codelenses":{"run_govulncheck":true}}""", """{"env":{}}""",
+            """{"vulncheck":"Imports"}""", """{"annotations":{"nil":"false"}}""", """{"hints":true}""",
+            """{"directoryFilters":["node"]}""", """{"staticcheck":true,"staticcheck":false}""")) {
+            check(runCatching { checkGoOptions(goOptionsObject(bad), true) }.isFailure)
+        }
+        val local = goOptionsObject("""{"gofumpt":true,"hints":{"parameterNames":false}}""")
+        checkGoOptions(local, true)
+        check(runCatching { checkGoOptions(local, false) }.isFailure)
+        val dir = Files.createTempDirectory("gopls-settings-")
+        val target = dir.resolve("settings.json")
+        try {
+            exportGoOptions(target, goOptionJson.toJson(good))
+            check(runCatching { exportGoOptions(target, "{}") }.isFailure)
+            check(goOptionsObject(readGoOptions(target)) == good)
+            Files.write(target, ByteArray(GO_OPTIONS_LIMIT + 1))
+            check(runCatching { readGoOptions(target) }.isFailure)
+        } finally { Files.deleteIfExists(target); Files.deleteIfExists(dir) }
+        println("Go gopls typed options, policy and JSON exchange PASS")
+    }
+
+    private fun catalogOptions(schema: GoGoplsSchema) {
+        val options = schema.optionRows().associateBy { it.id }
+        var draft = goOptionsObject("")
+        for ((key, input) in mapOf("diagnosticsTrigger" to "\"Save\"", "diagnosticsDelay" to "750ms",
+            "annotations.escape" to "false", "annotations.nil" to "true", "analysisProgressReporting" to "false",
+            "directoryFilters" to "-node_modules\n+node_modules/site", "memoryLimit" to "512",
+            "hints.parameterNames" to "true", "codelenses.generate" to "false", "semanticTokenTypes" to """{"string":false}""")) {
+            val row = options.getValue(key)
+            draft = row.edit(draft, if (row.type == "map[string]bool") goOptionsObject(input) else row.parse(input))
+        }
+        checkGoOptions(draft, true, schema, importing = true)
+        check(options.getValue("annotations.escape").edit(draft, null).getAsJsonObject("annotations").size() == 1)
+        check(options.getValue("codelenses.run_govulncheck").reason != null)
+        check(options.getValue("env").reason != null)
+        for (input in listOf("""{"matcher":"unknown"}""", """{"bad":true}""", """{"annotations":{"bad":true}}"""))
+            check(runCatching { checkGoOptions(goOptionsObject(input), true, schema, importing = true) }.isFailure)
+    }
+
     @JvmStatic fun main(args: Array<String>) {
         layers()
+        typed()
         val sample = """{"Options":{"User":[{"Name":"analyses","Type":"map[string]bool","EnumKeys":null},
             {"Name":"mode","Type":"enum","Hierarchy":"ui","EnumValues":[{"Value":"x"}]}]},
             "Analyzers":[{"Name":"futureCheck","Default":false,"Doc":"description","URL":"link"},{"Name":"abc","Default":true}]}"""
@@ -72,6 +116,7 @@ object GoGoplsSchemaChecks {
         val env = System.getenv()
         val snapshot = loadGoGoplsSchema(path, env, null) {}
         val catalog = snapshot.schema
+        catalogOptions(catalog)
         check(catalog.options.keys.containsAll(listOf("staticcheck", "diagnosticsTrigger", "analyses", "hints")))
         check(catalog.hints.any { it.name == "parameterNames" } && catalog.lenses.any { it.name == "test" })
         val families = catalog.analyzers.associate { it.name to it.source }
