@@ -24,11 +24,17 @@
 
 **[G1–G3 closed on dev.60](STATUS.md#gopls-final).** The owner confirmed green acceptance after the Host fix. Retain U42–U44, the existing settings checks and the combined Host log validation. Preserve the repository license in both plugin distributions.
 
-## golangci-lint L3 · dev.63
+## golangci-lint Final · dev.63
 
-[The L1–L3 candidate](STATUS.md#golangci-lint-l3) is ready for [full candidate checks](SMOKE_TEST.md#full-candidate-checks). Apply either L2 to L3 or G3 Final to L3. Keep the tool optional and unpinned. Collect Build, both Host jobs, Native and all six Linux profiles on the same dev SHA. Expect 766 validated executions. Check which of the optional CLI comparisons actually ran. Close the integration only after green acceptance. Preserve W3 and W4.
+**[L1–L3 closed on dev.63](STATUS.md#golangci-lint-final).** The owner confirmed green acceptance. Preserve [U45 and U46](SMOKE_TEST.md#golangci-lint-l3), optional local tool discovery, independent gopls diagnostics and explicit opt-in for save checks.
 
-Reconcile the original R28 requirements and remaining editor and settings gaps before a Go release. Remote Tools follows the Go feature release, with SSH first and WSL later.
+## Go Tools pre-release audit
+
+1. Reconcile [current requirements](REQUIREMENTS.md) and the [92 original R28 scenarios](R28_ACCEPTANCE_PLAN.md) with the implementation and available evidence. The [mapping](../tools/acceptance/r28_plan.json) classifies 89 rows as PARTIAL and three as COMPLETE_DESIGN. These labels describe test coverage. Verify each scenario before drawing conclusions about product defects.
+2. Check editor and settings behavior first. Review outstanding manual observations in the [smoke checklist](SMOKE_TEST.md), including conditional tool availability. Distinguish reproducible defects, missing evidence and accepted constraints. W3 and W4 remain accepted.
+3. For each confirmed gap, record its impact and a targeted regression. Check the release ZIP, bundled license, declared dependencies and documentation against the selected revision. Present the findings to the owner for the release decision.
+
+Remote Tools follows the Go feature release, with SSH first and WSL later.
 
 ## Earlier milestones
 

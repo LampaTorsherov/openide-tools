@@ -1,5 +1,11 @@
 # Go Tools status
 
+## golangci-lint Final
+
+**L1–L3 closed on dev.63, 2026-12-25.** The owner confirmed green acceptance. The closing registry defines 80 integration and 46 UI cases across six Linux profiles, plus 10 Native cases, for 766 expected executions. The final CI SHA, reports and optional CLI branch outcomes were unavailable for independent verification.
+
+Retain [U45 and U46](SMOKE_TEST.md#golangci-lint-l3), Host comparisons and the disabled and missing-tool checks. The integration remains optional and unpinned. This closure changes documentation only. Next is the [Go Tools pre-release audit](HANDOFF.md#go-tools-pre-release-audit). Release approval remains separate.
+
 ## golangci-lint L3
 
 **dev.63, 2026-12-25.** [L1–L3](GOLANGCI_LINT_PLAN.md) are implemented. The optional save switch defaults to off. A confirmed single-line replacement creates one undoable command and rechecks the package. See the [API audit](API_AUDIT.md#golangci-lint-l3) and [acceptance procedure](SMOKE_TEST.md#golangci-lint-l3).
@@ -7,7 +13,7 @@
 - Linux amd64, IC-263.7307.200.5, Java 25 and Go 1.27.5. The Go ZIP, unfiltered companion, product checks, targeted Host tasks and two Native tests passed. The CLI comparison exercised a local replacement offline, checked a real misspell suggestion in CRLF text and verified a clean rerun. A second Host invocation recorded the unavailable-tool skip. The Native table test selected the last of 10,000 files, checked the row count, cleared the model and disposed the tab.
 - The first U46 run looked for a visible table while the background result window was still hidden. The test now verifies that the window stayed hidden, opens it and waits for the actual table. The live branch checks preview cancellation, confirmed application, a clean recheck and one Undo.
 - Focused U01, U45 and U46 passed in Dark 100% with the CLI and Light 200% without it. Both reports validated. A temporary launcher recorded only the case ID and operation category before executing the real tool. No invocation was recorded during startup or U01. U46 issued two package checks, one for the save burst and one after applying the confirmed edit. It also verified that a manual rerun took priority and disabling canceled pending work.
-- Passed 26 CI unit tests and 98 ReportTests. Full acceptance is pending. Collect Build with both Host jobs, Native and all six Linux GUI profiles on one SHA. The expected total is 766. No release or closure decision yet.
+- Passed 26 CI unit tests and 98 ReportTests. The owner subsequently confirmed [full acceptance](#golangci-lint-final).
 
 ## golangci-lint L2
 

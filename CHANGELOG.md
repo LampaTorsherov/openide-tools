@@ -3,6 +3,7 @@
 - Added an optional package check after saving Go files. Repeated saves coalesce, dirty packages are skipped and manual checks take priority.
 - Added a preview and confirmation for a verified single replacement from the CLI. Applying it creates one undoable edit and schedules a package recheck.
 - Reduced repeated document comparisons and filter lookups on large reports. Added [U46](docs/SMOKE_TEST.md#golangci-lint-l3), offline CLI comparison and Native coverage for a 10,000-row result table.
+- Closed [golangci-lint L1–L3](docs/STATUS.md#golangci-lint-final) after the owner confirmed green acceptance on dev.63.
 
 ## Go Tools — dev.62 · golangci-lint L2 (2026-12-25)
 
