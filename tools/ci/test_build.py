@@ -65,13 +65,20 @@ class BuildTests(unittest.TestCase):
     prefix = 'w: file:///work/plugins/go/src/main/kotlin/io/github/lampatorsherov/openide/tools/go/'
     visibility = prefix + "GoLifecycleCoordinator.kt:20:30 Suppression of error 'INVISIBLE_REFERENCE' is unsafe\n"
 
-    def test_missing_gopls_evidence(self):
-        for kind, proof in [('host', 'Go gopls CLI schema, defaults, invalidation and cancellation PASS'),
-                            ('plugins', 'Go gopls schema and analyzer drafts PASS'),
-                            ('plugins', 'Go gopls analyzer inheritance, sources and state filters PASS'),
-                            ('host', 'Go gopls typed options, policy and JSON exchange PASS'), ('plugins', 'Go gopls typed options, policy and JSON exchange PASS')]:
-            with self.assertRaises(ValueError):
-                check_log(kind, self.output(kind).replace(proof, ''))
+    def test_gopls_evidence_exactly_once(self):
+        for kind in ('plugins', 'host'):
+            log = self.output(kind)
+            if kind == 'host':
+                log += 'Go Delve native executable fixtures PASS (not real dlv)\n'
+            self.assertFalse(check_log(kind, log))
+            markers = [line for line in log.splitlines() if line.startswith('Go gopls ')]
+            self.assertEqual(len(markers), 4 if kind == 'host' else 3)
+            for marker in markers:
+                for invalid in (log.replace(marker + '\n', ''), log + marker + '\n'):
+                    with self.subTest(kind=kind, marker=marker):
+                        with self.assertRaises(ValueError) as error:
+                            check_log(kind, invalid)
+                        self.assertIn(marker, str(error.exception))
 
     def test_allowed_sites(self):
         wizard = self.visibility.replace('GoLifecycleCoordinator.kt', 'GoNewProjectWizard.kt')

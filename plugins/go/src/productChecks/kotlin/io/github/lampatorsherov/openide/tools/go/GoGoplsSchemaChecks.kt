@@ -84,6 +84,7 @@ object GoGoplsSchemaChecks {
     }
 
     @JvmStatic fun main(args: Array<String>) {
+        if (args.isNotEmpty()) return cli()
         layers()
         typed()
         val sample = """{"Options":{"User":[{"Name":"analyses","Type":"map[string]bool","EnumKeys":null},
@@ -111,7 +112,9 @@ object GoGoplsSchemaChecks {
             check(runCatching { GoAnalyzerDraft(invalid) }.isFailure)
         }
         println("Go gopls schema and analyzer drafts PASS")
-        if (args.isEmpty()) return
+    }
+
+    private fun cli() {
         val path = Path.of(requireNotNull(System.getenv("GO_CHECK_GOPLS")))
         val env = System.getenv()
         val snapshot = loadGoGoplsSchema(path, env, null) {}

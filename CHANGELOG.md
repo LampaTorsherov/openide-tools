@@ -7,6 +7,7 @@
 - Added searchable gopls options in application and project settings, including diagnostic timing, compiler annotations, completion, navigation, formatting, hints and semantic tokens.
 - Preview the merged configuration, transfer validated JSON and reset draft options. Retained Build, Environment and vulnerability protections.
 - Added U44 to verify settings edits, import, export and selective suppression of a real gopls warning. Updated the settings and navigation checks.
+- Fixed duplicate gopls checks in the Linux and Windows Host jobs. Each required result now appears once.
 
 ## OpenIDE Tools · Licensing (2026-12-25)
 
