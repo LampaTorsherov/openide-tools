@@ -1,5 +1,30 @@
 # API audit — evidence and compatibility history
 
+## JetBrains Platform 263
+
+**2026-12-25 · dev.63.** OpenIDE remains the build and acceptance baseline. IntelliJ IDEA OSS is the only additional target. No OpenIDE-exclusive binary symbol was identified in the checked set. Keep one ZIP and [verify it on both products](HANDOFF.md#jetbrains-platform-before-release).
+
+### Evidence for one ZIP
+
+Local Linux x86_64 `go-tools-0.2.0-dev.63.zip` SHA-256 `6b4207a254e90e38d75461c69ed58039e3ae480b59e79cf9a14ee5574865b951`. The owner reported green OpenIDE acceptance. The exact CI artifact hash remains unconfirmed. No JetBrains IDE was launched for this audit.
+
+| Host | Evidence | Conclusion |
+|---|---|---|
+| OpenIDE IC-263.7307.200.5 | Pinned build. Plugin Verifier 1.411 reported Compatible. | Retain the OpenIDE acceptance baseline. |
+| [IntelliJ IDEA OSS](https://archlinux.org/packages/extra/x86_64/intellij-idea-oss/) IC-263.8311.190 | All five required dependencies, all 34 main descriptor extension points and all 1,354 checked member signatures found. | Candidate for the unchanged ZIP. Verifier and runtime pending. |
+
+The Arch `intellij-idea-oss` package was 2026.3.1-1. Verified SHA-256 against the repository index. Its missing `modules/module-descriptors.jar` prevents verification with Plugin Verifier 1.411. Use a complete [upstream OSS build](https://github.com/JetBrains/intellij-community#readme) with its own metadata. A verdict for unified IDEA (IU) cannot establish OSS compatibility.
+
+For the diagnostic inventory, extract the main Go Tools JAR. JDK 25 `jdeps --multi-release 25 -verbose:class -filter:none` identified 614 distinct external classes under com.intellij, org.jetbrains, org.eclipse, com.google and org.jdom. Compare class entries against the host JARs. Read constant-pool member references in the same namespaces with the JDK Class-File API. Match owner, kind, name and JVM descriptor, following parents and interfaces for inherited members. Check XML extension points in the product and plugin descriptors. The inventory includes bundled plugins irrespective of classloader visibility. It cannot prove accessibility, runtime linkage, reflective calls or UI behavior.
+
+### Dependency boundaries
+
+- **Build.** [Gradle](../plugins/go/build.gradle.kts) requires the local IC-263.7307.200.5 SDK. Keep that pin. The packaged descriptor permits `263.7307.200.5` through `263.*`. All 1,059 classes in the main JAR use class version 69 (Java 25). Review actual build numbers, including the final component, before changing the floor. OpenIDE strings in package names, SDK identifiers, actions and DAP client ID do not select a host.
+- **Required capabilities.** The [descriptor](../plugins/go/src/main/resources/META-INF/plugin.xml) requires platform, XDebugger, LSP, Coverage and `com.intellij.platform.testRunner`. Both targets ship native LSP and Test Runner. The upstream [common module set](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/build-scripts/src/org/jetbrains/intellij/build/productLayout/CommunityModuleSets.kt) includes LSP. Its [client manager](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/LspClientManagerImpl.kt) contains the W3/W4 methods. Keep both accepted checks and the single gopls session.
+- **Coverage.** The [IDEA OSS product](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/build/src/org/jetbrains/intellij/build/IdeaCommunityProperties.kt) includes the coverage module and agent. Both targets provide the required module. Retain the native runner, engine, editor and reports.
+- **Optional descriptors.** Java, TextMate and Problems View are optional at load time and bundled on both tested builds. Verify that the Java descriptor registers the Go project wizard and action guards without disturbing ordinary Java projects. Check .go ownership because `isGoTextMateSource` requires the TextMate file type.
+- **API stability.** [Plugin Verifier](https://plugins.jetbrains.com/docs/intellij/verifying-plugin-compatibility.html) 1.411 checked OpenIDE. Review the IDEA OSS results separately once available. It flagged 45 internal and 78 experimental usages, 18 deprecated usages, two scheduled-for-removal usages of CodeVisionProvider.computeForEditor and three override-only calls in GoNewModuleGuard and GoDeclarationOrUsages. Review the latter calls and Code Vision first. Keep warnings visible and distinguish compiler diagnostics from Verifier counts. Follow the [product dependency rules](https://plugins.jetbrains.com/docs/intellij/plugin-compatibility.html) and repeat checks per candidate.
+
 ## golangci-lint L3
 
 - Inspected FileDocumentManagerImpl on IC-263.7307.200.5. It publishes completed writes through FileDocumentManagerListenerBackgroundable.afterDocumentSaved. Use its project topic for saved local Go sources. The project service owns a coroutine with a 350 ms debounce and at most 64 distinct package directories. Await ActionsOnSaveManager.awaitPendingActions before collecting the package. This experimental SDK method is isolated in GoLintSave.kt and needs review on a platform change.

@@ -2,6 +2,10 @@
 
 Target: open-source OpenIDE 2026.3 IC-263.7307.200.5, source a827d8b3eb8f5, Java 25. Windows amd64 client, Linux amd64 SSH target; WSL is an additional environment, never required for SSH. Two independently installable plugins. GoLand 2026.3 is the functional/DX reference, not a closed implementation dependency. Historical design proposals are superseded by this document wherever decisions changed. The completed corrective scope is [R29](R29_CORRECTION_PLAN.md); target scope is not an implementation claim. User approved the full v2 scope with corrections on 2026-12-10.
 
+## Go Tools compatibility before release
+
+Keep the pinned OpenIDE build and acceptance contract. IntelliJ IDEA OSS on platform 263 is the only additional target. Verify the same Go Tools ZIP on both products without a paid Go plugin. Record exact builds, artifact SHA-256 and [static and runtime results](SMOKE_TEST.md#jetbrains-platform-check) before declaring support. Preserve the native Coverage integration, existing Java action and wizard registrations and the current build range. This scope leaves Remote Tools unchanged.
+
 ## Go Tools: required product behavior
 
 | Area | Target |

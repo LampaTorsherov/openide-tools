@@ -1,5 +1,11 @@
 # Go Tools status
 
+## JetBrains Platform audit
+
+**Open on dev.63, 2026-12-25.** The owner limited the additional release target to IntelliJ IDEA OSS. Keep the existing OpenIDE baseline, native Coverage and project wizard. No second distribution is planned.
+
+The [two-product check](SMOKE_TEST.md#jetbrains-platform-check) on the same local ZIP returned Compatible on OpenIDE and `staticPassed=false` overall. The [IDEA OSS inventory](API_AUDIT.md#jetbrains-platform-263) found all required dependencies and checked symbols. The Arch package omits `modules/module-descriptors.jar`, so IDEA OSS still needs verification on a complete build and separate runtime acceptance. All 31 CI helper tests passed locally. Continue with the [pre-release audit](HANDOFF.md#go-tools-pre-release-audit).
+
 ## golangci-lint Final
 
 **L1–L3 closed on dev.63, 2026-12-25.** The owner confirmed green acceptance. The closing registry defines 80 integration and 46 UI cases across six Linux profiles, plus 10 Native cases, for 766 expected executions. The final CI SHA, reports and optional CLI branch outcomes were unavailable for independent verification.

@@ -32,7 +32,14 @@
 
 1. Reconcile [current requirements](REQUIREMENTS.md) and the [92 original R28 scenarios](R28_ACCEPTANCE_PLAN.md) with the implementation and available evidence. The [mapping](../tools/acceptance/r28_plan.json) classifies 89 rows as PARTIAL and three as COMPLETE_DESIGN. These labels describe test coverage. Verify each scenario before drawing conclusions about product defects.
 2. Check editor and settings behavior first. Review outstanding manual observations in the [smoke checklist](SMOKE_TEST.md), including conditional tool availability. Distinguish reproducible defects, missing evidence and accepted constraints. W3 and W4 remain accepted.
-3. For each confirmed gap, record its impact and a targeted regression. Check the release ZIP, bundled license, declared dependencies and documentation against the selected revision. Present the findings to the owner for the release decision.
+3. Complete the [JetBrains Platform work](#jetbrains-platform-before-release) before proposing a release. Record impact and a targeted regression for each confirmed gap. Check the release ZIP, bundled license, declared dependencies and documentation against the selected revision. Present the findings to the owner for the release decision.
+
+### JetBrains Platform before release
+
+The [inventory](API_AUDIT.md#jetbrains-platform-263) found no missing Go Tools dependencies on IntelliJ IDEA OSS IC-263.8311.190. Keep one ZIP and the existing native Coverage and wizard integrations. No porting work is scheduled for other products.
+
+1. Obtain a complete IDEA OSS distribution on the 263 line with its own module descriptors. Run the [same-ZIP check](SMOKE_TEST.md#jetbrains-platform-check) against it and the pinned OpenIDE. Record both verdicts and review API warnings. Both products use code IC, so verify their names and builds.
+2. Run the candidate on the exact IDEA OSS build in an isolated profile. Verify Go and ordinary Java projects, map the existing regressions and report any reproducible differences separately from missing evidence. Retain the full OpenIDE acceptance. Only claim compatibility for tested builds.
 
 Remote Tools follows the Go feature release, with SSH first and WSL later.
 

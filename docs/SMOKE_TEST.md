@@ -2,6 +2,22 @@
 
 [golangci-lint L1–L3](STATUS.md#golangci-lint-final) closed on dev.63 after [gopls G1–G3](STATUS.md#gopls-final), [Opt](STATUS.md#opt-final) and [Trace](STATUS.md#trace-final). Retain the following regression checks for the [pre-release audit](HANDOFF.md#go-tools-pre-release-audit).
 
+## JetBrains Platform check
+
+Before release, run [check_go_platform.py](../tools/ci/check_go_platform.py) on the actual inner Go Tools distribution. Keep the existing Build, Host and [full OpenIDE acceptance](#full-candidate-checks). Use JDK 25 on PATH, a local JetBrains Plugin Verifier CLI all-in-one JAR (tested with 1.411) and complete unpacked Linux distributions of the pinned OpenIDE and IntelliJ IDEA OSS (IC). Record their origins and hashes. The reports path must be new.
+
+```bash
+python3 -B tools/ci/check_go_platform.py \
+  --plugin "$GO_TOOLS_ZIP" --verifier "$VERIFIER_JAR" \
+  --openide "$OPENIDE_HOME" --idea "$IDEA_OSS_HOME" \
+  --reports "build/platform-$(git rev-parse --short HEAD)-$(date +%s)"
+```
+
+1. Archive summary.json, logs and individual reports even on failure. Require matching build identities, the packaged build range, required modules, TextMate and a positive verdict for every target. A stripped installation or missing report leaves verification open. Review optional dependencies and all API findings. Check the [known dev.63 limits](API_AUDIT.md#jetbrains-platform-263). The command runs offline and never launches an IDE.
+2. Install the same SHA-256 in separate clean, authorized profiles on the exact builds. No paid Go plugin, trial, copied platform modules or personal profiles. Record plugin enablement and startup logs. Check ordinary Java projects for unwanted project conversion, SDK changes and action overrides. Verify new and existing Go projects, SDK detection, project structure, settings, trust, indexing and reopen.
+3. Check actual .go ownership, manifests, a single gopls session, diagnostics, completion, navigation, Code Vision, editor actions and clean shutdown. Exercise Run, test tree and reruns, Delve, [Coverage](#go-coverage-c5), pprof, Trace, Opt, gopls settings and optional lint. Verify native Coverage and the Go project wizard on both hosts. Check for duplicate actions and views.
+4. Map the [92 scenarios](R28_ACCEPTANCE_PLAN.md) and subsequent regressions to each product. Record pass, failure, missing evidence and genuinely host-specific cases separately. Require equivalent Go behavior for parity. Record IDEA OSS results independently of OpenIDE.
+
 ## golangci-lint L3
 
 - Preserve [L1](#golangci-lint-l1), [L2](#golangci-lint-l2), U42–U45, I51/I52 and I76–I80. Host must exercise disabled and missing tools. With a compatible local CLI, also compare a module using a local replacement with network resolution disabled in the fixture. Check structured changes against an independent CLI report and verify a clean rerun. Record a distinct diagnostic-only outcome for tools without matching edits.

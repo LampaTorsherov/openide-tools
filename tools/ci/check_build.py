@@ -152,9 +152,13 @@ def check_plugin(folder, expected):
     archives = list(folder.glob('*.zip'))
     if len(archives) != 1:
         raise ValueError(f'Expected one distribution in {folder}, got {len(archives)}')
+    return check_archive(archives[0], expected)
+
+
+def check_archive(archive, expected):
     descriptors = []
     classes = set()
-    with zipfile.ZipFile(archives[0]) as package:
+    with zipfile.ZipFile(archive) as package:
         if package.testzip() is not None:
             raise ValueError('Corrupt distribution for ' + expected)
         for entry in package.namelist():
@@ -193,6 +197,7 @@ def check_plugin(folder, expected):
             raise ValueError('Engineering/test classes in production Go Tools: ' + ', '.join(sorted(forbidden)))
         if any('Engineering Diagnostics' in (item.get('text') or '') for item in descriptors[0].iter('group')):
             raise ValueError('Engineering menu in production Go Tools')
+    return descriptors[0]
 
 
 if __name__ == '__main__':

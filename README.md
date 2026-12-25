@@ -6,6 +6,8 @@ Go Tools adds Go project support, editing, builds, tests and debugging to open-s
 
 **Development build** `0.2.0-dev.63` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. The owner confirmed full [Coverage acceptance](docs/COVERAGE_PLAN.md#final) on dev.47. The owner confirmed the green [pprof P1–P3 matrix](docs/STATUS.md#pprof-final) on dev.51. [Go Trace T1–T3](docs/STATUS.md#trace-final) closed on dev.54. [Opt O1–O3](docs/STATUS.md#opt-final) closed on dev.57 with [escape analysis](#inspect-escape-analysis), [inlining](#inspect-inlining) and [compiler assembly](#inspect-compiler-assembly). Release approval is separate.
 
+**IntelliJ IDEA OSS** is the only additional [compatibility target](docs/API_AUDIT.md#jetbrains-platform-263). The dev.63 ZIP passed the dependency and symbol inventory on IC-263.8311.190. Plugin Verifier and runtime acceptance on IDEA OSS are pending. OpenIDE remains the supported build.
+
 ## Install
 
 1. Download the `go-tools` artifact from a successful Build for your revision. Extract the plugin ZIP from the artifact.

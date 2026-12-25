@@ -1,3 +1,7 @@
+## Go Tools — pre-release checks (2026-12-25)
+
+- Added a [single-ZIP platform check](docs/SMOKE_TEST.md#jetbrains-platform-check) and recorded [compatibility findings](docs/API_AUDIT.md#jetbrains-platform-263) for OpenIDE and IntelliJ IDEA OSS only. The dev.63 binary is unchanged.
+
 ## Go Tools — dev.63 · golangci-lint L3 (2026-12-25)
 
 - Added an optional package check after saving Go files. Repeated saves coalesce, dirty packages are skipped and manual checks take priority.

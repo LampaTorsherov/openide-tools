@@ -2,6 +2,8 @@
 
 This is a navigation map for the pinned OpenIDE IC-263.7307.200.5 API, not an inventory of every method. Use actual repository call sites and [API_AUDIT](API_AUDIT.md) to verify signatures/visibility before making changes. Exact binary presence alone is not API or runtime proof; comparable upstream source is not exact target ABI. For older experimental contracts see [API history](history/API-through-R28.md). For what has actually passed see [STATUS](STATUS.md).
 
+For the [JetBrains Platform audit](API_AUDIT.md#jetbrains-platform-263), check the descriptor in the shipped ZIP, product capabilities and actual API usage. Both OpenIDE and IntelliJ IDEA OSS use product code IC.
+
 | Area | Current boundary |
 |---|---|
 | LSP / editor | Native `LspIntegrationProvider`, `ProjectWideLspClientDescriptor`, existing client/session for gopls. Same-session document symbols, references, implementations, hover, code actions and formatting; revision-aware async work. Retain the narrow descriptor-scoped inlay response adapter until upstream fix is verified. No LSP4IJ editor dependency or second semantic backend. |
