@@ -88,19 +88,14 @@ and noncommercial use, and takes precedence over the other permissions here.
 
 ## 5. Model training
 
-Only OpenAI, DeepSeek and the Qwen AI team at Alibaba may use the Software
-to train their own models. This permission covers those developers directly.
-It does not extend to their customers, users of their models or other teams
-in the same corporate group.
+Subject to the Anthropic and Claude exclusion in Section 4, any person or
+organization may use the Software and its Forks to train AI models. This
+permission includes pretraining, fine-tuning, distillation and preparing
+training datasets. Commercial training remains subject to Section 3.
 
-Training includes pretraining, fine-tuning, distillation and preparing
-training datasets. The named developers may make only the internal copies
-strictly necessary for such training. This permission does not cover
-distributing the source or datasets containing it. Commercial training also
-requires the rights specified in Section 3.
-
-No one else may use the Software for training, even for research or
-noncommercial purposes. A commercial license alone does not lift this limit.
+You may make the internal copies strictly necessary for permitted training.
+This permission does not authorize distribution of the source code or
+datasets containing it.
 
 ## 6. Patent ownership and defensive termination
 

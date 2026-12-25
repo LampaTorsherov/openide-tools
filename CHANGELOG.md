@@ -1,3 +1,7 @@
+## OpenIDE Tools · License R3 (2026-12-25)
+
+- Opened AI model training to all individuals and organizations subject to the [Anthropic and Claude exclusion](LICENSE.md#4-anthropic-and-claude). Commercial training and dataset distribution rules remain unchanged.
+
 ## Go Tools — dev.60 · gopls G3 (2026-12-25)
 
 - Added searchable gopls options in application and project settings, including diagnostic timing, compiler annotations, completion, navigation, formatting, hints and semantic tokens.

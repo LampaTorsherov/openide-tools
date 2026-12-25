@@ -2,7 +2,7 @@
 
 Go Tools adds Go project support, editing, builds, tests and debugging to open-source OpenIDE. Remote Tools is a separate experimental plugin. Go Tools works independently.
 
-**[Source-available license](LICENSE.md) · © 2026 Roman Bakaldin.** Noncommercial use and forks are allowed under the same terms at every generation. Selling a fork requires a paid license from Roman Bakaldin for his code and the necessary rights to all retained changes. Read the license for other commercial uses, restrictions on Anthropic, Claude and model training, and the patent termination rule.
+**[Source-available license](LICENSE.md) · © 2026 Roman Bakaldin.** Noncommercial use and forks are allowed under the same terms at every generation. Selling a fork requires a paid license from Roman Bakaldin for his code and the necessary rights to all retained changes. Anyone may train AI models subject to the Anthropic and Claude exclusion in Section 4. Commercial training remains subject to Section 3.
 
 **Development build** `0.2.0-dev.60` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. The owner confirmed full [Coverage acceptance](docs/COVERAGE_PLAN.md#final) on dev.47. The owner confirmed the green [pprof P1–P3 matrix](docs/STATUS.md#pprof-final) on dev.51. [Go Trace T1–T3](docs/STATUS.md#trace-final) closed on dev.54. [Opt O1–O3](docs/STATUS.md#opt-final) closed on dev.57 with [escape analysis](#inspect-escape-analysis), [inlining](#inspect-inlining) and [compiler assembly](#inspect-compiler-assembly). Release approval is separate.
 
