@@ -52,7 +52,7 @@ internal fun goChooseTestFunctions(project: Project, owner: JComponent, targets:
         val deadline = System.nanoTime() + 5_000_000_000L
         for (name in files) {
             ProgressManager.checkCanceled()
-            val remaining = ((deadline - System.nanoTime()) / 2_000_000).coerceAtMost(500).toInt()
+            val remaining = ((deadline - System.nanoTime()) / 3_000_000).coerceAtMost(500).toInt()
             if (remaining <= 0 || !goSessionCurrent(project, client)) return@Runnable
             val file = LocalFileSystem.getInstance().findFileByNioFile(dir.resolve(name)) ?: return@Runnable
             val source = ReadAction.computeBlocking<GoTargetSource?, RuntimeException> {

@@ -131,6 +131,14 @@ object GoDapChecks {
         }
         check(goDebugTestArgs(listOf("-run=^TestOnly$", "-count=2", "-timeout=3s"), listOf("a b")) ==
             listOf("-test.run=^TestOnly$", "-test.count=2", "-test.timeout=3s", "a b"))
+        val selectedTest = Path.of("pick_test.go").toAbsolutePath()
+        val pickedFiles = listOf(selectedTest.resolveSibling("source.go").toString(), selectedTest.toString())
+        fun compileSelected(files: List<String>) = goDebugCompile(true, emptyList(), Path.of("out"), files, listOf(selectedTest))
+        check(compileSelected(pickedFiles).takeLast(2) == pickedFiles)
+        for (bad in listOf(listOf("."), pickedFiles + selectedTest.toString(),
+            pickedFiles + selectedTest.resolveSibling("extra_test.go").toString(), pickedFiles + "other.go")) {
+            check(runCatching { compileSelected(bad) }.isFailure)
+        }
         check(runCatching { goDebugCompile(true, emptyList(), Path.of("out"), listOf("./...")) }.isFailure)
         check(runCatching { goDebugTestArgs(listOf("-fuzz=x"), emptyList()) }.isFailure)
         println("Go DAP framing and debug selection PASS")
@@ -172,6 +180,7 @@ object GoDapChecks {
                     dap.local(dlv, dir, System.getenv(), stdin)
                     val argv = if (test) goDebugTestArgs(listOf("-run=^TestOnly$"), emptyList()) else emptyList()
                     val caps = dap.initialize(false, goDapLaunch(binary, dir, argv))
+                    goCheckCapabilities(if (test) "test" else "binary", caps)
                     check(caps.supports("supportsSetVariable") && caps.supports("supportsFunctionBreakpoints"))
                     val defaults = goExceptionFilters(caps, setOf(GO_PANIC, GO_THROW))
                     check(defaults.toSet() == setOf(GO_PANIC, GO_THROW))
@@ -221,6 +230,7 @@ object GoCoreChecks {
         GoDap { event, body -> if (event == "stopped") entry.complete(body.number("threadId")) }.use { dap ->
             dap.local(args[0], binary.parent, System.getenv())
             val caps = dap.initialize(false, launch)
+            goCheckCapabilities("core", caps)
             check(caps.supports("supportsReadMemoryRequest") && caps.supports("supportsDisassembleRequest"))
             dap.request("configurationDone")
             val threads = dap.request("threads").items("threads")

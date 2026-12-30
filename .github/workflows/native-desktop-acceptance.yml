@@ -2,6 +2,18 @@ name: Go Windows desktop acceptance (experimental)
 on:
   workflow_dispatch:
     inputs:
+      build_run_id:
+        description: Successful Build run ID for this exact revision
+        required: true
+        type: string
+      artifact_id:
+        description: go-tools artifact ID from the Build summary
+        required: true
+        type: string
+      plugin_sha256:
+        description: Inner Go Tools ZIP SHA-256 from the same Build summary
+        required: true
+        type: string
       sdk_url:
         description: Official exact OpenIDE 263.7307.200.5 Windows x64 ZIP URL
         type: string
@@ -24,10 +36,14 @@ on:
         default: dark
 permissions:
   contents: read
+  actions: read
+env:
+  BUILD_RUN_ID: ${{ inputs.build_run_id }}
+  BUILD_ARTIFACT_ID: ${{ inputs.artifact_id }}
+  PLUGIN_SHA256: ${{ inputs.plugin_sha256 }}
 jobs:
   package:
-    # Build exactly the same portable plugin/companion against the already
-    # pinned Linux SDK. Do not copy its Linux JBR or IDE to the target runner.
+    # Only the companion and the bootstrap are built on Linux.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -45,18 +61,14 @@ jobs:
       - name: Acquire exact compilation SDK
         timeout-minutes: 15
         uses: ./.github/actions/openide-sdk
-      - name: Package exact product, companion and narrowly scoped bootstrap
+      - name: Package the companion and narrowly scoped bootstrap
         timeout-minutes: 12
         shell: bash
         run: |
           set -euo pipefail
           gradle --no-daemon --no-build-cache --console=plain --warning-mode=all \
-            -PgoAcceptanceChecks=true :go-tools:buildPlugin :go-tools:goAcceptancePlugin
+            -PgoAcceptanceChecks=true :go-tools:goAcceptancePlugin
           mkdir -p build/native-bundle build/native-bootstrap
-          shopt -s nullglob
-          products=(plugins/go/build/distributions/*.zip)
-          test "${#products[@]}" = 1
-          cp "${products[0]}" build/native-bundle/product.zip
           cp plugins/go/build/acceptance/go-acceptance.zip build/native-bundle/
           javac --release 17 -encoding UTF-8 -d build/native-bootstrap tools/acceptance/bootstrap/GoAcceptanceAgreement.java
           printf 'Premain-Class: GoAcceptanceAgreement\n' > build/native-bootstrap/manifest.mf
@@ -85,6 +97,21 @@ jobs:
         with:
           name: native-desktop-input-${{ github.run_id }}
           path: build/native-bundle
+      - name: Fetch the selected Go Tools ZIP from Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -B tools/ci/go_candidate.py fetch build/candidate
+      # Keep the existing pair usable when the separate L19-06 SDK is unavailable.
+      - name: Acquire exact L19-06 SDK
+        if: inputs.suite != 'ui'
+        id: exact_sdk
+        continue-on-error: true
+        uses: ./.github/actions/go-sdk
+        with:
+          version: '1.26.12'
+      - name: Record verified L19-06 SDK before switching PATH
+        if: steps.exact_sdk.outcome == 'success'
+        run: python -B tools/acceptance/native_ci.py exact
       - uses: ./.github/actions/go-sdk
         with:
           version: '1.26.0'

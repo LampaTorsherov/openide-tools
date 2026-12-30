@@ -5,6 +5,48 @@ import java.nio.file.Path
 
 /** Host filesystem and configuration contracts. No target SDK or Go download required. */
 object GoFoundationChecks {
+    private fun nativeDescriptors(dir: Path, host: GoHost) {
+        val windows = host == GoHost.WINDOWS
+        val project = Files.createDirectory(dir.resolve("Проект #1 %"))
+        val descriptor = Files.writeString(project.resolve("Case.ipr"), "project")
+        val alternate = project.resolve("case.ipr")
+        val caseSensitive = !Files.exists(alternate)
+        if (caseSensitive) Files.copy(descriptor, alternate)
+        val copy = Files.copy(descriptor, Files.createDirectory(dir.resolve("Копия")).resolve("Case.ipr"))
+        val original = requireNotNull(goLocalProjectIdentityPath(descriptor))
+        check(goLocalProjectIdentityPath(project.resolve("./unused/../Case.ipr")) == original)
+        check(goLocalProjectIdentityPath(copy) != original && !Files.isSameFile(copy, descriptor))
+        val uri = descriptor.toUri().toASCIIString()
+        check(Path.of(requireNotNull(goLocalTargetPath(uri, windows))) == descriptor)
+        check(goSameLocalTargetPath(uri, descriptor.toString(), windows))
+        check(!goSameLocalTargetPath(uri, copy.toString(), windows))
+        if (windows) check(goSameLocalTargetPath(requireNotNull(goCanonicalWindowsPathUri(descriptor.toString())), descriptor.toString(), true))
+        if (caseSensitive) check(goLocalProjectIdentityPath(alternate) != original)
+        else check(Files.isSameFile(descriptor, alternate))
+        for (foreign in listOf("ssh://host/project.ipr", "vscode-remote://host/project.ipr", "jar:$uri!/Case.ipr", "$uri#fragment", "$uri?query"))
+            check(!goSameLocalTargetPath(foreign, descriptor.toString(), windows) { _, _ -> error("foreign lookup") })
+        java.nio.file.FileSystems.newFileSystem(dir.resolve("provider.zip"), mapOf("create" to "true")).use { fs ->
+            check(goLocalProjectIdentityPath(fs.getPath("/Case.ipr")) == null)
+        }
+        val link = dir.resolve("Alias")
+        val linked = try { Files.createSymbolicLink(link, project); true }
+            catch (e: java.io.IOException) { if (!windows) throw e else false }
+            catch (_: UnsupportedOperationException) { false }
+        if (linked) try {
+            val alias = link.resolve("Case.ipr")
+            check(Files.isSameFile(alias, descriptor) && goLocalProjectIdentityPath(alias) != original)
+            check(goSameLocalTargetPath(uri, alias.toString(), windows) { x, y -> Files.isSameFile(Path.of(x), Path.of(y)) })
+        } finally { Files.delete(link) }
+        val moved = Files.move(project, dir.resolve("Перенос")).resolve("Case.ipr")
+        check(!Files.exists(descriptor) && Files.readString(moved) == "project" && goLocalProjectIdentityPath(moved) != original)
+        val defaults = mapOf("HOME" to dir.toString(), "APPDATA" to dir.toString())
+        check(goEnvFileLocation(host, (defaults + ("GOENV" to ""))::get) == goEnvFileLocation(host, defaults::get))
+        check(goEnvFileLocation(host, (defaults + ("GOENV" to "off"))::get) == null)
+        check(goHostPathEntries(host.pathSeparator.toString(), host).isEmpty())
+        println("B3.5 host=$host caseSensitive=$caseSensitive symlink=$linked UNC=lexical")
+        println("B3.5 native paths, providers and environment PASS")
+    }
+
     @JvmStatic fun main(args: Array<String>) {
         val host = GoHost.current()
         for (valid in listOf("auto", "path", "local", "local+auto", "local+path", "go1.27.5", "go1.27rc1+path", "go1.27.5-custom+auto"))
@@ -37,6 +79,7 @@ object GoFoundationChecks {
                 val bin = Files.createDirectories(root.resolve("bin"))
                 return Files.createFile(bin.resolve("go${host.executableSuffix}")).also { it.toFile().setExecutable(true) }
             }
+            if (args.isEmpty()) nativeDescriptors(dir, host)
             val a = launcher("SDK с пробелами")
             val b = launcher("Other SDK")
             val hidden = launcher("Not discovered")
@@ -70,6 +113,7 @@ object GoFoundationChecks {
                 val literal = Files.createFile(dir.resolve("a\\b.go"))
                 check(goAbsoluteHostPath(literal.toString()) == literal)
                 check(Path.of(literal.toUri()) == literal)
+                check(goSameLocalTargetPath(literal.toUri().toASCIIString(), literal.toString(), false))
                 check(goLocalProjectIdentity(literal.toString()) != goLocalProjectIdentity(dir.resolve("a/b.go").toString()))
                 val link = dir.resolve("SDK alias")
                 if (runCatching { Files.createSymbolicLink(link, a.parent.parent) }.isSuccess) {
@@ -80,6 +124,8 @@ object GoFoundationChecks {
                 // Lexical URI/UNC only; no connection to a real share in this check.
                 val unc = Path.of("\\\\server\\share\\a b.go")
                 check(goAbsoluteHostPath(unc.toString()) == unc)
+                check(goSameLocalTargetPath("file://server/share/a%20b.go", unc.toString(), true))
+                check(!goSameLocalTargetPath("file://other/share/a%20b.go", unc.toString(), true))
                 check(Path.of(java.net.URI("file://server/share/a%20b.go")) == unc)
             }
             fun location(h: GoHost, env: Map<String, String>) = goEnvFileLocation(h, env::get)

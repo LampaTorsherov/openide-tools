@@ -6,7 +6,33 @@ import java.util.concurrent.TimeUnit
 
 /** Pure execution policy plus opt-in actual Go CLI fixtures, not a native IDE test. */
 object GoExecutionChecks {
+    private fun beforeLaunchStart() {
+        val handler = Any()
+        val refused = GoStartDecision<Any>()
+        check(refused.finish(null) && !refused.finish(handler))
+        check(refused.await({}, { false }) == null)
+
+        val started = GoStartDecision<Any>()
+        check(started.finish(handler) && !started.finish(null) && !started.finish(Any()))
+        check(started.await({}, { false }) === handler)
+        check(started.await({}, { true }) == null)
+        val cancel = java.util.concurrent.CancellationException()
+        check(runCatching { started.await({ throw cancel }, { false }) }.exceptionOrNull() === cancel)
+
+        val absent = GoStartDecision<Any>()
+        var checks = 0
+        check(absent.await({ checks++ }, { checks == 2 }) == null && checks == 2)
+        check(!absent.finish(handler))
+        val canceled = GoStartDecision<Any>()
+        check(runCatching { canceled.await({ throw cancel }, { false }) }.exceptionOrNull() === cancel)
+        check(!canceled.finish(handler))
+        val delayed = GoStartDecision<Any>()
+        check(delayed.await({ delayed.finish(handler) }, { false }) === handler)
+        println("Go Before Launch startup decision checks PASS")
+    }
+
     @JvmStatic fun main(args: Array<String>) {
+        beforeLaunchStart()
         check(goBeforeRunSelection(listOf("A", "B"), "B") == 1)
         check(goBeforeRunSelection(listOf("B", "A"), "B") == 0)
         check(goBeforeRunSelection(listOf("A"), "B") == -1)
@@ -285,6 +311,11 @@ object GoExecutionChecks {
             }
             fun elements(tag: String) = xml.getElementsByTagName(tag).let { nodes -> (0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element } }
             check(elements("configurationType").map { it.getAttribute("implementation").substringAfterLast('.') }.toSet() == setOf("GoBuildType", "GoTestType", "GoCommandType"))
+            for (id in listOf("GoSwitchTestSource", "GoGenerateDirective")) {
+                val action = elements("action").single { it.getAttribute("id") == "OpenIDETools.$id" }
+                check(action.getAttribute("class").endsWith("." + id + "Action"))
+                check(action.getElementsByTagName("add-to-group").item(0).attributes.getNamedItem("group-id").nodeValue == "EditorPopupMenu")
+            }
             check(elements("depends").any { it.textContent == "com.intellij.modules.coverage" })
             check(elements("coverageEngine").single().getAttribute("implementation").endsWith(".GoCoverageEngine"))
             check(elements("coverageRunner").single().getAttribute("implementation").endsWith(".GoCoverageDataRunner"))
@@ -377,7 +408,25 @@ func FuzzValue(f *testing.F) { f.Add("seed"); f.Fuzz(func(t *testing.T,s string)
             check(Files.isRegularFile(owned.publish()))
         }
         println("Real Go directory output for multi-package build and retained test binary PASS")
-        val cross = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "amd64" else "arm64"
+        fun platform(overrides: Map<String, String>): GoCompilePlatform {
+            val (exit, output) = command(listOf(go, "env", "GOOS", "GOARCH", "GOHOSTOS", "GOHOSTARCH"), extra = overrides)
+            val values = output.trim().lines()
+            check(exit == 0 && values.size == 4)
+            return GoCompilePlatform(values[0], values[1], values[2], values[3])
+        }
+        val native = platform(emptyMap())
+        check(native.launchCompatible)
+        val otherOS = if (native.os == "windows") "linux" else "windows"
+        val target = mapOf("GOOS" to otherOS, "GOARCH" to "amd64", "CGO_ENABLED" to "0")
+        val foreign = platform(target)
+        check(foreign == GoCompilePlatform(otherOS, "amd64", native.os, native.arch) && !foreign.launchCompatible)
+        GoBuildArtifact.create(module, root.resolve("foreign" + foreign.executableSuffix).toString(), foreign.executableSuffix).use { owned ->
+            check(command(listOf(go, "build", "-o", owned.file.toString(), "."), extra = target).first == 0)
+            val magic = if (otherOS == "windows") byteArrayOf(77, 90) else byteArrayOf(127, 69, 76, 70)
+            check(Files.newInputStream(owned.publish()).use { it.readNBytes(magic.size) }.contentEquals(magic))
+        }
+        println("B3.5 native=" + native.os + "/" + native.arch + " build-only=$otherOS/amd64 PASS")
+        val cross = if (native.arch == "arm64") "amd64" else "arm64"
         GoBuildArtifact.create(module, root.resolve("cross.a").toString(), ".a").use { owned ->
             check(command(listOf(go, "build", "-o", owned.file.toString(), "./library"), extra = mapOf("GOOS" to "linux", "GOARCH" to cross, "CGO_ENABLED" to "0")).first == 0)
             check(Files.isRegularFile(owned.publish()))
@@ -388,6 +437,37 @@ func FuzzValue(f *testing.F) { f.Add("seed"); f.Fuzz(func(t *testing.T,s string)
             check(command(listOf(go, "build", "-o", owned.file.toString(), ".")).first != 0)
             check(!Files.exists(owned.file) && !Files.exists(owned.output))
         }
+        // Both launches own live processes concurrently. A third build fails in the
+        // same directory and cannot acquire a sibling's staging or publish an old file.
+        val prior = root.resolve("previous$suffix")
+        check(command(listOf(go, "build", "-o", prior.toString(), "a.go")).first == 0)
+        val approved = requireNotNull(goOutputApproval(prior.toString(), GoOutputKind.FILE)).consent
+        GoBuildArtifact.create(module, prior.toString(), suffix, replace = true, consent = approved).use { failed ->
+            check(runCatching {
+                GoBuildArtifact.create(module, prior.toString(), suffix, replace = true, consent = approved).close()
+            }.isFailure)
+            java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor().use { pool ->
+                val ready = java.util.concurrent.CyclicBarrier(3)
+                val launches = (1..2).map { id ->
+                    pool.submit<Path> {
+                        GoBuildArtifact.create(module, "", suffix).use { owned ->
+                            ready.await(30, TimeUnit.SECONDS)
+                            check(command(listOf(go, "build", "-o", owned.file.toString(), "a.go")).first == 0)
+                            val (code, output) = command(listOf(owned.fresh().toString(), "run-$id"))
+                            check(code == 7 && "[\"run-$id\"]" in output)
+                            owned.directory
+                        }
+                    }
+                }
+                ready.await(30, TimeUnit.SECONDS)
+                check(command(listOf(go, "build", "-o", failed.file.toString(), ".")).first != 0)
+                check(runCatching { failed.fresh() }.isFailure)
+                val stages = launches.map { it.get(250, TimeUnit.SECONDS) }
+                check(stages.distinct().size == 2 && stages.all { it != failed.directory && !Files.exists(it) })
+            }
+        }
+        check(goOutputApproval(prior.toString(), GoOutputKind.FILE)?.consent == approved)
+        println("B8 Go parallel builds and stale output isolation PASS")
         Files.delete(broken)
         println("Real Go failed compile publishes no persistent artifact PASS")
     }

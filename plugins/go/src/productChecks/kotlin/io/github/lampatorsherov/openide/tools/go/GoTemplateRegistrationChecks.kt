@@ -27,6 +27,23 @@ object GoTemplateRegistrationChecks {
                 "Missing Go template resource: $name"
             }.use { check(it.bufferedReader().readText().isNotBlank()) }
         }
+        val context = xml.getElementsByTagName("liveTemplateContext").item(0) as Element
+        check(context.getAttribute("contextId") == "OPENIDE_GO_SOURCE")
+        val resource = (xml.getElementsByTagName("defaultLiveTemplates").item(0) as Element).getAttribute("file")
+        val templates = checkNotNull(loader.getResourceAsStream(resource.removePrefix("/"))).use {
+            factory.newDocumentBuilder().parse(it).getElementsByTagName("template")
+        }
+        val names = (0 until templates.length).map { i ->
+            val item = templates.item(i) as Element
+            val options = item.getElementsByTagName("option")
+            val option = options.item(0) as Element
+            check(options.length == 1 && option.getAttribute("name") == "OPENIDE_GO_SOURCE" &&
+                option.getAttribute("value") == "true")
+            check(item.getAttribute("value").count { it == '$' } >= 2 && "\$END\$" in item.getAttribute("value"))
+            item.getAttribute("name")
+        }
+        check(names.sorted() == listOf("goerr", "gofn", "goif"))
+
         println("Go internal template registration checks PASS")
     }
 }

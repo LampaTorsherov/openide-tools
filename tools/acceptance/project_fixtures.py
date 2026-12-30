@@ -23,14 +23,14 @@ CREATION_CASES = {
     GIT_EMPTY: 'MODULE',
 }
 REJECTIONS = {
-    'invalid-module': 'Invalid Go module path.',
-    'invalid-directive': 'Invalid Go directive.',
-    'relative-member': 'Workspace member must be an absolute local path.',
-    'missing-member': 'Every workspace member must be an existing Go module directory',
-    'duplicate-member': 'Duplicate workspace member',
-    'lower-directive': "Workspace Go directive is lower than a member's required Go 1.23.0",
-    'collision': 'Existing Go manifest; open this project instead of reinitializing it',
-    'sample-collision': 'A planned file already exists',
+    'invalid-module': ('module', 0, 'Invalid Go module path.'),
+    'invalid-directive': ('directive', 0, 'Invalid Go directive.'),
+    'relative-member': ('members', 1, 'Line 1. Workspace member must be an absolute local path.'),
+    'missing-member': ('members', 1, 'Line 1. Every workspace member must be an existing Go module directory.'),
+    'duplicate-member': ('members', 3, 'Line 3. Duplicate workspace member.'),
+    'lower-directive': ('directive', 0, "Workspace Go directive is lower than a member's required Go 1.23.0."),
+    'collision': ('destination', 0, 'Existing Go manifest. Open this project or choose another name or location.'),
+    'sample-collision': ('sample', 0, 'A planned file already exists (main.go). Clear Add sample main.go or choose another location.'),
 }
 PROTECTED_FILES = {
     'collision/go.mod': 'module example.invalid/r28-protected\n\ngo 1.23.0\n',
@@ -46,7 +46,7 @@ PROJECT_FILES = {
 }
 SCREENSHOTS = {
     WORKSPACE: ('cancel-preview', 'replace-preview', 'undo', 'redo', 'remove-preview'),
-    INVALID: tuple(REJECTIONS),
+    INVALID: tuple(REJECTIONS) + tuple(f'{name}-corrected' for name in REJECTIONS),
     MULTI_APPLY: ('build-only', 'combined', 'cancel', 'restored'),
     **{case: ('plan', 'created') for case in CREATION_CASES},
     CONFIGURED: ('plan', 'created', 'reopened-tabs', 'reopened-empty'),
@@ -185,6 +185,30 @@ def valid_multi_apply(data):
             and restored.get('graph') == 'RESOLVED' and restored.get('projection') == 'CURRENT')
 
 
+def valid_rejection(row, expected):
+    focus, line, message = expected
+    correction = {'sample': 'space', 'destination': 'tab-and-rename'}.get(focus, 'backspace')
+    if (not isinstance(row, dict) or row.get('message') != message or row.get('correction') != correction
+            or row.get('cleared') is not True):
+        return False
+    layout = row.get('layout')
+    if (not isinstance(layout, dict) or layout.get('focus') != focus or layout.get('description') != message
+            or not _int(layout.get('line')) or layout['line'] != line
+            or any(layout.get(k) is not True for k in ('gitHit', 'targetHit', 'focusable'))):
+        return False
+    for key in ('dialog', 'bounds', 'visibleBounds', 'git'):
+        values = layout.get(key)
+        if not isinstance(values, list) or len(values) != (2 if key == 'dialog' else 4) or not all(_int(v) for v in values):
+            return False
+    width, height = layout['dialog']
+    x, y, w, h = layout['bounds']
+    a, b, c, d = layout['git']
+    return (layout['visibleBounds'] == layout['bounds'] and min(w, h, c, d) > 0
+            and max(x + w, a + c) <= width and max(y + h, b + d) <= height
+            and (x + w <= a or a + c <= x or y + h <= b or b + d <= y)
+            and _int(layout.get('lastLineBottom'), 1) and layout['lastLineBottom'] <= h)
+
+
 def valid_project_evidence(case, data):
     if case == MULTI_APPLY:
         return valid_multi_apply(data)
@@ -210,9 +234,9 @@ def valid_project_evidence(case, data):
                 or not _int(projects, 1) or not _int(sdks)
                 or not isinstance(plans, dict) or set(plans) != set(REJECTIONS)):
             return False
-        for name, message in REJECTIONS.items():
+        for name, expected in REJECTIONS.items():
             row = plans[name]
-            if (not isinstance(row, dict) or not isinstance(row.get('message'), str) or message not in row['message']
+            if (not valid_rejection(row, expected)
                     or row.get('tree') != tree or not _int(row.get('projects'), 1) or row['projects'] != projects
                     or not _int(row.get('sdks')) or row['sdks'] != sdks):
                 return False

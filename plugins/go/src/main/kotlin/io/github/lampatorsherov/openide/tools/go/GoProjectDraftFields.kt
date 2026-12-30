@@ -150,6 +150,7 @@ internal class GoSdkSelection(private val project: Project?, private val inherit
             }
         }
     }
+    val focusTarget: JComponent get() = selector
     private var discovered = emptyList<String>()
     private var registryDraft: List<Pair<String, String>>? = null
     fun useRegistryDraft(entries: List<Pair<String, String>>) { registryDraft = entries; reload(selection) }

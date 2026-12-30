@@ -16,8 +16,6 @@ import com.intellij.execution.process.ProcessTerminatedListener
 import com.intellij.execution.runners.ExecutionEnvironmentBuilder
 import com.intellij.execution.runners.ProgramRunner
 import com.intellij.openapi.progress.ProcessCanceledException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import com.intellij.execution.configurations.RunConfiguration
@@ -27,6 +25,7 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.Key
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
@@ -159,32 +158,14 @@ class GoBeforeRunTaskProvider : BeforeRunTaskProvider<GoBeforeRunTask>() {
                     .createNotification("No native Run executor is available for Go Command before launch.", NotificationType.ERROR).notify(project)
                 return false
             }
-        val ready = CountDownLatch(1)
-        val started = AtomicReference<ProcessHandler?>()
-        val connection = project.messageBus.connect()
+        return executeChild(project, profile) { GoBeforeLaunchStart(child).awaitStart() }
+    }
+
+    internal fun executeChild(project: Project, profile: GoOneShotToolProfile, start: () -> ProcessHandler?): Boolean {
+        val app = ApplicationManager.getApplication()
         var success = false
         try {
-            connection.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
-                override fun processNotStarted(executorId: String, env: ExecutionEnvironment) {
-                    if (env === child) ready.countDown()
-                }
-                override fun processStarted(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
-                    if (env !== child) return
-                    started.set(processHandler)
-                    ready.countDown()
-                }
-            })
-            app.invokeAndWait(Runnable {
-                if (project.isDisposed) { ready.countDown(); return@Runnable }
-                try { child.runner.execute(child) }
-                catch (_: ExecutionException) { ready.countDown() }
-            }, ModalityState.defaultModalityState())
-            while (!ready.await(100, TimeUnit.MILLISECONDS)) {
-                ProgressManager.checkCanceled()
-                if (project.isDisposed) return false
-            }
-            ProgressManager.checkCanceled()
-            val handler = started.get() ?: return false
+            val handler = start() ?: return false
             // Show our cancellable preparation progress only after the native
             // runner has started. Its startup may itself require the EDT.
             var completed = false
@@ -213,7 +194,36 @@ class GoBeforeRunTaskProvider : BeforeRunTaskProvider<GoBeforeRunTask>() {
             return false
         } finally {
             if (!success) profile.cancel() else profile.release()
-            connection.disconnect()
+        }
+    }
+}
+
+/** One child, one decision. Release the subscription before showing progress,
+ * including when the runner throws or the project closes during startup. */
+internal class GoBeforeLaunchStart(private val child: ExecutionEnvironment) : ExecutionListener {
+    val lifetime = Disposer.newDisposable("Go Command startup")
+    private val decision = GoStartDecision<ProcessHandler>()
+
+    override fun processNotStarted(executorId: String, env: ExecutionEnvironment) {
+        if (env === child) decision.finish(null)
+    }
+    override fun processStarted(executorId: String, env: ExecutionEnvironment, processHandler: ProcessHandler) {
+        if (env === child) decision.finish(processHandler)
+    }
+
+    fun awaitStart(dispatch: (ExecutionEnvironment) -> Unit = { it.runner.execute(it) },
+                   checkCanceled: () -> Unit = { ProgressManager.checkCanceled() }): ProcessHandler? {
+        val project = child.project
+        try {
+            project.messageBus.connect(lifetime).subscribe(ExecutionManager.EXECUTION_TOPIC, this)
+            ApplicationManager.getApplication().invokeAndWait(Runnable {
+                if (project.isDisposed) { decision.finish(null); return@Runnable }
+                try { dispatch(child) }
+                catch (_: ExecutionException) { decision.finish(null) }
+            }, ModalityState.defaultModalityState())
+            return decision.await(checkCanceled) { project.isDisposed }
+        } finally {
+            Disposer.dispose(lifetime)
         }
     }
 }

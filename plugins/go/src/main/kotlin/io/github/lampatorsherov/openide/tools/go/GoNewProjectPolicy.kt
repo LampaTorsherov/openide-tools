@@ -112,8 +112,47 @@ internal data class GoCreationPlan(val directory: Path, val kind: GoProjectKind,
                                    val sdkVersion: String, val configuration: GoProjectCoreDraft,
                                    val files: Map<String, String>)
 
+internal enum class GoCreationField {
+    MODULE_PATH, DIRECTIVE, MEMBERS, SAMPLE, DESTINATION, SDK, TOOLCHAIN, ADVANCED
+}
+
+/** Preserve the owner across the worker boundary. Member indices count nonblank entries. */
+internal class GoCreationProblem(val field: GoCreationField, override val message: String, val memberIndex: Int? = null) :
+    IllegalArgumentException(message)
+
+internal inline fun <T> goCreationCheck(field: GoCreationField, memberIndex: Int? = null, check: () -> T): T = try {
+    check()
+} catch (e: GoCreationProblem) {
+    throw e
+} catch (e: IllegalArgumentException) {
+    throw GoCreationProblem(field, e.message ?: "Invalid Go project configuration.", memberIndex)
+} catch (_: java.io.IOException) {
+    val message = when (field) {
+        GoCreationField.MEMBERS -> "Cannot read workspace member metadata."
+        GoCreationField.SDK -> "Cannot read the selected Go SDK."
+        else -> "Cannot read local Go project metadata."
+    }
+    throw GoCreationProblem(field, message, memberIndex)
+}
+
+internal data class GoCreationInputs(val module: String, val directive: String, val members: List<Path>)
+
+/** Cheap checks in field order. Only the active project kind contributes values. */
+internal fun goCreationInputs(kind: GoProjectKind, name: String, module: String, directive: String, members: String): GoCreationInputs {
+    val path = if (kind == GoProjectKind.MODULE) goNewModulePath(module, name)
+        ?: throw GoCreationProblem(GoCreationField.MODULE_PATH, "Invalid Go module path.") else ""
+    val explicit = if (kind == GoProjectKind.EMPTY) "" else directive.trim()
+    if (explicit.isNotEmpty() && !goDirectiveValid(explicit, kind))
+        throw GoCreationProblem(GoCreationField.DIRECTIVE, "Invalid Go directive.")
+    val paths = if (kind == GoProjectKind.WORKSPACE) members.lineSequence().filter(String::isNotBlank).mapIndexed { index, raw ->
+        goAbsoluteHostPath(raw) ?: throw GoCreationProblem(GoCreationField.MEMBERS,
+            "Workspace member must be an absolute local path.", index)
+    }.toList() else emptyList()
+    return GoCreationInputs(path, explicit, paths)
+}
+
 /** File and collision preflight must run off EDT. No mutation or SDK registration here. */
-internal fun goCreationDirectory(value: String): Path {
+internal fun goCreationDirectory(value: String): Path = goCreationCheck(GoCreationField.DESTINATION) {
     require(!Regex("%[^%]+%|\\$\\{[^}]+}|\\$[A-Za-z_][A-Za-z0-9_]*\\$").containsMatchIn(value)) { "Unresolved path macro" }
     val path = requireNotNull(goAbsoluteHostPath(value)) { "Choose an absolute local project location" }.normalize()
     require(path.parent != null) { "Choose a project directory, not a filesystem root" }
@@ -122,35 +161,41 @@ internal fun goCreationDirectory(value: String): Path {
         val parent = generateSequence(path.parent) { it.parent }.firstOrNull { Files.exists(it, NOFOLLOW_LINKS) }
         require(parent != null && Files.isDirectory(parent) && Files.isWritable(parent)) { "Project parent is not writable" }
     }
-    return path
+    path
 }
 
 internal fun goPlanCreation(location: String, kind: GoProjectKind, modulePath: String, explicitDirective: String,
                             members: List<Path>, sample: Boolean, sdkHome: Path, sdkVersion: String,
-                            configuration: GoProjectCoreDraft): GoCreationPlan {
+                            configuration: GoProjectCoreDraft): GoCreationPlan = goCreationCheck(GoCreationField.DESTINATION) {
     val directory = goCreationDirectory(location)
-    require(listOf("go.mod", "go.work").none { Files.exists(directory.resolve(it), NOFOLLOW_LINKS) }) {
-        "Existing Go manifest; open this project instead of reinitializing it"
-    }
+    if (listOf("go.mod", "go.work").any { Files.exists(directory.resolve(it), NOFOLLOW_LINKS) })
+        throw GoCreationProblem(GoCreationField.DESTINATION,
+            "Existing Go manifest. Open this project or choose another name or location.")
     val files = linkedMapOf<String, String>()
     if (kind != GoProjectKind.EMPTY) {
         val directive = explicitDirective.ifBlank { goSdkDirective(sdkVersion).orEmpty() }
-        require(goDirectiveValid(directive, kind)) { "Invalid Go directive for this project kind" }
+        if (!goDirectiveValid(directive, kind))
+            throw GoCreationProblem(GoCreationField.DIRECTIVE, "Enter a valid Go directive for this project kind.")
         when (kind) {
             GoProjectKind.MODULE -> {
-                files["go.mod"] = requireNotNull(goModuleManifest(modulePath, directive)) { "Invalid Go module path" }
+                files["go.mod"] = goModuleManifest(modulePath, directive)
+                    ?: throw GoCreationProblem(GoCreationField.MODULE_PATH, "Invalid Go module path.")
                 if (sample) files["main.go"] = GO_PROJECT_SAMPLE
             }
             GoProjectKind.WORKSPACE -> {
-                require(members.all { it.isAbsolute && Files.isRegularFile(it.resolve("go.mod")) }) { "Every workspace member must be an existing Go module directory" }
                 val distinct = mutableListOf<Path>()
-                members.forEach { member ->
+                members.forEachIndexed { index, member ->
                     val normalized = member.normalize()
-                    require(distinct.none { goSameHostFile(it, normalized) }) { "Duplicate workspace member" }
-                    val minimum = goModuleMinimumVersion(normalized.resolve("go.mod"))
-                    require(compareGoDirectives(directive, minimum) >= 0) {
-                        "Workspace Go directive is lower than a member's required Go $minimum"
+                    val minimum = goCreationCheck(GoCreationField.MEMBERS, index) {
+                        require(member.isAbsolute && Files.isRegularFile(member.resolve("go.mod"))) {
+                            "Every workspace member must be an existing Go module directory."
+                        }
+                        require(distinct.none { goSameHostFile(it, normalized) }) { "Duplicate workspace member." }
+                        goModuleMinimumVersion(normalized.resolve("go.mod"))
                     }
+                    if (compareGoDirectives(directive, minimum) < 0)
+                        throw GoCreationProblem(GoCreationField.DIRECTIVE,
+                            "Workspace Go directive is lower than a member's required Go $minimum.")
                     distinct.add(normalized)
                 }
                 files["go.work"] = goWorkspaceManifest(directive, distinct.map { member ->
@@ -161,8 +206,12 @@ internal fun goPlanCreation(location: String, kind: GoProjectKind, modulePath: S
             GoProjectKind.EMPTY -> Unit
         }
     }
-    require(files.keys.none { Files.exists(directory.resolve(it), NOFOLLOW_LINKS) }) { "A planned file already exists" }
-    return GoCreationPlan(directory, kind, sdkHome, sdkVersion, configuration, files.toMap())
+    for (name in files.keys) if (Files.exists(directory.resolve(name), NOFOLLOW_LINKS)) {
+        if (name == "main.go") throw GoCreationProblem(GoCreationField.SAMPLE,
+            "A planned file already exists (main.go). Clear Add sample main.go or choose another location.")
+        throw GoCreationProblem(GoCreationField.DESTINATION, "A planned file already exists ($name). Choose another name or location.")
+    }
+    GoCreationPlan(directory, kind, sdkHome, sdkVersion, configuration, files.toMap())
 }
 
 internal const val GO_PROJECT_SAMPLE = "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Hello, Go!\")\n}\n"

@@ -21,12 +21,13 @@ ICON_NAMES = ('goFile', 'goTestFile', 'goModule', 'goSum', 'goWorkspace', 'goWor
 FILE_ICONS = dict(zip(('source.go', 'source_test.go', 'go.mod', 'go.sum', 'go.work', 'go.work.sum'), ICON_NAMES[:6]))
 FILE_ICONS['unrelated.txt'] = 'none'
 EXTERNAL_SOURCE = ('package demand\n\nfunc r28ExternalTarget() int { return 7 }\nfunc use() int { return r28ExternalTarget() }\n'
-                   'func r28ExternalCompletionProbe() int { return 0 }\n')
+                   'func r28ExternalCompletionProbe() int { return 0 }\nvar _ = [...]func() int{use, use}\n')
 DECLARATION = EXTERNAL_SOURCE.index('r28ExternalTarget')
 EXTERNAL_CALL = EXTERNAL_SOURCE.rindex('r28ExternalTarget')
 EXTERNAL_COMPLETION_BEFORE = EXTERNAL_SOURCE.replace('return 0', 'return externalValue().R28Al')
 EXTERNAL_COMPLETION_AFTER = EXTERNAL_COMPLETION_BEFORE.replace('R28Al', 'R28Alpha')
 EXTERNAL_FINAL = dict(openFiles=['source.go'], outsideContent=True, reconciled=True)
+NOTIFICATION_REASON = 'toolchain version or availability (requires Go 1.99beta1, running Go 1.27.5, GOTOOLCHAIN=local)'
 NOTIFICATION_ACTIONS = [{'action': 'Show details', 'page': 'Dependencies', 'sameSnapshot': True},
                         {'action': 'Go settings', 'page': 'SDKs', 'sameSnapshot': True}]
 
@@ -46,18 +47,19 @@ def fixture(case):
                     sdkChanges=[external_sdk_fixture('secondary', '/opt/go1.26.0', 'go1.26.0'),
                                 external_sdk_fixture('restored', '/opt/go1.27.5', 'go1.27.5')],
                     hover=dict(start=EXTERNAL_CALL, end=EXTERNAL_CALL + len('r28ExternalTarget'),
-                               keys=[17], signature='func r28ExternalTarget() int', usageLensesBeforeHover=['1 usage', '0 usages'],
+                               keys=[17], signature='func r28ExternalTarget() int', usageLensesBeforeHover=['1 usage', '2 usages'],
                                remainingHyperlinks=0, remainingDefinitions=0),
                     completion=dict(action='CodeCompletion', items=['R28Alpha', 'R28Alpine'],
                                     before=EXTERNAL_COMPLETION_BEFORE, after=EXTERNAL_COMPLETION_AFTER), finalState=dict(EXTERNAL_FINAL))
     if case == 'U23-resolution-notifications':
         return dict(actions=[dict(row) for row in NOTIFICATION_ACTIONS], firstExpired=True,
+                    selectedReasonVisible=True, warningReason=NOTIFICATION_REASON, detailReason=NOTIFICATION_REASON,
                     distinctManualWarning=True, recoveryExpired=True, recovered=True)
     if case == 'U24-native-icon-sheet':
         return dict(icons=[dict(name=name, width=16, height=16, ink=100) for name in ICON_NAMES],
                     fileIcons=dict(FILE_ICONS), visualApproval=False)
     if case == 'U25-run-capability-boundary':
-        return dict(targets=['PACKAGE', 'DIRECTORY', 'FILES'], fileCoverage=True, rejectsFileDebug=True,
+        return dict(targets=['PACKAGE', 'DIRECTORY', 'FILES'], fileCoverage=True, fileDebug=True, rejectsMixedFiles=True,
                     modes=['TEST', 'BENCHMARK', 'FUZZ'],
                     unsupportedControls=[], delveVisible=True, debugRunner=True, rejectsFuzzPattern=True, debugCorpus=True, rejectsDirectory=True, originalUnchanged=True)
     raise ValueError(f'Unknown F2 case {case}')

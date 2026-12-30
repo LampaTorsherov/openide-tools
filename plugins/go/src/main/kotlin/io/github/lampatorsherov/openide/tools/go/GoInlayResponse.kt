@@ -2,13 +2,13 @@ package io.github.lampatorsherov.openide.tools.go
 
 import java.util.concurrent.CompletableFuture
 
-/** A successful LSP null is an empty hint list, never a transport failure. */
-internal fun <T> normalizeGoInlayResponse(source: CompletableFuture<List<T>>): CompletableFuture<List<T>> {
+/** A successful LSP null is an empty list, never a transport failure. */
+internal fun <T> normalizeGoListResponse(source: CompletableFuture<List<T>>): CompletableFuture<List<T>> {
     val result = CompletableFuture<List<T>>()
     // CompletableFuture dependent stages do not propagate cancellation upstream.
     result.whenComplete { _, _ -> if (result.isCancelled && !source.isDone) source.cancel(true) }
-    source.whenComplete { hints: List<T>?, failure: Throwable? ->
-        if (failure == null) result.complete(hints.orEmpty())
+    source.whenComplete { items: List<T>?, failure: Throwable? ->
+        if (failure == null) result.complete(items.orEmpty())
         else result.completeExceptionally(failure)
     }
     return result

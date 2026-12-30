@@ -1,0 +1,67 @@
+name: Go Tools platform check
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: Successful Build run ID for this exact revision
+        required: true
+        type: string
+      artifact_id:
+        description: go-tools artifact ID from the Build summary
+        required: true
+        type: string
+      plugin_sha256:
+        description: Inner Go Tools ZIP SHA-256 from the same Build summary
+        required: true
+        type: string
+      idea_version:
+        description: JetBrains intellij-community OSS release (idea/ tag without prefix)
+        required: true
+        type: string
+        default: '2026.3.2'
+
+permissions:
+  contents: read
+  actions: read
+env:
+  BUILD_RUN_ID: ${{ inputs.build_run_id }}
+  BUILD_ARTIFACT_ID: ${{ inputs.artifact_id }}
+  PLUGIN_SHA256: ${{ inputs.plugin_sha256 }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: mkdir -p build/go-platform
+      - name: Acquire pinned OpenIDE
+        id: sdk
+        timeout-minutes: 15
+        uses: ./.github/actions/openide-sdk
+        with:
+          log: build/go-platform/openide-fetch.log
+      - name: Inspect both distributions and verify the Build ZIP offline
+        if: ${{ !cancelled() }}
+        timeout-minutes: 45
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IDEA_VERSION: ${{ inputs.idea_version }}
+          OPENIDE_ACQUIRED: ${{ steps.sdk.outcome }}
+        run: |
+          set -euo pipefail
+          python3 -B tools/ci/probe_go_platform.py 2>&1 | tee build/go-platform/probe.log
+      - name: Preserve inputs, raw metadata, logs and both verdicts
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: go-platform-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/go-platform/
+          retention-days: 14
+          if-no-files-found: error

@@ -292,7 +292,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
             if (plan.kind == GoExecutionKind.TEST) {
                 if (debug != null) {
                     require(identity != null && data.size == 1) { "Debug requires one resolved Go test package" }
-                    compile(plan.copy(runtimeCwd = Path.of(identity.directory)), platform)
+                    compile(actual.copy(runtimeCwd = Path.of(identity.directory)), platform)
                     return@launch
                 }
                 val packages = unique.filterKeys { it != "command-line-arguments" }
@@ -439,7 +439,9 @@ internal class GoNativeExecution(private val project: Project, private val debug
         Unit
     }
     private fun preflightFailure(label: String, cwd: Path, operation: GoQueryOperation, stderr: StringBuilder, exit: Int): String {
-        val facts = synchronized(stderr) { goExtractQueryDiagnostics(cwd, operation, stderr.toString(), exit) }
+        val facts = synchronized(stderr) {
+            goExtractQueryDiagnostics(cwd, operation, stderr.toString(), exit, complete = stderr.length < 65536)
+        }
         val collector = GoDiagnosticCollector()
         facts.forEach { collector.record(null, it) }
         return "$label (exit $exit): ${collector.report().summary}"
@@ -524,7 +526,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
             val args = if (test) goDebugTestArgs(plan.testOptions, plan.arguments) else plan.arguments
             if (test && plan.testOptions.any { goFlagName(it) == "fuzz" })
                 notifyTextAvailable("Debug replays the seed corpus and saved inputs only. Use Run for fuzzing.\n", ProcessOutputTypes.SYSTEM)
-            launch(plan.go(goDebugCompile(test, plan.flags, owned.file, plan.targets))) { exit ->
+            launch(plan.go(goDebugCompile(test, plan.flags, owned.file, plan.targets, plan.testFiles))) { exit ->
                 if (exit != 0 || !allowed()) { finish(if (exit == 0) 1 else exit); return@launch }
                 val binary = owned.fresh()
                 require(goRunnableArtifact(binary)) { "Debug requires a runnable Go executable" }

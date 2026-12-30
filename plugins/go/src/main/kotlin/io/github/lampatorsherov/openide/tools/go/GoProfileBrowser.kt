@@ -196,8 +196,10 @@ internal class GoProfileBrowser(
             selector.selectedIndex == 3 -> "Recorded sample totals"
             cost == null -> "Flat is time or weight in this function. Cum includes callees."
             else -> "Flat ${number.format(cost.flat)}    Cum ${number.format(cost.cumulative)}    ·    " +
+                (if (selector.selectedIndex == 2) profile.metrics[metric.selectedIndex].unit + "    ·    " + cost.name + "    ·    " else "") +
                 (cost.site?.let { "${it.file.takeLast(250)}:${it.line}" } ?: "No unique source location")
         }
+        status.toolTipText = status.text.takeIf { selector.selectedIndex == 2 && cost != null }
     }
 
     private fun installViews(analysis: GoProfileAnalysis, rows: List<List<GoFlameBar>>, model: GoProfileTreeModel) {

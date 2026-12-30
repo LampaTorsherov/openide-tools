@@ -19,7 +19,7 @@ MVS = 'I39-workspace-mvs-replacement'
 MVS_PHASES = ('independent', 'workspace', 'replacement', 'drop-replacement', 'independent-restored',
               'independent-vendor', 'workspace-ignores-member-vendors', 'workspace-vendor',
               'workspace-vendor-removed', 'workspace-vendor-restored', 'independent-vendors-restored')
-MVS_NAV_PHASES = ('independent-vendor', 'workspace-ignores-member-vendors', 'workspace-vendor', 'independent-vendors-restored')
+MVS_NAV_PHASES = ('workspace', 'independent-vendor', 'workspace-ignores-member-vendors', 'workspace-vendor', 'independent-vendors-restored')
 MVS_DECLARATION = len('package dep\nfunc ')
 MVS_MARKERS = ('R28_MVS_0', 'R28_MVS_1', 'R28_MVS_2', 'R28_MEMBER_A', 'R28_MEMBER_B', 'R28_WORK_VENDOR')
 PROXY_RUNS = ('proxy-mod', 'offline-readonly', 'vendor-empty-cache', 'auto-recovered', 'mod-bypass', 'auto-renamed', 'auto-restored', 'auto-metadata-repaired', 'auto-deleted', 'auto-recreated')
@@ -45,7 +45,10 @@ SCREENSHOTS = {
     BEFORE_FAILURE: ('completed',),
     LIFECYCLE: ('startup-test-gutter', 'completed'),
     PROXY: tuple(p + '-completed' for p in PROXY_RUNS) + ('inconsistent-vendor-completed', 'completed'),
-    MVS: tuple(f'{p}-{c}-completed' for p in MVS_PHASES for c in ('a', 'b')) +
+    MVS: ('selected-version-a-navigation', 'stop-download-completed', 'GoDependencyVersions-version',
+          'Download-Go-Dependencies-confirm', 'Verify-Go-Dependencies-confirm', 'Tidy-Go-Module-confirm',
+          'Vendor-Go-Module-confirm', 'Sync-Go-Workspace-confirm', 'Vendor-Go-Workspace-confirm') +
+         tuple(f'{p}-{c}-completed' for p in MVS_PHASES for c in ('a', 'b')) +
          tuple(f'{p}-{c}-navigation' for p in MVS_NAV_PHASES for c in ('a', 'b')) +
          tuple(f'{action}-{view}' for action in ('GoModGraph', 'GoWorkGraph')
                for view in ('diagram', 'direct', 'zoom-out', 'fit', 'before-search', 'search')) + ('completed',),
@@ -91,6 +94,48 @@ def work_phases():
                 ('restored', True, True, 'ANCESTOR'), ('off-again', False, True, 'off'), ('cleanup', False, False, 'off'))]
 
 
+def projection_measurements():
+    # Sample durations are for validator fixtures only. Live runs supply all timings.
+    return [dict(members=n, comparisons=n * (n + 1) // 2, moduleReads=n, bindings=n, equal=True,
+                 beforeEdtNs=100, beforeWriteNs=90, workerNs=50, afterEdtNs=30, afterWriteNs=20)
+            for n in (100, 500, 2000)]
+
+
+def work_inputs():
+    member = 'r28-external-demand'
+    other = 'r28-b32-other'
+    prefix = 'example.invalid/r28-ancestor-member'
+    def packages(child=None):
+        result = [f'{prefix}={member}']
+        if child:
+            result.append(f'{prefix}/{child}={member}/{child}')
+        return sorted(result)
+    def pair(kind, old, new):
+        return [f'before/VFile{kind}Event/{old}', f'after/VFile{kind}Event/{new}']
+    pkg, renamed = f'{member}/pkg', f'{member}/renamed'
+    outside, moved = f'{other}/renamed', f'{member}/nested/renamed'
+    rows = []
+    for phase, events, expected in (
+            ('neighbor', pair('PropertyChange', f'{other}/old', f'{other}/new'), packages('pkg')),
+            ('rename', pair('PropertyChange', pkg, renamed), packages('pkg')),
+            ('rename-refresh', [], packages('renamed')),
+            ('move-out', pair('Move', renamed, outside), packages()),
+            ('move-in', pair('Move', outside, moved), packages('nested/renamed')),
+            ('delete', pair('Delete', moved, moved), packages()),
+            ('activation', [], ['example.invalid/b32-a=a']),
+            ('activation-refresh', [], ['example.invalid/b32-b=b']),
+            ('execution', [], ['example.invalid/b32-a=a']),
+            ('manual', [], ['example.invalid/b32-b=b'])):
+        stale = phase in ('rename', 'activation')
+        before = 10 * len(rows)
+        refresh = phase in ('rename-refresh', 'activation-refresh', 'manual')
+        rows.append(dict(phase=phase, before=before, after=before + int(not refresh and phase != 'neighbor'),
+                         automatic=not stale and not refresh, current=not stale, pending=False,
+                         status='STALE' if stale else 'RESOLVED', projection='STALE' if stale else 'CURRENT',
+                         packages=expected, events=events, sameStamp=phase in ('activation', 'execution', 'manual')))
+    return rows
+
+
 def proxy_fixture():
     phases = []
     for phase, mode, proxy, cache, source, present in (
@@ -117,6 +162,60 @@ def proxy_fixture():
                                    subtype='VENDOR_INCONSISTENT', exitCodes=[1], cachePresent=True, vendorPresent=True,
                                    metadataUnchanged=True, sourceUnchanged=True, runExit=1, runtimeMarker=False, filesUnchanged=True),
                 coldCache=dict(archivePresent=False, modulePresent=False), projectRestored=True, consumerRemoved=True)
+
+
+MODULE = 'example.invalid/r28-mvs-dep'
+NATIVE = 'io.github.lampatorsherov.openide.tools.go.GoNativeExecution'
+
+
+def maintenance_fixture(run_id):
+    def command(action, profile, code=0, marker=False):
+        return dict(id=action, profile=profile, exit=code, handler=NATIVE, consoleMarker=marker,
+                    manifest='go.work' if action.startswith('GoWork') else 'r28-mvs-a/go.mod', confirmed=True)
+
+    def diagram(action, members):
+        return dict(id=action, view='diagram', roots=['example.invalid/r28-mvs-' + x for x in members],
+                    nodes=4, edges=3, observedEdge=True)
+
+    return dict(runId=run_id, actions=[
+        command('GoModDownload', 'Download Go Dependencies'),
+        command('GoModVerify', 'Verify Go Dependencies', marker=True),
+        diagram('GoModGraph', 'a'), command('GoModTidy', 'Tidy Go Module'),
+        command('GoDependencyVersions', f'Go Get: {MODULE}@v1.2.0'),
+        command('GoModVendor', 'Vendor Go Module'),
+        command('GoModVendor', 'Vendor Go Module', 1, True),
+        command('GoWorkSync', 'Sync Go Workspace'), diagram('GoWorkGraph', 'ab'),
+        command('GoWorkVendor', 'Vendor Go Workspace')],
+        selectedVersion='v1.2.0', dependencyManifestOpened=True, workspaceSynced=True, primaryUnchanged=True,
+        requirements=[MODULE+'@v1.0.0', MODULE+'@v1.1.0'], mvs='v1.1.0',
+        stopped=dict(request='example.invalid/b35-stop@v1.0.0', exit=143, before=1, after=2,
+                     disconnected=True, resolved='RESOLVED', projection='CURRENT'))
+
+
+def valid_maintenance(directory, run_id):
+    data = json.loads((directory / f'{MVS}-module-actions.json').read_text(encoding='utf-8'))
+    trace = json.loads((directory / f'{MVS}-stop-download.json').read_text(encoding='utf-8'))
+    expected = maintenance_fixture(run_id)
+    if not isinstance(data, dict) or not isinstance(trace, dict) or not isinstance(data.get('stopped'), dict):
+        return False
+    stop = data['stopped']
+    if (any(type(stop.get(k)) is not int for k in ('exit', 'before', 'after'))
+            or stop['exit'] == 0 or not 0 <= stop['before'] < stop['after']
+            or trace.get('runId') != run_id or trace.get('kind') != 'TOOL' or trace.get('handler') != NATIVE
+            or not same(trace.get('exitCode'), stop['exit']) or trace.get('beforeLaunchRequested') is not False):
+        return False
+    expected['stopped'].update({k: stop[k] for k in ('exit', 'before', 'after')})
+    if not isinstance(data.get('actions'), list):
+        return False
+    for row, want in zip(data['actions'], expected['actions']):
+        if 'roots' in want:
+            if (not isinstance(row, dict) or not isinstance(row.get('roots'), list)
+                    or not all(isinstance(x, str) for x in row['roots']) or sorted(row['roots']) != want['roots']
+                    or any(type(row.get(k)) is not int or row[k] < 1 for k in ('nodes', 'edges'))
+                    or row['nodes'] <= len(row['roots'])):
+                return False
+            want.update({k: row[k] for k in ('roots', 'nodes', 'edges')})
+    return same(data, expected)
 
 
 def mvs_fixture():
@@ -149,6 +248,9 @@ def mvs_fixture():
                            status='RESOLVED', projection='CURRENT', bindings=bindings, vendorScope=scope,
                            completeBuildList=scope == 'NONE', memberVendorsPreserved=retained,
                            workspaceVendorPresent=scope == 'WORKSPACE'))
+    navigations.append(dict(phase='selected-version-a', action='GotoDeclaration',
+        consumer='project/r28-mvs-a/main.go', target=f'r28-mvs-fixture/cache/{MODULE}@v1.2.0/dep.go',
+        caret=MVS_DECLARATION, declaration=MVS_DECLARATION, marker='R28_MVS_2', libraryLabel=MODULE+'@v1.2.0'))
     return dict(phases=phases, executions=executions, navigations=navigations, projectRestored=True, fixturesRemoved=True)
 
 
@@ -166,7 +268,7 @@ def fixture(case, host='Linux'):
     if case == MODULES:
         return dict(phases=module_phases(), primaryBuild=dict(exit=0, size=12345, runtimeMarker=False, graph='PARTIAL'))
     if case == WORK:
-        return dict(phases=work_phases(), projectRestored=True)
+        return dict(phases=work_phases(), inputs=work_inputs(), measurements=projection_measurements(), projectRestored=True)
     if case == RECURSIVE:
         return dict(phases=[dict(phase=phase, exit=0, rootMarker='GO_ACCEPTANCE_TEST' if root else '',
             childMarker='R28_ADJACENT_73' if child else '', rootFinished=root, childFinished=child, failureEvent=False)
@@ -207,6 +309,35 @@ def valid_evidence(case, data, host):
         return False
     expected = fixture(case, host)
     actual = {k: v for k, v in data.items() if k != 'runId'}
+    if case == WORK:
+        measurements = actual.get('measurements')
+        if not isinstance(measurements, list) or len(measurements) != len(expected['measurements']):
+            return False
+        normalized = []
+        times = ('beforeEdtNs', 'beforeWriteNs', 'workerNs', 'afterEdtNs', 'afterWriteNs')
+        for row, reference in zip(measurements, expected['measurements']):
+            if not isinstance(row, dict) or any(type(row.get(k)) is not int or row[k] <= 0 for k in times):
+                return False
+            if any(row[p + 'WriteNs'] > row[p + 'EdtNs'] for p in ('before', 'after')):
+                return False
+            normalized.append(dict(row, **{k: reference[k] for k in times}))
+        actual['measurements'] = normalized
+        rows = actual.get('inputs')
+        if not isinstance(rows, list) or len(rows) != len(expected['inputs']):
+            return False
+        normalized = []
+        previous = 0
+        for row, reference in zip(rows, expected['inputs']):
+            if not isinstance(row, dict):
+                return False
+            before, after = row.get('before'), row.get('after')
+            if type(before) is not int or type(after) is not int or not previous <= before <= after:
+                return False
+            if (after > before) != (reference['after'] > reference['before']):
+                return False
+            previous = after
+            normalized.append(dict(row, before=reference['before'], after=reference['after']))
+        actual['inputs'] = normalized
     if case == MVS:
         rows = actual.get('navigations')
         if not isinstance(rows, list) or len(rows) != len(expected['navigations']):
@@ -331,6 +462,22 @@ def valid_execution_traces(case, proof, directory, run_id):
                     and PureWindowsPath(trace['file']).parts[-2:] == ('project', 'r29_restart_test.go'))
         except (OSError, ValueError, TypeError, KeyError):
             return False
+    if case == WORK:
+        try:
+            stats = json.loads((directory / f'{case}-projection.json').read_text(encoding='utf-8'))
+            if not same(stats, dict(runId=run_id, measurements=proof['measurements'])):
+                return False
+            for row in proof['inputs']:
+                trace = json.loads((directory / f"{case}-{row['phase']}-observed.json").read_text(encoding='utf-8'))
+                if not same(trace, dict(runId=run_id, observation=row)):
+                    return False
+            trace = json.loads((directory / f'{case}-probe.json').read_text(encoding='utf-8'))
+            return (isinstance(trace, dict) and trace.get('runId') == run_id and same(trace.get('exitCode'), 0)
+                    and trace.get('kind') == 'TOOL' and trace.get('beforeLaunchRequested') is False
+                    and trace.get('handler') == 'io.github.lampatorsherov.openide.tools.go.GoNativeExecution'
+                    and isinstance(trace.get('consolePrefix'), str) and 'go version go' in trace['consolePrefix'])
+        except (OSError, ValueError, TypeError, KeyError):
+            return False
     if case in (PROXY, MVS):
         # Check the independent observation files and actual native handler/console.
         try:
@@ -355,6 +502,8 @@ def valid_execution_traces(case, proof, directory, run_id):
                         or any(marker in trace['consolePrefix'] for marker in ('R28_PROXY_CACHE', 'R28_PROXY_VENDOR'))):
                     return False
             if case == MVS:
+                if not valid_maintenance(directory, run_id):
+                    return False
                 for row in proof['navigations']:
                     trace = json.loads((directory / f"{case}-{row['phase']}-navigation.json").read_text(encoding='utf-8'))
                     if not same(trace, dict(runId=run_id, observation=row)):

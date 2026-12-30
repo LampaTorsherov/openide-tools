@@ -53,7 +53,7 @@ internal class GoTargetResolver(private val client: LspClient) {
             }
         }
     }
-    fun resolve(targets: List<GoVisionQueries.Target>): List<GoVisionQueries.Target>? =
+    fun resolve(targets: List<GoVisionQueries.Target>?): List<GoVisionQueries.Target>? =
         goResolveComplete(targets) { target ->
             com.intellij.openapi.progress.ProgressManager.checkCanceled()
             val source = source(target.uri) ?: return@goResolveComplete null

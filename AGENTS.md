@@ -1,6 +1,6 @@
 # Agent instructions — OpenIDE Tools
 
-Read `docs/STATUS.md`, `docs/R29_CORRECTION_PLAN.md`, `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md` and the relevant `docs/API_AUDIT.md` entries before editing. Use `docs/SMOKE_TEST.md` and `tools/acceptance/README.md` for current acceptance, and the linked historical R28-G lessons when changing CI. The R29 plan records completed corrective work on `2755517`. Historical logs are evidence, not current instructions. Requirements override historical design proposals. Keep documentation and CHANGELOG current with code; do not create redundant process documents.
+Read `docs/HANDOFF.md`, `docs/PLAN.md`, `docs/STATUS.md`, `docs/R29_CORRECTION_PLAN.md`, `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md` and the relevant `docs/API_AUDIT.md` entries before editing. Use `docs/SMOKE_TEST.md` and `tools/acceptance/README.md` for current acceptance, and the R28-G lessons in the runner guide when changing CI. The R29 plan records completed corrective work on `2755517`. Historical logs are evidence, not current instructions. Requirements override historical design proposals. Keep documentation and CHANGELOG current with code; do not create redundant process documents.
 
 ## Constraints
 
@@ -14,11 +14,11 @@ Read `docs/STATUS.md`, `docs/R29_CORRECTION_PLAN.md`, `docs/REQUIREMENTS.md`, `d
 
 - No speculative timed retries, duplicate refresh timers, synthetic server file events or blanket invalidation to mask editor defects. Coalesce real events with one debounce; preserve cancellation, bounded RPC deadlines and finite work batches. Prefer a verified root-cause correction; document and independently remove temporary workarounds. An unaccepted narrow compatibility adapter must not be reported as a fixed upstream defect.
 
-- Full graphical acceptance: Linux Dark/Light × 100/150/200%; no duplicated OS UI matrices. Retain independent Linux/Windows host lanes. Build/host on push/PR; Native and GUI manual only, partial or full matrix. Default branch `dev`. During R29 use existing targeted regression checks and one final full matrix; no separate acceptance-framework development cycle.
+- Full graphical acceptance: Linux Dark/Light × 100/150/200%; no duplicated OS UI matrices. Retain independent Linux/Windows host lanes. Build/host on push/PR; Native and GUI manual only, partial or full matrix. Default branch `dev`. During B1–B9 use existing targeted regression checks and reserve the full matrix for B10; no separate acceptance-framework development cycle.
 
 - **No backward compatibility until the owner explicitly says «да, учитывай бэк компат».** Do not retain obsolete keys, IDs, formats, internal APIs, alias or migration scaffolding solely for legacy compatibility. This does not relax the exact SDK, supported environments, safety, or accepted functional behavior.
 
-- W3 and W4 in GoLifecycleCoordinator.kt are accepted API constraints for the OpenIDE target and the planned IntelliJ IDEA Community light port. Keep the two existing warning checks. They do not block release. Review new warnings independently.
+- W3 and W4 in GoLifecycleCoordinator.kt are accepted API constraints for the OpenIDE target and the additional IntelliJ IDEA OSS 263 target. Keep the two existing warning checks. They do not block release. Review new warnings independently.
 
 ## Workflow
 

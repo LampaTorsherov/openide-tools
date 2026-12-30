@@ -380,6 +380,74 @@ object GoCoverageChecks {
                 .asSequence().map { it.asJsonObject }.toList()
         fun capture(test: Boolean, targets: List<String>, deps: Boolean = false) =
             GoCoverageInputs.capture(listed(test, targets, deps), root, "off", deps) {}
+        // C18-09: failing to compile is the right result when the helper is omitted.
+        fun fileSelection() {
+            val src = write("scope/value.go", "package scope\nfunc value() int { return 42 }\n")
+            write("scope/excluded.go", "//go:build !selected\n\npackage scope\nfunc value() int { return -1 }\n")
+            val helper = write("scope/helper_test.go", "package scope\nfunc helperB8() int { return value() }\n")
+            val pick = write("scope/pick_test.go", """
+                package scope
+                import ("testing"; "fmt")
+                func TestPick(t *testing.T) {
+                    t.Run("part.1", func(t *testing.T) { if helperB8() != 42 { t.Fatal() } })
+                    t.Run("partX1", func(t *testing.T) { t.Log("sibling") })
+                }
+                func Example_b8() {
+                    fmt.Println(helperB8())
+                    // Output: 42
+                }
+            """.trimIndent())
+            write("scope/neighbor_test.go", "package scope\nimport \"testing\"\nfunc TestNeighbor(t *testing.T) {}\n")
+            val whole = listOf("./scope")
+            val item = listed(true, whole).single { it.goDirectTarget() }
+            val missing = goTestFileTargets(item, listOf(pick))
+            val files = listOf(pick, helper)
+            val chosen = goTestFileTargets(item, files)
+            check(chosen == listOf(src, pick, helper).map { it.toString() })
+            check(missing == chosen.dropLast(1))
+            check(runCatching { goTestFileTargets(item, listOf(pick, pick)) }.isFailure)
+            val pattern = requireNotNull(goExactTestPattern(listOf("TestPick/part.1", "Example_b8", "TestNeighbor")))
+            val options = listOf("-run=$pattern", "-count=1")
+            fun verify(text: String, all: Boolean) {
+                check("TestPick/part.1" in text && "Example_b8" in text && "TestPick/partX1" !in text)
+                check(("TestNeighbor" in text) == all)
+            }
+            fun omitted(text: String) {
+                check("helperB8" in text + Files.readString(root.resolve("stderr")))
+            }
+            for (coverage in listOf(false, true)) {
+                val cmd = listOf("test", "-json") + flags + options
+                val profile = root.resolve("scope.cover")
+                val args = if (coverage) cmd + "-coverprofile=$profile" else cmd
+                omitted(run(args + missing, expectedExit = 1))
+                for (targetFiles in listOf(chosen, whole)) {
+                    Files.deleteIfExists(profile)
+                    verify(run(args + targetFiles), targetFiles == whole)
+                    if (coverage) check(GoCoverageProfile.read(profile).statistics == GoCoverageStats(1, 1))
+                }
+            }
+            val binary = root.resolve("scope.test.exe")
+            omitted(run(goDebugCompile(true, flags, binary, missing, listOf(pick)), expectedExit = 1))
+            check(!Files.exists(binary))
+            for (targetFiles in listOf(chosen, whole)) {
+                run(goDebugCompile(true, flags, binary, targetFiles, if (targetFiles == whole) emptyList() else files))
+                verify(run(goDebugTestArgs(options, listOf("-test.v")), binary.toString(), cwd = src.parent), targetFiles == whole)
+                Files.delete(binary)
+            }
+            val generator = write("scope/generator.go", """
+                //go:build ignore
+
+                package main
+                import "os"
+                func main() { if os.WriteFile(os.Args[1], []byte(os.Getenv("GOLINE")), 0600) != nil { panic("write") } }
+            """.trimIndent())
+            val directives = "package scope\n//go:generate go run generator.go a+b\n//go:generate go run generator.go aab\n"
+            write("scope/tasks.go", directives)
+            run(goGenerateArgs(directives, 1, "tasks.go"), cwd = generator.parent)
+            check(Files.readString(generator.parent.resolve("a+b")) == "2" && !Files.exists(generator.parent.resolve("aab")))
+            println("B8 Go selected files, missing helper, package, coverage, debug binary and generate PASS")
+        }
+        fileSelection()
         val pkg = listed(true, listOf("./a")).single { it.goDirectTarget() }
         val single = goTestFileTargets(pkg, listOf(root.resolve("a/a_test.go")))
         val both = goTestFileTargets(pkg, listOf(root.resolve("a/a_test.go"), extra))

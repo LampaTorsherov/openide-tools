@@ -80,7 +80,8 @@ internal fun isLocalProject(project: Project): Boolean {
  * Do not intercept a different language explicitly associated with .go files. */
 internal fun isGoTextMateSource(file: VirtualFile): Boolean =
     file.isValid && !file.isDirectory && file.isInLocalFileSystem && file.extension == "go" &&
-        file.fileType.javaClass.name == "org.jetbrains.plugins.textmate.TextMateFileType"
+        file.fileType.javaClass.name == "org.jetbrains.plugins.textmate.TextMateFileType" &&
+        !com.intellij.ide.scratch.ScratchUtil.isScratch(file)
 
 internal fun isGoFile(file: VirtualFile): Boolean =
     isGoTextMateSource(file) || (file.isValid && !file.isDirectory && file.isInLocalFileSystem &&

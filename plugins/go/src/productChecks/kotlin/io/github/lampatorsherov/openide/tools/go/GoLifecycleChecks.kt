@@ -5,6 +5,82 @@ import io.github.lampatorsherov.openide.tools.go.GoLifecycleState.Action.*
 
 /** Deterministic policy tests; no simulated platform events or native acceptance. */
 object GoLifecycleChecks {
+    private fun sdkAttachmentFailures() {
+        // A rejected native write never reaches publication. A rejected
+        // publication leaves the committed native SDK intact. Neither queues a query.
+        for (restoring in listOf(false, true)) for (auto in listOf(false, true)) {
+            for (failure in GoSdkStep.entries) {
+                val sdk = GoSdkTransition()
+                sdk.trust.begin(restoring && auto)
+                val ticket = sdk.begin(explicit = !restoring)
+                val calls = mutableListOf<GoSdkStep>()
+                val completions = mutableListOf<GoSdkStep?>()
+                val exception = IllegalStateException("fixture")
+                fun invoke(step: GoSdkStep) {
+                    calls.add(step)
+                    if (failure == step) throw exception
+                }
+                val error = runCatching {
+                    sdk.commit(ticket, true, { invoke(GoSdkStep.WRITE) }, { invoke(GoSdkStep.LIBRARIES) },
+                        { invoke(GoSdkStep.REFRESH); auto }, { completions.add(it) })
+                }.exceptionOrNull()
+                check(error === exception && calls == GoSdkStep.entries.take(failure.ordinal + 1))
+                check(completions == listOf(failure) && !sdk.current(ticket))
+                check(!sdk.deferReplacement && !sdk.trust.waiting)
+                val next = sdk.begin(true)
+                sdk.commit(next, true, {}, {}, { auto }) { check(it == null) }
+                check(sdk.deferReplacement == auto && !sdk.current(next))
+                check(!sdk.attached(ticket, false) && !sdk.attached(next, false))
+                check(sdk.deferReplacement == auto)
+                sdk.settled()
+                check(!sdk.deferReplacement)
+            }
+        }
+
+        val sdk = GoSdkTransition()
+        sdk.trust.begin(true)
+        val a = sdk.begin(false)
+        sdk.commit(a, true, {}, {}, { true }) { check(it == null) }
+        check(sdk.trust.waiting && !sdk.deferReplacement)
+        val b = sdk.begin(true)
+        var c = 0L
+        val stale = IllegalArgumentException("superseded")
+        val lateFailure = runCatching {
+            sdk.commit(b, true, { c = sdk.begin(true); throw stale }, { error("late publish") },
+                { error("late refresh") }) { error("late completion") }
+        }.exceptionOrNull()
+        check(lateFailure === stale && sdk.current(c))
+        sdk.settled() // terminal callback from A while C is attaching
+        check(sdk.deferReplacement && sdk.trust.waiting)
+        sdk.commit(b, true, { error("stale write") }, { error("stale publication") },
+            { error("stale refresh") }) { error("stale completion") }
+        check(sdk.current(c) && sdk.trust.waiting)
+        sdk.commit(c, true, {}, {}, { false }) { check(it == null) }
+        check(!sdk.deferReplacement && !sdk.trust.waiting)
+
+        // Even a successful native callback can synchronously change selection.
+        val publishing = sdk.begin(true)
+        var replacement = 0L
+        sdk.commit(publishing, true, {}, { replacement = sdk.begin(true) },
+            { error("superseded refresh") }) { error("superseded completion") }
+        check(sdk.current(replacement) && sdk.deferReplacement)
+        sdk.commit(replacement, false, {}, {}, { true }) { check(it == null) }
+        check(!sdk.deferReplacement) // missing SDK home, no explicit replacement wait
+
+        val cancelled = java.util.concurrent.CancellationException()
+        val ticket = sdk.begin(true)
+        val caught = runCatching {
+            sdk.commit(ticket, true, {}, { throw cancelled }, { error("cancelled refresh") }) {
+                check(it == GoSdkStep.LIBRARIES)
+            }
+        }.exceptionOrNull()
+        check(caught === cancelled && !sdk.deferReplacement && !sdk.current(ticket))
+        val invalidated = sdk.begin(true)
+        sdk.commit(invalidated, true, { sdk.invalidate() }, { error("invalidated publication") },
+            { error("invalidated refresh") }) { error("invalidated completion") }
+        check(!sdk.deferReplacement && !sdk.current(invalidated))
+    }
+
     @JvmStatic fun main(args: Array<String>) {
         val s = GoLifecycleState<String>()
         check(s.decide("A", emptyList(), false) == NONE)
@@ -87,6 +163,8 @@ object GoLifecycleChecks {
         sdk.invalidate()
         check(!sdk.current(revoked) && !sdk.deferReplacement)
 
+        sdkAttachmentFailures()
+        println("Go SDK attachment failure, cancellation, stale callback and recovery checks PASS")
         val base = Path.of("project").toAbsolutePath().normalize()
         val workspace = base.resolve("go.work")
         val a = base.resolve("a")

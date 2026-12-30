@@ -7,6 +7,7 @@ import java.util.concurrent.CancellationException
 object GoLintChecks {
     @JvmStatic fun main(args: Array<String>) {
         if (args.isNotEmpty()) return cli(args.single())
+        defaults()
         coordinates()
         suggestions()
         val row = """{"FromLinter":"errcheck","Text":"test","Pos":{"Filename":"ф.go","Line":2}}"""
@@ -23,8 +24,65 @@ object GoLintChecks {
         check(runCatching { readGoLintIssues(json, 47, limits.copy(issues = 0)) {} }.isFailure)
         check(runCatching { readGoLintIssues(json, 47, limits) { throw CancellationException() } }.exceptionOrNull() is CancellationException)
         check(runCatching { lintOutputs("--fix\n--output.json.path") }.isFailure)
+        val probe = GoLintTool(Path.of("lint"), "", "golangci-lint has version v2.9.3 built with go1.27.5", emptyList())
+        check(probe.release == "2.9.3" && probe.copy(version = "golangci-lint built with go1.27.5").release == "unknown")
         check(!GoLintOptions().active && !GoLintOptions(enabled = true).active)
         println("Go lint report integrity, limits and cancellation PASS")
+    }
+
+    private fun defaults() {
+        val flags = setOf("enable-only", "concurrency")
+        val base = GoLintOptions()
+        val custom = base.copy(only = "errcheck,govet", concurrency = 2)
+        check(lintFallback(base, emptySet(), null).isEmpty())
+        check(lintFallback(custom, flags, null) == listOf("--enable-only=errcheck,govet", "--concurrency=2"))
+        check(lintFallback(custom, emptySet(), Path.of(".golangci.yml")).isEmpty())
+        check(lintFallback(base.copy(concurrency = 1), setOf("concurrency"), null) == listOf("--concurrency=1"))
+        for (bad in listOf(custom.copy(concurrency = -1), custom.copy(concurrency = LINT_MAX_CPUS + 1),
+            custom.copy(only = "govet,govet"), custom.copy(only = "--fix"), custom.copy(only = "govet,"),
+            custom.copy(only = "govet\n--fix"), custom.copy(only = "a".repeat(129)))) {
+            check(runCatching { lintFallback(bad, flags, null) }.exceptionOrNull() is GoLintFailure)
+        }
+        for (flag in flags) check(runCatching { lintFallback(custom, setOf(flag), null) }.isFailure)
+        val json = """[{"name":"govet","fast":true},{"name":"errcheck"}]"""
+        check(lintRuleNames(json) == listOf("errcheck", "govet"))
+        for (bad in listOf("[]", "{}", "[", json + json, json.replace("govet", "errcheck"),
+            json.replace("govet", "--fix"), """[{"name":"a","name":"b"}]""", """[{"name":4}]""",
+            (0..1024).joinToString(",", "[", "]") { """{"name":"r$it"}""" })) {
+            check(runCatching { lintRuleNames(bad) }.exceptionOrNull() is GoLintFailure)
+        }
+        println("B5.4 lint selection, CPU limits and file priority PASS")
+    }
+
+    private fun checkDefaults(tool: GoLintTool, sdk: GoInvocation, base: GoLintOptions, dir: Path, cfg: Path, file: Path) {
+        val caps = lintCatalog(tool, sdk.environment) {}
+        if (caps.names.isEmpty() || "concurrency" !in tool.runFlags) {
+            println("B5.4 controls SKIP (unsupported CLI capabilities)")
+            return
+        }
+        check(caps.names.containsAll(listOf("errcheck", "govet")))
+        val source = Files.readString(file)
+        val config = Files.readString(cfg)
+        val custom = base.copy(only = "govet", concurrency = 2)
+        val own = runGoLint(custom.copy(config = GoLintConfig.NONE), tool, sdk, dir) {}
+        check(own.issues.isEmpty() && own.arguments.containsAll(listOf("--no-config", "--enable-only=govet",
+            "--concurrency=2", "--fix=false")))
+        for (opts in listOf(custom, custom.copy(config = GoLintConfig.FILE, file = cfg.toString()))) {
+            val result = runGoLint(opts, tool, sdk, dir) {}
+            check(Files.isSameFile(result.config!!, cfg) && result.issues.any { it.rule == "errcheck" })
+            check(result.arguments.none { it.startsWith("--enable-only") || it.startsWith("--concurrency") })
+        }
+        if (caps.diff) {
+            // Disposable fixture only. Never pass a user's source file to a formatting command.
+            val diff = dir.resolve("preview.diff")
+            val process = ProcessBuilder(tool.path.toString(), "fmt", "--diff", "--no-config", "--enable=gofmt", "bad.go")
+                .directory(dir.toFile()).redirectOutput(diff.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD)
+                .apply { environment().clear(); environment().putAll(sdk.environment) }.start()
+            val code = goWaitBounded(process, java.time.Duration.ofSeconds(20), { false }) {}.exitCode
+            check((code == 0 || code == 1) && Files.size(diff) in 1L..65536L && Files.readString(diff).contains("@@"))
+        }
+        check(Files.readString(file) == source && Files.readString(cfg) == config)
+        println("B5.4 controls rules=${caps.names.size} only=govet CPUs=2 fileWins=true diff=${caps.diff} stdin=${caps.stdin}")
     }
 
     private fun suggestions() {
@@ -67,7 +125,14 @@ object GoLintChecks {
             .directory(dir.toFile()).apply { environment().putAll(offline.environment) }
             .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
         check(goWaitBounded(process, java.time.Duration.ofSeconds(90), { false }) {}.exitCode == 1)
-        check(readGoLintIssues(Files.readString(reference), 47, GoLintLimits()) {} == report.issues)
+        val raw = Files.readString(reference)
+        val referenceIssue = com.google.gson.JsonParser.parseString(raw).asJsonObject.getAsJsonArray("Issues").single().asJsonObject
+        val pos = referenceIssue.getAsJsonObject("Pos")
+        check(referenceIssue["FromLinter"].asString == finding.rule && referenceIssue["Text"].asString == finding.message)
+        check(Path.of(pos["Filename"].asString) == file && pos["Line"].asInt == finding.line &&
+            pos["Column"].asInt == finding.column && pos["Offset"].asInt == finding.byteOffset)
+        check(readGoLintIssues(raw, 47, GoLintLimits()) {} == report.issues)
+        println("B5.2 local replace and independent JSON PASS")
         val source = GoLintSource(src.encodeToByteArray())
         val change = source.change(finding)
         if (change != null) {
@@ -190,6 +255,8 @@ object GoLintChecks {
                 println("Go lint real CLI comparison SKIP (unsupported CLI capabilities)")
                 return
             }
+            check("--output.text.path=" in tool.outputs)
+            println("B5.2 lint=${tool.release} config-json=true run-json=true abs=true no-fix=true outputOverrides=${tool.outputs.size}")
             val options = GoLintOptions(enabled = true, verified = tool.identity)
             val dir = Files.createDirectory(root.resolve("nested"))
             Files.writeString(root.resolve("go.mod"), "module fixture.test/lint\n\ngo 1.22\n")
@@ -202,6 +269,7 @@ object GoLintChecks {
             check(runCatching { run(options.copy(verified = "replaced")) }.exceptionOrNull().let { it is GoLintFailure && it.unavailable })
             val actual = run()
             check(Files.isSameFile(actual.config!!, cfg))
+            checkDefaults(tool, sdk, options, dir, cfg, file)
             val independent = dir.resolve("control.json")
             val proc = ProcessBuilder(binary.toString(), "run", "--output.json.path=$independent", "--path-mode=abs", ".")
                 .directory(dir.toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()

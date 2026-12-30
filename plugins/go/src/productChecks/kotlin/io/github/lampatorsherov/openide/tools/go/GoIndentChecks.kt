@@ -31,6 +31,13 @@ object GoIndentChecks {
         check(native("var x = `abc", "") == null)
         check(native("/* open", "") == null)
         check(native("func f() {", "x", 1) == null)
+        fun eligible(source: String) = goTemplatePosition(source, source.length, GoIndentPrefix())
+        check(eligible("") && eligible("package p\n\t") && eligible("/* done */\n  "))
+        check(!eligible("x.") && !eligible("// ") && !eligible("var s = \""))
+        check(!eligible("/* open\n\t") && !eligible("var s = `raw\n  "))
+        check(!eligible(" ".repeat(65537)) && !eligible("// header\n".repeat(30000)))
+        check(!goTemplatePosition("", -1, GoIndentPrefix()) && !goTemplatePosition("", 1, GoIndentPrefix()))
+
         val prefix = GoIndentPrefix()
         val large = "// generated\n" + "var x = 1\n".repeat(8000) + "func f() {"
         check(prefix.stateAt(large, large.length) == GoIndent.State.CODE)

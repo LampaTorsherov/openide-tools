@@ -28,8 +28,11 @@ def module_fixture():
         ('manifest-restored', True, []), ('cleanup', False, []))]
 
 
+INCOMPATIBLE_REASON = 'toolchain version or availability (requires Go 1.99rc2, running Go 1.27.5, GOTOOLCHAIN=local)'
+
+
 def incompatible_fixture():
-    return dict(failure=dict(status='FAILED', cause='TOOLCHAIN', required='1.99.0',
+    return dict(failure=dict(status='FAILED', cause='TOOLCHAIN', required='1.99rc2', description=INCOMPATIBLE_REASON,
                              running='1.27.5', local=True, exitCodes=[1]),
                 restored=True, status='RESOLVED', projection='CURRENT', current=True)
 
@@ -69,7 +72,8 @@ def valid_evidence(case, data):
             return False
         codes = failure.get('exitCodes')
         return (failure.get('status') in ('FAILED', 'PARTIAL', 'STALE') and failure.get('cause') == 'TOOLCHAIN'
-                and failure.get('required') == '1.99.0' and failure.get('running') == '1.27.5'
+                and failure.get('description') == INCOMPATIBLE_REASON
+                and failure.get('required') == '1.99rc2' and failure.get('running') == '1.27.5'
                 and failure.get('local') is True and isinstance(codes, list) and bool(codes)
                 and all(type(code) is int for code in codes) and any(code != 0 for code in codes)
                 and data.get('restored') is True and data.get('status') == 'RESOLVED'

@@ -17,7 +17,7 @@ func r28ColorProbe() int {
 	return 0
 }
 """,
-    'r28_hover.go': 'package main\n\nfunc r28HoverTarget() int { return 73 }\nfunc r28HoverProbe() int { return r28HoverTarget() }\n',
+    'r28_hover.go': 'package main\n\nfunc r28HoverTarget() int { return 73 }\nfunc r28HoverProbe() int { return r28HoverTarget() }\nvar _ = [...]func() int{r28HoverProbe, r28HoverProbe}\n',
     'r28_import_completion.go': 'package main\n\nfunc r28ImportCompletion() int { return 0 }\n',
     'r28_hints.go': """package main
 
@@ -164,7 +164,7 @@ def valid_modifier_hover(data, text, symbol):
     return (data.get('start') == start and data.get('end') == start + len(symbol)
             and isinstance(keys, list) and bool(keys) and all(type(k) is int and k in (16, 17, 18, 157, 65406) for k in keys)
             and len(set(keys)) == len(keys)
-            and data.get('usageLensesBeforeHover') == ['1 usage', '0 usages']
+            and data.get('usageLensesBeforeHover') == ['1 usage', '2 usages']
             and isinstance(signature, str) and f'func {symbol}() int' in signature
             and type(data.get('remainingHyperlinks')) is int and data['remainingHyperlinks'] == 0
             and type(data.get('remainingDefinitions')) is int and data['remainingDefinitions'] == 0)
@@ -223,3 +223,108 @@ def valid_editor_evidence(case, data):
     if case == 'I20-editor-relation-navigation':
         return valid_navigation_evidence(data)
     return False
+
+
+EDIT_CASE = 'I11-editor-completion'
+EDIT_TRACE = f'execution-traces/{EDIT_CASE}-b63.json'
+EDIT_SHOTS = ('comments', 'block', 'raw', 'scratch', 'scope', 'postfix', 'inserted')
+
+
+def edit_shot(key):
+    return f'screenshots/{EDIT_CASE}-b63-{key}-observed.png'
+
+
+def editing_expected():
+    return dict(line='\t// return 63', wrapped='\t/*return 63*/', pairs=['()', '[]'],
+                expansions=dict(goif='if true {\n\t\n}', goerr='if err != nil {\n\treturn err\n}\n'),
+                block='func b63() {\n\t\n}', raw='var s = `a{\nb`',
+                scratch='func name() {\n\t\n}', scratchRouted=False, scratchRemoved=True,
+                fold=True, selection='values', symbol='b63Probe', scrolled=True,
+                postfix=[dict(enabled=enabled, items=['B63Control', 'last!', 'len!'] if enabled else ['B63Control'])
+                         for enabled in (False, True)],
+                insertion='return len(values)', settingsRestored=True)
+
+
+def valid_editing(data, root, run_id):
+    import hashlib
+    from h_fixtures import same
+    hashes = {}
+    for key in EDIT_SHOTS:
+        path = root / edit_shot(key)
+        if not path.is_file() or not path.stat().st_size:
+            return False
+        hashes[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    expected = editing_expected()
+    if not isinstance(data, dict):
+        return False
+    # Native comment settings can add a space inside the delimiters.
+    if data.get('line') == '\t//return 63':
+        expected['line'] = data['line']
+    if data.get('wrapped') == '\t/* return 63 */':
+        expected['wrapped'] = data['wrapped']
+    return same(data, dict(runId=run_id, shots=hashes, **expected))
+
+
+HINT_CASE = 'I19-editor-inlay-lifecycle'
+HINT_TRACE = f'execution-traces/{HINT_CASE}-b64.json'
+HINT_SOURCE = """package main
+
+type b64Pair struct{ Count int }
+const b64Limit = 6 * 7
+func b64Generic[T any](T) {}
+func b64Err() error { return nil }
+func b64Named(amount int) {}
+func b64Hints() {
+\tassigned := 12
+\t_ = assigned
+\t_ = b64Pair{13}
+\t_ = []b64Pair{{Count: 14}}
+\tb64Generic(15)
+\tb64Err()
+\tb64Named(16)
+\tfor index := range []int{17} { _ = index }
+}
+"""
+HINT_MARKS = {
+    'assignVariableTypes': ('assigned| :=', 'int'),
+    'compositeLiteralFields': ('b64Pair{|13', 'Count:'),
+    'compositeLiteralTypes': ('[]b64Pair{|{Count', 'b64Pair'),
+    'constantValues': ('6 * 7|', '= 42'),
+    'functionTypeParameters': ('b64Generic|(15', '[int]'),
+    'ignoredError': ('\tb64Err()|', '// ignore error'),
+    'parameterNames': ('b64Named(|16', 'amount:'),
+    'rangeVariableTypes': ('index| := range', 'int'),
+}
+HINT_SHOTS = ('all', 'scheme', 'restored', 'control', 'cleared')
+
+
+def hint_shot(key):
+    return f'screenshots/{HINT_CASE}-b64-{key}-observed.png'
+
+
+def categories_expected():
+    def entry(key):
+        token, label = HINT_MARKS[key]
+        start = HINT_SOURCE.index(token.replace('|', '')) + token.index('|')
+        return dict(offset=len(HINT_SOURCE[:start].encode('utf-16-le')) // 2, label=label)
+
+    phases = []
+    for phase in HINT_SHOTS:
+        keys = ['parameterNames'] if phase == 'control' else sorted(HINT_MARKS)
+        hints = [] if phase == 'cleared' else sorted((entry(k) for k in keys), key=lambda item: item['offset'])
+        phases.append(dict(phase=phase, enabled=keys, protocol=hints, rendered=[h['offset'] for h in hints],
+                           custom=phase == 'scheme'))
+    return phases
+
+
+def valid_categories(data, root, run_id):
+    import hashlib
+    from h_fixtures import same
+    hashes = {}
+    for key in HINT_SHOTS:
+        path = root / hint_shot(key)
+        if not path.is_file() or not path.stat().st_size:
+            return False
+        hashes[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return same(data, dict(runId=run_id, source=HINT_SOURCE, phases=categories_expected(), shots=hashes,
+                           restored=True, sameClientAcrossSchemes=True))

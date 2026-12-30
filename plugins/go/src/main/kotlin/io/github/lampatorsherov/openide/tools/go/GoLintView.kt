@@ -171,11 +171,16 @@ internal class GoLintView(private val project: Project, private val session: GoL
         listOf(140, 410, 95, 195, 155, 94).forEachIndexed { i, w -> columnModel.getColumn(i).preferredWidth = JBUI.scale(w) }
     }
     val busy get() = stop.isEnabled
+    var started = 0
+        private set
     var completed = 0
+        private set
+    var lastOutputOverrides = 0
         private set
     var lastVersion = ""
         private set
     val lastReport get() = results.batches.lastOrNull()?.report
+    fun checkedText(path: Path) = results.batches.lastOrNull()?.sources?.get(path)?.text
 
     init {
         border = JBUI.Borders.empty(4)
@@ -293,6 +298,7 @@ internal class GoLintView(private val project: Project, private val session: GoL
             if (pending.any(documents::isDocumentUnsaved)) { cancel("Could not save modified files."); return }
         }
         if (!automatic) session.manual(scopes)
+        started++
         targets = scopes
         val observed = java.util.concurrent.ConcurrentHashMap.newKeySet<Path>()
         checking = observed
@@ -307,11 +313,13 @@ internal class GoLintView(private val project: Project, private val session: GoL
         object : GoRecordingTask(project, "Run golangci-lint", { !disposed && ticket == version && settings.state === options }) {
             private val runs = mutableListOf<GoLintRun>()
             private val errors = linkedMapOf<GoLintTarget, String>()
+            private var outputOverrides = 0
             private var toolVersion = ""
             override fun collect(check: () -> Unit) = synchronized(session.processLock) {
                 check()
                 val tool = resolveGoLint(options.executable, options.verified, check)
-                toolVersion = Regex("""\d+\.\d+(?:\.\d+)?""").find(tool.version)?.value ?: "unknown"
+                toolVersion = tool.release
+                outputOverrides = tool.outputs.size
                 val cfg = GoSettings.projectConfiguration(project)
                 val sdk = GoToolchain.invocation(cfg, checkCanceled = check) ?: throw GoLintFailure("Configure a Go SDK first.")
                 var remaining = 10000
@@ -345,6 +353,7 @@ internal class GoLintView(private val project: Project, private val session: GoL
                 if (!active()) return
                 completed++
                 lastVersion = toolVersion
+                lastOutputOverrides = outputOverrides
                 finish(runs)
             }
             private fun finish(collected: List<GoLintRun> = emptyList()) {
@@ -403,7 +412,13 @@ internal class GoLintView(private val project: Project, private val session: GoL
             val report = it.report
             val config = report.config
             val label = if (it.externalConfig) "External config" else "Config"
-            "${it.target.dir} · ${report.go} · $label: ${config ?: "None"}" + (report.workspace?.let { work -> " · $work" } ?: "")
+            val controls = report.arguments.filter { arg -> arg.startsWith("--enable-only=") || arg.startsWith("--concurrency=") }
+            val source = when {
+                config != null -> "File takes priority"
+                controls.isEmpty() -> "CLI defaults"
+                else -> "IDE defaults · " + controls.joinToString(" ")
+            }
+            "${it.target.dir} · ${report.go} · $source · $label: ${config ?: "None"}" + (report.workspace?.let { work -> " · $work" } ?: "")
         }
         val names = failures.keys.map { "Failed · ${it.dir.fileName}" } + batches.map {
             (if (it.stale) "Stale" else "${it.rows.size} issues") + " · ${it.target.dir.fileName}"

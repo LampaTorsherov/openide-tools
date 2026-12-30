@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 object GoDebugSessionChecks {
     fun run() {
         val opts = GoDebugOptions(stopOnEntry = true, globals = true, hideSystem = true, registers = false,
-            stackDepth = 12, stringBytes = 777)
+            stackDepth = 12, stringBytes = 777, pprofLabels = listOf("worker", "queue"))
         check(GoDebugOptions.read { opts.fields().getValue(it) } == opts)
         check(GoDebugOptions.read { "" } == GoDebugOptions())
         check(runCatching { GoDebugOptions(stackDepth = 0) }.isFailure)
@@ -22,10 +22,20 @@ object GoDebugSessionChecks {
         check(runCatching { goAttachArgs(ProcessHandle.current().pid().toInt()) }.isFailure)
         check(goAttachArgs(null) == dapObject("mode" to "remote"))
         opts.configure(args)
+        for (target in listOf(args, goAttachArgs(null), dapObject("mode" to "exec"), dapObject("mode" to "core"))) {
+            opts.configure(target)
+            check(target.getAsJsonArray("showPprofLabels").map { it.asString } == opts.pprofLabels)
+        }
+        check(goPprofLabelKeys("*") == listOf("*"))
+        for (bad in listOf("*,worker", "a,a", "a,,b", "a\nb", "a".repeat(129), (1..17).joinToString(","))) {
+            check(runCatching { goPprofLabelKeys(bad) }.isFailure)
+            check(GoDebugOptions.read { if (it == "debug.pprofLabels") bad else "" }.pprofLabels.isEmpty())
+        }
         check(args.supports("stopOnEntry") && args.supports("showGlobalVariables") && args.supports("hideSystemGoroutines"))
         check(!args.supports("showRegisters") && args.number("stackTraceDepth") == 12 && args.number("maxStringLen") == 777)
         val core = dapObject("mode" to "core")
         GoDebugOptions().configure(core)
+        check(!core.has("showPprofLabels"))
         check(core.supports("stopOnEntry") && core.supports("showRegisters"))
         check(goSelectedThread(listOf(dapObject("id" to 1), dapObject("id" to 17, "name" to "* worker")), 1) == 17)
 

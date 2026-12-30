@@ -1,5 +1,6 @@
 package io.github.lampatorsherov.openide.tools.go
 
+import java.nio.file.Files
 import java.nio.file.Path
 
 object GoLibrarySyncChecks {
@@ -98,6 +99,25 @@ object GoLibrarySyncChecks {
             val missing = recoveryBase.resolve("external/dep")
             val member = java.nio.file.Files.createDirectory(recoveryBase.resolve("member"))
             val manifest = recoveryBase.resolve("go.work")
+            val nested = Files.createDirectory(member.resolve("nested"))
+            val sibling = Files.createDirectory(recoveryBase.resolve("sibling"))
+            val pkg = Files.createDirectory(member.resolve("pkg"))
+            Files.writeString(pkg.resolve("p.go"), "package p\n")
+            val editable = setOf(root, member, local)
+            fun matches(path: Path) = isGoEditableDirectoryEvent(path, editable, setOf(member.resolve("excluded")))
+            val renamed = Files.move(pkg, member.resolve("renamed"))
+            check(matches(pkg) && matches(renamed))
+            val outside = Files.move(renamed, sibling.resolve("renamed"))
+            check(matches(renamed) && !matches(outside))
+            val moved = Files.move(outside, nested.resolve("renamed"))
+            check(!matches(outside) && matches(moved))
+            Files.delete(moved.resolve("p.go"))
+            Files.delete(moved)
+            check(matches(moved) && matches(local.resolve("pkg")) && !matches(sibling))
+            for (ignored in listOf("excluded/p", "vendor/p", ".git/p", "pkg/mod/p", "cache/download/p"))
+                check(!matches(member.resolve(ignored)))
+            check(!isGoEditableDirectoryEvent(moved, setOf(member.root), emptySet()))
+
             val recoveryManifest = missing.resolve("go.mod")
             val recoverySum = missing.resolve("go.sum")
             val tracked = goExternalProbePaths(setOf(manifest, member.resolve("go.mod")), setOf(missing), setOf(member))
@@ -112,6 +132,20 @@ object GoLibrarySyncChecks {
             check(present[manifest]?.regular == true && present != missingState)
             java.nio.file.Files.writeString(manifest, "go 1.23.0\nuse ./member\n")
             check(goInputStamps(tracked) != present)
+            Files.writeString(manifest, "go 1.23.0\nuse ./a\n")
+            val metadata = goInputStamps(tracked)
+            val active = setOf(manifest)
+            val initial = goInputStamps(tracked, active)
+            check(initial[manifest]?.workDigest != null && initial == goInputStamps(tracked, active))
+            Files.writeString(manifest, "go 1.23.0\nuse ./b\n")
+            Files.setLastModifiedTime(manifest, requireNotNull(metadata[manifest]).modified)
+            check(goInputStamps(tracked) == metadata && goInputStamps(tracked, active) != initial)
+            val custom = recoveryBase.resolve("custom.work")
+            Files.writeString(custom, "x".repeat(GO_WORK_PROBE_LIMIT))
+            val exact = goInputStamps(setOf(custom, manifest), setOf(custom))
+            check(exact[custom]?.workDigest != null && exact[manifest] == metadata[manifest])
+            Files.writeString(custom, "x", java.nio.file.StandardOpenOption.APPEND)
+            check(goInputStamps(setOf(custom), setOf(custom)) == goInputStamps(setOf(custom)))
             java.nio.file.Files.delete(manifest)
             check(goInputStamps(tracked) == missingState)
             check(isGoReplacementRecoveryEvent(missing.parent, true, setOf(missing)))
@@ -155,6 +189,7 @@ object GoLibrarySyncChecks {
         check(!goCommandChangesLibraries("gopls.check_upgrades"))
         check(!goCommandChangesLibraries("gopls.run_govulncheck"))
         check(!goCommandChangesLibraries("other.tidy"))
+        println("B3.2 external editable directories and bounded active workspace probes PASS")
         println("Go library sync scheduling and event filters PASS")
     }
 }

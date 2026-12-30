@@ -19,6 +19,9 @@ import javax.swing.table.AbstractTableModel
 internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private val catalog: GoGoplsCatalog) :
     JPanel(BorderLayout(0, JBUI.scale(6))) {
     private val project = catalog.project
+    private val focusReveal = GoFormFocusReveal(this) { true }
+    override fun addNotify() { super.addNotify(); focusReveal.attach() }
+    override fun removeNotify() { focusReveal.detach(); super.removeNotify() }
     private var disposed = false
     private var draft: GoAnalyzerDraft? = null
     private var current: String? = null
@@ -40,12 +43,16 @@ internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private va
         isEnabled = false
     }
     private val explanation = GoComment()
+    private val summary = GoComment().apply {
+        getAccessibleContext().accessibleName = "Selected analyzer"
+    }
     private val choices = linkedMapOf("Inherit" to null, "On" to true, "Off" to false)
     private val search = JBTextField().apply {
         emptyText.text = "Filter by analyzer name or description"
         getAccessibleContext().accessibleName = "Filter gopls analyzers"
     }
     private val count = JBLabel()
+    private val filters = GoActionPanel()
     private val refresh = JButton("Refresh").apply {
         toolTipText = "Read api-json from the gopls executable selected in Tools"
         addActionListener { load(true) }
@@ -81,6 +88,7 @@ internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private va
             val updated = level.resolve(rule, application)
             rows = rows.toMutableList().apply { set(row, updated) }
             fireTableRowsUpdated(row, row)
+            updateSelection()
             // JTable is still committing the editor here. Refilter after it detaches.
             if (stateFilter.selectedIndex != 0) SwingUtilities.invokeLater {
                 if (!disposed && ready && draft === level && isShowing) filter()
@@ -99,20 +107,25 @@ internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private va
             columnModel.getColumn(index).preferredWidth = JBUI.scale(width)
         }
         columnModel.getColumn(2).cellEditor = DefaultCellEditor(JComboBox(choices.keys.toTypedArray()))
-        selectionModel.addListSelectionListener {
-            if (!it.valueIsAdjusting) {
-                val rule = rows.getOrNull(selectedRow)?.rule
-                val reported = rule?.let { severities[it.name] }
-                val prefix = if (reported == null) "" else "Observed in this gopls session: $reported\n"
-                detail.text = prefix + rule?.doc.orEmpty().trim()
-                detail.caretPosition = 0
-            }
-        }
+        selectionModel.addListSelectionListener { if (!it.valueIsAdjusting) updateSelection() }
+    }
+
+    private fun updateSelection() {
+        val item = rows.getOrNull(table.selectedRow)
+        val text = item?.summary().orEmpty()
+        summary.text = text
+        table.accessibleContext.accessibleDescription = text.ifEmpty { null }
+        summary.revalidate()
+        val rule = item?.rule
+        val reported = rule?.let { severities[it.name] }
+        val prefix = if (reported == null) "" else "Observed in this gopls session: $reported\n"
+        val description = prefix + rule?.doc.orEmpty().trim()
+        if (detail.text != description) { detail.text = description; detail.caretPosition = 0 }
     }
 
     init {
         border = JBUI.Borders.empty(8)
-        val filters = GoActionPanel().apply {
+        filters.apply {
             fun field(title: String, combo: JComboBox<String>) {
                 add(JPanel(BorderLayout(JBUI.scale(5), 0)).apply {
                     isOpaque = false
@@ -127,11 +140,11 @@ internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private va
         add(JPanel(BorderLayout(0, JBUI.scale(4))).apply {
             add(JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
                 add(search, BorderLayout.CENTER)
-                add(JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
-                    add(count, BorderLayout.CENTER); add(refresh, BorderLayout.EAST)
-                }, BorderLayout.EAST)
+                add(refresh, BorderLayout.EAST)
             }, BorderLayout.NORTH)
+            filters.add(count)
             add(filters, BorderLayout.CENTER)
+            add(summary, BorderLayout.SOUTH)
         }, BorderLayout.NORTH)
         sourceFilter.addActionListener { filter() }
         stateFilter.addActionListener { filter() }
@@ -166,7 +179,10 @@ internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private va
     }
 
     // JViewport expands an ordinary panel to the available space above this minimum.
-    override fun getPreferredSize(): Dimension = super.getPreferredSize().apply { width = JBUI.scale(280) }
+    override fun getPreferredSize(): Dimension = super.getPreferredSize().apply {
+        width = maxOf(filters.minimumSize.width, refresh.preferredSize.width + JBUI.scale(100)) +
+            this@GoGoplsAnalyzers.insets.left + this@GoGoplsAnalyzers.insets.right
+    }
 
     private fun save(next: String) {
         if (current == next) return
@@ -199,7 +215,7 @@ internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private va
             val index = rows.indexOfFirst { it.rule.name == selected }.coerceAtLeast(0)
             table.setRowSelectionInterval(index, index)
             table.scrollRectToVisible(table.getCellRect(index, 0, true))
-        } else detail.text = ""
+        } else updateSelection()
     }
 
     private fun message(text: String) {
@@ -207,7 +223,8 @@ internal class GoGoplsAnalyzers(private val advanced: GoAdvancedJson, private va
         staticcheck.isEnabled = false
         explanation.text = ""
         table.cellEditor?.cancelCellEditing()
-        count.text = ""; detail.text = ""; rows = emptyList()
+        count.text = ""; rows = emptyList()
+        updateSelection()
         table.emptyText.text = text
         model.fireTableDataChanged()
     }

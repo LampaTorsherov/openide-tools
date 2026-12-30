@@ -439,6 +439,34 @@ internal class GoBuildArtifact private constructor(val directory: Path, val file
     }
 }
 
+/** The first native startup event wins. A refusal is terminal even when a
+ * late start arrives before the waiting worker next runs. */
+internal class GoStartDecision<T : Any> {
+    private val ready = java.util.concurrent.CountDownLatch(1)
+    private var started: T? = null
+
+    @Synchronized fun finish(value: T?): Boolean {
+        if (ready.count == 0L) return false
+        started = value
+        ready.countDown()
+        return true
+    }
+
+    fun await(checkCanceled: () -> Unit, closed: () -> Boolean): T? {
+        try {
+            while (!ready.await(100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                checkCanceled()
+                if (closed()) return null
+            }
+            checkCanceled()
+            return if (closed()) null else started
+        } finally {
+            // Seal an unanswered request on cancellation, interruption or close.
+            finish(null)
+        }
+    }
+}
+
 /** Linearization point for a phase launch; Stop prevents every later reservation. */
 internal class GoExecutionGate {
     private var stopped = false
@@ -467,7 +495,7 @@ internal fun goEffectiveFlagList(text: String): List<String> {
 }
 
 internal fun goToolMayMutate(arguments: List<String>): Boolean = when (arguments.firstOrNull()) {
-    "mod" -> arguments.getOrNull(1) !in setOf("graph", "verify", "why", "help")
+    "mod" -> arguments.getOrNull(1) !in setOf("graph", "why", "help")
     "work" -> when (arguments.getOrNull(1)) {
         "help" -> false
         "edit" -> {

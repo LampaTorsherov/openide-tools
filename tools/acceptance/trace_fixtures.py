@@ -7,7 +7,7 @@ CAPTURE = 'I77-go-trace'
 ANALYSIS = 'I78-trace-analysis'
 KINDS = ('net', 'sync', 'syscall', 'sched')
 SHOTS = {CAPTURE: ('test', 'benchmark', 'failure', 'application'),
-         ANALYSIS: ('region', 'source', 'stale', 'history', *KINDS)}
+         ANALYSIS: ('lanes', 'empty', 'region', 'range', 'source', 'stale', 'history', *KINDS)}
 COMMANDS = {
     'test': '-test.run=^TestFirst$', 'benchmark': '-test.bench=^BenchmarkChoose$',
     'failure': '-test.run=^TestBroken$', 'stop': '-test.run=^TestWait$',
@@ -58,6 +58,15 @@ def valid_evidence(case, data, traces, run_id):
 
 
 def valid_analysis(data):
+    keys = data.get('keyboard')
+    if (not isinstance(keys, dict) or keys.get('source') != 'Enter' or keys.get('lanes') != [0, 1, 0]
+            or any(type(i) is not int for i in keys['lanes'])
+            or not all(keys.get(flag) is True for flag in ('tabExit', 'empty', 'zoomed'))):
+        return False
+    interval = keys.get('range')
+    if (not isinstance(interval, list) or len(interval) != 3 or not all(type(t) is int for t in interval)
+            or interval[0] < 0 or interval[2] <= 0 or interval[1] - interval[0] != interval[2]):
+        return False
     if (data['command'] != RECORD or not re.fullmatch(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', data['traceId'])
             or data['region'] != 'blocked' or data['wait'] != 'Waiting · chan receive'
             or type(data['line']) is not int or data['line'] != 9 or type(data['duration']) is not int or data['duration'] <= 0

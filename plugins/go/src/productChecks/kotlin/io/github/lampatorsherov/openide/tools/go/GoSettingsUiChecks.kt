@@ -5,6 +5,27 @@ import java.nio.file.Path
 object GoSettingsUiChecks {
     @JvmStatic fun main(args: Array<String>) {
         val root = Path.of(System.getProperty("java.io.tmpdir"), "go-observation-fixture")
+        fun environment(key: String, value: String?, input: String): String {
+            val row = GoObservationRow(listOf("short", key, goObservedEnvironmentValue(key, value), input),
+                fullCells = mapOf(0 to "full context"), rawPaths = mapOf(0 to "raw path"),
+                identity = GoObservationKey("environment", root, listOf(key)))
+            return row.selectedText()
+        }
+        check(environment("GOOS", "linux", "Host") == "GOOS\nEffective  linux\nInput  Host\nContext  full context")
+        for (name in listOf("GOOS", "GOARCH", "CGO_ENABLED", "GOPROXY", "TOKEN")) {
+            val masked = environment(name, "sensitive/value", "Application")
+            check("Observed (masked)" in masked && "sensitive" !in masked && "raw path" !in masked)
+        }
+        check(goObservedEnvironmentValue("TOKEN", "simple") == "Observed (masked)")
+        check(goObservedEnvironmentValue("GOARCH", "amd64") == "amd64")
+        check(goObservedEnvironmentValue("CGO_ENABLED", "0") == "0")
+        check(environment("TOKEN", null, "Project (unset)").contains("Unknown\nInput  Project (unset)"))
+        val reason = "toolchain " + "version ".repeat(20) + "required"
+        val diagnostic = GoObservationRow(listOf("Diagnostic", reason, "", "short"),
+            identity = GoObservationKey("diagnostic", root), detail = "x".repeat(33000), fullCells = mapOf(3 to "full context"))
+        check(diagnostic.selectedText().startsWith(reason + "\nContext  full context\n"))
+        check(diagnostic.selectedText().endsWith("additional details omitted"))
+        println("B4.3 selected observation values, masking and reasons PASS")
         fun fixture(n: Int) = (0 until n).map { i ->
             val name = "example.invalid/p${i.toString().padStart(4, '0')}"
             GoObservationRow(listOf(name, "context"), identity = GoObservationKey("module", root, listOf(i)),

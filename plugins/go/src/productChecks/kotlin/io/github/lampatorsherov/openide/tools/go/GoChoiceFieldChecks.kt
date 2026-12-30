@@ -10,8 +10,44 @@ import javax.swing.SwingUtilities
 /** Tests the actual shared Swing fields without loading the IDE. Native
  * Darcula/Light dialog opening remains a separate runtime acceptance check. */
 object GoChoiceFieldChecks {
+    private fun wizardSdk() {
+        val longPath = "/SDK with spaces/" + "длинный путь/".repeat(10) + "bin/go"
+        val selector = JComboBox(arrayOf("Inherit application default", longPath)).apply {
+            prototypeDisplayValue = "Go SDK 1.27.5 (configured)"
+        }
+        val buttons = listOf(javax.swing.JButton("Add SDK…"), javax.swing.JButton("Detect…"))
+        val actions = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 2)).apply { buttons.forEach { add(it) } }
+        val row = GoValueAction(selector, actions)
+        val wizard = GoWizardCell(JPanel(java.awt.BorderLayout()).apply { add(row) })
+        val compact = wizard.preferredSize
+        val inline = row.preferredSize
+        check(compact.width < inline.width && compact.height > inline.height)
+        for (choice in 0..1) {
+            selector.selectedIndex = choice
+            for (width in listOf(compact.width, inline.width + 50, compact.width)) {
+                wizard.setSize(width, wizard.height)
+                wizard.setSize(width, wizard.preferredSize.height)
+                wizard.doLayout()
+                row.parent.doLayout()
+                row.doLayout()
+                actions.doLayout()
+                check(selector.selectedIndex == choice && selector.width >= selector.minimumSize.width)
+                check(if (width == compact.width) actions.y >= selector.y + selector.height
+                    else actions.x >= selector.x + selector.width)
+                for (button in buttons) {
+                    val bounds = SwingUtilities.convertRectangle(actions, button.bounds, wizard)
+                    check(button.size == button.preferredSize && actions.bounds.size == actions.preferredSize)
+                    check(java.awt.Rectangle(wizard.size).contains(bounds) && java.awt.Rectangle(actions.size).contains(button.bounds))
+                }
+                check(wizard.preferredSize.width == compact.width && row.preferredSize == inline)
+            }
+        }
+        println("B4.1 wizard SDK controls narrow wide narrow PASS")
+    }
+
     @JvmStatic fun main(args: Array<String>) {
         SwingUtilities.invokeAndWait {
+            wizardSdk()
             val policy = GoToolchainField()
             val env = GoTypedEnvironmentField("GOWORK", listOf("auto", "off"))
             val panel = JPanel(java.awt.GridBagLayout()).apply { add(policy); add(env) }

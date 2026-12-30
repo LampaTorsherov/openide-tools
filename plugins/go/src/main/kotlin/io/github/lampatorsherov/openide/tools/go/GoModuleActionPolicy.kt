@@ -10,6 +10,12 @@ internal enum class GoModuleOperation(val title: String, val workspace: Boolean,
     VENDOR("Vendor Go Module", false, listOf("mod", "vendor")),
     WORK_SYNC("Sync Go Workspace", true, listOf("work", "sync")),
     WORK_VENDOR("Vendor Go Workspace", true, listOf("work", "vendor"));
+    val effect get() = when (this) {
+        DOWNLOAD, VERIFY -> "Go may download modules and update checksums."
+        TIDY -> "Go may add or remove requirements and checksums."
+        VENDOR, WORK_VENDOR -> "Go will rebuild the vendor directory and may remove local changes."
+        WORK_SYNC -> "Go may update requirements and checksums in all workspace modules."
+    }
     val manifestName get() = if (workspace) "go.work" else "go.mod"
 }
 

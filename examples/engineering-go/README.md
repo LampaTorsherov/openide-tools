@@ -1,9 +1,10 @@
-# Engineering fixture
+# Go editor and test fixture
 
-No external module dependencies. Open the directory as a trusted local Go project; focus `probe.go` and wait for the existing native gopls session. Do not edit the file before running the automated probe. Expected: references to ProbeSay include two in probe.go and two in probe_test.go; ProbeGreeter has two implementations, concrete value/pointer types refer back to the interface. Counts may include additional results in different server versions; check targets, not merely nonzero.
+Open this directory as a trusted Go project. It has no external module dependencies. Use the installed Go Tools plugin with local Go and gopls.
 
-The delivery fixture ZIP has two copies: `auto` (no IDE metadata) and `generic` (experimental EMPTY_MODULE, no Java SDK or inherited JDK entry, generated from model-template). Compare visible JDK discovery/indexing on opening them; a snapshot with no SDK does not prove that no discovery ran. The generic project is an experiment, not a supported Go module type or a workaround to apply to real projects. Open `auto` first; use `generic` only for the lifecycle comparison. The raw repository example has the same Go files.
+- In `probe.go`, navigate from `ProbeGreeter` to `ProbeEnglish` and `*ProbePointer`, then back to the interface.
+- Find usages of `ProbeSay`. Inspect the two calls in `probe.go` and the calls in both subtests and the benchmark in `probe_test.go`. Verify file and offset for each result.
+- Enable gofumpt in the Go editor settings and reformat `ProbeSpacing`. Check that the empty lines at the block edges disappear. Undo restores the input.
+- Run `TestProbe` and inspect the `value` and `pointer` children. Run `BenchmarkProbe` separately.
 
-Settings → Go Tools Probe: enable gofumpt and hints, optionally semantic tokens, Apply and restart. Reformat `ProbeSpacing`: gofumpt should remove blank lines at function edges. Reformat and navigation are regressions. Go Tools: Relations Probe on `ProbeGreeter` should open a popup with its two implementation targets; select one and verify navigation. The manual popup is not automatic Code Vision. Run → Edit Configurations → Add → Go Probe → Run; expect go version in native Run console, no project code executed.
-
-Engineering Probe writes an on-demand text file; no source content or environment dump should be in it. Tool probe compiles a separate disposable fixture and uses loopback DAP if Delve exists. If a tool is absent, skip; no installs. Return both Go and Remote reports, SDK audit artifact, and a short description of the visible JDK startup difference, settings and popup/Run results. See docs/SMOKE_TEST.md.
+See the [Go Tools guide](../../README.md#work-with-go) and [acceptance procedure](../../docs/SMOKE_TEST.md).

@@ -1,12 +1,38 @@
-# API audit — evidence and compatibility history
+# API audit and implementation evidence
 
 ## JetBrains Platform 263
 
-**2026-12-25 · dev.63.** OpenIDE remains the build and acceptance baseline. IntelliJ IDEA OSS is the only additional target. No OpenIDE-exclusive binary symbol was identified in the checked set. Keep one ZIP and [verify it on both products](HANDOFF.md#jetbrains-platform-before-release).
+**2026-12-25 · dev.63.** OpenIDE remains the build and acceptance baseline. IntelliJ IDEA OSS is the only additional target. No OpenIDE-exclusive binary symbol was identified in the checked set. Keep one ZIP and [verify it on both products](SMOKE_TEST.md#jetbrains-platform-check).
+
+### B2.4 descriptor and target checks
+
+The [release contract](../tools/ci/go_contract.py) checks the ID, exact range and dependencies independently of the shipped descriptor. Only the expected version comes from the matching [Gradle project](../plugins/go/build.gradle.kts). The checker expects one literal project version. Update the reader if the version source changes.
+
+| Optional dependency | Required content in the descriptor JAR | Static interpretation |
+|---|---|---|
+| com.intellij.java | [Wizard and five action overrides](../plugins/go/src/main/resources/META-INF/go-java-actions.xml) using GoNewProjectWizard and GoNewModuleGuard | Java must be bundled for the wizard prerequisite. Exercise its actual visibility and action behavior in B10. |
+| org.jetbrains.plugins.textmate | [GoTextMateLiteralHighlighter](../plugins/go/src/main/resources/META-INF/go-textmate.xml) for textmate with first priority | Check presence independently of the five load requirements. Verify actual file ownership in the editor. |
+| com.intellij.problemsView | [Project service](../plugins/go/src/main/resources/META-INF/go-lint-problems.xml) binding GoLintProblemSink to GoLintProblems | Absence is allowed. Exercise the separate lint UI with the plugin disabled. |
+
+The class check requires nonempty entries for referenced Go classes. Linkage and visibility still need Verifier and runtime evidence. Product metadata describes bundled components and cannot establish which plugins a specific profile enabled.
+
+### B2.3 artifact identity
+
+The [Build workflow](../.github/workflows/build.yml) records the upload action’s artifact ID alongside the run ID, revision and inner ZIP hash. The [shared downloader](../tools/ci/go_candidate.py) checks the successful same-repository Build, matches the artifact ID within that run, checks the GitHub digest of the outer archive and independently hashes its single inner ZIP. The [launcher](../tools/acceptance/run_ide.py) hashes the same byte buffer it extracts. The [two Verifier invocations](../tools/ci/check_go_platform.py) record separate observations. This changes the CI evidence contract only. Runtime parity remains a separate B10 check.
+
+### B2.2 packaged dependencies
+
+The Go build declares JGraphX 4.2.2. The diagram uses mxGraph, mxGraphComponent, mxCell and mxHierarchicalLayout. The Build check compares the separate library JAR with the compile classpath copy in an isolated build directory. The descriptor JAR must contain the [JGraphX license](../plugins/go/src/main/resources/META-INF/licenses/jgraphx.txt) and [artwork attribution](../plugins/go/src/main/resources/icons/NOTICE.txt). Both plugins must carry the [repository license](../LICENSE.md) in their own descriptor JAR. These are byte comparisons against the checkout. No runtime IDE API or plugin dependency changed.
+
+### B2.1 distribution sources
+
+Use the pinned [OpenIDE acquisition](../.github/actions/openide-sdk/action.yml) and the [JetBrains OSS distribution channel](https://support.jetbrains.com/hc/en-us/articles/40249774852882-Can-I-still-build-IntelliJ-IDEA-from-source-and-where-can-I-download-the-OSS-build). The initial [idea/2026.3.2 tag](https://github.com/JetBrains/intellij-community/releases/tag/idea%2F2026.3.2) selects a release. Read the actual platform number from its archive. The Linux asset and the Build artifact must each match the SHA-256 in their GitHub metadata. The inner ZIP has its own hash.
+
+The [manual job](SMOKE_TEST.md#b21-manual-workflow) downloads the [Verifier CLI](https://github.com/JetBrains/intellij-plugin-verifier) all-in-one JAR from the JetBrains repository at version 1.411. It records the observed JAR hash. No independent JAR digest has been pinned. The job checks the CLI and plugin bytes before each invocation and after the pair. Each product must supply its own metadata. No IDE starts and the job makes no runtime compatibility claim.
 
 ### Evidence for one ZIP
 
-Local Linux x86_64 `go-tools-0.2.0-dev.63.zip` SHA-256 `6b4207a254e90e38d75461c69ed58039e3ae480b59e79cf9a14ee5574865b951`. The owner reported green OpenIDE acceptance. The exact CI artifact hash remains unconfirmed. No JetBrains IDE was launched for this audit.
+Local Linux x86_64 `go-tools-0.2.0-dev.63.zip` SHA-256 `6b4207a254e90e38d75461c69ed58039e3ae480b59e79cf9a14ee5574865b951`. The [OpenIDE CI results](STATUS.md#evidence-by-revision) cover a separate run. The exact CI artifact hash remains unconfirmed. No JetBrains IDE was launched for this audit.
 
 | Host | Evidence | Conclusion |
 |---|---|---|
@@ -22,8 +48,147 @@ For the diagnostic inventory, extract the main Go Tools JAR. JDK 25 `jdeps --mul
 - **Build.** [Gradle](../plugins/go/build.gradle.kts) requires the local IC-263.7307.200.5 SDK. Keep that pin. The packaged descriptor permits `263.7307.200.5` through `263.*`. All 1,059 classes in the main JAR use class version 69 (Java 25). Review actual build numbers, including the final component, before changing the floor. OpenIDE strings in package names, SDK identifiers, actions and DAP client ID do not select a host.
 - **Required capabilities.** The [descriptor](../plugins/go/src/main/resources/META-INF/plugin.xml) requires platform, XDebugger, LSP, Coverage and `com.intellij.platform.testRunner`. Both targets ship native LSP and Test Runner. The upstream [common module set](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/build-scripts/src/org/jetbrains/intellij/build/productLayout/CommunityModuleSets.kt) includes LSP. Its [client manager](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/LspClientManagerImpl.kt) contains the W3/W4 methods. Keep both accepted checks and the single gopls session.
 - **Coverage.** The [IDEA OSS product](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/build/src/org/jetbrains/intellij/build/IdeaCommunityProperties.kt) includes the coverage module and agent. Both targets provide the required module. Retain the native runner, engine, editor and reports.
-- **Optional descriptors.** Java, TextMate and Problems View are optional at load time and bundled on both tested builds. Verify that the Java descriptor registers the Go project wizard and action guards without disturbing ordinary Java projects. Check .go ownership because `isGoTextMateSource` requires the TextMate file type.
+- **Optional descriptors.** Java, TextMate and Problems View are optional at load time and bundled on both inspected builds. Verify that the Java descriptor registers the Go project wizard and action guards without disturbing ordinary Java projects. Check .go ownership because `isGoTextMateSource` requires the TextMate file type.
 - **API stability.** [Plugin Verifier](https://plugins.jetbrains.com/docs/intellij/verifying-plugin-compatibility.html) 1.411 checked OpenIDE. Review the IDEA OSS results separately once available. It flagged 45 internal and 78 experimental usages, 18 deprecated usages, two scheduled-for-removal usages of CodeVisionProvider.computeForEditor and three override-only calls in GoNewModuleGuard and GoDeclarationOrUsages. Review the latter calls and Code Vision first. Keep warnings visible and distinguish compiler diagnostics from Verifier counts. Follow the [product dependency rules](https://plugins.jetbrains.com/docs/intellij/plugin-compatibility.html) and repeat checks per candidate.
+
+## B3.5 Paths and manifests
+
+The native confirmation reuses DialogWrapper and a read-only JBTextField. The field displays escaped native text. The command receives the original Path and repeats the active GOMOD or GOWORK preflight. The version chooser retains its separate Run Go Get action. No additional platform dependency is needed.
+
+The [U33 and I39 checks](SMOKE_TEST.md#b35-paths-and-manifests) use the production VFS descriptor key, PropertiesComponent, target resolver, popup renderer, selection callback, ExecutionListener and ProcessHandler. U33 supplies two known file URIs to the active client resolver. This exercises chooser dispatch, independently of gopls discovery. I39 exercises actual GotoDeclaration. Its Stop case uses the native Go Tool profile with a run-local loopback proxy and the same GoNativeExecution completion path as maintenance. The UI observations are pending.
+
+## B3.4 Module and SDK isolation
+
+The acceptance companion reuses the project LSP manager listener, lifecycle reconciliation check, native RunManager execution and declaration action. It compares actual descriptor categories across removals and additions, retaining no environment values. These deltas explain which session inputs changed. They do not establish the internal scheduling order. The I45 census checks the configured gopls executable and serve argument. Samples at settled boundaries identify the old and new processes. Transient process launches between samples remain outside the census.
+
+The [B3.4 cases](SMOKE_TEST.md#b34-module-and-sdk-isolation) use the existing VFS and settings paths. There is no new production API, explicit restart or direct library refresh. The original 92-case mapping stays pinned.
+
+## B3.3 Workspace projection
+
+The original projection searched mainModules from the beginning for each member, both during discovery and in the EDT write. Native Path equality and putIfAbsent now retain the first match in each context. Relative or invalid reported directories are skipped. Lookup is lexical and never resolves symlinks or changes case by hand. The existing physical grouping, vendor exception, label ordering and alias bindings remain in effect.
+
+GoLibraryProjection uses the existing ReadAction, WriteAction, VFS and AdditionalLibraryRootsListener contracts. The worker resolves files and compares libraries under read access. The EDT verifies the ticket, trust, configuration, content and exclusion roots, SDK and refresh policy. The write verifies ownership and rejects a superseded list, invalid root or changed URL. The old list includes removed roots for the physical notification. A native failure remains distinct from a failed Go query. Provisional SDK publication and stale VFS rematching can still prepare a native set on EDT before the write, without scanning mainModules again.
+
+The [I32 comparison](SMOKE_TEST.md#b33-workspace-projection) uses real temporary directories with a constructed graph. It stops before installation. Actual notification and navigation behavior require the existing live workspace cases.
+
+## B3.2 External workspace inputs
+
+The existing BulkFileListener handles the old path before a move or rename and the resulting path afterwards. A directory below an external member formerly missed the content-root predicate unless the batch contained another relevant event. Directory checks now use the editable source roots, with the existing independent exclusions, vendor policy and exact replacement recovery paths. The package revision is a generation counter. Multiple callbacks can advance it for one operation.
+
+Only the worker probes file contents. Go selects the workspace identity, including a custom GOWORK path. A regular file up to 1 MiB gets a SHA-256 stamp. The stream reads at most the limit plus one byte to guard against growth. Oversize, denied or inconsistent reads retain metadata, so an equal-attribute edit may escape detection there. Potential ancestor files and sums never get content probes. Compare the initial metadata separately from the selected file sample taken before go work edit. This avoids treating first selection itself as a concurrent edit. The existing scheduler, eligibility checks and publication guard remain in effect.
+
+[I32](SMOKE_TEST.md#b32-external-workspace-inputs) uses [VirtualFile](https://github.com/JetBrains/intellij-community/blob/master/platform/core-api/src/com/intellij/openapi/vfs/VirtualFile.java) rename, move and delete under a write action. Upstream source inspection establishes the call contract only. The target IDE still needs to supply the actual events. No new production platform dependency.
+
+## B3.1 Go toolchain diagnostics
+
+The [Go command](https://go.dev/src/cmd/go/internal/gover/toolchain.go) reports the required and running versions and may include a toolchain explanation. A [workspace member warning](https://go.dev/src/cmd/go/internal/modload/init.go) can state a different version in go.work. That version must not populate the running field. Keep the [Go version forms](https://go.dev/doc/toolchain) separate from the project wizard’s policy for creating new modules.
+
+The extractor accepts stable major.minor and major.minor.patch forms and numbered rc and beta suffixes on major.minor. It caps each number at six digits and requires a token boundary. An incomplete stderr sample drops the last unterminated line from version matching. Other bounded diagnostic categories still use the sample. The notification key uses structured facts and ordered occurrences. The [B3.1 checks](SMOKE_TEST.md#b31-toolchain-diagnostics) cover changes in both version fields and the local flag.
+
+## Bounded service processes
+
+The dev.64 success branch of `Process.waitFor` returned an exit code without checking elapsed time. Even with 3 ns left it requested another 50 ms. The [B1.3 checks](SMOKE_TEST.md#b13-service-process-deadlines) cover this case. The strict [acceptance boundary](ARCHITECTURE.md#service-process-deadlines) follows the existing lint and gopls schema deadlines.
+
+The eight callers cover local launcher validation, Delve version probing, gopls schema discovery, library queries, staged workspace edits, optimization analysis, trace inspection and lint. All reject a limited result. The Delve probe runs separately from the DAP session. No new IDE API is involved.
+
+## LSP lifecycle and editor
+
+- On IC-263.7307.200.5, `GoLifecycleCoordinator.nativeStamp` calls `LspClientManagerImpl.startRequestStamp()` and `nativeStart` uses `ensureStarted` with that stamp. Its returned Job reports completion even when no new client appears. The owner accepts both W3/W4 warnings. Keep the checks visible, including when reviewing IDEA OSS. The [Build checker](../tools/ci/check_build.py) contains per-file bounds.
+- A client-added event alone cannot prove cancellation or deduplication. B1 checks rapid trust changes and stale completion. Record actual removal before attributing a stop to the plugin or host.
+- The descriptor-scoped inlay adapter treats successful empty replies separately from failed requests. Preserve cancellation of the upstream future. Compare I19 removal and restoration against a clean native client before removing this adapter. [Platform source](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/connector/Lsp4jServerWrapperCreator.kt) marks this boundary internal.
+- Keep document identity consistent through URI conversion on both hosts. Check definition, usages and multiple matches on one line. Use the same LSP client for Code Vision, gutter and navigation. Review actual compiled instructions for override-only calls and Code Vision bridges before changing registration.
+- External workspaces use module folders and exact-path probes at existing lifecycle boundaries. Keep comparisons of graph, package and presentation state separate. A content change can preserve ordinary file attributes. B3.2 covers that case without broadening watcher scope.
+- IDE capabilities and server capabilities are separate. For a transformation, record the advertised action, whether resolution or a dialog is required and the resulting edits. A command name alone does not establish interactive client support.
+
+## B9 bytecode
+
+**30 December 2026 · dev.85 review.** The [regression matrix](B9_MATRIX.md) separates historical observations from the candidate in B10. The available dev.63 plugin ZIP passed its archive integrity check and matches the SHA-256 above and the archived summary in `GoTools-dev.63-JB-Audit.zip` (audit SHA-256 `7fa967a4bfe26ac4ef05d2deae21bba1a575c997b7b7a966da5d241265690b57`). The OpenIDE summary counts 45 internal, 78 experimental, 18 deprecated, 2 scheduled for removal and 3 OverrideOnly findings. It lacks individual finding records. The following offsets and constant pool references were read from the main **dev.63** JAR. They locate calls for review, without assigning individual Verifier finding IDs.
+
+| Caller | Bytecode offset and target | Interpretation |
+|---|---|---|
+| GoCodeVision.computeForEditor(Editor, Object) | 3 checkcast GoCodeVision$View, 6 invokevirtual #190 computeForEditor(Editor, View) | 0x1041 public bridge synthetic. This is the erased entry. |
+| GoCodeVision.computeForEditor(Editor, View) | 3 invokespecial #148 CodeVisionProvider.computeForEditor(Editor, Object) | 0x0041 public bridge. Only this step calls the interface directly. |
+| GoNewModuleGuard.update | 82 invokevirtual #76 AnAction.update | Forwarding to the original platform action outside a dedicated Go project. |
+| GoNewModuleGuard.actionPerformed | 48 invokevirtual #88 AnAction.actionPerformed | Same dispatch boundary. Check both presentation and execution. |
+| GoDeclarationOrUsages.native | 2 invokespecial #15 GotoDeclarationAction.actionPerformed | Superclass fallback for native navigation. Test Java, untrusted projects and Go fallback. |
+| GoLifecycleCoordinator.nativeStamp | 25 invokevirtual #851 LspClientManagerImpl.startRequestStamp$intellij_platform_lsp_impl | Accepted W3/W4 pair, first call. |
+| GoLifecycleCoordinator.nativeStart | 99 invokevirtual #865 LspClientManagerImpl.ensureStarted$intellij_platform_lsp_impl | Second call. Keep the two compiler warning checks unchanged. |
+
+Only GoCodeVision.class in the main JAR contains the exact case-sensitive string `computeForEditor`. GoImplementationsVision inherits this chain. The source implements computeCodeVision and precomputeOnUiThread. Count the two bridges as one forwarding path and distinguish shouldRecomputeForEditor. The three action calls are consistent with the OverrideOnly count. Confirm the mapping against detailed reports on each target before changing delegation. The W3/W4 visibility diagnostics are separate compiler checks.
+
+Compared with 931cc98, the dev.84 source still has the same two action delegate files. The descriptor retains five required dependencies, three optional descriptors, five Java action overrides and three run configuration types. Check the added liveTemplateContext and defaultLiveTemplates registrations and the GoPreviewRefactoring, GoNewScratch, GoSwitchTestSource and GoGenerateDirective actions in both hosts. Historical extension and signature counts cannot validate those additions.
+
+For B10, save both detailed Verifier reports and inspect the main JAR extracted from the identified Build ZIP. With JDK 25 and `jar_path` set to that JAR, run in a fresh evidence directory.
+
+```bash
+for cls in GoCodeVision GoImplementationsVision GoNewModuleGuard GoDeclarationOrUsages GoLifecycleCoordinator
+do
+  javap -p -v -c -classpath "$jar_path" "io.github.lampatorsherov.openide.tools.go.$cls" > "$cls.javap" || exit 1
+done
+```
+
+Match each finding to its caller, method descriptor, instruction and owner, including generated methods and any additional classes named by the report. Offsets may change. Record host build, ZIP hash and corresponding runtime result. Check action availability and delegation in both Java and Go, Code Vision refresh after edits, one gopls session and clean shutdown.
+
+## B8 execution and debugging
+
+- The [Go command](https://pkg.go.dev/cmd/go) treats named files as one synthetic package. Keep the observed directory for execution and the real package for SM identity. The debugger validates the expanded argument vector before compiling. Selected tests must remain an exact match.
+- [gopls command types](https://pkg.go.dev/golang.org/x/tools/gopls/internal/protocol/command#PackagesArgs) and the [server implementation](https://go.googlesource.com/tools/+/master/gopls/internal/server/command.go) define the optional packages query. Request NeedTests (1) for one file on the current client and match TestFile.URI, TestCase.Loc, name and document symbol. A missing extension leaves typed test and benchmark lenses intact. Check actual responses on the pinned gopls.
+- [Go generate](https://go.dev/src/cmd/go/internal/generate/generate.go) filters whole trimmed lines before alias processing. Pass an anchored escaped pattern and a single file to the one-shot native tool profile. Reject ambiguous selections and earlier alias declarations. Recheck saved UTF-8 content and trust on the worker.
+- The [Delve DAP arguments](https://github.com/go-delve/delve/blob/master/service/dap/types.go) support showPprofLabels. Preserve thread IDs and display the returned names. The [DAP Thread type](https://microsoft.github.io/debug-adapter-protocol/specification#Types_Thread) does not assign structured label semantics to name. No client-side grouping by string parsing.
+- Recheck the editor popup chooser, file navigation, native RunManager persistence and XDebugger UI on each 263 product. No new IDE dependency or auto-run service. SDK compilation and runtime results pending.
+
+## B7 refactoring and generation
+
+Review [GoRefactoring.kt](../plugins/go/src/main/kotlin/io/github/lampatorsherov/openide/tools/go/GoRefactoring.kt) against the exact SDK in Build and both Verifier runs. These are source references. They establish neither target runtime behavior nor the installed server's answers.
+
+- [Client capabilities](https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/src/api/LspClientCapabilities.kt) and [TextDocumentService](https://github.com/eclipse-lsp4j/lsp4j/blob/main/org.eclipse.lsp4j/src/main/java/org/eclipse/lsp4j/services/TextDocumentService.java) distinguish action data, edit resolution and Rename. The plugin leaves initialization unchanged. A successful null code-action list becomes empty. A failed list request fails the observation. A null Rename result remains inconclusive.
+- [gopls producers](https://go.googlesource.com/tools/+/master/gopls/internal/golang/codeaction.go) and [transformations](https://go.dev/gopls/features/transformation) distinguish immediate edits, deferred fixes and commands. The new action accepts direct or resolved edits only. An edit combined with a command, a disabled action, annotations, unversioned or repeated targets, resource changes and snippets fail closed. The limit is 32 open writable project Go files, 64 edits per file, 1,000,000 UTF-16 units per input, 65,536 per replacement, 256,000 total inserted per file and 2,000,000 for the combined before and after text. Each document version must match. [WriteCommandAction](https://github.com/JetBrains/intellij-community/blob/master/platform/core-api/src/com/intellij/openapi/command/WriteCommandAction.java) groups changes. VFS and document stamps cover observable changes. No disk lock against concurrent external programs.
+- [Interactive forms](https://go.googlesource.com/tools/+/master/gopls/internal/protocol/form.go) require command/resolve, form fields and answers, then execution. Standard codeAction/resolve cannot stand in for that handshake. The current descriptor has no verified route for these forms or for preflighting a command's later workspace/applyEdit callback. Do not advertise unsupported fields. Existing native handlers remain intact. Test generation, extracting a new file and tag commands therefore require independent native evidence. New → Go Test File is a template.
+- The [move_decl CLI](https://go.googlesource.com/tools/+/master/gopls/internal/cmd/move_decl.go) writes immediately. Use it only inside a fresh Host fixture. Its result cannot establish native support for refactor.move.moveDeclaration. Compare that kind independently with refactor.extract.toNewFile. [B7 checks](SMOKE_TEST.md#b7-refactoring-and-generation) record the boundaries.
+
+## Live lint evidence
+
+B5.2 uses the upstream stable release metadata and the [GitHub release asset digest](https://docs.github.com/en/rest/releases/assets). The runner accepts one matching Linux or Windows amd64 archive, checks size and SHA-256, then reads only the expected executable. The tag supplies the expected release number for this job. The product still probes config path and run options directly. Version parsing stops before the Go build metadata.
+
+Host compares the raw local replacement diagnostic to the plugin result before comparing structured edits. The GUI records the count of output overrides from the verified CLI, the checked source from the published batch and the observed navigation offset. The optional com.intellij.problemsView dependency supplies GoLintProblemSink. A separate disposable profile disables that plugin and requires an absent sink while retaining native gopls, editor and tool window checks. Runtime verification remains pending.
+
+## B6.4 project context
+
+The [Go command](https://pkg.go.dev/cmd/go) supplies the effective environment and package files. With GO111MODULE=off and a content root strictly below a GOPATH src entry, use the existing bounded package query. Require a matched directory under the project, reject standard packages, dependency-only entries and synthetic test identities. Keep GoFiles, CgoFiles, TestGoFiles and XTestGoFiles. No module build list or vendor/modules.txt is required in this mode. The Host fixture checks a path list, an excluded root, a sibling and a real package with a test and a tagged file.
+
+I20 compares the project snapshot with an independent go list of GoFiles and IgnoredGoFiles. Its cgo condition exercises build selection. The separate Host fixture compiles a package importing C when the selected toolchain enables cgo. The compiler remains responsible for C code.
+
+For [gopls inlay hints](https://go.dev/gopls/inlayHints), I19 reads both forms of the LSP label, trims edge padding and compares exact UTF-16 anchors with the IDE inline model. It excludes Code Vision. The scheme check observes an editor color change and the same client across the round trip. Review the screenshots for paint and readability. Successful empty replies retain the existing inlay normalization. A timeout fails the probe.
+
+## B6.3 editing and templates
+
+The [Live Templates SDK guide](https://plugins.jetbrains.com/docs/intellij/providing-live-templates.html) defines liveTemplateContext with a contextId and defaultLiveTemplates with a resource path. GoLiveTemplateContext checks the real editor document and the existing bounded lexical prefix. Whitespace may precede the abbreviation. A missing document or unknown lexical state suppresses expansion. The scratch action delegates naming, creation and mapping to ScratchRootType with create_new_always. Verify scratch APIs and TextMate mapping on both target SDKs.
+
+The [platform LSP support list](https://plugins.jetbrains.com/docs/intellij/language-server-protocol.html) assigns breadcrumbs and sticky lines to documentSymbol and also covers folding and selection. I11 checks the returned function range, a real expanded fold and native selection actions. Visual confirmation of the two rendered scope indicators remains separate.
+
+The [gopls postfix rules](https://go.googlesource.com/tools.git/%2B/master/gopls/internal/golang/completion/postfix_snippets.go) produce exclamation-mark labels and edits that remove the receiver. Verify these against the installed server. I11 samples both option states on a named slice with an ordinary method as a control, then accepts len! through the native lookup.
+
+## B6.2 native hierarchies
+
+The [platform LSP feature list](https://plugins.jetbrains.com/docs/intellij/language-server-protocol.html) includes both hierarchies from 2025.3.1. The [Hierarchy window](https://www.jetbrains.com/help/idea/viewing-structure-and-hierarchy-of-the-source-code.html) owns the direction controls and trees. Check the registered actions and visible rows on the exact OpenIDE target. Keep runtime support unconfirmed until I20 passes.
+
+The companion calls prepareCallHierarchy, callHierarchyIncomingCalls, callHierarchyOutgoingCalls, prepareTypeHierarchy, typeHierarchySubtypes and typeHierarchySupertypes through the active client's TextDocumentService. Each worker request has a five-second deadline. The list response helper already used for inlays preserves upstream cancellation and maps a successful null to an empty result before the deadline wrapper. The production interceptor still handles inlays only.
+
+Follow [gopls navigation semantics](https://go.dev/gopls/features/navigation). Treat call edges as static. Match the item's declaration separately from the caller's fromRanges. The fixture uses named types and a single implementation in another package. The view-close check observes disposal and editor state. It cannot establish wire-level cancellation.
+
+## B6.1 native navigation
+
+The [platform LSP feature list](https://plugins.jetbrains.com/docs/intellij/language-server-protocol.html) covers type definition, document symbols and workspace symbols. The companion looks up GotoTypeDeclaration, FileStructurePopup and GotoSymbol and uses their active keyboard shortcuts. The expected entry points are the native editor, the structure tree and the Symbols tab in Search Everywhere. Confirm action availability, focus, rendered rows and actual selection offsets on IC-263.7307.200.5. A server response alone cannot pass these observations.
+
+GoEditorDemandListener handles FileEditorManagerListener.selectionChanged to invalidate the previous text editor’s request and target ticket. Losing focus to a chooser is distinct from changing file editors. GoVisionQueries preserves null through the bounded request and target resolution path. A completed empty references list can yield a zero count. Null and incomplete targets yield no count. No symbol index, extra LSP client or global action override is added.
+
+## B5.4 lint controls
+
+The upstream [configuration reference](https://github.com/golangci/golangci-lint/blob/main/.golangci.reference.yml) shows the array of names from `help linters --json`. This catalog describes the installed binary. The [configured list](https://golangci-lint.run/docs/configuration/cli/#linters) depends on the working directory and configuration. An application page has no single project directory. Resolve configuration again for each target. A configured file suppresses both IDE defaults, including when it omits a field. A failed lookup stops that check.
+
+Inspect [run flags](https://golangci-lint.run/docs/configuration/cli/#run) on the verified executable. An explicit selection uses `--enable-only` and a positive CPU limit uses `--concurrency`. The latter controls parallelism within one run. The plugin still serializes module checks. Optional flags do not become baseline requirements. Accept unique bounded rule identifiers and validate settings again before launch. Keep `--fix=false` and all output safeguards.
+
+[fmt](https://golangci-lint.run/docs/configuration/cli/#fmt) advertises diff and stdin modes. Check the actual help and exercise diff on a disposable Host input when advertised. No verified IC-263 integration transfers native formatting, save, Undo and commit handling to this executable. Keep the existing gopls owner and the separate confirmed single-edit path.
 
 ## golangci-lint L3
 
@@ -42,36 +207,43 @@ For the diagnostic inventory, extract the main Go Tools JAR. JDK 25 `jdeps --mul
 
 ## golangci-lint L1
 
-- dev.61 reads the local [CLI](https://golangci-lint.run/docs/configuration/cli/) help and version on explicit request. The Linux fixture reported 2.16.0 built with Go 1.27.4. Neither distribution nor CI pins or downloads this tool. The application stores the choice locally with roaming disabled. An explicit path never falls back to Auto. The check binds the selected path, file identity, size and modification time. Each invocation verifies the choice and capabilities again.
+- Go Tools reads the local [CLI](https://golangci-lint.run/docs/configuration/cli/) help and version on explicit request. The Linux fixture reported 2.16.0 built with Go 1.27.4. Go Tools never installs or pins the linter. B5.2 provisions it only in disposable CI jobs. The application stores the choice locally with roaming disabled. An explicit path never falls back to Auto. The check binds the selected path, file identity, size and modification time. Each invocation verifies the choice and capabilities again.
 - Run from the selected package directory. Use the SDK environment and PATH from GoToolchain.invocation. Query go env for GOMOD, GOWORK and GOVERSION and compare to a current project context when available. Pass project tags and module mode via dedicated flags. The installed CLI combined config and command-line tags in the fixture. Unsupported resolution overrides fail this check. Build-only flags are excluded.
 - Require config path --json and the run flags checked by lintOutputs. The [config search](https://golangci-lint.run/docs/configuration/file/) runs in the same directory as run . and reports an empty path when no config is found. Pass the resolved file explicitly or pass --no-config. Do not fall back when loading fails. No remote schema validation. The Linux probe showed that overriding just the JSON destination still overwrites an existing text report. Clear all advertised non-JSON format paths, override the JSON path, disable fixes, force absolute paths and clear the prefix. A config enabling gofmt, issues.fix, text and JSON outputs preserved all fixture files.
 - A private report is bounded to 8 MiB, 10,000 issues and 8,192 characters per message. Drain stdout and stderr separately with a 512 KiB limit each. Use goWaitBounded and goStopBoundedProcess. The run deadline is two minutes. Require exit 0 with an empty Issues array or the requested exit 47 with findings. Reject incomplete or ambiguous JSON. Keep raw output, user code and environment out of logs.
 - On IC-263.7307.200.5, RunContentManager accepts RunContentDescriptor and WolfTheProblemSolver exposes file-level external problem methods. L1 keeps one result set in a closeable ToolWindow content, as in Go Optimizations. GoRecordingTask owns cancellation and trust checks. The settings callback uses the initiating ModalityState. The action and ToolWindowFactory both implement DumbAware. The exact SDK wraps a non-aware window in DumbService.wrapGently and hides its content during indexing. The lint controls need no indexes. L2 covers editor and Problems integration. Navigation checks a bounded package source, the editor snapshot and the UTF-8 byte position before calling OpenFileDescriptor.
 
+## B5.3 editor diagnostics
+
+The [upstream assign change](https://go.googlesource.com/tools/+/49368ab3d9463c5a8faf0d8f4e119f484afc24d8%5E!/) supplies the expected fix title and a partial assignment edit. Verify the pinned gopls v0.25.0 response in OpenIDE. The scenario depends on the English [Problems file view](https://www.jetbrains.com/help/idea/problems-tool-window.html) and [intention menu](https://www.jetbrains.com/help/idea/resolving-problems.html). The window ID, renderer text, shortcuts, focus transfer and offsets still require target validation.
+
+The companion uses ToolWindowManager, Swing renderers, Robot and the active keymap for Undo. It reads DocumentMarkupModel alongside the selected Problems content. The descriptor retains severities observed during the session, so absence requires fresh UI evidence. The test requires the same descriptor through Undo and a replacement with `analyses.assign=false` after applying the project override. No production listener, diagnostic provider or code action is added.
+
 ## gopls G3
 
-- dev.60 uses the selected server's option hierarchy, type, enum choices, map keys, defaults, documentation and deprecation messages. The Linux v0.25.0 fixture supplies 43 options, expanded to 60 rows. This count is descriptive. Named analyzer rules stay in Analyzers. `staticcheckProvided` is internal. `memoryMode` is obsolete in this fixture. Deprecated options are read-only. Tool-owned environment and build flags, link policy, file watching and vulnerability controls are protected. Safe lens overrides merge with the existing Go Tools defaults.
+- Go Tools uses the selected server's option hierarchy, type, enum choices, map keys, defaults, documentation and deprecation messages. The Linux v0.25.0 fixture supplies 43 options, expanded to 60 rows. This count is descriptive. Named analyzer rules stay in Analyzers. `staticcheckProvided` is internal. `memoryMode` is obsolete in this fixture. Deprecated options are read-only. Tool-owned environment and build flags, link policy, file watching and vulnerability controls are protected. Safe lens overrides merge with the existing Go Tools defaults.
 - Use the existing Configurable and DialogWrapper contracts on IC-263.7307.200.5. FileChooser and FileChooserFactory select a file on user action. ProgressManager runs bounded file reads and create-new writes outside the EDT. The dialog previews the imported text and merges only after validation. Reject duplicate keys, invalid input types, unknown import options and protected keys. Advanced accepts unlisted semantic keys for manually configured servers. Its validation uses the selected catalog when available and core type and policy checks otherwise.
 - Two local LSP probes with Edit, 100ms delay, progress disabled and escape annotations off confirmed that disabling assign preserves unreachable. [U44](SMOKE_TEST.md#gopls-g3) checks the same diagnostic transition across native gopls sessions. The descriptor still supplies the merged settings at initialization and in workspace/configuration. Environment remains on the invocation. Existing lifecycle reconciliation handles changes.
 
+## Compact settings
+
+JTabbedPane.SCROLL_TAB_LAYOUT keeps the existing eight components and their Configurable draft in one row. GoObservationTable builds details from displayed cells and full context labels. The warning entry point requests a single selection after the first publication. No tool run or new subscription is needed to read the reason.
+
+GoGoplsAnalyzers uses the existing resolved row for both the wrapped selection text and JTable accessible description. Keyboard traversal uses the existing focus reveal listener while the panel is attached. Loading still disables the group. [U02, U03 and U42](SMOKE_TEST.md#b43-compact-settings) inspect the Staticcheck label and its linked control after loading the pinned local schema. Other servers may omit the boolean option.
+
 ## gopls G2
 
-- dev.59 groups analyzers by the documentation URL in local `api-json`. The v0.25.0 fixture supplied 46 Go Analysis, 155 Staticcheck, 30 Modernize and 17 gopls entries. Unrecognized or missing URLs map to Other. No URL is fetched. The group selector requires a boolean `staticcheck` option.
+- Go Tools groups analyzers by the documentation URL in local `api-json`. The v0.25.0 fixture supplied 46 Go Analysis, 155 Staticcheck, 30 Modernize and 17 gopls entries. Unrecognized or missing URLs map to Other. No URL is fetched. The group selector requires a boolean `staticcheck` option.
 - Five direct LSP probes with the same fixture checked omission, false, true, false with S1002 enabled, and true with SA4000 disabled. Omission retains the server subset. Individual analyses take precedence over the group. The settings merge resolves each key across scopes first, so an application rule also wins over a project group setting. A project rule can override that application rule.
 - The existing `GoLspDescriptor` diagnostics customizer observes the source and severity passed to `createAnnotation`. Keep up to 4096 short source identifiers with sets of distinct severity values in the descriptor. Retain no messages or file references for this feature. The table shows observations for matching analyzer IDs in the active session on page load or Refresh. They describe past reports, not the current count or a configurable severity. [U43](SMOKE_TEST.md#gopls-g2) observes an actual SA4000 Warning in OpenIDE.
 
 ## gopls G1
 
-- dev.58 uses the existing GoToolchain resolver and the executable's local `api-json` command. The reader accepts user option descriptions, enum choices and keys, analyzer defaults and documentation, hints and lenses. Unknown fields are ignored. Unsupported structure, ambiguous keys, non-boolean analyzer defaults and invalid UTF-8 fail without publishing a partial catalog. No fixed analyzer IDs, release check or external catalog fetch in production.
+- Go Tools uses the existing GoToolchain resolver and the executable's local `api-json` command. The reader accepts user option descriptions, enum choices and keys, analyzer defaults and documentation, hints and lenses. Unknown fields are ignored. Unsupported structure, ambiguous keys, non-boolean analyzer defaults and invalid UTF-8 fail without publishing a partial catalog. No fixed analyzer IDs, release check or external catalog fetch in production.
 - Run in the executable directory with the inherited tool environment. Use the existing bounded process cleanup, a six-second process deadline, 4 MiB stdout limit and a bounded stream join. Discard stderr. Cache only in one settings view, comparing selected path, resolved path, file key, size and modification time. Recheck after reading. Refresh forces a new probe, including for an explicitly selected unsaved path.
 - Reuse the JBTable and DefaultCellEditor pattern from GoEnvironmentEditor. A filtered row carries its analyzer name. Display server metadata as plain text. The application override uses an absent key, true or false. Preserve unlisted rules and other JSON values. Group replacement into one Undo operation. Reuse the existing configuration merge, validation and LSP lifecycle.
-- The [dev.57 audit](#gopls-settings-audit) describes the earlier gap. G1 adds the application table. [G2](#gopls-g2) extends it to projects and Staticcheck.
 
-## gopls settings audit
-
-On dev.57, the [diagnostics and gopls UI requirements](REQUIREMENTS.md) are partially implemented. GoSettingsView exposes the executable, formatting and semantic highlighting, module actions and eight hint categories. GoAdvancedJson checks JSON structure and reserved keys. It does not validate names and types against the selected server. GoSettings.configuration merges application and local project maps recursively. GoLspIntegration supplies the result at initialization and via workspace/configuration. H15 checks a JSON override for unusedparams in the effective map.
-
-There is no searchable analyzer catalog, individual analyzer UI, Staticcheck selector, per-warning severity control or comprehensive typed settings view with effective values and import/export. Errors have explicit highlighting in GoLspIntegration. Other severities use the platform mapping. Keep reported severity distinct from [analyzer selection](https://go.dev/gopls/analyzers). The [Staticcheck setting](https://go.dev/gopls/settings#staticcheck) distinguishes omission from explicit false.
+## gopls catalog sample
 
 Local Linux probe, 2026-12-25, Go 1.27.5 and gopls v0.25.0. The installed `gopls api-json` listed 43 user options and 248 distinct analyzers, 161 with Default true and 87 with Default false. These are sample metadata, not a fixed list or a count of warning messages. In two direct LSP sessions with `func f(x int) int { x = x; return x; return 3 }`, enabling assign and unreachable produced two warnings and an unusedfunc information diagnostic. With assign disabled, the other two diagnostics remained. This checks server behavior only. No IDE acceptance was run for this documentation change.
 
@@ -97,15 +269,29 @@ Local Linux probe, 2026-12-25, Go 1.27.5 and gopls v0.25.0. The installed `gopls
 - Per command, allow 60 seconds of process execution, 1 MiB stdout and 8 MiB stderr. Cap structured logs at 16 MiB, 256 files, 128 KiB per diagnostic line, 30,000 records including supplemental text rows and 60,000 related locations. The local preview is limited to 65,536 characters. The source set has at most 256 Go files, 4 MiB per file and 16 MiB across sources and configuration snapshots.
 - Scope is the selected package's Go inputs and known environment and module files. Source checks do not prove the identity of transitive dependencies or native CGO inputs. Go may perform its usual configured module and toolchain resolution. No server, persistent analysis history, auto-build or user executable launch.
 
-## Opt
+## Compiler output samples
 
-Preliminary CLI probes on Linux amd64 with Go 1.27.5. [O1–O3](OPT_PLAN.md) are planned. No new IDE API or dependency is in use.
+Linux amd64, Go 1.27.5. The following examples explain the compiler output used by O1–O3.
 
 - Inspected cmd/compile/internal/logopt/log_opts.go and the selected SDK help. Built a disposable library in a Unicode directory with a space. One package-scoped -gcflags argument combined -m=2 and -json=0,<private file URI>. The version 0 header identified package, source, OS, architecture and compiler. The escape record included related flow locations. A parameter leak and a heap move conveyed different information.
 - The sample JSON reported canInlineFunction and cannotInlineFunction. Only the text output identified the actual inlined call to Twice on line 8. Keep declaration and call-site evidence separate.
 - A variable following a comment containing Ж🚀 started at one-based byte column 34 in both outputs. Its zero-based UTF-16 column was 30. Verify compiler positions against file contents before translating to editor offsets.
 - After moving the first JSON directory aside, repeating the build with the same destination replayed the same text without recreating that directory. Two distinct destinations produced both JSON files. Use fresh private destinations and verify actual output.
-- A separate package-scoped -S build emitted STEXT symbols, offsets, source positions and directives. go tool objdump on the package archive showed an instruction attributed to the inlined body on line 3 and a relocation to Keep at the caller on line 8. Validate each format independently. Windows, other compilers and IDE behavior remain unverified.
+- A separate package-scoped -S build emitted STEXT symbols, offsets, source positions and directives. go tool objdump on the package archive showed an instruction attributed to the inlined body on line 3 and a relocation to Keep at the caller on line 8. Validate each format independently. See the Host and IDE checks for independent evidence.
+
+## Native save and commit checks
+
+Source audit for B5.1. GoLspDescriptor enables LspFormattingSupport and LspOptimizeImportsSupport. GoSettings supplies gofumpt and local. I12 and the first part of I13 call individual editor actions. U03 observes the registered settings page. None of these observations alone verifies the saved bytes.
+
+The companion uses the [ActionManager dispatch contract](https://github.com/JetBrains/intellij-community/blob/master/platform/editor-ui-api/src/com/intellij/openapi/actionSystem/ActionManager.java) for SaveDocument, SaveAll, Undo, ChangesView.ShowCommitOptions and Vcs.RunCommitChecks. It uses the existing ActionsOnSaveManager queue barrier and records document changes and VFS content writes. ReformatCode receives the disposable project root. [Commit options](https://www.jetbrains.com/help/idea/commit-and-push-changes.html) must be present in the actual IDE. The public references do not certify the pinned build. A missing control, rejected action or absent edit fails I13. No Commit or Push action is dispatched.
+
+The initialized client supplies the range and on-type capability observations. The test sends no synthetic formatting requests. These flags alone do not establish selection or typing behavior. Verify the registered actions, rendered controls, provider dispatch, Undo boundary and completed writes on IC-263.7307.200.5.
+
+## Chart keyboard access
+
+Hot Spots and Call Tree already bind Enter to the active profile selection. The original Flame Graph binding could open the current frame but mouse hit testing was the only way to change it. Trace Summary counts events by kind. The timeline had Left and Right on the selected lane, and the frame selector and source button lived in the footer. The scroll pane can move a viewport without selecting a frame or changing a lane.
+
+B4.4 uses Swing WHEN_FOCUSED, InputMap and ActionMap on the chart panels. Local arrows select data while the panel owns focus. The charts retain standard traversal keys, existing toolbar actions and pointer handlers. Source lookup still passes through navigateGoProfileSource and its trust, generation, file and revision checks. No global shortcut or new platform dependency is required. See [I76–I78](SMOKE_TEST.md#b44-chart-keyboard-navigation).
 
 ## Go Trace T3
 
@@ -124,7 +310,7 @@ Preliminary CLI probes on Linux amd64 with Go 1.27.5. [O1–O3](OPT_PLAN.md) are
 - Go 1.27.5. Checked cmd/trace/main.go, internal/trace/event.go and actual `go tool trace -d=parsed` output. This SDK emits a Go 1.26 binary header. The adapter checks ordered M/P/G, kind, nanosecond Time, sequential Sync boundaries and known event shapes. It keeps original detail text, decodes Go quoted fields and separates Stack from TransitionStack. Each frame has a function and PC line followed by file and line number. The last colon separates the line number on Windows.
 - Limits per operation are 16 MiB input, 32 MiB parsed output, 64 KiB per line, 64 KiB stderr, 200,000 events, 300,000 frames and 30 seconds for the SDK. Bounded streaming limits retained IDE data. The SDK runs as a separate process without an OS memory quota. Unrecognized formats, missing final Sync, overflow and SDK failure discard all events. Diagnostics distinguish only failures detectable from the header, stream and SDK status. A successful decode cannot prove that the recording covered the entire application lifetime.
 
-## dev.51 cold start
+## Cold start
 
 OpenIDE IC-263.7307.200.5. The Light 100% I51 seed dump on b725653 shows the EDT waiting in getService from refreshGoSdk. The first client on a pooled thread was blocked in ReadAction.computeBlocking during GoLibrarySynchronizer construction. All eight freeze samples show the same initialization path.
 
@@ -149,629 +335,116 @@ The Go Profiles toolWindow uses ToolWindowFactory, ContentFactory and a JBTable.
 
 The pinned Go 1.27.5 toolchain exposes cpuprofile, memprofile, blockprofile and mutexprofile in go help testflag. It rejects cpuprofile across multiple packages. An explicit -o routes the retained test binary to private storage. The Go source at src/cmd/vendor/github.com/google/pprof/profile/encode.go supplies the wire field numbers. Goroutine snapshots use binary import because go test has no goroutine profile output flag.
 
-## W1–W2 · Wizard and import · 2026-12-23
+## Wizard and import
+
+- B4.2. An always-enabled wizard cell owns the apply validator and its input reset. ValidationInfo receives the target from the typed failure. The inline message wraps at the allocated width. Swing focus is requested only while the same failure remains current. The plugin uses Name and Location property changes to clear feedback without traversing native wizard internals. [U11](SMOKE_TEST.md#b42-wizard-validation) observes the keyboard owner and checks the full message and Git hit target on the pinned IDE.
+
+- B4.1. GoValueAction supplies an inline preferred width. GoForm already asks for a height at a specific width, while the main New Project grid first asks Swing for a preferred size. GoWizardCell adapts this request only on the main page. The existing choice controls and their callbacks stay in place. [U09](SMOKE_TEST.md#b41-wizard-sdk-controls) checks the visible rectangle, the native button metrics, Swing hit testing and the final text line via modelToView2D. No additional platform API is required.
 
 - K11. `setupProjectFromBuilder` compiles on IC-263.7307.200.5 without either visibility suppression. It still carries Internal and Obsolete API annotations. Keep the wizard-owned model and post-commit machinery. The plugin performs no second commit.
 - K16. The pinned SDK offers only the unseeded `OpenProjectTask { … }` builder. `goImportTask` copies caller options explicitly, including the frame, existing projects, location, chooser, callback, implementation options and file-open flag. Preserve the full before-init and before-open lists. Append the Go initializer once so the first rejected check stops the chain.
 - On this SDK `ProjectManagerImpl` invokes the single effective `preparedToOpen` callback exposed by the task, which the builder accepts. The obsolete VFS refresh bit is unused and fixed by the native builder. Some transferred fields are platform-internal. Recheck fields, hook composition and builder overloads on SDK upgrades.
 - The 12 I02 checks exercise the SDK callback chain with the imported fixture project and module. Real wizard publication, reopen and cancellation remain separate GUI checks.
 
-## R30 · Cold project model synchronization · 2026-12-23
+## Cold project model synchronization
 
 On IC-263.7307.200.5 the cached workspace may satisfy the Go model predicate before the deferred JPS import. The Dark 200% I52 log shows the IDE applying JPS storage after gopls initialization. The pinned `WorkspaceModelInternal.awaitSynchronizationWithJpsModel()` waits for the global model and the project loading notification. The SDK can release its waiter after one minute. The companion bounds the call at 55 seconds on its pooled worker outside read actions and the EDT.
 
 This internal SDK dependency is confined to the acceptance plugin. Recheck the method and timeout on SDK upgrade. The launcher independently reads the fixed fixture files after JVM exit and before the next launch. It retains only normalized module evidence. No reimport, editor replay, project repair or extra server request is made.
 
-## dev.46 · Coverage C5 · 2026-12-22
+## Coverage C5
 
 - Acceptance companion uses registered Coverage executor through ProgramRunnerUtil, CoverageDataManager suite registration/selection/unregister, CoverageOptionsProvider, native SwitchCoverage chooser, FileChooser and Messages. It inspects actual CoverageLineMarkerRenderer instances and CoverageViewManager, not a second renderer. GoReportJob is internal for the friend companion to execute the same report operations; no added production test-only endpoints.
 - Native checks compile against the pinned SDK and exercise engine/runner, DefaultCoverageFileProvider, CoverageDataManager and RunManager configuration persistence. Cold evidence uses the existing independent JVM sequence with the same project/system/workspace files. Existing Go and Delve API boundaries are unchanged.
 - Compare validates revisions, modes, ranges and statement weights independently of hit-counter addition, preserving checked arithmetic for merge. No new platform runtime dependencies.
 - SDK compilation and live Native/GUI execution are separate gates. See [C5 checklist](SMOKE_TEST.md#go-coverage-c5).
 
-## dev.45 · Coverage C4 · 2026-12-22
+## Coverage C4
 
 Checked the IC-263.7307.200.5 coverage descriptor, bytecode and matching upstream [suite manager](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/plugins/coverage-common/src/com/intellij/coverage/CoverageDataSuitesManager.kt), [native chooser](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/plugins/coverage-common/src/com/intellij/coverage/actions/CoverageSuiteChooserDialog.java), [options](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/plugins/coverage-common/src/com/intellij/coverage/CoverageOptionsProvider.java) and [suite serialization](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/plugins/coverage-common/src/com/intellij/coverage/BaseCoverageSuite.java).
 
 - The platform registers SwitchCoverage in CoverageMenu. The chooser calls ExternalReportImportManager.openSuites, grouping selected suites by engine and calling chooseSuitesBundle. No second shortcut or selection UI. BaseCoverageSuite writes the provider path relative to the system directory. Workspace state restores the runner, creates an empty suite, assigns its project and reads the provider, title and timestamp. Use the public manager for registration and the five-argument engine factory.
 - Registration can call deleteCachedCoverageData even for the incoming suite. Native Delete also unregisters after that callback returns and does not ask for system files. Disable it for Go, make the cache callback inert and confirm the dedicated disk action before touching the one owned file. Native Remove calls unregisterCoverageSuite. Closing a tab clears the active projection only.
 - coverageGathered delegates ask, replace and add to the platform when an active bundle exists. Check IGNORE_SUITE before dispatch because the platform otherwise opens the first suite unconditionally. CoverageViewManager handles activation. Use the pinned internal options service only for the ignore check. Go imports use the dedicated action so arbitrary files cannot enter the native loader without validation.
-- The Coverage view parses numeric columns for its own sorting and metrics. Keep level labels in row presentations. Native Show Selected, persistence, toolbar, settings, prompts and refresh behavior still require Final evidence.
+- The Coverage view parses numeric columns for its own sorting and metrics. Keep level labels in row presentations. Check Show Selected, persistence, toolbar, settings, prompts and refresh behavior in the target IDE.
 
-## dev.44 · Coverage C3 · 2026-12-22
+## Coverage C3
 
 Used the same IC-263.7307.200.5 archive as C1. Checked the descriptor, bytecode and upstream [CoverageDataManagerImpl](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/plugins/coverage-common/src/com/intellij/coverage/CoverageDataManagerImpl.java), [CoverageView](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/plugins/coverage-common/src/com/intellij/coverage/view/CoverageView.java), [CoverageListNode](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/plugins/coverage-common/src/com/intellij/coverage/view/CoverageListNode.java) and [line marker renderer](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/plugins/coverage-common/src/com/intellij/coverage/CoverageLineMarkerRenderer.java). The platform coverage module declares intellij.platform.coverage.agent as a dependency. The first compilation required adding that bundled module explicitly for ProjectData and LineData. It provides data classes only in this integration. Go performs instrumentation.
 
 - Both coverageEngine and coverageRunner are registered. CoverageEnabledConfiguration supplies a session path override. CoverageDataManager.chooseSuitesBundle verifies the provider, replaces the active bundle of this engine and calls renewCoverageData. The annotator signals coverageDataCalculated to open the view and triggerPresentationUpdate to update editors and Project View.
 - The platform requests editor annotators from its background executor. The Go adapter installs markers on EDT in batches, with disposal and source checks. ProjectData uses one-based lines. CoverageLineMarkerRenderer expects zero-based keys and provides scheme colors and the clickable native hint. Its standard arrows visit changes of line status. Separate Go actions navigate exact missed blocks.
 - CoverageView owns sorting, speed search, filters and source synchronization. It constructs extensions repeatedly, so the immutable model belongs to the suite. Group values expose PSI package directories through PsiDirectoryContainer for the platform selection visitor. Closing the tab calls closeSuitesBundle. A scheme change can synchronously close and reselect the same bundle. Defer cleanup until that selection settles.
-- The integration uses version-sensitive platform coverage APIs on this exact SDK. Live IDE behavior, theme changes and plugin classloader linkage remain Final checks.
+- The integration uses version-sensitive platform coverage APIs on this exact SDK. Recheck theme changes and classloader linkage on each target.
 
-## dev.43 · Coverage C2 · 2026-12-22
+## Coverage C2
 
-Reused the [C1 target](#dev42--coverage-c1--2026-12-22). Checked the CoverageExecutor ID in the pinned JAR and compared the platform [execution helper](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution/src/com/intellij/execution/runners/DefaultProgramRunner.kt). The descriptor depends on com.intellij.modules.coverage and Gradle includes intellij.platform.coverage. GoCoverageRunner registers as a programRunner for the built-in executor. AsyncProgramRunner delegates the run lifecycle to ExecutionManager. executeState saves documents and shows the normal ExecutionResult. Go Tool and build-only profiles remain ineligible.
+Reused the [C1 target](#coverage-c1). Checked the CoverageExecutor ID in the pinned JAR and compared the platform [execution helper](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution/src/com/intellij/execution/runners/DefaultProgramRunner.kt). The descriptor depends on com.intellij.modules.coverage and Gradle includes intellij.platform.coverage. GoCoverageRunner registers as a programRunner for the built-in executor. AsyncProgramRunner delegates the run lifecycle to ExecutionManager. executeState saves documents and shows the normal ExecutionResult. Go Tool and build-only profiles remain ineligible.
 
-The C1 proposal grouped execution and suite loading. C2 keeps results on each process and prints console totals. The separate coverageEngine and coverageRunner extensions, CoverageEnabledConfiguration and suite factories move to C3 with the first real ProjectData projection. Registration and execution in the live IDE remain Final checks.
+GoCoverageRunner owns execution. GoCoverageEngine handles applicability and suite creation. GoCoverageDataRunner loads the ProjectData projection. Keep console totals tied to each process and verify suite restoration independently.
 
 Go 1.27.5 rejected -fuzz with -coverprofile. Coverage replays exact seed or saved corpus inputs through -run. For a build whose -coverpkg excludes main, keep main instrumented for registration and filter the converted output by import paths expanded with go list in the same context. The CLI fixture includes a named-file main, two packages, stdin, an argument and exit 7.
 
-## dev.42 · Coverage C1 · 2026-12-22
+## Coverage C1
 
 Verified the CI-pinned Linux archive (SHA-256 `a0beb170d708a5e1ac0d534fd8fb4596bc2ce9c51ad6599b864ddeb60bafc2df`). IC-263.7307.200.5, product revision `a827d8b3eb8f5`. Inspected product-info.json, intellij.platform.coverage.xml, JVM signatures and bytecode in lib/intellij.platform.coverage.jar. Compared [CoverageEngine source](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/plugins/coverage-common/src/com/intellij/coverage/CoverageEngine.java). The target binary and descriptor govern.
 
 - The product module `intellij.platform.coverage` provides `com.intellij.modules.coverage`. Java 25 compiled a disposable probe and enumerated declared methods on CoverageEngine, CoverageRunner, CoverageExecutor, CoverageSuite, CoverageDataManager, CoverageViewExtension and ProjectData with lib and lib/modules plus platform-testRunner-plugin/lib and its modules. Without Test Runner, resolving AbstractTestProxy failed. No Java Coverage, GoLand or Pro plugin jars were on the successful classpath. The platform coverage agent module supplies the ProjectData types. No Java agent instrumentation is needed for Go.
-- The platform registers CoverageExecutor (ID `Coverage`), dynamic com.intellij.coverageEngine and com.intellij.coverageRunner EPs, CoverageOptionsConfigurable and the Coverage menu. C2 should declare the bundled module and descriptor alias, match only Go Test and runnable Go Build configurations in a ProgramRunner and CoverageEngine.isApplicableTo, and supply CoverageEnabledConfiguration and Go suite factories including createEmptyCoverageSuite for restoration. CoverageRunner loads a ProjectData projection. Do not register another executor.
+- The platform registers CoverageExecutor (ID `Coverage`), dynamic com.intellij.coverageEngine and com.intellij.coverageRunner EPs, CoverageOptionsConfigurable and the Coverage menu. The Go integration uses the bundled module and descriptor alias. Preserve Go Test and runnable Go Build eligibility and createEmptyCoverageSuite for restoration. Do not register another executor.
 - CoverageEnabledConfiguration uses PathManager.getSystemPath()/coverage and exposes setCoverageFilePathOverride. Use distinct owned paths per run. CoverageDataSuitesManager persists suite metadata in $WORKSPACE_FILE$. CoverageDataManager exposes addCoverageSuite, addExternalCoverageSuite, coverageGathered, chooseSuitesBundle, closeSuitesBundle and separate unregisterCoverageSuite / removeCoverageSuite. Keep raw counters and source identities independently of the display projection.
-- The module registers CoverageDataAnnotationsManager's editor listener, CoverageProjectViewDirectoryNodeDecorator and CoverageToolWindowFactory. Evaluate the engine's getCoverageAnnotator, acceptedByFilters and two-argument createCoverageViewExtension in C3. Preserve Go statement denominators and partial lines. Do not rely on internal renderer overrides. Plugin classloader linkage and actual IDE actions, persistence, line rendering and tree behavior remain acceptance work in C2–C4. C1 adds no platform dependency.
+- The module registers CoverageDataAnnotationsManager's editor listener, CoverageProjectViewDirectoryNodeDecorator and CoverageToolWindowFactory. Preserve Go statement denominators and partial lines. Do not rely on internal renderer overrides. Check actual classloader linkage, actions and rendering on each target with the [Coverage checks](SMOKE_TEST.md#go-coverage-c5).
 
-## dev.41 · Delve D5
+## Delve D5
 
 The acceptance companion uses the existing XDebugger evaluator, inline callback, Run to Cursor and ProcessHandler contracts on IC-263.7307.200.5. Production API usage is unchanged. Host tests use the production GoDap client with Delve 1.27.2. The adapter checks one-based paths and positions during initialization. Diagnostic markers are platform-specific. Runtime confidence depends on the [host and GUI results](STATUS.md).
 
-## dev.40 · Delve D4
+## Delve D4
 
 Reviewed [XDebuggerEvaluator](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/evaluation/XDebuggerEvaluator.java) and [XValue](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/frame/XValue.java). On IC-263.7307.200.5, XValueNodeImpl consults computeInlineDebuggerData and ConsoleViewRunningState captures processInput at attachment. Keep the stream stable during compilation. Use no internal console API.
 
 Checked Delve 1.27.2 [server](https://github.com/go-delve/delve/blob/v1.27.2/service/dap/server.go), [command startup](https://github.com/go-delve/delve/blob/v1.27.2/cmd/dlv/cmds/commands.go), [native redirection](https://github.com/go-delve/delve/blob/v1.27.2/pkg/proc/native/proc.go) and [path matching](https://github.com/go-delve/delve/blob/v1.27.2/pkg/locspec/locations.go). The local DAP server starts in foreground mode. Remote output redirection keeps inherited input. A remote attach halts the existing target for configuration. Stop on entry may report thread 1 before a Go stack exists. Explicit stackTrace levels override stackTraceDepth, so the client caps paging too. A multi-client disconnect without termination leaves the target state unchanged. A single-client server may kill its own launch.
 
-## dev.39 · Delve D3
+## Delve D3
 
 Checked IC-263.7307.200.5 signatures and upstream [XDebugProcess](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/XDebugProcess.java), [XDebugSessionImpl](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-impl/src/com/intellij/xdebugger/impl/XDebugSessionImpl.kt) and [XCompositeNode](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/frame/XCompositeNode.java). The session consults checkCanPerformCommands before clearing the pause. checkCanInitBreakpoints gates registration. The process also guards its own requests. tooManyChildren accepts -1 for an unknown count and a continuation.
 
 Reviewed Delve 1.27.2 [DAP implementation](https://github.com/go-delve/delve/blob/v1.27.2/service/dap/server.go) and [configuration](https://github.com/go-delve/delve/blob/v1.27.2/service/dap/types.go). showRegisters is common to launch and attach. readMemory resolves adapter-issued references and clips at their bounds. disassemble uses instruction offsets, pads beyond valid code and omits repeated source locations. Core launch takes program, coreFilePath and stopOnEntry. The entry event can report goroutine 1 regardless of selection. Evaluate recognizes call and dlv prefixes even in watch context. Block both on snapshots.
 
-## dev.38 · Delve D2
+## Delve D2
 
 Checked the exact SDK signatures and corresponding upstream [breakpoint type](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/breakpoints/XBreakpointType.java), [manager](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-impl/src/com/intellij/xdebugger/impl/breakpoints/XBreakpointManagerImpl.java) and [modifier](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/frame/XValueModifier.java). Default breakpoints start disabled in the creator. Explicitly enable both exception defaults. Non-line points use updateBreakpointPresentation. Set Value returns immediately and sends the child name with its parent reference on the session worker.
 
 Reviewed Delve [DAP 1.27.2](https://github.com/go-delve/delve/blob/v1.27.2/service/dap/server.go) and [breakpoints](https://github.com/go-delve/delve/blob/v1.27.2/pkg/proc/breakpoints.go). Match the advertised filter IDs, including `runtime-fatal-throw`. Data and exception updates need a stopped target. Data IDs are opaque and nonpersistent. Changing access for an existing ID requires removing it before adding it. Instruction references are base-0 signed 64-bit addresses. SetVariable echoes the input, so re-read the values in XDebugger. The test companion implements the deprecated abstract one-argument tooManyChildren callback required by the pinned XCompositeNode interface.
 
-## dev.37 · acceptance event order
+## SDK attachment
+
+At `931cc98`, a throw from the project SDK write or `configuredSdkChanged` skips `sdkAttached` and the following refresh. A terminal resolver callback only clears RESOLVE. It cannot release ATTACH. This follows from the plugin code. The frequency and origin of native failures are unknown.
+
+B1.2 uses the existing EDT, WriteAction, project notifications and library synchronizer. A ticket is consumed once. Reentrant SDK changes supersede an older callback even inside a write. The trust wait returns to ATTACH if a new selection supersedes its pending graph. A skipped or rejected refresh cannot create a new wait. Cancellation propagates. The warning uses a fixed stage description and expires on success, trust cleanup or disposal.
+
+[U15](SMOKE_TEST.md#b12-sdk-attachment-recovery) supplies a failure at the write or publication boundary through the same commit sequence. Only the companion supplies the faults. Native SDKs and the following successful refresh use the real project. This cannot establish that OpenIDE itself throws either exception.
+
+## Rapid trust changes
+
+Source observations at `931cc98`. The [B1.1 probes](SMOKE_TEST.md#b11-rapid-trust-changes) use existing companion access. Host behavior is pending.
+
+- `GoLifecycleCoordinator.onProjectUntrusted` queues a TRUST request. A subsequent trusted event may set the restore barrier before the same queued `drain` evaluates eligibility. The ineligible path invalidates the state, cancels the start job and calls `stopClients`. A generation check also discards stale descriptor computations. Neither that check nor a new SDK resolution establishes that the old native client disappeared.
+- `GoNativeExecution.allowed` reads current trust and the phase gate. Stop permanently closes that gate. Build checks again before `GoBuildArtifact.publishAll` and before launch. A running Go Test or Go Tool can advance inside the same CLI process. The Before Launch provider checks completion, exit and current trust after its child exits. I40 and I57 observe whether the host stops each child across the transition.
+- Debug subscribes through `GoDebugProcess.startLifecycle`. Coverage, profiling and tracing use the recording listener. Keep their existing cleanup, Stop and Attach semantics. The ordinary execution probes do not establish debugger or capture behavior.
+
+## Before Launch confirmation
+
+At dev.65 the refusal callback counted down a latch and the start callback wrote an independent handler reference. A refusal followed by a start before the worker read that reference could produce success. The candidate serializes first completion and uses the latch to publish that decision. It scopes the existing execution topic connection to a disposable for the startup phase. It retains exact environment identity and the existing 100 ms cancellation checks.
+
+The [event order inspection](#execution-event-order) concerns a successful descriptor. It gives no guarantee of a refusal callback on every runner return. The [B1.4 probes](SMOKE_TEST.md#b14-before-launch-startup) separate the default runner with a pre-canceled profile, a held fresh tool, and deliberately controlled delivery. A canceled profile can return null from `getState` before the runner attempts to create a descriptor. Silence there does not establish lost delivery for a fresh child. Neither the isolated Java model nor direct listener calls establish an OpenIDE defect.
+
+## Execution event order
 
 Inspected ExecutionManagerImpl bytecode on IC-263.7307.200.5. For a fresh handler, the three-argument ExecutionListener.processStarting precedes ProcessHandler.startNotify and processStarted follows it. Already-started descriptors skip the first callback. The companion subscribes once at the earliest available callback, retaining processStarted for test actions. No product API change.
 
 See [API](API.md) for current contracts and [STATUS](STATUS.md) for run evidence.
 
-## R29.Final.6.1 (verified on `2755517`)
-
-All six U10 runs confirmed physical input and manifest transitions. I58 passed without write-access errors. In 42 IDE logs, the previous HiDPI initialization and truncated LSP response errors did not recur. Build retained the four [pinned diagnostics](API.md). The companion added no compiler warnings. See [final evidence](STATUS.md) for runtime warning context.
-
-In U10 on `47f57ce`, the companion timed out in `edt` while the removal diff was already visible. Between the Swing dispatch and the platform dispatch the modal state can change. A task bound to the previous state can then wait for the very dialog it must confirm. Use the existing single Swing dispatch (`ui`, as in `awaitDialog`) for window, label and button inspection. Model writes still use the platform dispatcher. No new API or product change.
-
-## R29.Final.6
-
-Final.5.1 compiled and packaged both plugins on the pinned SDK. Build checks reported the three known visibility diagnostics and the project-open copy deprecation. Host checks had no Kotlin warnings. Dark 100% passed the native menu, test locator, diagram, file-type restoration and bootstrap checks. Final.6 changed documentation and evidence collection only. Its matrix was incomplete due to the U10 timeout and a dependency download failure.
-
-## Historical investigations
-
-The entries below record decisions and test status at their original revisions. Later entries supersede earlier proposals, including the gutter state change from session storage to scoped workspace storage.
-
-## R28-H.17.1 — bounded focus reveal (CI_PENDING)
-
-Production uses standard JDK AWT `FocusEvent.getCause`, Toolkit scoped `AWTEventListener` registration, Swing coordinate conversion, JViewport reveal, list/table selection and text caret geometry. No new IntelliJ API or dependency. Listener lifetime follows `GoForm.addNotify/removeNotify`; explicit validation navigation reuses the bounded reveal. Companion reuses the existing pre-dispatch button observer for U36, with no synthetic action. Standalone Swing regression passed on JDK 21; target SDK linkage/native runtime pending.
-
-## R28-G U10 preview input (CI_PENDING)
-
-Test-only AWT/Swing active-window, component hit-testing, MouseInfo, MouseAdapter and ActionListener observations on the native preview's existing AbstractButton. No added production API, dependencies, synthetic action dispatch or bypass of the actual diff confirmation. Target runtime pending.
-
-## R28-F2 — companion and Native observations (CI_PENDING)
-
-Test-only native `ActionButton` observation and physical click, project `Notifications.TOPIC` subscription and `Notification.fire`/`expire`, `ProgramRunner.getRunner` capability check, standard Swing icon painting and native module model creation/removal. Notification actions are real registered handlers, not physical balloon interactions. No new production API or dependency. Exact OpenIDE linkage and behavior remain CI gates.
-
-## R28-F — traceability and additional acceptance (CI_PENDING)
-
-Companion observes existing GoLibrarySynchronizer/lifecycle state, native `ModuleRootListener.TOPIC`, actual VFS refresh and the existing ProgramRunner/ExecutionListener path. No new production/private API, dependency, suppression or fake resolver/process. The D26-03 addition is a product-check assertion only. Native linkage and real lifecycle/child behavior are CI gates.
-
-## R28 keyboard and native desktop acceptance expansion E (CI_PENDING)
-
-Companion-only use of standard AWT/Swing KeyboardFocusManager, Robot, component geometry, color and focus-owner traversal; no new platform/private production API. Native desktop CI uses vendor launch metadata, Java Robot and process ownership via POSIX session/Windows Job Object. Windows job ownership and macOS native launch are unverified on target runners. No production code, policy or dependency changes. Static native launcher and report contract fixtures are not a cross-platform runtime guarantee.
-
-## R28 SDK and RunManager acceptance expansion D (CI_PENDING)
-
-Companion-only use of native ProjectJdkTable, SdkModificator, ProjectRootManager and inherited ModuleRootManager SDK observations; actual registrations are isolated fixture setup, switch/removal are UI operations. Reuse lifecycle and resolver readiness observations. Native Modify options and Copy use real pointer events, accessible control names observed in the accepted FA geometry snapshots, rendered JList/JMenuItem text and existing JBPopupFactory observations; no direct SettingsEditorFragment selection, reflection or new product API. The DropDownLink class-name and popup presentation contracts, native SDK publication and all target linkage require CI. Native RunManager model removal and detached readExternal are not full GUI deletion or restart tests. No production dependencies/suppressions.
-
-## R28 project-model acceptance expansion C (CI_PENDING)
-
-Companion-only use of [ProjectManager.closeAndDispose(Project)](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/projectModel-api/src/com/intellij/openapi/project/ProjectManager.java), native project/module/root/SDK observations and [FileDocumentManager.reloadFromDisk(Document, Project)](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/core-api/src/com/intellij/openapi/fileEditor/FileDocumentManager.java) for failure cleanup of a dirty disposable manifest. Native Undo/Redo is dispatched using the existing editor DataContext path. Wizard success uses the existing native NewProject action and GeneralSettings new-window preference only within the disposable profile; restore the preference and close the newly created project. The new-window API and all actual target linkage remain CI_PENDING. No new private production APIs, suppressions or dependencies.
-
-## R28 editor expansions A+B — companion-only observation contracts
-
-The registered editor actions use the same real editor DataContext as I10; no simulated product editor or independent semantic engine. On the pinned upstream tag, [Lookup](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/analysis-api/src/com/intellij/codeInsight/lookup/Lookup.java) exposes actual items and [LookupEx](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/analysis-api/src/com/intellij/codeInsight/lookup/LookupEx.java) exposes selection, component visibility and cleanup. Enter uses the real native insertion handler. [CodeVisionView](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lang-impl/src/com/intellij/codeInsight/codeVision/ui/CodeVisionView.kt) attaches [CodeVisionListData](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lang-impl/src/com/intellij/codeInsight/codeVision/ui/model/CodeVisionListData.kt) to installed inlays. This annotated internal observation is intentionally confined to the separate CI companion; it allows checking provider IDs and displayed text without asking the product provider to compute test results or using reflection. It is not a new production compatibility dependency. Exact OpenIDE linkage and actual native behavior are CI gates. No new suppressions.
-
-R28-B adds read-only companion observations of [RangeHighlighter](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/editor-ui-api/src/com/intellij/openapi/editor/markup/RangeHighlighter.java) keys/attributes, [DocumentMarkupModel](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/editor-ui-ex/src/com/intellij/openapi/editor/impl/DocumentMarkupModel.java) with `create=false`, and [HighlighterIterator](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/editor-ui-api/src/com/intellij/openapi/editor/highlighter/HighlighterIterator.java) attributes. [JBPopupFactory](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/platform-api/src/com/intellij/openapi/ui/popup/JBPopupFactory.java) supplies existing child popups for observation and cleanup; native modifier/key events remain Robot input. [ClickableTextCodeVisionEntry.onClick(Editor)](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lang-impl/src/com/intellij/codeInsight/codeVision/ui/model/ClickableTextCodeVisionEntry.kt) and an installed gutter renderer's click action exercise the actual callbacks and chooser, but not mouse hit-testing of their rendered pixels. `DocumentMarkupModel`, `EditorEx` and the existing CodeVisionListData dependency remain companion-only implementation-level observations. The tests do not synthesize semantic tokens, inlays or target rows. Exact target linkage and behavior must pass CI; no new suppressions or production API dependencies.
-
-# OpenIDE Go / Remote SSH — P0 research
-
-## FA checkpoint 5 — test-only native theme and shell API
-
-Acceptance companion uses registered actions (`GotoDeclaration`, `editRunConfigurations`, `NewProject`), native SDK registry fixture and `LafManager` default theme selection/`updateUI`. Theme API compared against upstream [`LafManager.java`](https://github.com/JetBrains/intellij-community/blob/master/platform/platform-api/src/com/intellij/ide/ui/LafManager.java) and [`UIThemeLookAndFeelInfo.kt`](https://github.com/JetBrains/intellij-community/blob/master/platform/platform-api/src/com/intellij/ide/ui/laf/UIThemeLookAndFeelInfo.kt); exact pinned OpenIDE compatibility is an unexecuted CI gate, not inferred from upstream. No new production platform API or changed agreed warning allowances.
-
-## FA checkpoint 4 — settings and workspace UI
-
-Reuse native `DiffManager.createRequestPanel` / `DiffContentFactory` for staged workspace previews (see [IntelliJ diff integration](https://plugins.jetbrains.com/docs/intellij/diff.html)), `Task.Modal` for the originating modal operation, and `SearchableConfigurable` / `SearchableOptionContributor` for platform Settings search (see [upstream contributor](https://github.com/JetBrains/intellij-community/blob/master/platform/platform-api/src/com/intellij/ide/ui/search/SearchableOptionContributor.kt)). Exact pinned SDK signatures, native search indexing and modal behavior remain CI gates. The advanced JSON field uses JBTextArea with existing semantic validation, not an optional JSON plugin. No private reflection or new warning allowances.
-
-## FA checkpoint 3 — Run UX and package picker
-
-Reuse native `SettingsEditorFragment`, `DialogWrapper`, `JBList`/`ColoredListCellRenderer`, existing project resolver/Alarm and explicit cancellable background refresh. No separate Go query implementation or new private production API. Pure Swing observation delivery is guarded by view/generation, not used to bypass modality for model writes. Companion opens registered `editRunConfigurations` with `AnActionEvent.createEvent` / `ActionUiKind.NONE`; compare [upstream EditRunConfigurationsAction](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution-impl/src/com/intellij/execution/actions/EditRunConfigurationsAction.java) and [AnActionEvent](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/editor-ui-api/src/com/intellij/openapi/actionSystem/AnActionEvent.java). Target signature, fragment option persistence and modal scheduling/publication remain CI gates; no new warning allowances.
-
-
-## FA checkpoint 2 — native UI API use
-
-Use `com.intellij.ui.ToolbarDecorator` for standard list/table actions and `com.intellij.ui.UserActivityProviderComponent` for explicit `ChangeListener` notifications from the modal environment editor (upstream public interface). No private API, reflection or new suppression is introduced. Exact pinned OpenIDE signature/behavior, action updater states and native fragment listener delivery must be confirmed by CI. Existing warning allowances unchanged.
-
-
-## dev.36.2.4 — CI warning inventory and migration gates
-
-Input `3_build.txt`, lines 606–623 in run 49112059960. K01–K18 follow log order. Target SDK `IC-263.7307.200.5`. The earlier exact JVM signature dump covers only a subset of the APIs. Candidate replacements require a build and native acceptance.
-
-| Sites | Source change | Evidence and remaining checks |
-|---|---|---|
-| K01–04 | `GoBeforeRunTask` uses a detached `PersistentStateComponent` bean. Stable task key, validated ID, inheritance and enabled state. | [BeforeRunTask migration](https://dploeger.github.io/intellij-api-doc/com/intellij/execution/BeforeRunTask.html) is historical. Check XMLB, native RunManager persistence and cloning, including disabled tasks. |
-| K05 | Use the [three-argument promise callback](https://dploeger.github.io/intellij-api-doc/com/intellij/execution/BeforeRunTaskProvider.html). | Confirm invocation and cancellation on the vendor platform. Re-resolve the selected ID after the dialog closes. |
-| K06 | `CodeVisionState.Ready` wraps the existing cached entries. | Exact `CodeVisionProvider.computeCodeVision` signature. [Usage example](https://intellij-support.jetbrains.com/hc/zh-cn/community/posts/15691845977362-I-developed-a-function-to-embed-prompts-but-the-name-is-not-displayed-in-the-configuration-interface-of-embedded-prompts-Configuration-interface-address-Settings-Editor-Inlay-Hints-Code-Vision). Validate both groups and delayed invalidation. |
-| K07, K10 | Single local file descriptor and deferred `OpenFileDescriptor.navigate` with independent tree selection. | The plugin already uses the descriptor constructor and native navigation. Check focus, file validity and Undo. The action never needs a returned editor. |
-| K12 | Use the project-aware SDK suggestions overload with an empty result. | Target JVM signature and [nullable project parameter](https://github.com/JetBrains/intellij-community/blob/master/java/java-impl/src/com/intellij/openapi/projectRoots/impl/JavaSdkImpl.java). Detect remains explicit. |
-| K13–16 | One `ProjectOpenOptions` entry point, no class-wide visibility suppression. Use `toOpenProjectTask()` and the W2 builder to append the Go initializer. | [IJPL-243183](https://github.com/JetBrains/intellij-community/commit/285ec88b6610bc47b195910127ac9e760858518e) and target bytecode confirm the options conversion. Verify File → Open, CLI and cancellation on the pinned SDK. |
-| K17 | Report structured committed counts and observed roots. Refresh the actual baseline on failure. | Confirm no duplicate SDK and safe retry. Preserve conflicting external edits. |
-| K18 | Track detached SDK identities and disposal callbacks. Publication transfers ownership to the platform. | Exercise failure before and after registration, rollback, native wrappers and cleanup in two projects. A failed registry lookup conservatively avoids releasing a possibly live object. |
-
-### K16 compatibility exception on IC-263.7307.200.5 (through dev.46)
-
-The seeded builder from [newer upstream](https://github.com/JetBrains/intellij-community/blob/master/platform/platform-impl/src/com/intellij/platform/PlatformProjectOpenProcessor.kt) failed with `ARGUMENT_TYPE_MISMATCH` in run 49124736137. A new task with defaults would discard caller-owned window options, callbacks and checks. The target compiled `OpenProjectTask.copy` in run 49112059960. CI permits its one visible deprecation in `GoProjectModel.kt` while rejecting another occurrence or any unrelated deprecated API. Remove the exception once a supported SDK builder preserves the input task and the order of its hooks. Gradle Problems and plain Kotlin output are checked separately and coalesced by source site.
-
-### Residual visibility sites
-
-- K08/K09. `GoLifecycleCoordinator.nativeStamp/nativeStart` use `LspClientManagerImpl`. Exact `ensureClientStarted` returns void. Registration events cannot terminate a dropped or deduplicated request. Preserve the native stop fence and Job until a supported route covers manual stop, late completion and outside-only editors. Revalidate L19. A linkage mismatch disables further explicit starts and yields a single actionable notice on demand.
-- K11. `GoNewProjectWizard.Step.publishModule` still uses `setupProjectFromBuilder` for the native wizard transaction. A second commit could publish the wrong roots or initialize services before the selected SDK. Remove the helper when the platform exposes equivalent ownership and cancellation. W1 removed the final suppression in dev.47.
-- Recheck at every Kotlin or platform upgrade. No blanket compiler suppression or new private reflection. Existing inlay normalization, base-action delegation, legacy root fields, shortcut masks and parameter-name exceptions are independent of these logged diagnostics. Keep their earlier gates. [JetBrains internal API policy](https://plugins.jetbrains.com/docs/intellij/api-internal.html) still applies.
-
-Routine builds retain Gradle reports and check both distributions. Manual workflow diagnostics additionally run SDK XMLB smoke, [Plugin Verifier with a local IDE](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-extension.html) and a focused SDK audit. A failing build with an acquired SDK also collects the focused audit. Inspect actual errors and linkage before updating this inventory.
-
-## dev.36.2.3 — corrective platform hygiene
-
-- Pinned branch `idea/263.7307.200`: [ReadAction](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/core-api/src/com/intellij/openapi/application/ReadAction.java) old blocking compute delegates to computeBlocking; preserve existing lock/exception semantics. This is not a conversion to cancellable non-blocking read actions. [ProcessListener](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/util/src/com/intellij/execution/process/ProcessListener.java) supplies default callbacks; [EnvironmentVariablesComponent](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution-impl/src/com/intellij/execution/configuration/EnvironmentVariablesComponent.java) accepts Project. Target binary compile must still confirm signatures.
-- Native template creation with openFile=false, then EDT invocation of open/select after the write command; no change to file creation/undo semantics. Wizard uses native DSL conditional visibility, validation-on-input (cheap clearing) and complete creation plan only on Apply. No tool subprocess from input-change validation.
-- TextMate: optional native factory adapter, first language factory for `textmate`; reuse its lexer and delegate non-Go/other scopes. Mapping only known numeric/predeclared literal scopes to the existing Go color keys. Native extension ordering and actual merged attribute behavior are runtime gates, not inferred proof.
-- Residual API debt: internal LSP client enumeration/start-stop bridge (GoLifecycleCoordinator), native language wizard builder setup (GoNewProjectWizard), native project opening (GoProjectModel). Retain the existing narrow INVISIBLE_REFERENCE boundaries on the pinned target, because a public equivalent with proven behavior has not been established. Do not replace with reflection or suppress more warnings. Other remaining deprecations may include native SDK, chooser, Code Vision, BeforeRunTask/XML lifecycle and disposal contracts; confirm exact warning list with new CI before another migration. No claim of zero warnings or allWarningsAsErrors yet.
-- CI action majors updated to checkout 5, setup-java 5, setup-go 6, setup-gradle 5, upload-artifact 6, retaining SDK acquisition/runner matrix/check and artifact names. Native CI output required to assess dependency-origin warnings.
-
-
-## dev.36.2.2 — corrective UI and TextMate
-
-- Native FileMainSettingsGroup after ShowSettings follows platform Project Structure action placement (upstream action lists and earlier IntelliJ source confirm anchor; actual OpenIDE menu must be inspected). ContextHelpLabel.create(String) is present in pinned 263.
-- Pinned 263 [LineIndentProvider](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/code-style-api/src/com/intellij/psi/codeStyle/lineIndent/LineIndentProvider.java), [provider selection](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/code-style-api/src/com/intellij/psi/codeStyle/lineIndent/LineIndentProviderEP.java), and [TextMate provider](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/plugins/textmate/src/org/jetbrains/plugins/textmate/editor/TextMateLineIndentProvider.kt) show first suitable language provider and Java regex evaluation. Since TextMate shares a single Language, delegate non-Go calls to next applicable extension, including joined-line spacing if supported. Exact binary link and provider ordering are native gates.
-
-
-## dev.36.2 closure — upstream 2026.3 source evidence
-
-Source inspected at JetBrains tag `idea/263.7307.200` (user-authorized upstream reference, not a change to the OpenIDE target). The following contracts guide the implementation; no exact binary linking or runtime result is inferred.
-
-- `LspClientManagerImpl.ensureStarted(providerClass, descriptor, startRequestStamp)` returns a coroutine Job; the implementation checks the request stamp and may deduplicate/reject before registration. `startRequestStamp()` and `LspClientManagerListener.clientAdded/clientRemoved` provide native completion and actual-registration signals. The internal adapter is deliberately isolated and must be compiled against the target; no synthetic lifecycle events or retry polling. [Manager implementation](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/LspClientManagerImpl.kt).
-- `RunConfigurationFragmentedEditor`, `SettingsEditorFragment`, inherited fragment reset/apply and log group are the native editor contracts. [Run editor](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution-impl/src/com/intellij/execution/ui/RunConfigurationFragmentedEditor.java). Handoff API visibility evidence is not runtime proof.
-- `EnvironmentVariablesComponent` exposes env map, parent flag and env file list. [Native component](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution-impl/src/com/intellij/execution/configuration/EnvironmentVariablesComponent.java). Keep explicit per-key unset separate; reject modes the current schema cannot represent.
-- `ProjectJdkTable.createSdk`, native SDK modificator and `Sdk.clone()` permit detached staging/restore copies. No unsupported atomic commit across native roots, global registry and plugin stores is asserted. Actual SDK clone ownership/disposal and failure paths need target proof.
-
-2026-12-09. Preliminary public-source audit; target build identified; binary distribution not yet inspected. No plugin implementation, compilation or IDE smoke test performed.
-
-## Platform
-
-The newest visible tag on the public [OpenIDE tag listing](https://gitflic.ru/project/openide/openide/tag) is `openide/262.9437.185.4`, [commit 77b50643b6a9c5933d95edf6fc4ebdf413282714](https://gitflic.ru/project/openide/openide/commit/77b50643b6a9c5933d95edf6fc4ebdf413282714), based on IntelliJ IDEA 2026.2.1. This is not a claim about the user's installed version or the latest distributed build. The [repository README](https://gitflic.ru/project/openide/openide) currently specifies JBR 25 for building its default source branch. Plugin bytecode/toolchain must be chosen against actual distribution. Local SDK dependency is supported by [IntelliJ Platform Gradle Plugin](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html) via `local(path)` and `localPlugin(path)`; custom OpenIDE product compatibility still needs a build test.
-
-## API matrix
-
-All target availability cells are UNKNOWN until inspection of the exact distribution. Upstream links to `main`/`master` are discovery references, not pinned build dependencies.
-
-| Capability | Candidate API / source | Target availability | Limit / probe |
-|---|---|---|---|
-| Native LSP | [LspIntegrationProvider](https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/src/api/LspIntegrationProvider.kt), [LspServerManager](https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/src/api/LspServerManager.kt), [open-source announcement](https://blog.jetbrains.com/platform/2026/06/open-sourcing-the-lsp-client-api-in-intellij-idea-2026-2/) | Unknown | Inspect module and EP; start gopls; compare feature coverage with LSP4IJ. SDK docs still contain commercial-only wording. |
-| LSP4IJ | [Developer guide](https://github.com/redhat-developer/lsp4ij/blob/main/docs/DeveloperGuide.md); `com.redhat.devtools.lsp4ij.server`, `languageMapping`, `LanguageServerFactory`, `LanguageClientImpl` | Marketplace candidate 0.21.0.3; exact ZIP unverified | Two servers for .go; inspect language mapping and capabilities; disable duplicate providers. |
-| CodeLens commands | Same guide, `LSPCommandAction`, `editor.action.showReferences` | Unknown | Inspect actual server command IDs and args; verify native popup / direct navigation and dirty buffer handling. |
-| DAP | [DAP developer guide](https://github.com/redhat-developer/lsp4ij/blob/main/docs/dap/DeveloperGuide.md); `debugAdapterServer`, `DebugAdapterDescriptorFactory`, `DebugAdapterDescriptor`, `DAPRunConfigurationBase` | Unknown | Experimental upstream API; verify actual version, Delve launch/attach, breakpoint and native configuration. |
-| Native execution | `ConfigurationType`, `RunConfiguration`, `GeneralCommandLine`, `ProcessHandler`, XDebugger and test runner (candidate IntelliJ contracts) | Unknown | Compile minimal action/RunConfiguration; actual Go execution model not chosen. |
-| Environment | [EelApi guide](https://blog.jetbrains.com/platform/2026/06/the-dev-containers-story-introducing-eelapi-for-plugin-authors/); `Project.getEelDescriptor()`, `toEelApi()`, `EelPath`, `EelApi.exec` | Unknown | Experimental; inspect provider registration, filesystem routing, process lifecycle. Local API existence is not SSH support. |
-| Remote split | [Split mode](https://plugins.jetbrains.com/docs/intellij/split-mode-and-remote-development.html) | Unknown | Verify actual backend/frontend bootstrap, transport, open licensing and distribution. |
-| Remote native project | [EEL/SSH discussion](https://platform.jetbrains.com/t/native-mode-for-wsl-is-now-the-recommended-approach-what-does-it-mean-for-plugin-developers/5024) | Unknown | SSH experiments confirmed upstream, not public support guarantee. Inspect NIO/VFS integration, registration and project opening; prove file save, external change, process and indexing. |
-| Go language model | [OpenIDE Go docs](https://docs.openide.ru/languages/go/) | Unknown | Determine bundled FileType, Language, PSI, conflicts with Go plugin; do not rely on Pro. |
-
-## Dependencies
-
-- [LSP4IJ Marketplace](https://marketplace.openide.ru/plugin/lsp4ij/336/): newer page lists 0.21.0.3 (2026-11-10), EPL-2.0, ID `com.redhat.devtools.lsp4ij`. An older cached page listed 0.19.4.6. Verify ZIP metadata and upstream revision before pinning.
-- [go-codelens-for-zed](https://github.com/Johnny0x38E/go-codelens-for-zed): MIT, auxiliary Go language server. README confirms separate role from gopls. Server directory retrieval failed during this audit; exact command contract and commit remain unverified. No Zed adapter reuse planned.
-- [gopls](https://go.dev/gopls/) and [Delve](https://github.com/go-delve/delve): required tool candidates; versions and actual license notices to be inspected before distribution.
-- OpenIDE, bundled and third-party licenses require final review against actual artifact. No closed product component is approved as a dependency.
-
-## Next probes
-
-1. P1: two independent installable ZIPs, each with a native action; build against exact local OpenIDE SDK, clean profile installation and CI compilation.
-2. P2: one fixture Go project, gopls completion/diagnostics/definition, supplementary CodeLens and navigation; check collisions and unsaved edits. Compare native LSP versus LSP4IJ before committing.
-3. P3: inventory split backend and EEL provider availability. For the feasible path, open an actual remote directory, edit/save a file, detect external change, run an argv-safe Linux process. Verify project integration and latency. If blocked, record why; do not silently substitute a mirror.
-
-## Remaining blocking input
-
-Installation directory or exact distribution download, binary inventory, bundled Go and LSP4IJ status. Help → About received. Target Go tool versions can follow at P2/P5. Source audit is incomplete; public references do not establish binary compatibility. Current local sandbox has JDK 21 and git, no Gradle executable or target SDK identified. No version, plugin IDs, repo structure or implementation language approved.
-
-## Target baseline (2026-12-09)
-
-User-supplied About: OpenIDE 2026.3 open-source, IC-263.7307.200.5, source revision a827d8b3eb8f5, built 2026-12-03, Axiom OpenJDK 25.0.4.1+1-b635.79 amd64, Windows, Kotlin component 263.7307.200.5-IJ. LSP4IJ is not among the listed non-bundled plugins. This does not establish bundled module availability.
-
-- [Public tags](https://gitflic.ru/project/openide/openide/tag) still show 262.9437.185.4 as newest visible release tag. Direct commit URL for the supplied short revision could not be retrieved; exact source correspondence remains unresolved.
-- [SDK build ranges](https://plugins.jetbrains.com/docs/intellij/build-number-ranges.html): branch 263, Java 25. [Gradle plugin docs](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin.html) require Gradle >=9.0 for current 2.x; [configuration docs](https://plugins.jetbrains.com/docs/intellij/configuring-gradle.html?from=IJPluginTemplate) list 2.20.1. Candidate only, not validated with OpenIDE.
-- [Marketplace](https://marketplace.openide.ru/plugin/lsp4ij/336/) explicitly lists 0.21.0.3 for OpenIDE 2026.3, ID com.redhat.devtools.lsp4ij, EPL-2.0. Exact build runtime smoke pending.
-- P0 binary inventory script openide-inventory.ps1: read-only JAR/class/descriptor inventory; no network or project/config reads. Static inspection only; no PowerShell runtime in current sandbox, script not executed here. Presence of class/EP does not establish accessibility or runtime functionality.
-- Proposed first plugin builds: exact local SDK, Java 25, Gradle Kotlin DSL, Kotlin as candidate implementation language, since-build 263.7307.200.5 / until-build 263.* (only exact target planned for verification). No product IDs or repository structure assigned.
-
-## Follow-up decisions and observations (2026-12-09)
-
-Kotlin, Java 25, monorepo and independent plugin artifacts selected as implementation direction by maintainer. SSH is priority, WSL second. The official [Remote Targets documentation](https://docs.openide.ru/tools/remote-targets/) describes Eel-backed WSL projects, Pro-only and SSH/Docker planned. This is evidence for architectural direction, not for availability of an independent provider in the open build. Upstream [Eel agent guide](https://github.com/JetBrains/intellij-community/blob/master/platform/eel/docs/agents/README.md) recommends NIO paths, environment-specific execution/OS detection and project descriptors; it locates IJent instructions in the Ultimate checkout. Check actual distribution and license before reuse. Upstream guide calls Eel a name, not an acronym.
-
-[Official download](https://openide.ru/download/) lists exact open build 263.7307.200.5 (release 2026-12-07); [archive page](https://openide.ru/download/other/) observed 263.7307.200.4. Do not substitute archive .4 for exact .5 or download Pro. Exact archive URL/checksum and SDK not acquired.
-
-[lathe-tools](https://github.com/LampaTorsherov/lathe-tools): inspected main README, AGENTS, REQUIREMENTS, ARCHITECTURE, API, API_AUDIT, STATUS, SMOKE_TEST and CHANGELOG pages. Branch and workflow directory listings unavailable. Follow document roles and verification workflow, not platform-specific implementations or historical overrides.
-
-This follow-up supersedes earlier unselected implementation language and repo structure. Gradle/compiler versions and plugin IDs remain unpinned. No builds or tests executed.
-
-## Target binary inventory — 2026-12-09
-
-Source: user's `openide-inventory.json` (not redistributed), build IC-263.7307.200.5, 1517 JARs scanned, zero scan errors.
-
-- `lib/intellij.platform.lsp.jar`: LspIntegrationProvider, LspClientDescriptor, ProjectWideLspClientDescriptor, LspClientManager, LspCodeLensCustomizer, LspCommandsCustomizer.
-- `META-INF/IdeaPlugin.xml` in `lib/intellij.idea.community.customization.jar`: `intellij.platform.lsp` embedded public module; `com.intellij.platform.lsp.integrationProvider` and legacy `serverSupportProvider` declarations.
-- `lib/util-8.jar`: EelApi, EelMachineResolver. `META-INF/Core.analyzer.xml` in core JAR declares `com.intellij.eelEnvironmentInitializer` and `com.intellij.eelAlternativeRootProvider`. Embedded `intellij.platform.eel.impl` (internal) declares `com.intellij.eelMachineResolver`.
-- `lib/intellij.platform.ijent.jar`: IjentApi, IjentDeployer, IjentConnectionStrategy, IjentSessionProvider, IjentChildPtyProcessAdapter, IjentTunnelsApi.
-- `lib/intellij.platform.ijent.community.impl.jar`: IjentNioFileSystemProvider, IjentNioWatchService. Module internal.
-- `lib/intellij.platform.eel.tcp.jar`: TcpEelMachine, TcpEelEnvironmentInitializer, TcpEelMrfsBackend, SshEelConsts. Module internal; not proof of SSH provider.
-- `lib/intellij.libraries.sshj.jar` present; no claim it is publicly exposed. Split-related JARs are not evidence of full usable remote host. TextMate Go syntax is present, dedicated bundled Go plugin not found in bundled plugin list.
-
-Decision: native LSP first; LSP4IJ remains fallback and DAP candidate. EEL/IJent first for remote feasibility. Exact API annotations/signatures and backend still unverified.
-
-Official exact SDK listing: https://openide.ru/download/other/ — build 263.7307.200.5. Linux archive: https://download.openide.ru/263.7307.200.5/openIDE-263.7307.200.5.tar.gz ; checksum same URL + `.sha256`. Direct archive and checksum fetch inaccessible from this environment; CI obtains vendor sidecar and verifies bytes, digest not yet independently pinned. Gradle 9.7.0, Kotlin 2.4.20 and IntelliJ Platform Gradle Plugin 2.20.1 selected pending actual compile. See https://plugins.jetbrains.com/docs/intellij/configuring-gradle.html and https://plugins.jetbrains.com/docs/intellij/using-kotlin.html.
-
-## 2026-12-10 — P1 runtime evidence and P2a
-
-Both P1 actions loaded on IC-263.7307.200.5; all displayed class visibility checks passed. This does not initialize LSP or IJent. User screenshots and reported CI run 48326475169 are the evidence. Native LSP setup follows the documented client-named API: https://plugins.jetbrains.com/docs/intellij/language-server-protocol.html . Upstream API dump lists getLanguageId: https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/api-dump.txt . Exact target compile and runtime are still required; no go-codelens protocol or SSH functionality inferred.
-
-## 2026-12-10 — P2a compile failure and trust API correction
-
-CI run https://github.com/LampaTorsherov/openide-tools/actions/runs/48490943302, checkout `74b6813cf64ab5958780b149a7983f4faa5139c7` (`dev`), failed `:go-tools:compileKotlin` on exactly two unresolved references to `TrustedProjects` in `GoLspIntegration.kt` (lines 4 and 34). Exact SDK acquisition and Gradle configuration reached compilation. The retained P2a archive is the patch baseline; live repository contents were not fetched.
-
-The SDK documentation describes the older trust API, but current upstream implementations use `com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project)`:
-
-- https://github.com/JetBrains/intellij-community/blob/master/plugins/terminal/src/org/jetbrains/plugins/terminal/TerminalProjectOptionsProvider.kt
-- https://github.com/JetBrains/intellij-community/blob/master/platform/external-system-impl/src/com/intellij/openapi/externalSystem/util/ExternalSystemUtil.java
-- https://android.googlesource.com/platform/tools/adt/idea/+/153c1c6d2c8b64364a5ff97e28e817d7228338bf — IC-263 trust check evidence.
-
-Correct import and call, keep the fail-closed eligibility check, and bump Go to dev.3. No reflection, fallback to trusting all projects, or changes to Remote Tools, toolchain or LSP transport. Exact OpenIDE compilation and runtime are still required; upstream evidence is not proof of target ABI compatibility. The original binary inventory did not enumerate this trust class.
-
-## P2a formatting failure and candidate fix (2026-12-10)
-
-User screenshots demonstrate that Reformat Code optimizes imports but leaves `func formatProbe( )int{` and the irregular body intact. This is not merely a tab width issue. No protocol trace was supplied, so whether a formatting request was emitted or returned edits is unknown.
-
-- [IDE documentation](https://www.jetbrains.com/help/idea/language-servers.html): LSP formatting normally yields to other formatters.
-- [JetBrains support response](https://intellij-support.jetbrains.com/hc/en-us/community/posts/16860738678162-Creating-a-pluging-to-integrate-my-LSP-with-CLion-Formatting-issues): recommends overriding the exclusive-formatting policy for a similar symptom.
-- [Upstream API dump](https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/api-dump.txt): `LspFormattingSupport` implements `LspFormattingCustomizer` and exposes `shouldFormatThisFileExclusivelyByServer(VirtualFile,Z,Z):Z`. `LspCustomization` exposes `getFormattingCustomizer`. Parameter names and exact target signature were not retrieved.
-
-Decision: explicitly claim formatting of supported local Go files through the native gopls descriptor, leaving all other customizations at defaults. No shell formatter, extra keybinding, or changes to import optimization. Range formatting is not asserted. If the retest fails, inspect the formatting request/capability and response using local, redacted diagnostic evidence before adding another provider. Exact target compile and smoke pending.
-
-## 2026-12-10 — approved scope and consolidated engineering probe
-
-P2a dev.4 full-file formatting accepted by user; existing native LSP remains basis. gopls supports references and bidirectional implementation search, so separate go-codelens-ls is no longer desired. [gopls feature index](https://go.dev/gopls/features/) and [settings](https://go.dev/gopls/settings) describe semantic tokens, hints, formatting and settings; versions vary. Use single session for all Go semantic data; do not add own analyzer or hidden scans. [LspClient source](https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/src/api/LspClient.kt) and [API dump](https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/api-dump.txt) expose the direct request API and configuration hooks; exact 263 compile still pending. Native inheritance-marker/Code Vision provider implementation needs exact signatures and UI proof; manual relation popup is a narrower proof.
-
-JVM startup: user observes JDK discovery and indexing in a pure Go project. [ProjectOpenProcessor discussion](https://platform.jetbrains.com/t/how-is-projectopenprocessor-supposed-to-be-used/4442) illustrates Java startup activity incorrectly assuming non-Java imports. Test auto vs explicit generic no-SDK model on fresh disposable roots; neither suppresses platform code explicitly. Exact SDK audit captures focused signatures, registration fragments and lifecycle bytecode of platform classes. Avoid unsupported reflection mutation or global plugin disable. No proof of isolation yet.
-
-Run: [official tutorial](https://plugins.jetbrains.com/docs/intellij/run-configurations-tutorial.html) establishes native configuration registration/CommandLineState; actual native Run Probe candidate tests only go version. Delve DAP diagnostic tests actual protocol against known disposable binary; native XDebugger bridge and SM Test Runner integration remain separate. [Delve server source](https://github.com/go-delve/delve/blob/master/service/dap/server.go).
-
-Remote: [EEL overview](https://blog.jetbrains.com/platform/2026/06/the-dev-containers-story-introducing-eelapi-for-plugin-authors/) documents project descriptor, target path mapping and process execution, marks API experimental. Probe uses existing local/WSL environment only, explicitly confirms action; no newly registered remote descriptor or SSH transport. Do not infer native SSH success from visible classes or local EEL. Audit artifact precedes compile so failure still leaves precise target API evidence.
-
-Network decision: honor user environment. Remove forced GOTOOLCHAIN override inherited from P2a. Probe settings disable upgrade/vulnerability code lenses and external doc links, without firewall-like restrictions or silent install. Tool probe executes version checks and dependency-free fixture only when invoked. Full version-aware gopls settings and auto-discovery-driven launch are later product features.
-
-## Engineering Go dev.5 — observed runtime and exact SDK audit (2026-12-10)
-
-Evidence: user report `openide-go-engineering-13944107961128459351.txt`, `sdk-api-audit.zip` (`signatures.txt`, `registrations.txt`, `lifecycle-bytecode.txt`), and user manual results. Do not commit the raw installation inventory or report. Target IC-263.7307.200.5; Windows amd64; Go 1.27.3, gopls 0.24.0, Delve 1.27.2.
-
-- One Running gopls client, five references (fixture currentFile count was 0, not validated; URI normalization and exact expected locations still need checking), two implementation targets and one reverse relation each for value/pointer concrete types. Document symbols: 8. Manual relation popup and navigation passed. Proceed with native Code Vision/gutter backed by the existing LSP client; actual automatic markers and refresh/caching remain to implement.
-- Native Run Probe passed. Go and Delve detected; build, argv, test and subtest passed. Real DAP breakpoint, stopped event, variables (`x=41`), step-over and disconnect passed. This proves protocol, not XDebugger UI; XDebugProcess, XDebuggerManager, XLineBreakpointType and SMTestRunnerConnectionUtil visible. `IDebugProtocolServer` is in the SDK debug library but ClassNotFoundException from the plugin loader. Do not depend implicitly on bundled LSP4J debug; use explicit permitted DAP dependency or a bounded DAP transport, no second debugger engine.
-- The descriptor snapshot has `gofumpt=false`, `semanticTokens=false`, both hints false. One configuration request. User saw no strict formatting or hints, numeric literals italic, token test inconclusive. The settings path was not exercised with enabled values; cause of false values unknown. No response for hints and zero formatting edits do not prove server or UI lack these features. SDK lists LspInlayHintSupport.shouldAskServerForInlayHints(VirtualFile) and LspSemanticTokensSupport.shouldAskServerForSemanticTokens(PsiFile); use native hooks. dev.6 enables engineering defaults if unset, preserves explicitly false flags, loads UI values explicitly, reports saved vs initialized settings. Not proof of applied server configuration. No color scheme overrides until Go-specific syntax and semantic mapping are available. See https://go.dev/gopls/settings and https://plugins.jetbrains.com/docs/intellij/language-server-protocol.html.
-- gopls advertises full document formatting, but not range/on-type formatting. Do not expose unsupported semantic operations as if supported. Advertised commands include `gopls.change_signature`, `gopls.modify_tags`, `gopls.add_test` and experimental interactive command resolution. Investigate actual parameter schemas/client capabilities before promising complete GoLand equivalents. Server capabilities are not runtime acceptance.
-- Project snapshot remains JAVA_MODULE and JavaSDK despite user seeing no indexing in this run. Exact SDK: `SetupJavaProjectFromSourcesActivity.execute` checks process-wide `idea.java.project.setup.disabled` and `PlatformProjectOpenProcessor.Companion.isOpenedByPlatformProcessor(project)`; `ExistingJdkConfigurationActivity.execute` checks global registry `jdk.configure.existing`, returns if project SDK exists, otherwise calls JavaHomeFinder; `SdkPreIndexingRequiredForSmartModeActivity.runActivity` cancels current pre-indexation, rather than starting it. No project-local veto for all JVM startup tasks proven. Correct `ProjectOpenProcessor` FQN is `com.intellij.projectImport.ProjectOpenProcessor`, not `com.intellij.ide.impl.ProjectOpenProcessor`. SDK has projectOpenProcessor, moduleType and sdkType registrations, OpenProjectTask lifecycle callbacks. Prefer explicit Go opener / module / SDK initialized before startup. Do not globally disable Java, mutate registry/system properties silently or remove registered extensions. Global Java SDK work may still occur; full isolation conditional. Need fresh pure-Go and mixed-project runtime acceptance. No generic-project result received.
-- Remote Tools not installed for this round; all SSH/WSL implementation and runtime validation deferred at user request. Keep plugin independently installable, preserve environment-aware design. No remote feature claimed.
-
-## Final dev.6 results and implementation gates
-
-Evidence: final user checklist and report `openide-go-engineering-11565655326832307482.txt`; exact SDK signatures and lifecycle bytecode from previous CI `sdk-api-audit`. Do not commit raw reports.
-
-- Settings fix accepted by user: gofumpt and both inlay categories work, semantic coloring visually accepted. Saved/initial values match; 3 inlays returned. Keep native formatting/inlay/token hooks. Numeric literals italic: exact SDK exposes `LspSemanticTokensSupport.getTextAttributesKey(String,List<String>)`; map Go numeric tokens to a Go-specific/theme-aware number attribute. Exact cause of italic style not yet diagnosed. Enter issue: gopls advertises neither on-type nor range formatting. Add lightweight editor indentation with tests for nested blocks, comments, raw strings, multi-caret and Undo; no formatter or semantic parser.
-- Diagnostics: user sees intentional compile error in Problems but only grey in code. Hypothesis: unnecessary tag overrides visual severity. Upstream `LspDiagnosticsSupport.getHighlightSeverity` and `getSpecialHighlightType` are candidate hooks, exact target override signature still to verify. Preserve actual server severity and diagnostic fixes. Do not infer server payload or root cause without evidence. See https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/api-dump.txt .
-- Relations repeat: 5 total references, currentFile=0 still not explained, forward 2 and reverse 1+1. Normalize URI identities and validate exact locations/counts before exposing automatic counts. Native `LspInheritanceMarkersSupport.shouldAskServerForMarkers`, `isMethodLikeSymbol`, `isClassLikeSymbol` present in target audit; not proof of correct Go direction or marker behavior. Use existing gopls only, avoid duplicates and unbounded per-declaration requests.
-- Project: both opening variants fail JDK activity check; user observed JDK 21 auto-discovery/index under Analyzing Project. JavaSDK/JAVA_MODULE still attached. `com.intellij.projectImport.ProjectOpenProcessor` visible; old FQN for ExistingJdkConfigurationActivity not visible from plugin loader; do not confuse visibility with absence. Exact audit proves existing Java setup has process-wide controls and project SDK presence checks. Dedicated opener and SDK/module initialization are selected; complete prevention of global application-wide JDK jobs remains unknown. No mixed model; no mutation of global flags/extensions. Upstream references: https://github.com/JetBrains/intellij-community/blob/master/platform/platform-impl/src/com/intellij/platform/PlatformProjectOpenProcessor.kt and https://platform.jetbrains.com/t/how-is-projectopenprocessor-supposed-to-be-used/4442 . Internal opening contracts require exact compile and lifecycle acceptance.
-- Build/test and DAP repeat success. LSP4J debug protocol interface still invisible from Go plugin classloader; choose explicit dependency or bounded protocol adapter, no independent debugger engine. XDebugger and SM runner UI not yet accepted. DAP advertises logpoints, conditional/hit/function breakpoints, set variable, disassembly, memory read/write, instruction breakpoints; only observed operations are accepted.
-- gopls advertises `gopls.change_signature`, `gopls.modify_tags`, `gopls.add_test` and interactive resolve. Advertised commands alone do not prove full supported transforms or UI. Do not use range/on-type format commands not advertised.
-- Remote deferred; no SSH or WSL feature claimed.
-
-
-## Go 0.2.0-dev.1 integration candidate
-
-Exact dev.6 SDK audit validates the existence and JVM signatures of SDK/module/opener classes, native Code Vision provider and clickable entry, LspInheritanceMarkersSupport, LspSemanticTokensSupport, LspClient direct requests and manager restart, SM runner console/properties. Upstream SDK docs cover custom SDK/module registration and Run Configuration. Opening task internals and diagnostic customizer source/API dump are target-specific risks, not proven compilation. New code uses `OpenProjectTask` callbacks and platform module model, not reflection mutation/global Java registry switches. `LspDiagnosticsSupport.getSpecialHighlightType`/`getHighlightSeverity` candidate overrides keep Error visible; upstream API dump, exact compile and real severity test pending. See https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/api-dump.txt and https://platform.jetbrains.com/t/how-can-i-use-openprojecttask/3888 . No API claims for new debugger/coverage features. `goProductChecks` is a CI gate for indentation and test event adapter; exact platform compilation/installation remains a separate gate.
-
-### dev.1 compiler feedback / dev.2 fixes
-
-- The exact SDK audit identifies `SMTestRunnerConnectionUtil` and `SMTRunnerConsoleProperties` in `plugins/platform-testRunner-plugin/lib/modules/intellij.platform.smRunner.jar`, and its plugin descriptor identifies `com.intellij.platform.testRunner`. Use an explicit bundled plugin dependency and matching runtime dependency, not copied JARs. See https://plugins.jetbrains.com/docs/intellij/api-changes-list-2026.html (2026.2/2026.3 module separation).
-- CI reports `HighlightSeverity?` from the default diagnostics support and nullable `Sdk?` for `ModuleType.isValidSdk`. Preserve null defaults and error override. `ProjectOpenProcessor.isStrongProjectInfoHolder` is a Kotlin property (JVM getter in the audit); `ModuleManager.getModifiableModel()` is an explicit method. The exact `PlatformProjectOpenProcessor` bytecode calls `com.intellij.ide.impl.ProjectUtilKt.toOpenProjectTask`; add its extension import.
-- Expanded CI signature collection for these APIs. Build and runtime remain pending; no claim that lifecycle or native SM runner passed.
-
-Dev.6 candidate: retained SDK audit confirms ClickableTextCodeVisionEntry callback supplies MouseEvent and Editor, and LSP semantic token and inheritance customizers. Root configurable placement, RelativePoint popup, editor markup gutter, ColorSettingsPage and ProgramRunnerUtil execution are documented platform API paths; the exact SDK compilation and runtime appearance of new uses are not verified locally. SDK audit remains disabled in routine CI. gopls predeclared constants use variable with readonly/defaultLibrary (upstream semtok.go); no text-name semantic inference.
-
-## dev.10 API follow-up
-
-Candidate APIs CodeVisionHost.invalidateProvider/LensInvalidateSignal and EditorEx.createBoundColorSchemeDelegate/setColorsScheme are documented in upstream IntelliJ sources/YouTrack; exact SDK compatibility is not established by this source-only review. Do not mark runtime success before CI and acceptance. Restore default LSP capability negotiation rather than forcing hierarchical symbols.
-
-
-### dev.12 editor stability and comment adapter
-
-`openide-inventory.json` identifies the `com.intellij.multiLangCommenter` EP and the bundled TextMate implementation. Historical open IntelliJ `MultipleLangCommentProvider` and `IndentedCommenter` contracts document the file-specific provider and forcing indentation; the exact SDK method signatures are not included in the old audit, so compile verification is required. The Run-menu `editRunConfigurations` anchor is observed in target XDebugger registrations; MainToolbarCenter is an upstream action group and not confirmed visible in this product. `Document.createRangeMarker`, `MarkupModel.addRangeHighlighter` and exact-range anchors are used to keep display state distinct from fresh LSP query state. Existing native LSP hints are not replaced.
-
-
-### dev.13 Build placement
-
-The installed SDK inventory contains BuildMenu customization and XDebugger contributions to RunMenu; it does not establish the active header action hierarchy. Upstream JetBrains guidance demonstrates MainToolbarRight with a relative SearchEverywhere anchor (https://platform.jetbrains.com/t/registering-action-in-new-ui-main-toolbar/1310). Previous first-anchor MainToolbarRight, RunToolbarMainActionGroup and MainToolbarCenter attempts failed user acceptance. This candidate uses the demonstrated relative anchor and a plain RunMenu append; it also handles absent event project only for toolbar/main menu and only if a single project is open. Missing context is a hypothesis, not a measured cause. Manual Build UI Diagnostics inspects known ActionManager groups and existing visible ActionToolbar components without mutating UI, running Go or scanning SDK JARs. Optional toolbar accessors are discovered only in this explicit diagnostic. Actual OpenIDE action hierarchy, customization effects and compilation remain to verify; no global action override or toolbar settings mutation.
-
-
-### dev.14 navigation toolbar evidence
-
-Exact runtime report `openide-go-build-ui-58320957776964539.txt` lists place `NavBarToolbar` and registered `ToolbarRunGroup` with `RunConfiguration`. The place is not itself an action group ID. Historical upstream LangActions.xml nests ToolbarRunGroup inside NavBarToolBar (https://android.googlesource.com/platform/tools/idea/+/refs/heads/snapshot-master/platform/platform-resources/src/idea/LangActions.xml); Android Studio also uses ToolbarRunGroup before RunConfiguration (https://android.googlesource.com/platform/tools/adt/idea/+/f36c1dca7b8d3553652c0f4ba434a2f67bc71282/android/src/META-INF/androidstudio.xml). The exact target group membership is supported by the report; its parent relationship is inferred from upstream, not established by the exact target report. No new API dependency. No custom toolbar schema mutation.
-
-### dev.15 library/editor source audit
-
-Upstream branch `idea/263.7307.200` (not a substitute for vendor ABI): [SdkModificator](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/projectModel-api/src/com/intellij/openapi/projectRoots/SdkModificator.java) confirms URL overload resolves an existing VFS file; refresh outside write lock. [LspClientDescriptor](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp/src/api/LspClientDescriptor.kt) exposes roots, `createInitializeParams` and protected `findLocalFileByPath`; [ProjectWideLspClientDescriptor](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp/src/api/ProjectWideLspClientDescriptor.kt) uses project base directories. Provider docs only guarantee project-content inputs; library routing behavior must be tested. [FileNestingBuilder](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lang-impl/src/com/intellij/ide/projectView/impl/FileNestingBuilder.java) permits empty basename and matches suffixes (thus may also pair other names with these suffixes). [ParserDefinition](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/core-api/src/com/intellij/lang/ParserDefinition.java) supplies default whitespace and spacing hooks. [gopls semantic tokens](https://go.dev/gopls/features/passive#semantic-tokens) are the semantic authority. No proprietary GoLand APIs. Actual OpenIDE compilation and plugin verification remain CI gates.
-
-
-### dev.16 parity implementation references
-
-Upstream branch `idea/263.7307.200`, not proof of vendor binary ABI: [VirtualFileManager](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/core-api/src/com/intellij/openapi/vfs/VirtualFileManager.java) declares VFS_CHANGES direct-child message bus delivery; project-owned service subscribes with a disposable connection. `Alarm` is already used by the accepted Go editor decoration state. [LspCustomization](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/lsp/src/api/customization/LspCustomization.kt) defaults to native code lenses, commands, definition and references. [LspCodeLensCustomizer](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/lsp/src/api/customization/LspCodeLensCustomizer.kt) delegates native lens clicks to command support; [gopls code lenses](https://go.dev/gopls/codelenses) documents the explicit commands enabled by settings. [LspGoToDefinitionCustomizer](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/lsp/src/api/customization/LspGoToDefinitionCustomizer.kt) exposes no handler override, so G04 remains open. [LspDiagnosticsCustomizer](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/lsp/src/api/customization/LspDiagnosticsCustomizer.kt) documents `createAnnotation(holder, diagnostic, textRange, quickFixes)`; trace delegates without altering the range. [LspClientDescriptor](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/lsp/src/api/LspClientDescriptor.kt) has immutable routing roots; changed roots continue using existing restart mechanism. Exact SDK compile and runtime behavior are not verified here.
-
-
-### dev.17 upstream API review
-
-Comparable upstream branch `idea/263.7307.200`, not verified vendor ABI: [native executable picker](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/platform-api/src/com/intellij/openapi/ui/TextFieldWithBrowseButton.java), [LspIntegrationProvider](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp/src/api/LspIntegrationProvider.kt), [LspClientWidgetItem](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp/src/api/lsWidget/LspClientWidgetItem.kt), [EditorMouseEvent](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/editor-ui-api/src/com/intellij/openapi/editor/event/EditorMouseEvent.java) confirm relevant contracts. Native [LSP extension registration](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/resources/intellij.platform.lsp.impl.xml) uses implicit reference providers; implementation source was not retrieved. No native navigation replacement claimed. Use existing same-session requests and standard editor hyperlink markup as a scoped visual fallback, not an independent navigation engine. Exact SDK compile and runtime are required. The native widget version is server metadata; formatting it does not change effective Go selection.
-
-
-### dev.18 navigation API review
-
-Comparable branch `idea/263.7307.200`: [GotoDeclarationAction](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lang-impl/src/com/intellij/codeInsight/navigation/actions/GotoDeclarationAction.kt) is open and handles mouse shortcuts at `ActionPlaces.MOUSE_SHORTCUT`; subclass preserves inherited platform action paths. [ComponentPopupBuilder](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/platform-api/src/com/intellij/openapi/ui/popup/ComponentPopupBuilder.java) exposes focusable/request-focus/outside-click settings. [OverridingAction](https://github.com/JetBrains/intellij-community/blob/master/platform/editor-ui-api/src/com/intellij/openapi/actionSystem/OverridingAction.java) documents action registration override mechanism; exact vendor action registration and actual Ctrl+Click dispatch remain unverified. Existing LSP request and native chooser contracts are reused. [gopls hover documentation](https://go.dev/gopls/features/passive#hover) describes hover content; no server-wide hover setting is altered. No claim of full native usage search UI or exact binary ABI.
-
-
-### dev.20 editor parity API audit
-
-Target upstream `idea/263.7307.200`: `LspDiagnosticsSupport.createAnnotation` and `getMessage` expose the diagnostic, `LspClient.getDocumentVersion` permits matching a versioned edit, `LspIntentionAction(client, action).isAvailable()` / `invoke(VirtualFile)` provide native quick-fix execution. Use `textDocument/codeAction` with quickfix context; gopls compiler `UnusedImport` and targeted `Delete import` action, not whole-file organizeImports. EditorFactory document multicaster, VFS bulk events, ProjectFileIndex, CommandProcessor, UndoManager and LookupManager serve lifecycle/eligibility guards. Pure state and batch tests are not proof of exact SDK integration. No new public service or semantic backend.
-
-
-### dev.24 editor refresh / project creation
-
-Target upstream `idea/263.7307.200`: `DeclarativeInlayHintsPassFactory.scheduleRecompute(Editor, Project)` resets that editor's pass stamp and requests daemon recomputation (candidate mitigation for native LSP hints, not a proven runtime fix). `ModuleBuilder.modifySettingsStep(SettingsStep)` provides the validation/update callback; `SettingsStep` exposes native settings fields and `ModuleNameLocationSettings`. Generic `NewModule` action override uses `OverridingAction` and `ActionManagerImpl.getBaseAction`, isolated in optional Java-plugin descriptor. These contracts were source-checked; exact OpenIDE binary compatibility and native wizard wiring need CI/runtime validation.
-
-
-### dev.25 modern wizard and LSP cache recovery
-
-Target upstream `idea/263.7307.200`: `LanguageGeneratorNewProjectWizard` in platform/platform-impl, `NewProjectWizardBaseData`, `UIWizardUtil.setupProjectFromBuilder` (internal/obsolete bridge used by the target Java wizard), and `LspClient.invalidateServerResults` (internal/experimental, session-wide cache invalidation). The SDK docs explicitly distinguish the legacy multi-page ModuleBuilder wizard from the language wizard. Exact OpenIDE compilation/runtime still needs CI/acceptance.
-
-
-### Dev.29 — runtime evidence and exact branch inlay contract
-
-- Runtime Build UI report names native `CompileDirty` and Go build as distinct visible actions. Existing `OverridingAction` guard path, already accepted for project structure, is reused in optional Java descriptor.
-- Target branch [`LspInlayHintCustomizer.kt`](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp/src/api/customization/LspInlayHintCustomizer.kt) exposes `shouldDisplayInlayHint(VirtualFile, InlayHint)`; [`PresentationRenderer.kt`](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lang-impl/src/com/intellij/codeInsight/hints/presentation/PresentationRenderer.kt) delegates `toString` to the underlying presentation, not an LSP ownership ID. Therefore correlate only unique prior server position/label evidence; an unmatched shared renderer is left alone. [`LspClient.kt`](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp/src/api/LspClient.kt) explicitly documents `sendRequestSync` returning null for successful null, error and timeout. Wrap the protocol future to distinguish successful empty from transport failure in the recovery query. Exact target compile and runtime pending.
-
-### Dev.30 — event-driven cleanup
-
-Target upstream `idea/263.7307.200`: [CaretModel](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/editor-ui-api/src/com/intellij/openapi/editor/CaretModel.java) and [SelectionModel](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/editor-ui-api/src/com/intellij/openapi/editor/SelectionModel.java) expose disposable-bound listener registration. [Lookup](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/analysis-api/src/com/intellij/codeInsight/lookup/Lookup.java) exposes add/removeLookupListener; [LookupListener](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/analysis-api/src/com/intellij/codeInsight/lookup/LookupListener.java) exposes itemSelected/lookupCanceled. Use direct scoped listeners rather than deprecated LookupManager property listeners or timers. Existing LspClient future transformation also distinguishes successful empty results from transport failure for Code Vision. Exact SDK ABI/build and runtime still require CI/acceptance.
-
-
-### dev.32 — URI contract
-
-- [Target LspClientDescriptor](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/lsp/src/api/LspClientDescriptor.kt): `getFileUri(VirtualFile)` is open; platform escapes the drive colon and lowercases the letter. `findFileByUri` resolves via `findLocalFileByPath`. [gopls protocol URI](https://github.com/golang/tools/blob/master/gopls/internal/protocol/uri.go): `ParseDocumentURI` uppercases drive and re-encodes using net/url. Local drive URI spelling is canonicalized at descriptor boundary, preserving platform fallback for other URI shapes. gopls source reviewed is upstream master, not the exact installed executable. Exact OpenIDE ABI and runtime remain pending.
-
-
-### dev.33 — RPC evidence and existing API
-
-The two supplied gopls v0.24.0 RPC sessions contain successful `result:null` for all seven code actions carrying `UnusedImport` diagnostics, including native triggerKind 2. A separate `UnusedVar` action returns valid documentChanges. `source.organizeImports` is already advertised and uses the existing codeAction API; upstream v0.24.0 codeaction.go generates it with DocumentChangeEdit, independently of quick-fix diagnostic text matching. No new IntelliJ API dependency. The existing native LspInlayHintSupport remains; its display hook and recovery service are removed. A null result is allowed by the LSP contract; actual platform applier behavior requires runtime validation. Exact SDK CI pending.
-
-### dev.34 — internal descriptor-scoped LSP4J adapter
-
-Comparable upstream tag idea/263.7307.200: [connector](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/connector/Lsp4jServerConnector.kt) calls [Lsp4jServerWrapperCreator](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/connector/Lsp4jServerWrapperCreator.kt) on the descriptor before initialize; the interface is public JVM API annotated ApiStatus.Internal (not a stable public plugin contract). [Implementation module descriptor](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/resources/intellij.platform.lsp.impl.xml) declares the existing com.intellij.modules.lsp dependency. [Inlay cache](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/features/inlayHint/LspInlayHintsCache.kt), [aggregation](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/LspDocumentMapping.kt) and [highlighting cache](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/features/highlightingCommon/LspHighlightingCache.kt) explain how null becomes Failed and retains the old state. [Request executor](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/LspRequestExecutorBase.kt) cancels the returned RPC future, so the wrapper explicitly propagates cancellation upstream. No TestOnly wrapper registration, private reflection, private fields, or transport interception. A standard Java interface proxy is necessary to forward Java default methods as well as abstract methods (Kotlin delegation by itself does not forward these); both method matches use exact public Method identities. Exact OpenIDE ABI and runtime remain pending; remove adapter upon upstream correction.
-
-### dev.35 — consistency and diagnostic evidence
-
-No additional platform extension points or internal APIs. Reuse existing CodeVisionHost invalidation, VirtualFile validity, document/project revision, LspClientManager session identity, PsiDocumentManager and Document line offsets. Compare strict UTF-16 offsets only for the existing opt-in diagnostic trace; actual range mapping remains native. User confirms dev.34 integrated adapter works; exact dev.35 SDK ABI and Windows acceptance remain pending.
-
-
-### dev.36.1.1 — workspace reconciliation and vendor projection
-
-Comparable upstream tag idea/263.7307.200: [LspClientManager](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/lsp/src/api/LspClientManager.kt) documents stopAndRestartClientsIfNeeded as stop followed by start for open files. Reuse this accepted API when the semantic session input changes, not as an unconditional Refresh handler. [ExternalLibrariesNode](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/lang-impl/src/com/intellij/ide/projectView/impl/nodes/ExternalLibrariesNode.java) includes ItemPresentation synthetic libraries from AdditionalLibraryRootsProvider independently of the in-content exclusion for ordinary module library entries. Existing provider is reused, not a new EP. VFileCopyEvent is already used by GoVisionRevision. Exact OpenIDE ABI and native overlap/indexing/refresh behavior remain runtime/CI gates.
-
-
-## Foundation checkpoint API boundaries
-
-No probe API or new product dependency. Wizard continues using the existing `ProgressManager.runProcessWithProgressSynchronously` and `LocalFileSystem.refreshAndFindFileByNioFile`; the local validation callback uses `ProgressManager.checkCanceled`. Comparable upstream 263.7307.200 `EnvironmentUtil.getEnvironmentMap()` may block; do not introduce a synchronous environment read into LSP file-open/read-lock callbacks. Native GUI environment readiness and project identity are still unproved. Upstream reference (not exact vendor binary): https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/util/src/com/intellij/util/EnvironmentUtil.java . No new root events or native lifecycle APIs introduced. Exact target API compile remains required.
-
-### dev.36.2 Lifecycle source audit (not target binary verification)
-
-Comparable upstream tag `idea/263.7307.200`: [LspClientManager](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp/src/api/LspClientManager.kt), [LspIntegrationProvider](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp/src/api/LspIntegrationProvider.kt), [LspClientManagerListener](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp/src/api/LspClientManagerListener.kt). Source review found native explicit `ensureClientStarted` asynchronously schedules, returns no cancellable handle, while `startClientsIfNeeded` scans project content and does not by itself cover external-only open editors. The existing native manager owns stops and manual restart. The callback starter cannot be retained. Internal `addListener`/`clientAdded` is isolated in one adapter to observe registration, not initialization. Equivalent routing may deduplicate a submission. Exact target availability and dropped/late submission races are unverified; no timer fallback. Experimental `TrustedFiles` checked in comparable upstream, exact vendor build unverified. ProjectView.refresh was exercised in retained target probe E; probe code is not merged. Provider-aware URI and Foundation environment/storage contracts are still open.
-
-### dev.36.2 Project UX source audit (not target binary verification)
-
-Comparable upstream tag idea/263.7307.200: `ShowSettingsUtil.editConfigurable(Project, String, Configurable, boolean)` / `showSettingsDialog`, `ProjectJdkTable` native SDK table, `FileChooser` native selection, `ModifiableRootModel` / `ContentEntry` contracts reviewed. Root edits are not implemented in this checkpoint. The existing optional Java new-project wizard and module builder remain the native host; exact callback ordering and rollback boundary are unverified. Native action groups, keymap coexistence, WriteCommandAction manifest creation, SDK table mutation and Configurable lifecycle require exact OpenIDE compilation and runtime acceptance. No probe code merged; no new dependencies or guessed native root events.
-
-
-### dev.36.2 Execution source audit (not target binary verification)
-
-Comparable upstream tag idea/263.7307.200: [BeforeRunTaskProvider](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/execution/src/com/intellij/execution/BeforeRunTaskProvider.java), [BeforeRunTask](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/execution/src/com/intellij/execution/BeforeRunTask.java), [RunConfigurationBase](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/execution/src/com/intellij/execution/configurations/RunConfigurationBase.java), [ConfigurationFactory](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/execution/src/com/intellij/execution/configurations/ConfigurationFactory.java), [RunManagerListener](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/execution/src/com/intellij/execution/RunManagerListener.java). Native project EP `stepsBeforeRunProvider` uses a task disabled by default; configure/execute contracts reviewed. Native factory and ordinary clone are distinct from `onConfigurationCopied`; listener added/changed/stateLoaded events are used for local publication and collision checks. Reload also emits removal events; orphan deletion is not implemented without verified ownership/lifecycle. Source review of ProcessHandler, native ProgressManager, ParametersListUtil and PathMacroManager supports candidate adapters, not vendor ABI or actual event ordering. E08 had missing task in UI; new provider registration must be proved on exact target. No extra product dependency or probe base. Native macro expansion, cancellation, progress modality, console forwarding, serialization and keymap remain target gates.
-
-
-### dev.36.2 Visual Integration source audit (not target binary verification)
-
-R22 asset archive is the exact icon source; R23/E07 observed TextMate source provider and clone/semantic italic conflict. R25 comparable upstream `IPopupChooserBuilder` renderer/namer and `ColoredListCellRenderer` contracts used for a presentation-only adapter on the existing callback. `FileIconProvider`, `IconLoader`, `SdkType.getIcon`, `FileType.getDisplayName`, `ItemPresentation`, native `DialogWrapper.createActions` and notification APIs are candidate native surfaces, not exact vendor ABI proof. JetBrains [Color Scheme Management](https://plugins.jetbrains.com/docs/intellij/color-scheme-management.html) documents `additionalTextAttributes` for Default/Darcula with list/option text attributes; no UI-theme-dependent fixed-color key or clone. [Dialogs](https://plugins.jetbrains.com/docs/intellij/dialog-wrapper.html) documents native modal wrapper. Prior E evidence supports ProjectView refresh and native notification lifecycle; actual behavior under this implementation not yet observed. Exact compilation, actual icon/semantic paint precedence, accessibility and event acceptance remain gates.
-
-### Integration candidate (source audit, not exact SDK compilation)
-
-Native content-root mutations use ModuleRootManager.modifiableModel, ModifiableRootModel.addContentEntry/removeContentEntry/commit/dispose and ContentEntry exclude-folder APIs from comparable upstream. Project.projectFilePath and projectFile provide the project descriptor/path and local VFS boundary. Existing native WriteCommandAction, FileDocumentManager and LocalFileSystem support guarded workspace publication. Actual target API availability, native transaction ordering and UI behavior are still gates; no private GoLand API or fake platform event.
-
-
-### dev.36.2 implementation follow-up (comparable upstream source only)
-
-Source review of the comparable JetBrains 263.7307.200 API: `EnvironmentUtil.getEnvironmentMap` and `inlineParentOccurrences`, native `FileEditorManagerListener.FILE_EDITOR_MANAGER` project topic, `RunManagerListener.beginUpdate/endUpdate/stateLoaded` and RunManager model reload behavior, `RunContentManager.showRunContent`, `TextConsoleBuilderFactory`, `ParametersListUtil.join`, native FileChooser/descriptor. Native UI DSL `validationOnApply` is reused for the wizard plan. These are candidate adapters, not evidence that the OpenIDE vendor ABI or actual event order matches. No new dependency on the diagnostic branch. Native fragments with complete unset/inherit/empty semantics, exact registry transaction behavior and native lifecycle submission completion are still open.
-
-## dev.36.2.1 source API check
-
-Upstream IntelliJ `idea/263.7307.200`: `platform/indexing-api/src/com/intellij/psi/search/FilenameIndex.java` exposes `getVirtualFilesByName(String, GlobalSearchScope)`. `platform/execution/src/com/intellij/execution/BeforeRunTask.java` exposes public `clone()`; `platform/execution/src/com/intellij/execution/configurations/RunConfigurationBase.java` exposes get/setBeforeRunTasks. These are source checks, not proof of exact OpenIDE linkage or native execution ordering.
-
-### R28-G stabilization 2 — native UI contracts
-
-The e9b5152 report shows `RedesignedRunConfigurationSelector` on the visible toolbar and `GoBuildAction.toolbarContext = not updated`. Add the precise `RunToolbarMainActionGroup` relative anchor before this selector, retaining the previously verified classic `ToolbarRunGroup` anchor; not a broad MainToolbarRight fallback or schema mutation. The exact redesigned group membership and uniqueness still require I25. Native notification handlers require `Notification.KEY` in the action context, modeled on upstream NotificationsManagerImpl's CustomizedDataContext.withSnapshot usage; companion only. Built-in Browse advertises Shift+Enter (https://plugins.jetbrains.com/docs/intellij/built-in-button.html); actual chooser activation/cancellation evidence substitutes for an independent Tab stop, not for keyboard access. HeavyPlatformTestCase owns a separate disposable project for the mixed module guard. Target ABI and teardown require CI confirmation.
-
-### R28-G stabilization 5 — native history and copied editor
-
-Comparable upstream `idea/263.7307.200` [RunConfigurable.kt](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution-impl/src/com/intellij/execution/impl/RunConfigurable.kt): the tree selection listener schedules right-panel replacement using a 300ms alarm; MyCopyAction snapshots and creates/selects a new node without synchronously replacing the panel. This supports a stale-editor hypothesis, not proof of which checkbox received the ae5a49a click. Observe actual Swing identity rather than adding sleep. CommandProcessor provides current command/project and undo-transparent observations. The exact vendor native LSP formatter's implementation is unavailable locally; the ae5a49a journal alone does not establish its undo registration semantics. Collect the writer stack and compare real typed edit history to formatting history; no production API workaround. Exact ABI/runtime confirmation is pending.
-
-### R28-G stabilization 6 — transparent history and toolbar geometry
-
-7090667 exact runtime stack demonstrates native AsyncDocumentFormattingSupportImpl calling CoreCommandProcessor.runUndoTransparentAction before DocumentImpl.setText. The transparent action API groups changes with an adjacent command; standalone Redo unavailable and combined Undo were observed, not a confirmed loss of typed history. No private production hook. I25 companion-only observation of the exact native RedesignedRunConfigurationSelectorButton accessible name from failure geometry, existing Swing geometry and standard MouseAdapter/MouseInfo. Actual physical click and execution proof are retained. Target ABI/runtime pending.
-
-### R28-G stabilization 7 — accepted native formatting history modes
-
-d70793b repeats the native AsyncDocumentFormattingSupportImpl / CoreCommandProcessor.runUndoTransparentAction writer stack. A real grouped Undo reverts formatting and typing, while the subsequent native Redo restores exact typed text only; repeating native Reformat Code restores the formatted typed text. This is observed behavior on pinned 263.7307.200.5, not a finding of intended upstream UX or a universal guarantee. Retain the native contract; no formatter override, production private hook or UndoManager workaround. The user-approved acceptance contract permits exact typed text with or without formatting after Redo, independent of writer stack or build; ordinary typing history and final formatted bytes are mandatory in both modes. Report the observed mode without changing PASS.
-
-### R28-H.5.1 acceptance-only restart route
-
-The pinned comparable upstream [manager implementation](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/LspClientManagerImpl.kt) filters `startIfNeeded` by `ProjectFileIndex.isInContent`. In contrast, the [native widget action](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp/src/api/lsWidget/LspClientWidgetItem.kt) delegates through [the widget service](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/lsWidget/LspWidgetInternalServiceImpl.kt) to restart the concrete client with its descriptor. I27 now asserts the file is outside project content and invokes the actual current-file widget Restart action created by GoTool's provider once; I37 retains the provider-wide restart with a content file. Independent proof requires the expected route and content scope, one removal and one registration, settled initialized client, unchanged editor set, and successful native navigation. No synthetic file-open, additional demand, retries or production lifecycle changes. This is action-level, not a physical popup click. The provider-wide API is still not an external-only restart; do not make manual Stop auto-resurrect a client to compensate. Target vendor linkage and runtime still require CI; no claim that the actual user Restart is already proven. No new case count (73 unique, 403 full matrix).
-
-### R28-H.5.2 — public widget action factory (CI_PENDING)
-
-At `cf7d1dd9719e0edf8db479f58e369a2f3b27afb5` Build 49536210420 (both hosts) and Native 49536210291 (7/7) passed. Integration 49536210261 failed in `compileAcceptanceChecksKotlin`: `LspClientWidgetItem.createWidgetInlineActions()` is protected; all 66 IDE cases NOT_RUN. No runtime evidence for H.5.1. Use the public `LanguageServiceWidgetItem.createWidgetAction()` on the actual Go provider item, extracting New UI presentation inline actions (`ActionUtil.INLINE_ACTIONS`) or Classic UI group children, as implemented in the [pinned comparable upstream](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lang-api/src/com/intellij/platform/lang/lsWidget/LanguageServiceWidgetItem.kt). Require exactly one native Restart action, not Stop or provider-wide restart. The H.5.1 evidence contract is unchanged. No visibility suppression, reflection, or production changes. Exact vendor ABI and runtime remain CI_PENDING; 73 unique cases / 403 full matrix.
-
-
-## R29.1a — Before Launch and UI disposal audit (open)
-
-The `ContentDescriptorId was not assigned` warning is emitted by `RunContentManagerImpl.registerRunContentDescriptor` when `id` is null, before the descriptor can be entered in its registry. The normal `ExecutionManagerImpl` execution path assigns a globally stored ID before `showRunContent`, with removal tied to descriptor disposal. See upstream matching platform build branch: [ExecutionManagerImpl](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution-impl/src/com/intellij/execution/impl/ExecutionManagerImpl.kt), [RunContentManagerImpl](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution-impl/src/com/intellij/execution/ui/RunContentManagerImpl.kt), [RunContentDescriptor](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution/src/com/intellij/execution/ui/RunContentDescriptor.java). `id` and `coroutineScope` are Internal. The current synchronous Go Before Launch task manually publishes a console. Do not assign arbitrary IDs, suppress the log, or re-enter the parent execution pipeline. A supported lifecycle replacement must retain native console output, ordering, cancellation and parent failure gating (I09, I36, I57 and existing native chain checks). This patch does not change it. Exact OpenIDE SDK verification still required.
-
-`use project as a parent disposable` coincides with Run Configuration UI, but the supplied log contains no stack identifying the originating control. Native browse fields have a platform lazy UI-disposable lookup; verify actual owner on pinned SDK before modifying it. `auto-dispose` from ConfigurableCardPanel is not by itself proof of a Go leak. No new compatibility adapter or warning suppression introduced. Existing four production boundaries remain.
-
-
-## R29.1b — native Before Launch candidate (CI_PENDING)
-
-Replace manual RunContentManager publication with the normal execution lifecycle. The temporary profile is a RunProfile, not a persisted RunConfiguration: the pinned ExecutionManagerImpl compileAndRun path does not recursively execute Before Launch tasks for non-RunConfiguration profiles. Use [ExecutionEnvironmentBuilder](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution/src/com/intellij/execution/runners/ExecutionEnvironmentBuilder.kt), [CommandLineState](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution/src/com/intellij/execution/configurations/CommandLineState.java) and [ExecutionListener](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution/src/com/intellij/execution/ExecutionListener.java). The child uses Run executor, owns no RunManager settings, and releases its frozen preparation supplier. The existing failure/cancel acceptance observes the exact child processStarted handler. Target SDK and actual console registration/cancellation remain unverified; no direct access to descriptor.id or new suppression.
-
-For Run Editor directory fields, [TextFieldWithBrowseButton](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/platform-api/src/com/intellij/openapi/ui/TextFieldWithBrowseButton.java) supports parent-owned completion via constructor and protected installPathCompletion(descriptor, parent); the folder listener's three-argument overload avoids installing completion with a null parent. This corrects owner wiring; W08/T06 and W11 must still be checked in real logs. W09/T05 and T07 are unresolved runtime questions, not justification to suppress warnings or change unrelated language behavior.
-
-
-## R29.1b runtime evidence (`a705054`)
-
-Build, both host jobs, Native 7/7 and Integration 60/60 passed. I09/I36/I57 passed; no `ContentDescriptorId was not assigned` or `use project as a parent disposable` in the three main idea.log files. W07/T01 and the observed W08 warning are resolved on the tested target. W09 and Configurable auto-dispose remain observed; no blanket suppression. Two Invalid root errors refer to deleted local replacement/workspace fixture directories; investigate ownership separately. See R29 plan for UI failures and correction.
-
-## R29.1b.2 — VFS and native project reopen (CI_PENDING)
-
-- [SyntheticLibrary](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/projectModel-api/src/com/intellij/openapi/roots/SyntheticLibrary.java) exposes source roots to indexing and project view. The `a705054` `RootFileValidityChecker` stack reaches the provider during `PsiVFSListener.filesDeleted`; validity must be checked at read time, not only at publication. Keep the previous published set for [AdditionalLibraryRootsListener](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/projectModel-api/src/com/intellij/openapi/roots/AdditionalLibraryRootsListener.java) old/new roots notification. No new internal API.
-- [ProjectImpl](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/platform-impl/src/com/intellij/openapi/project/impl/ProjectImpl.kt) skips `save()` before initialization; [ProjectManagerImpl](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/platform-impl/src/com/intellij/openapi/project/impl/ProjectManagerImpl.kt) performs native save and close in `closeAndDispose`. U28 now waits for public startup/initialization and smart-mode predicates; no new API dependency in production. Exact cause of missing restored native session on `644e287` not yet established.
-
-
-## R29.1c — Configurable ownership and native watcher investigation (CI_PENDING)
-
-- [ConfigurableCardPanel](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/platform-impl/src/com/intellij/openapi/options/ex/ConfigurableCardPanel.java) calls `disposeUIResources` then checks descendants for unfreed Disposable components. [ComponentWithBrowseButton](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/platform-api/src/com/intellij/openapi/ui/ComponentWithBrowseButton.java) is Disposable; [TextFieldWithBrowseButton](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/platform-api/src/com/intellij/openapi/ui/TextFieldWithBrowseButton.java) installs generic completion on construction and descriptor completion on the standard listener overload. Use one owned completion on attachment and explicit picker disposal, with fresh drafts for each UI lifetime. No deprecated Disposer.isDisposed predicate or suppression. W11 requires actual runtime evidence.
-- [NativeFileWatcherImpl](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/platform-impl/src/com/intellij/openapi/vfs/impl/local/NativeFileWatcherImpl.java) prefixes flat roots with `|` at lines 220–224 and forwards fsnotifier stderr at 308–311. The Go watcher boundary passes absolute Path strings; `goWorkspaceLookupManifests` deliberately includes filesystem-root ancestor candidates, and `goFlatManifestWatchRoots` retains their parents when not recursively watched. A bare flat marker in stderr is consistent with lost root normalization; exact input/output trace unavailable. Keep correct paths including `/`, no silence-only workaround. W12 remains open.
-- W09: known failing fixture declares Go 1.99.0 on local Go 1.27.5. Native LSP errors during invalid metadata are not themselves a GoTools failure. I24 checks installed semantic markup and reconciliation after restoration; no speculative filtering of platform requests. T07: file-type and locality guard for Go editor adapters plus foreign lexical scope check. Full mixed-language runtime isolation and native Inlay Settings integration still require evidence. No new internal API.
-
-## R29.2a — context actions / console links (CI_PENDING)
-
-- [Pinned RunManager](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/execution/src/com/intellij/execution/RunManager.kt) exposes `createConfiguration`, `setTemporaryConfiguration`, `selectedConfiguration` and `suggestUniqueName`; context actions use existing `ProgramRunnerUtil`, not a new runner. Reuse existing trust, local Run state and picked-package validation.
-- [Pinned SMTRunnerConsoleProperties](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/smRunner/src/com/intellij/execution/testframework/sm/runner/SMTRunnerConsoleProperties.java) exposes `addStackTraceFilter`; [BaseTestsOutputConsoleView](https://raw.githubusercontent.com/JetBrains/intellij-community/idea/263.7307.200/platform/testRunner/src/com/intellij/execution/testframework/ui/BaseTestsOutputConsoleView.java) forwards `addMessageFilter` to the underlying native console. `Filter`, `OpenFileHyperlinkInfo` and `ConsoleView` are standard execution APIs (see [SDK execution guide](https://plugins.jetbrains.com/docs/intellij/execution.html)); exact target linkage of the new filter is still a CI gate. No new internal API or suppressions. Native `SMTestLocator`/`AbstractRerunFailedTestsAction` contracts were inspected but are not yet integrated.
-
-### R29.2b — native test runner candidate
-
-Pinned upstream `idea/263.7307.200`: [SMTRunnerConsoleProperties](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/smRunner/src/com/intellij/execution/testframework/sm/runner/SMTRunnerConsoleProperties.java), [SMTestLocator](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/smRunner/src/com/intellij/execution/testframework/sm/runner/SMTestLocator.java), [AbstractRerunFailedTestsAction](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/testRunner/src/com/intellij/execution/testframework/actions/AbstractRerunFailedTestsAction.java), and [native Java execution attachment](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/java/execution/impl/src/com/intellij/execution/JavaTestFrameworkRunnableState.java). Pinned gopls [test lenses](https://github.com/golang/tools/blob/gopls/v0.25.0/gopls/internal/golang/code_lens.go) and [command ID](https://github.com/golang/tools/blob/gopls/v0.25.0/gopls/internal/protocol/command/command_gen.go). No new intended internal platform API; target SDK compilation and actual UI behavior pending. Source discovery is optional and bounded, with stale-source checks and no fabricated subtest location. Single-package only; no broad fallback rerun.
-
-
-### R29.2b.2 — W09/W12 source-level determination
-
-- Exact gopls fixture `v0.25.0`: [snapshot metadata](https://github.com/golang/tools/blob/gopls/v0.25.0/gopls/internal/cache/snapshot.go#L601-L619) explicitly reports missing metadata; [test CodeLens](https://github.com/golang/tools/blob/gopls/v0.25.0/gopls/internal/golang/code_lens.go#L33-L40) loads package metadata before checking the `_test.go` suffix (later in `testsAndBenchmarks`). [DocumentSymbols](https://github.com/golang/tools/blob/gopls/v0.25.0/gopls/internal/golang/symbols.go#L21-L73) parses the file without type checking or requiring package metadata. For navigation of an actually executed test, Go CLI supplies the package's test filenames and go test JSON supplies identity; only declaration coordinates are needed. Reuse hierarchical top-level document symbols, retain ambiguity/staleness checks, and keep typed CodeLens for runnable gutter. Do not disable native codelenses, hints or semantic tokens; those are legitimate requests even during transient invalid workspaces. I44 tests source anchors. The two I44 messages are server INFO, not platform WARN; request IDs unavailable. Other observed W09 occurrences are explained by incompatible manifests or deleted explicitly used workspaces, I24 recovery verified. See R29 plan for per-case counts.
-- W12: [NativeFileWatcherImpl](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/platform-impl/src/com/intellij/openapi/vfs/impl/local/NativeFileWatcherImpl.java#L220-L224) sends flat root `/` as `|/`. In [Linux fsnotifier main.c](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/native/fsNotifier/linux/main.c#L159-L181), input trimming removes the terminal slash of `|/`; the [validation branch](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/native/fsNotifier/linux/main.c#L237-L246) then rejects `|`. Even if parsing is fixed, [inotify.c watch](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/native/fsNotifier/linux/inotify.c#L266-L301) strips the final slash of the unprefixed `/` path and builds an empty path buffer. Root event joining and flat-only child handling also require upstream review before claiming a complete root-watch fix. A standalone C reproduction of the two normalization expressions passes; no vendor binary build or protocol capture. Go Tools supplies absolute canonicalized root paths; the root is intentional to preserve ancestor workspace discovery. BLOCKED_PLATFORM: Linux watcher registration of `/` is not reliable with that implementation. A vendor fix and actual event delivery test for root-level manifest create/change/delete are required. No GoTools suppression, fake path, second watcher or untrusted root-wide recursive scan. Explicit refresh still uses actual Go resolver. Other roots and Windows watcher not implicated by this evidence.
-
-### R29.2b.3 — W12 scope correction
-
-The previous BLOCKED_PLATFORM-only policy is superseded by owner decision. Linux fsnotifier defect remains documented, but GoTools no longer registers flat ancestor/recovery watches or recursively watches an external workspace parent. Exact-path NIO attribute probes use the public [ApplicationActivationListener](https://plugins.jetbrains.com/docs/intellij/ide-infrastructure.html), existing scheduler and execution boundary. External LSP workspace folders use actual module directories (see [gopls workspace model](https://go.dev/gopls/workspace)); exact active workspace manifest is routed independently. No extra watcher, polling, vendor binary patch or warning suppression. Target SDK/event delivery CI_PENDING.
-
-### R29.2c — test selection / native execution
-
-- Use gopls current documentSymbol and semantic test CodeLens for explicit chooser; no separate semantic parser. Native DialogWrapper and JBList, standard restart actions and SMTestLocator. Source navigation remains optional, package-scoped and guarded against stale documents. Existing action API used for regression dispatch; no physical-click claim.
-- `go list -find -json=ImportPath,Dir,TestGoFiles,XTestGoFiles` explicitly invoked for test execution with the effective package-list context. Bounded metadata collection; ordinary Go test still runs if optional metadata unavailable. Selected package/shard identity is strict before execution. Per-package rerun executes exact Go slash-aware patterns sequentially in the existing cancellation gate; no new native API or process wrapper.
-- Go `-race` changes package selection; project resolution flags own the tri-state, count/timeout are test flags and duplicates against GOFLAGS/raw argv are rejected. Local shards are not portable configuration content. Actual Go CLI 1.23.2 policy verification is not target 1.27.5 acceptance.
-
-### R29.2c.2 — exact CodeLens argument envelope
-
-- Pinned [gopls v0.25.0 server/code_lens.go](https://github.com/golang/tools/blob/gopls/v0.25.0/gopls/internal/server/code_lens.go#L59-L70) appends `codeLensMetadata{Source: "codelens"}` to command arguments. [server/command.go](https://github.com/golang/tools/blob/gopls/v0.25.0/gopls/internal/server/command.go#L65-L76) removes trailing source metadata before dispatch. The raw I44 trace from `ad16b9e` confirms both arguments for the real `TestAcceptance` CodeLens. Decode exactly one payload, optionally followed by a valid source-metadata object; maintain local URI identity and current semantic source/package checks. No new platform API, retries or sleeps. Test both direct and metadata-wrapped payloads, malformed/extra arguments, test/benchmark disjointness and missing URI. I04 waits for the same public startup/smart-mode predicates already used by the wizard test plus non-modal dispatch. No dialog is excluded or dismissed on the success path.
-
-
-### R29.2d — native editor frontend and cancellation
-
-- Pinned `idea/263.7307.200`: [LspUsageSearcher](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/features/usages/LspUsageSearcher.kt) backs both native usage actions; `ReferenceContext(true)` and `PsiUsage.textUsage` preserve returned ranges. Standard usage view owns grouping/filtering/re-run. Acceptance observes public [UsageView](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/usageView/src/com/intellij/usages/UsageView.java) and `UsageInfoAdapter.mergedInfos`, not internal view implementation. Native result can contain declaration; require both real usage offsets, not arbitrary result count.
-- Pinned LSP documentation target and [LspParameterInfoHandler](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/features/parameterInfo/LspParameterInfoHandler.kt) own the actual markup and active parameter presentation. Acceptance invokes existing action IDs and observes Swing HTML panes; no internal handler references. Tests require actual content/highlight, not just returned protocol data. Native grouping/filter toggles not exercised separately.
-- Public Task/ProgressIndicator and existing `LspClient.sendRequestSync` cancellable wait used for explicit declaration requests. `CaretModel` listener with Disposable lifetime; invalidation on document/source changes, pending focus loss, hidden editor. Local target resolution checks cancellation before each target and guards final jump by selected editor and ticket. No new internal API, global listener or periodic polling.
-- [LspInlayHintsProvider](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/lsp-impl/src/impl/features/inlayCommon/LspInlayHintsProvider.kt) explicitly hides native settings (`isVisibleInSettings=false`, `NoSettings`); it is a daemon pass trigger, not a configurable per-language UI. Keep existing Go/gopls categories and platform Code Vision settings; native formatting and import optimization remain unchanged for Go. Do not duplicate provider/formatter to fake parity. U12 platform limitation; GUI confirmation pending.
-- T07 narrows Go file routing and editor decorations to recognized local Go sources/manifest type and tests a non-Go editor. Mixed-language plugin coexistence and custom association transitions are not comprehensively proven.
-
-
-### R29.2e — native module maintenance
-
-- Reuse the accepted public RunProfile / ExecutionEnvironmentBuilder / ProgramRunner / CommandLineState path of Before Launch, generalized as GoOneShotToolProfile. No descriptor registration API, persisted dummy configuration, execution-specific shell interpolation or second process engine. Explicit commands retain saved project SDK, environment and native Go semantics; actual GOMOD/GOWORK and alternate modfile checks precede launch. Root-of-volume guard also checks workspace `go work edit -json` Use entries. Existing `runGo` bounded query adapter is shared by explicit version listing, actual environment and selected-dependency revalidation; its errors remain sanitized.
-- Version query uses `go list -m -versions -json` with module-list flags; exact `go get module@version` is a separate user-confirmed native execution. No public version service; skip replacement/vendor/incomplete observations, do not force `-mod=mod` or `GOWORK=off`. Dependency updates are Go's responsibility and may change other requirements. Module/workspace graph uses actual CLI edges (`go mod graph`) in native console. Visual graph not implemented (P3).
-- Dependency rows reuse current observation identity, LocalFileSystem exact-path lookup/refresh, public FileEditorManager.openFile and ProjectView.select; no recursive refresh, new roots or background semantic service. Modal settings retain transactional editing; navigation is deferred to nonmodal dispatch and rejected if observation changes. I39 covers registered actions, native lifecycle, version dialog callbacks and physical editor destination; directory reveal/physical clicks and target SDK still pending.
-
-### R29.Final.1 gutter API boundary (CI_PENDING)
-
-- Comparable pinned upstream [RunLineMarkerProvider](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/execution-impl/src/com/intellij/execution/lineMarker/RunLineMarkerProvider.java) and [EditorGutterComponentImpl](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/platform-impl/src/com/intellij/openapi/editor/impl/EditorGutterComponentImpl.java): `GutterIconRenderer.getPopupMenuActions`, null click action and native left-click action popup. `RunLineMarkerContributor` is PSI-based; do not manufacture a Go PSI model. Reuse public renderer, native icons and RunManager; no new private production dependency. `EditorGutterComponentEx.getCenterPoint` is a companion-only geometry observation, followed by Robot hit testing and actual native menu selection. Exact fork compile/runtime must be verified.
-- [gopls v0.25.0 symbols.go](https://github.com/golang/tools/blob/gopls/v0.25.0/gopls/internal/golang/symbols.go#L184-L202) derives function detail via `types.ExprString`; keep strict `func()` check. Actual main response absent in supplied report. Failure-only I50 raw response diagnostic does not rescue assertion.
-- Native SM history uses test location URLs; existing `gotest` URL carries import path/test name but not workspace/file scope. Do not query or overwrite this unscoped persistent state to present current editor results. New bounded session cache is optional source-verified presentation, not a replacement for SM or proof of persistent native gutter parity. Standard shortcut integration and persistent scoped history remain evidence/design limits.
-- New warning in `GoModuleActions.kt` from `b33d447` fixed by existing `OpenFileDescriptor.navigate(true)` path. No allowlist change.
-
-### R29.Final.3 live fixture ordering (CI_PENDING)
-
-Acceptance-only ordering and diagnostics using existing native gutter, graph and read-only LSP APIs. No new production API, dependencies, watcher registrations, suppression or synthetic events. Exact target compile and runtime pending; startup-time external-file handling is not certified by this scenario.
-
-### R29.Final.2 physical gutter acceptance (CI_PENDING)
-
-- [Comparable pinned EditorGutterComponentEx](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/platform-impl/src/com/intellij/openapi/editor/ex/EditorGutterComponentEx.java) exposes `getCenterPoint` and `getGutterRenderer(Point)`. Companion-only hit verification with existing Swing geometry helper and Robot; no new production dependency. A scoped AWT mouse listener records actual target/renderer for failure evidence and is removed in finally. No direct dispatch or retry of physical click. Exact fork compile/runtime pending. Final.1 Build/host and Native green; main/test marker visuals and two native test popup executions observed, two popup timeout failures remain.
-
-### R29.Final.4.5 (CI_PENDING)
-
-- Native configuration producers use `LazyRunConfigurationProducer` and `ConfigurationContext`; comparable public platform APIs, exact fork compilation pending. Project workspace persistence uses `PersistentStateComponent`/`StoragePathMacros.WORKSPACE_FILE`, with detached immutable snapshots. No new private production API or suppression. Existing acceptance-only Swing hit testing and native action dispatch expanded; no new platform watcher or RPC.
-
-### R29.Final.4.6 — visual module graph
-
-`FileEditorProvider` / `FileEditor` / `LightVirtualFile` / `OpenFileDescriptor` and `ActionManager.createActionToolbar` are public upstream platform contracts, not the proprietary Diagram/yFiles engine. Source contract checked against current JetBrains upstream; exact fork compile/runtime still CI_PENDING. Added pinned JGraphX 4.2.2 BSD dependency, license in META-INF/licenses/jgraphx.txt, no runtime download. New renderer/model exclusively for explicit CLI snapshots. No new suppressions, periodic refresh, or unsafe cache path synthesis.
-
-### R29.Final.4.7
-
-The diagram uses JGraphX 4.2.2 [view transforms](https://jgraph.github.io/mxgraph/java/docs/com/mxgraph/view/mxGraphView.html) and Swing viewport layout. The CI companion samples [cell states](https://jgraph.github.io/mxgraph/java/docs/com/mxgraph/view/mxCellState.html), screen pixels and hit targets. U03 uses the existing settings opener for [Inlay Hints](https://www.jetbrains.com/help/idea/inlay-hints.html) and Swing tree selection. No new OpenIDE extension points. Target compilation and runtime verification pending.
-
-### R29.Final.4.8
-
-Final.4.7 compiled and ran the JGraphX editor and companion on IC-263.7307.200.5. Final.4.8 reuses the same view transform, selection and scrolling APIs. No additional dependencies or platform extension points.
-
-### R29.Final.4.9
-
-The upstream [mxGraphComponent implementation](https://www.javatips.net/api/jgraphx-master/src/com/mxgraph/swing/mxGraphComponent.java) resets translation in zoomTo outside page mode and schedules scrollbar updates later. The graph layout may have negative coordinates. Use the existing mxGraphView.scaleAndTranslate path for all scales and scroll after Swing layout, guarded by the active canvas and view revision. No new platform dependencies.
-
-### R29.Final.4.10 — native test source discovery
-
-The existing synchronous gopls documentSymbol request uses the whole milliseconds remaining in one monotonic 1.5 s launch budget. File lookup and read access precede the timeout calculation. A missing or ambiguous declaration still provides no SM location. No new platform API, additional request or change to editor CodeLens deadlines.
-
-### R29.Final.5 — file-type writes and test results
-
-I58 ran on EDT but FileTypeManager.associate and removeAssociation notified ProjectRootManagerImpl without write access. Both calls now use the same platform WriteAction.run contract already used by the companion. Cleanup restores the original filename mapping even if editor cleanup fails. The existing report checks IDE-attributed errors for Go Tools and its CI companion, including numbered idea.log rotations. It does not infer plugin ownership from a frame in another component's stack.
-
-The native process posts top-level completions for identified packages to the EDT under its existing trust, stop and infrastructure guards. The bounded result store invalidates a prior entry by package, directory, workspace and name before checking a replacement declaration. No path resolution or hashing is added on EDT. Subtest identity and SM location lookup remain unchanged.
-
-### R29.Final.5.1 — delayed offer at a case boundary
-
-Test-only Swing synchronization. After invoking the already recognized decline button, the bootstrap stores the exact Dialog reference on that JButton. The companion reads this property on EDT and requires reference identity and disappearance. A localized caption only permits up to three seconds for confirmation. It cannot authorize interaction or waive the new-dialog guard. No IDE API, production or EULA changes.
-
-### dev.37 — Delve DAP and XDebugger
+## Delve session protocol
 
 - Inspected IC-263.7307.200.5 product layout and classes. `intellij.platform.debugger` is a product module containing DefaultDebugExecutor and XDebugger. Explicit Gradle `bundledModule` and the `com.intellij.modules.xdebugger` alias in the product and companion descriptors provide the boundary. The alias is declared in `intellij.platform.debugger.impl.xml`. No dependency on a GoLand plugin or on the inaccessible LSP4J debug classes from the early probe.
 - Reviewed the comparable [session builder](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/XDebugSessionBuilder.kt), [process](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/XDebugProcess.java), [breakpoint type](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-api/src/com/intellij/xdebugger/breakpoints/XBreakpointType.java) and [session implementation](https://github.com/JetBrains/intellij-community/blob/idea/263.7307.200/platform/xdebugger-impl/src/com/intellij/xdebugger/impl/XDebugSessionImpl.kt). The runner returns the builder result descriptor. The session clears the selected frame before dispatching a step, so the listener records the selected goroutine in beforeSessionResume.

@@ -21,6 +21,9 @@ object GoGoplsSchemaChecks {
         local.edit("S1002", false)
         val row = local.resolve(rule, app)
         check(row == GoAnalyzerRow(rule, false, false, "Project"))
+        check(row.summary() == "S1002  ·  Override  Off  ·  Effective  Off  ·  From  Project  ·  Source  Staticcheck")
+        check(local.resolve(second, app).summary() ==
+            "SA4000  ·  Override  Inherit  ·  Effective  On  ·  From  Project · Staticcheck  ·  Source  Staticcheck")
         check(row.matches("BOOLEANS", GoAnalyzerSource.STATICCHECK, GoAnalyzerState.DISABLED))
         check(row.matches("s10", null, GoAnalyzerState.OVERRIDDEN))
         check(!row.matches("", null, GoAnalyzerState.ENABLED))

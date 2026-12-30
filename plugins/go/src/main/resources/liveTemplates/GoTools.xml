@@ -1,0 +1,13 @@
+<templateSet group="Go Tools">
+    <template name="gofn" value="func $NAME$() {&#10;&#9;$END$&#10;}" description="Go function" toReformat="false" toShortenFQNames="false">
+        <variable name="NAME" expression="" defaultValue="&quot;name&quot;" alwaysStopAt="true"/>
+        <context><option name="OPENIDE_GO_SOURCE" value="true"/></context>
+    </template>
+    <template name="goif" value="if $CONDITION$ {&#10;&#9;$END$&#10;}" description="Go if statement" toReformat="false" toShortenFQNames="false">
+        <variable name="CONDITION" expression="" defaultValue="&quot;true&quot;" alwaysStopAt="true"/>
+        <context><option name="OPENIDE_GO_SOURCE" value="true"/></context>
+    </template>
+    <template name="goerr" value="if err != nil {&#10;&#9;return err&#10;}&#10;$END$" description="Return a Go error" toReformat="false" toShortenFQNames="false">
+        <context><option name="OPENIDE_GO_SOURCE" value="true"/></context>
+    </template>
+</templateSet>

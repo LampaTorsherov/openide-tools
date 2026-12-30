@@ -172,8 +172,19 @@ internal class GoDap(private val event: (String, JsonObject) -> Unit) : AutoClos
     }
 }
 
-internal fun goDebugCompile(test: Boolean, flags: List<String>, binary: Path, targets: List<String>): List<String> {
-    require(!test || goSinglePackageTarget(targets)) { "Debug one test package at a time" }
+internal fun goDebugCompile(test: Boolean, flags: List<String>, binary: Path, targets: List<String>,
+                            testFiles: List<Path> = emptyList()): List<String> {
+    if (testFiles.isEmpty()) {
+        require(!test || goSinglePackageTarget(targets)) { "Debug one test package at a time" }
+    } else {
+        // The package probe uses ".". Never let that placeholder reach go test -c.
+        val files = targets.map { Path.of(it) }
+        require(test && files.distinct().size == files.size && files.all {
+            it.isAbsolute && it.parent == testFiles.first().parent && it.fileName.toString().endsWith(".go")
+        } && files.filter { it.fileName.toString().endsWith("_test.go") } == testFiles) {
+            "Debug requires exactly the selected tests and active sources in one directory"
+        }
+    }
     return (if (test) listOf("test", "-c") else listOf("build")) + flags +
         listOf("-gcflags=all=-N -l", "-o", binary.toString()) + targets
 }

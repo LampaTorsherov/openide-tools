@@ -5,19 +5,26 @@ import hashlib
 import html
 import json
 import math
+import os
 import re
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from editor_fixtures import FIXTURE_ID, valid_editor_evidence
-from project_fixtures import SCREENSHOTS as PROJECT_SCREENSHOTS, WORKSPACE, WORKSPACE_CLICKS, valid_project_evidence
-from run_fixtures import SCREENSHOTS as RUN_SCREENSHOTS, SUFFIX as RUN_SUFFIX, valid_run_evidence, SDK_CLICK_SEQUENCE, valid_sdk_click
+import editor_fixtures as editing
+from editor_fixtures import FIXTURE_ID, FORMAT_BEFORE, valid_editor_evidence
+from project_fixtures import CONFIGURED, INVALID as WIZARD_INVALID, SCREENSHOTS as PROJECT_SCREENSHOTS, WORKSPACE, WORKSPACE_CLICKS, valid_project_evidence
+from run_fixtures import SDK, SCREENSHOTS as RUN_SCREENSHOTS, SUFFIX as RUN_SUFFIX, valid_run_evidence, SDK_CLICK_SEQUENCE, valid_sdk_click
 
 from focus_fixtures import SCREENSHOTS as FOCUS_SCREENSHOTS, valid_focus_evidence
 from r28_fixtures import SCREENSHOTS as F_SCREENSHOTS, valid_evidence as valid_f_evidence
 from f2_fixtures import SCREENSHOTS as F2_SCREENSHOTS, valid_evidence as valid_f2_evidence
 import r28_coverage
 import batch_fixtures as batch
+import save_fixtures as saves
+import navigation_fixtures as nav
+import refactoring_fixtures as b7
+import isolation
+import trust_fixtures as trust
 import h13_fixtures as h13
 import h14_fixtures as h14
 import h15_fixtures as h15
@@ -27,7 +34,8 @@ import coverage_fixtures as cov
 import trace_fixtures as trace
 import opt_fixtures as opt
 import cold_starts as cold
-from h_fixtures import SCREENSHOTS as H_SCREENSHOTS, valid_evidence as valid_h_evidence, valid_execution_traces as valid_h_execution_traces
+import go_candidate
+from h_fixtures import same, SCREENSHOTS as H_SCREENSHOTS, valid_evidence as valid_h_evidence, valid_execution_traces as valid_h_execution_traces
 
 HERE = Path(__file__).resolve().parent
 NATIVE_CASES = ['testGoDebugRegistration', 'testDocumentLexicalInvalidation', 'testAdaptiveNativeFieldLayout',
@@ -42,6 +50,9 @@ NATIVE_CASES = ['testGoDebugRegistration', 'testDocumentLexicalInvalidation', 't
 ANALYZERS = 'U42-gopls-analyzers'
 PROJECT_ANALYZERS = 'U43-project-analyzers'
 GOPLS_SETTINGS = 'U44-gopls-settings'
+ASSIGN_CATALOG = ['assign', 'On', 'Go Analysis']
+ASSIGN_INPUT = FORMAT_BEFORE + '\nfunc G3Before(x, y int) int {\n\tx, y = x, x + 1\n\treturn y\n\treturn 3\n}\n'
+ASSIGN_SHOTS = ('rule', 'problem', 'fix', 'applied', 'undo')
 LINT_SETTINGS = 'U45-lint-settings'
 LINT_SAVE = 'U46-lint-save'
 PROFILE = 'I76-go-profiling'
@@ -49,8 +60,10 @@ PROFILE_METRICS = {'CPU': ['samples', 'cpu'],
                    'MEMORY': ['alloc_objects', 'alloc_space', 'inuse_objects', 'inuse_space'],
                    'import': ['contentions', 'delay']}
 FEATURE_CASES = {
+    'gopls-problems-quick-fix-cancel-and-undo': [ANALYZERS, PROJECT_ANALYZERS, GOPLS_SETTINGS],
     'lint-save-coalescing-preview-undo-and-recheck': [LINT_SAVE],
     'lint-optional-tool-settings-and-missing-executable': [LINT_SETTINGS],
+    'lint-selection-concurrency-and-file-priority': [LINT_SETTINGS],
     'gopls-typed-options-exchange-and-live-warnings': [GOPLS_SETTINGS],
     'gopls-project-staticcheck-and-analyzer-precedence': [PROJECT_ANALYZERS],
     'gopls-analyzer-table-draft-and-apply': [ANALYZERS],
@@ -132,7 +145,12 @@ FEATURE_CASES = {
     'native-multi-page-apply-cancel-restore-build-only-session-preservation': ['U29-project-multi-page-apply'],
     'wizard-configured-git-module-unicode-path-resolved-client': ['U28-wizard-configured-git-module'],
     'wizard-no-sample-and-empty-workspace': ['U26-wizard-module-no-sample', 'U27-wizard-empty-workspace'],
+    'go-context-file-selection-diagnostics-and-navigation': [nav.CASE],
+    'go-eight-native-hint-categories': [editing.HINT_CASE],
+    'go-static-call-and-type-hierarchies': [nav.CASE],
+    'go-native-type-structure-symbol-and-cross-package-navigation': [nav.CASE],
     'editor-definition-navigation': ['I10-editor-navigation'],
+    'go-lexical-editing-scratch-and-postfix': [editing.EDIT_CASE],
     'editor-completion-cross-file-members': ['I11-editor-completion'],
     'editor-whole-file-format-undo-redo': ['I12-editor-formatting'],
     'editor-explicit-organize-imports-undo': ['I13-editor-imports'],
@@ -176,21 +194,30 @@ UNCOVERED_FEATURES = [
     'visual-density-other-layouts-custom-painted-contrast-and-pixel-review',
     'all-theme-scale-combinations-same-revision',
 ]
+WIZARD = 'U09-new-project-wizard'
+WIZARD_PAGES = ('initial', 'module', 'module-no-sample', 'workspace', 'empty')
 MINIMUM_GEOMETRY = {'U02-project-structure': 36, 'U03-global-settings': 4,
                     'U04-run-build': 4, 'U05-run-test': 4, 'U06-run-tool': 4,
                     'U07-settings-apply-cancel': 1, 'U08-populated-project': 4,
-                    'U09-new-project-wizard': 1, 'U15-sdk-registry-switch': 6,
+                    WIZARD: len(WIZARD_PAGES) + 1, 'U15-sdk-registry-switch': 6,
                     'U16-run-build-options': 2, 'U17-run-test-options': 2, 'U18-run-tool-options': 2}
+COMPACT_PROJECT = 'U02-project-structure'
+COMPACT_SETTINGS = 'U03-global-settings'
 REQUIRED_EVIDENCE = {
+    COMPACT_PROJECT: [f'{folder}/{COMPACT_PROJECT}-compact-{page}.{ext}' for page in ('Build', 'Environment')
+                      for folder, ext in (('execution-traces', 'json'), ('screenshots', 'png'))],
+    COMPACT_SETTINGS: [f'execution-traces/{COMPACT_SETTINGS}-compact.json',
+                       *(f'screenshots/{COMPACT_SETTINGS}-compact-{tab}.png' for tab in ('Tools', 'Editor', 'Analyzers'))],
     LINT_SAVE: [f'execution-traces/{LINT_SAVE}-save.json', f'screenshots/{LINT_SAVE}-save.png'],
     LINT_SETTINGS: [f'execution-traces/{LINT_SETTINGS}-lint.json',
                     *(f'screenshots/{LINT_SETTINGS}-{label}.png' for label in ('missing', 'options'))],
     GOPLS_SETTINGS: [f'execution-traces/{GOPLS_SETTINGS}-options.json',
+                     *(f'screenshots/{GOPLS_SETTINGS}-{label}-observed.png' for label in ASSIGN_SHOTS),
                      *(f'screenshots/{GOPLS_SETTINGS}-{label}.png' for label in ('application', 'project', 'effective'))],
     PROJECT_ANALYZERS: [f'execution-traces/{PROJECT_ANALYZERS}-layers.json',
                         *(f'screenshots/{PROJECT_ANALYZERS}-{label}.png' for label in ('global', 'project', 'severity'))],
     ANALYZERS: [f'execution-traces/{ANALYZERS}-analyzers.json', f'screenshots/{ANALYZERS}-catalog.png',
-                f'screenshots/{ANALYZERS}-override.png'],
+                f'screenshots/{ANALYZERS}-override.png', f'screenshots/{ANALYZERS}-compact.png'],
     **{case: [f'execution-traces/{case}-opt.json',
               *(f'screenshots/{case}-{label}-observed.png' for label in shots)] for case, shots in opt.SHOTS.items()},
     **{case: [f'execution-traces/{case}-trace.json',
@@ -201,8 +228,7 @@ REQUIRED_EVIDENCE = {
                               'screenshots/I10-editor-navigation-declaration.png'],
     'U08-populated-project': ['execution-traces/U08-populated-project-fixture.json',
                                'screenshots/U08-populated-project-preview-cancel.png'],
-    'U09-new-project-wizard': ['screenshots/U09-new-project-wizard-module.png',
-                                'screenshots/U09-new-project-wizard-workspace.png'],
+    WIZARD: [f'screenshots/{WIZARD}-{phase}.png' for phase in (*WIZARD_PAGES, 'advanced-main-top')],
 }
 EDITOR_SCREENSHOTS = {
     'I11-editor-completion': ('lookup', 'inserted'),
@@ -220,6 +246,13 @@ EDITOR_SCREENSHOTS = {
 REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-editor.json',
     *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
     for case, screenshots in EDITOR_SCREENSHOTS.items()})
+REQUIRED_EVIDENCE[editing.EDIT_CASE].extend((editing.EDIT_TRACE, *(editing.edit_shot(key) for key in editing.EDIT_SHOTS)))
+REQUIRED_EVIDENCE[editing.HINT_CASE].extend((editing.HINT_TRACE, *(editing.hint_shot(k) for k in editing.HINT_SHOTS)))
+REQUIRED_EVIDENCE[nav.CASE].extend((b7.TRACE, b7.SHOT))
+REQUIRED_EVIDENCE[nav.CASE].extend((nav.CONTEXT, *(nav.context_shot(k) for k in nav.CONTEXT_SHOTS)))
+REQUIRED_EVIDENCE[nav.CASE].extend((nav.HIERARCHY, *(nav.hierarchy_shot(key) for key in nav.HIERARCHY_SHOTS)))
+REQUIRED_EVIDENCE[nav.CASE].extend((nav.TRACE, *(nav.shot(key) for key in nav.SHOTS)))
+REQUIRED_EVIDENCE[saves.CASE].extend((saves.TRACE, saves.REPO))
 
 
 REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-project.json',
@@ -254,6 +287,9 @@ REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-batch.json',
 REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-h13.json',
     *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
     for case, screenshots in h13.SCREENSHOTS.items()})
+SOURCE_ACTIONS = f'execution-traces/{h13.CONTEXT}-b8.json'
+REQUIRED_EVIDENCE[h13.CONTEXT].extend((SOURCE_ACTIONS,
+    *(f'screenshots/{h13.CONTEXT}-Run-Go-Generate-Directive-{choice}.png' for choice in ('confirm', 'cancel'))))
 
 REQUIRED_EVIDENCE.update({case: [f'execution-traces/{case}-h14.json',
     *(f'screenshots/{case}-{suffix}.png' for suffix in screenshots)]
@@ -284,6 +320,11 @@ def feature_coverage(records, evidence_errors=()):
         state = ('FAIL' if 'FAIL' in relevant else 'NOT_RUN' if any(s != 'PASS' for s in relevant)
                  else 'PASS' if not evidence_errors else 'NOT_RUN')
         coverage[feature] = {'status': state, 'cases': ids}
+    lint = next((r for r in records if r['id'] == LINT_SAVE), {})
+    if coverage[LINT_FEATURE]['status'] == 'PASS' or lint.get('live') == 'diagnostic-only':
+        live = lint.get('live')
+        coverage[LINT_FEATURE].update(live=live, status='PASS' if live == LINT_FULL else
+                                      'PARTIAL' if live == 'diagnostic-only' else 'NOT_RUN')
     coverage.update({feature: {'status': 'NOT_COVERED', 'cases': []} for feature in UNCOVERED_FEATURES})
     return coverage
 
@@ -334,6 +375,67 @@ def go_plugin_errors(report):
     return errors
 
 
+def valid_wizard_pages(directory, run_id, scale):
+    """Require visible controls in the original viewport, independently of Advanced."""
+    def vector(value, count):
+        return isinstance(value, list) and len(value) == count and all(type(x) is int for x in value)
+
+    def overlaps(a, b):
+        x, y, w, h = a
+        u, v, p, q = b
+        return x < u+p and u < x+w and y < v+q and v < y+h
+
+    if scale not in ('1.0', '1.5', '2.0'):
+        return False
+    compact = None
+    for phase in WIZARD_PAGES:
+        page = json_file(directory / f'{WIZARD}-{phase}.json')
+        w, h = page.get('width'), page.get('height')
+        kind = {'workspace': 'WORKSPACE', 'empty': 'EMPTY'}.get(phase, 'MODULE')
+        if (page.get('runId') != run_id or page.get('phase') != phase or page.get('kind') != kind
+                or type(w) is not int or type(h) is not int or min(w, h) <= 0 or page.get('violations') != []
+                or page.get('explicitSdk') is not (phase != 'initial') or type(page.get('git')) is not bool
+                or page.get('sample') is not (phase in ('initial', 'module')) or type(page.get('locationLength')) is not int):
+            return False
+        if phase == 'initial':
+            compact = (min(w, int(800*float(scale)+0.5)), min(h, int(657*float(scale)+0.5)))
+        elif (w, h) != compact or page['locationLength'] < 100 or page['git'] != (phase == 'module'):
+            return False
+        controls = page.get('controls')
+        roles = {'kind', 'git', 'selector', 'add', 'detect', 'policy', 'help'}
+        if kind == 'MODULE':
+            roles.add('sample')
+        if not isinstance(controls, dict) or set(controls) != roles:
+            return False
+        seen = []
+        for role, row in controls.items():
+            if (not isinstance(row, dict) or row.get('hit') is not True or not vector(row.get('bounds'), 4)
+                    or not vector(row.get('visibleBounds'), 4) or row['bounds'] != row['visibleBounds']
+                    or not vector(row.get('preferred'), 2)):
+                return False
+            x, y, width, height = row['bounds']
+            if (min(x, y) < 0 or min(width, height) <= 0 or x+width > w or y+height > h
+                    or any(overlaps(row['bounds'], other) for other in seen)):
+                return False
+            seen.append(row['bounds'])
+            if role in ('add', 'detect'):
+                if (row.get('text') != ('Add SDK…' if role == 'add' else 'Detect…')
+                        or not 0 < row['preferred'][0] <= width or not 0 < row['preferred'][1] <= height):
+                    return False
+            if role == 'selector' and not 0 < row['preferred'][0] <= width:
+                return False
+        bottom = page.get('lastLineBottom')
+        if (type(bottom) is not int or not 0 < bottom <= controls['help']['bounds'][3]
+                or type(page.get('needsWrap')) is not bool or type(page.get('wrapped')) is not bool
+                or page['needsWrap'] and not page['wrapped']):
+            return False
+    advanced = json_file(directory / f'{WIZARD}-advanced-main-top.json')
+    reached = json_file(directory.parent / 'execution-traces' / f'{WIZARD}-advanced-main-reachability.json')
+    return (advanced.get('violations') == [] and isinstance(advanced.get('nodes'), list) and bool(advanced['nodes'])
+            and reached.get('runId') == run_id and type(reached.get('targets')) is int and reached['targets'] > 0
+            and type(reached.get('reached')) is int and reached['reached'] == reached['targets'])
+
+
 def valid_profile_evidence(data, traces, run_id):
     if (data.get('metrics') != PROFILE_METRICS or data.get('childExited') is not True or
             data.get('stagingRemoved') is not True or data.get('tabCountAfterStop') != 3):
@@ -343,7 +445,8 @@ def valid_profile_evidence(data, traces, run_id):
             not all(type(cost) is int for cost in views['costs']) or
             type(views.get('recursiveFrames')) is not int or views['recursiveFrames'] != 4 or
             type(views.get('expectedLine')) is not int or views['expectedLine'] < 1 or
-            type(views.get('actualLine')) is not int or views['actualLine'] != views['expectedLine']):
+            type(views.get('actualLine')) is not int or views['actualLine'] != views['expectedLine'] or
+            not same(views.get('keyboard'), dict(recursiveFrames=4, metric=1, zoomContained=True, tabExit=True, source='Enter'))):
         return False
     management = data.get('management')
     if (not isinstance(management, dict) or management.get('delta') != [1, 0, -1] or
@@ -376,11 +479,24 @@ def valid_profile_evidence(data, traces, run_id):
 
 
 def valid_analyzers(data):
-    return (set(data) == {'runId', 'count', 'filtered', 'states', 'applied', 'cancelPreserved', 'restored'}
+    return (set(data) == {'runId', 'catalog', 'count', 'filtered', 'states', 'applied', 'cancelPreserved', 'restored', 'compact'}
+            and same(data.get('catalog'), ASSIGN_CATALOG)
+            and same(data.get('compact'), dict(rule='assign', override='Off', effective='Off', **{'from': 'Application'},
+                                               filtersReached=4, summaryVisible=True, overrideVisible=True, staticcheckEnabled=[False, True]))
             and type(data.get('count')) is int and type(data.get('filtered')) is int
             and 0 < data['filtered'] < data['count'] <= 4096
             and data['states'] == ['Off', 'On', 'Inherit', 'On', 'Off', 'On']
             and all(data[key] is True for key in ('applied', 'cancelPreserved', 'restored')))
+
+
+LINT_SOURCE = 'package autosave\n\n// teh spelling\nconst spelling = 1\n'
+LINT_FULL = 'preview-cancel-apply-recheck-undo'
+LINT_FEATURE = 'lint-save-coalescing-preview-undo-and-recheck'
+
+
+def valid_lint_probe(data):
+    return (isinstance(data.get('version'), str) and re.fullmatch(r'unknown|\d+\.\d+(?:\.\d+)?', data['version'])
+            and type(data.get('outputOverrides')) is int and data['outputOverrides'] > 0)
 
 
 def valid_lint_save(data, root):
@@ -390,23 +506,32 @@ def valid_lint_save(data, root):
     mode = data.get('live')
     if mode in ('skipped-unavailable', 'skipped-unsupported'):
         return set(data) == fields
-    if mode not in ('diagnostic-only', 'preview-cancel-apply-recheck-undo'):
+    if mode not in ('diagnostic-only', LINT_FULL):
         return False
-    fields |= {'arguments', 'version', 'runs', 'expected', 'observed', 'dirtySkipped', 'manualPriority', 'pendingCanceled', 'results'}
+    fields |= {'arguments', 'version', 'runs', 'expected', 'observed', 'dirtySkipped', 'manualPriority', 'pendingCanceled',
+               'results', 'caret', 'stop', 'beforeFormat', 'saved', 'checked', 'outputOverrides',
+               'originalFlags', 'formatFlags', 'restoredFlags'}
     shots = ['results']
-    if mode != 'diagnostic-only':
-        fields |= {'preview', 'rechecked'}
+    if mode == LINT_FULL:
+        fields |= {'preview', 'rechecked', 'cancel', 'applied', 'undo'}
         shots.append('preview')
-        if type(data.get('rechecked')) is not int or data['rechecked'] != 2:
+        if (type(data.get('rechecked')) is not int or data['rechecked'] != 2
+                or data.get('cancel') != LINT_SOURCE or data.get('undo') != LINT_SOURCE
+                or data.get('applied') != LINT_SOURCE.replace('teh', 'the')):
             return False
     if (set(data) != fields or data['arguments'] != ['run', '--config=<path>', '--output.json.path=<path>',
                                                      '--path-mode=abs', '--fix=false', '.']
-            or not isinstance(data['version'], str) or not re.fullmatch(r'unknown|\d+\.\d+(?:\.\d+)?', data['version'])
+            or not valid_lint_probe(data) or data['stop'] != 'Canceled'
+            or not saves.flags(data['originalFlags']) or not same(data['originalFlags'], data['restoredFlags'])
+            or not same(data['formatFlags'], [True, False])
+            or data['beforeFormat'] != LINT_SOURCE.replace(' = ', '=  ')
+            or data['saved'] != LINT_SOURCE or data['checked'] != LINT_SOURCE
+            or type(data['caret']) is not int or data['caret'] != LINT_SOURCE.index('teh')
             or type(data['runs']) is not int or data['runs'] != 1
             or data['manualPriority'] is not True or data['dirtySkipped'] is not True or data['pendingCanceled'] is not True):
         return False
     for key in ('expected', 'observed'):
-        if data[key] != [2, 4] or any(type(n) is not int for n in data[key]):
+        if not same(data[key], [3, 4]):
             return False
     for label in shots:
         shot = root / 'screenshots' / f'{LINT_SAVE}-{label}-observed.png'
@@ -415,14 +540,68 @@ def valid_lint_save(data, root):
     return True
 
 
-def valid_lint_settings(data):
-    return (set(data) == {'runId', 'missingDisabled', 'cancelPreserved', 'reopened', 'restored', 'live'}
-            and data['missingDisabled'] is True and data['cancelPreserved'] is True and data['restored'] is True
-            and data['reopened'] == 'NONE' and data['live'] in ('skipped-unavailable', 'skipped-unsupported', 'errcheck-editor-problems-reopen-stale-clean'))
+def valid_lint_settings(data, without_problems=False):
+    fields = {'runId', 'missingDisabled', 'cancelPreserved', 'reopened', 'restored', 'live'}
+    if (data.get('missingDisabled') is not True or data.get('cancelPreserved') is not True
+            or data.get('restored') is not True or data.get('reopened') != 'NONE'):
+        return False
+    if data.get('live') in ('skipped-unavailable', 'skipped-unsupported'):
+        return set(data) == fields
+    return (set(data) == fields | {'version', 'outputOverrides', 'problems', 'workspace', 'selection',
+                                   'ruleCount', 'defaults', 'filePriority'}
+            and type(data['ruleCount']) is int and 2 <= data['ruleCount'] <= 1024
+            and same(data['defaults'], ['--enable-only=errcheck', '--concurrency=2'])
+            and data['filePriority'] is True and isinstance(data['selection'], str)
+            and re.fullmatch('[0-9a-f]{64}', data['selection']) is not None
+            and data['live'] == 'errcheck-editor-reopen-stale-clean' and valid_lint_probe(data)
+            and data['problems'] is (not without_problems) and isinstance(data['workspace'], str)
+            and re.fullmatch('[0-9a-f]{64}', data['workspace']) is not None)
+
+
+def check_lint_pair(directory, runner, records):
+    release = runner['lintRelease']
+    if not isinstance(release, str) or not re.fullmatch(r'\d+\.\d+\.\d+', release):
+        raise ValueError('Missing provisioned CLI release')
+    other = directory / 'without-problems'
+    second = json_file(other / 'runner.json')
+    if (runner.get('withoutProblems') is not False or runner['runId'] == second['runId']
+            or second.get('withoutProblems') is not True
+            or any(second[k] != runner[k] for k in ('platform', 'arch', 'scale', 'theme', 'lintRelease'))):
+        raise ValueError('Expected a distinct Problems-disabled profile on the same host')
+    go_candidate.compare(json_file(other / 'go-candidate.json'), json_file(directory / 'go-candidate.json'))
+    extra, errors = read_ide(other, 'ui', without_problems=True)
+    if errors or any(item['status'] != 'PASS' for item in extra):
+        raise ValueError('Problems-disabled run failed or incomplete: ' + ', '.join(errors))
+    counts = set()
+    catalogs = set()
+    for items in (records, {r['id']: r for r in extra}):
+        if any(items[case].get('version') != release for case in (LINT_SETTINGS, LINT_SAVE)):
+            raise ValueError('U45 and U46 must use the provisioned CLI')
+        catalogs.add(items[LINT_SETTINGS].get('ruleCount'))
+        counts.update(items[case]['outputOverrides'] for case in (LINT_SETTINGS, LINT_SAVE))
+        if items[LINT_SAVE]['live'] != LINT_FULL:
+            raise ValueError('PARTIAL: diagnostic-only, no verified fix cycle')
+    if len(counts) != 1 or len(catalogs) != 1 or None in catalogs:
+        raise ValueError('Different CLI capabilities across the lint checks')
+    records[LINT_SAVE]['withoutProblems'] = second['runId']
+
+
+def valid_assignment(proof):
+    if not isinstance(proof, dict):
+        return False
+    shots = {label + 'Shot' for label in ASSIGN_SHOTS}
+    expected = dict(catalog=ASSIGN_CATALOG, project=['On', 'On', 'Project'], severity='Warning',
+                    draftCanceled=True, caret=ASSIGN_INPUT.index('x, y ='), action='Remove self-assignment',
+                    problemCounts=[1, 1, 0, 1], before=ASSIGN_INPUT, cancel=ASSIGN_INPUT, undo=ASSIGN_INPUT,
+                    applied=ASSIGN_INPUT.replace('x, y = x, x + 1', 'y = x + 1'),
+                    disabled=ASSIGN_INPUT.replace('G3Before', 'G3After'))
+    return (same({k: v for k, v in proof.items() if k not in shots}, expected)
+            and all(isinstance(proof.get(k), str) and re.fullmatch('[0-9a-f]{64}', proof[k]) for k in shots))
 
 
 def valid_gopls_settings(data):
-    return (set(data) == {'runId', 'edits', 'before', 'after', 'cancelPreserved', 'restored'}
+    return (set(data) == {'runId', 'edits', 'before', 'after', 'diagnostic', 'cancelPreserved', 'restored'}
+            and valid_assignment(data['diagnostic'])
             and data['edits'] == ['diagnosticsTrigger=Save', 'diagnosticsDelay=250ms', 'analysisProgressReporting=Off',
                                   'annotations.escape=Off', 'usePlaceholders=On']
             and data['before'] == {'assign': 'Warning', 'unreachable': 'Warning'}
@@ -432,18 +611,53 @@ def valid_gopls_settings(data):
 
 def valid_analyzer_layers(data):
     families = data.get('families')
-    return (set(data) == {'runId', 'families', 'rows', 'severity', 'cancelPreserved', 'restored'}
+    return (set(data) == {'runId', 'catalog', 'families', 'rows', 'severity', 'cancelPreserved', 'restored'}
+            and same(data.get('catalog'), ASSIGN_CATALOG)
             and isinstance(families, dict) and set(families) == {'Go Analysis', 'Modernize', 'gopls', 'Staticcheck'}
             and all(type(n) is int and n > 0 for n in families.values()) and sum(families.values()) <= 4096
-            and data['rows'] == ['S1002/On/On/Application', 'S1002/Inherit/On/Application',
+            and data['rows'] == ['S1002/On/On/Application', 'assign/Inherit/On/Server', 'S1002/Inherit/On/Application',
                                  'SA4000/Inherit/Off/Application · Staticcheck', 'SA4000/Inherit/On/Project · Staticcheck',
                                  'S1002/Inherit/On/Application', 'S1002/Off/Off/Project', 'SA4000/On/On/Project',
                                  'SA4000/On/On/Project', 'SA4000/Inherit/Off/Application · Staticcheck']
             and data['severity'] == 'Warning' and data['cancelPreserved'] is True and data['restored'] is True)
 
 
-def read_ide(report, suite):
-    expected = expected_cases(suite, include_cold=False)
+BEFORE_START = {'I09-before-launch': ('running', 'refused', 'throw', 'missing', 'native'), CONFIGURED: ('close',)}
+
+
+def valid_before_start(phase, data, run_id):
+    if phase == 'running':
+        return same(data, dict(runId=run_id, held=True, released=1, completions=1,
+                               exit=0, prepared=True, handler=batch.HANDLER))
+    outcome, checks = data.get('outcome'), data.get('checks')
+    if phase == 'native':
+        # A pre-canceled profile has no state. Record the runner's response
+        # separately from the controlled race and from an ordinary fresh launch.
+        if outcome not in ('not-started', 'exception', 'no-event-by-guard') or not batch.positive(checks):
+            return False
+    elif phase not in ('refused', 'throw', 'missing', 'close') or outcome != phase or checks != (2 if phase == 'missing' else 1):
+        return False
+    guard = data.get('guardMillis')
+    if type(guard) is not int or (guard < 10_000 if outcome == 'no-event-by-guard' else guard != 0):
+        return False
+    return type(checks) is int and same(data, dict(runId=run_id, outcome=outcome, allowParent=False,
+        released=1, reusable=False, prepared=0, closed=phase == 'close', starts=0,
+        refusals=int(outcome == 'not-started'), checks=checks, guardMillis=guard))
+
+
+def check_installations(directory, candidate, include_cold, profile):
+    installs = {'GUI': directory}
+    if include_cold:
+        installs.update({case: directory / 'cold-starts' / case for case in cold.TOPOLOGIES})
+    for label, folder in installs.items():
+        try:
+            go_candidate.compare(json_file(folder / 'go-candidate.json'), candidate)
+        except (ValueError, OSError) as error:
+            raise ValueError(f'{profile} {label}: {error}') from error
+
+
+def read_ide(report, suite, *, without_problems=False):
+    expected = ['U01-environment', LINT_SETTINGS, LINT_SAVE] if without_problems else expected_cases(suite, include_cold=False)
     records, errors = {}, go_plugin_errors(report)
     system = None
     try:
@@ -532,6 +746,12 @@ def read_ide(report, suite):
             errors.append(f'IDE environment: {error}')
     else:
         errors.append('IDE environment verification missing')
+    if records.get(WIZARD, {}).get('status') == 'PASS':
+        try:
+            if not valid_wizard_pages(report / 'geometry', run_id, json_file(report / 'runner.json').get('scale')):
+                errors.append(f'{WIZARD}: invalid initial or compact page geometry')
+        except (OSError, ValueError) as error:
+            errors.append(f'{WIZARD}: {error}')
     # The geometry cases must have evidence for every primary size/page. The
     # return to the original width is a distinct step, not an overwritten PNG.
     for id, minimum in MINIMUM_GEOMETRY.items():
@@ -539,6 +759,10 @@ def read_ide(report, suite):
             continue
         geometry = [p for p in (report / 'geometry').glob(id + '-*.json') if p.stat().st_size]
         screenshots = [p for p in (report / 'screenshots').glob(id + '-*.png') if p.stat().st_size]
+        if id in (COMPACT_PROJECT, COMPACT_SETTINGS):
+            # Supplemental selection screenshots cannot replace a primary layout capture.
+            stems = {p.stem for p in geometry}
+            screenshots = [p for p in screenshots if p.stem in stems]
         if len(geometry) < minimum or len(screenshots) < minimum:
             errors.append(f'{id}: incomplete geometry/screenshots ({len(geometry)}/{len(screenshots)}, minimum {minimum})')
     for id, paths in REQUIRED_EVIDENCE.items():
@@ -557,12 +781,47 @@ def read_ide(report, suite):
                 if id == 'I10-editor-navigation':
                     offset, actual = data.get('declarationOffset'), data.get('actualOffset')
                     valid = valid and type(offset) is int and offset >= 0 and type(actual) is int and offset <= actual < offset + 5
+                elif id == COMPACT_PROJECT:
+                    page = evidence.stem.rsplit('-', 1)[-1]
+                    key, value = ('GOOS', 'allowed') if page == 'Build' else ('GOPATH', 'masked')
+                    valid = same(data, dict(runId=run_id, page=page, key=key, value=value,
+                                            fullContext=True, inputMatched=True, readable=True))
+                elif id == COMPACT_SETTINGS:
+                    valid = same(data, dict(runId=run_id, visits=['Tools', 'Editor', 'Analyzers'],
+                                            singleRow=True, ordered=True, selectedVisible=True))
+                elif path == editing.EDIT_TRACE:
+                    valid = valid and editing.valid_editing(data, report, run_id)
+                elif path == editing.HINT_TRACE:
+                    valid = valid and editing.valid_categories(data, report, run_id)
+                elif path == SOURCE_ACTIONS:
+                    valid = same(data, dict(runId=run_id, source='main.go', test='context_test.go', exits=[0], line='4'))
+                elif path == b7.TRACE:
+                    valid = valid and b7.valid(data, report, run_id)
+                elif path == nav.CONTEXT:
+                    valid = valid and nav.valid_context(data, report, run_id)
+                elif path == nav.HIERARCHY:
+                    valid = valid and nav.valid_hierarchy(data, report, run_id)
+                elif path == nav.TRACE:
+                    valid = valid and nav.valid(data, report, run_id)
+                elif path == saves.TRACE:
+                    valid = valid and saves.valid(data)
+                elif path == saves.REPO:
+                    valid = same(data, dict(runId=run_id, files=saves.EXPECTED, refs=[], remotes=[], index=saves.BASE))
                 elif id in EDITOR_SCREENSHOTS:
                     valid = valid and valid_editor_evidence(id, data)
                 elif id in PROJECT_SCREENSHOTS:
                     valid = valid and valid_project_evidence(id, data)
+                    if valid and id == WIZARD_INVALID:
+                        for name, row in data['plans'].items():
+                            observation = json_file(report / 'geometry' / f'{id}-{name}.json')
+                            if not same(observation, dict(runId=run_id, case=name, layout=row['layout'])):
+                                valid = False
+                                break
                 elif id in RUN_SCREENSHOTS:
                     valid = valid and valid_run_evidence(id, data)
+                    if valid and id == SDK:
+                        recovery = json_file(evidence.with_name(f'{id}-b12.json'))
+                        valid = recovery.get('runId') == run_id and same(recovery.get('phases'), data['recovery'])
                 elif id in FOCUS_SCREENSHOTS:
                     valid = valid and valid_focus_evidence(id, data)
                     if valid:
@@ -580,16 +839,27 @@ def read_ide(report, suite):
                     valid = valid and valid_h_evidence(id, data, system) and valid_h_execution_traces(id, data, evidence.parent, run_id)
                 elif id in batch.SCREENSHOTS:
                     valid = valid and batch.valid_evidence(id, data) and batch.valid_execution_traces(id, data, evidence.parent, run_id)
-                elif id == LINT_SAVE:
-                    valid = valid and valid_lint_save(data, report)
-                elif id == LINT_SETTINGS:
-                    valid = valid and valid_lint_settings(data)
-                    if valid and data['live'] == 'errcheck-editor-problems-reopen-stale-clean':
-                        for view in ('results', 'workspace'):
-                            shot = report / 'screenshots' / f'{id}-{view}.png'
-                            valid = valid and shot.is_file() and shot.stat().st_size > 0
+                elif id in (LINT_SAVE, LINT_SETTINGS):
+                    valid = valid and (valid_lint_save(data, report) if id == LINT_SAVE else
+                                       valid_lint_settings(data, without_problems))
+                    if valid and id == LINT_SETTINGS and 'workspace' in data:
+                        results = report / 'screenshots' / f'{id}-results.png'
+                        valid = results.is_file() and results.stat().st_size > 0
+                        for key in ('workspace', 'selection'):
+                            shot = report / 'screenshots' / f'{id}-{key}-observed.png'
+                            valid = (valid and shot.is_file() and shot.stat().st_size > 0
+                                     and hashlib.sha256(shot.read_bytes()).hexdigest() == data[key])
+                    if valid:
+                        records[id].update({k: data[k] for k in ('live', 'version', 'outputOverrides', 'problems',
+                                                                   'ruleCount', 'defaults', 'filePriority') if k in data})
                 elif id == GOPLS_SETTINGS:
                     valid = valid and valid_gopls_settings(data)
+                    if valid:
+                        for label in ASSIGN_SHOTS:
+                            shot = report / 'screenshots' / f'{id}-{label}-observed.png'
+                            if not shot.is_file() or hashlib.sha256(shot.read_bytes()).hexdigest() != data['diagnostic'][label + 'Shot']:
+                                valid = False
+                                break
                 elif id == PROJECT_ANALYZERS:
                     valid = valid and valid_analyzer_layers(data)
                 elif id == ANALYZERS:
@@ -618,6 +888,32 @@ def read_ide(report, suite):
                     errors.append(f'{id}: invalid scenario evidence {path}')
             except (OSError, ValueError, TypeError) as error:
                 errors.append(f'{id}: {path}: {error}')
+    if system == 'Linux':
+        for case, phases in BEFORE_START.items():
+            if records.get(case, {}).get('status') != 'PASS':
+                continue
+            for phase in phases:
+                path = report / 'execution-traces' / f'{case}-b14-{phase}.json'
+                try:
+                    if not valid_before_start(phase, json_file(path), run_id):
+                        errors.append(f'{case}: invalid startup evidence {path.name}')
+                except (OSError, ValueError, TypeError) as error:
+                    errors.append(f'{case}: {path.name}: {error}')
+        for case, phases in trust.PHASES.items():
+            if records.get(case, {}).get('status') != 'PASS':
+                continue
+            for phase in phases:
+                path = report / 'execution-traces' / trust.trace_name(case, phase)
+                try:
+                    observation = json_file(path)
+                    if not trust.valid(phase, observation, run_id):
+                        errors.append(f'{case}: invalid trust evidence {path.name}')
+                    elif phase in ('build', 'test', 'tool', 'other'):
+                        execution = json_file(path.with_name(f'{case}-b11-{phase}.json'))
+                        if not trust.execution_matches(phase, observation, execution):
+                            errors.append(f'{case}: execution disagrees with {path.name}')
+                except (OSError, ValueError, TypeError) as error:
+                    errors.append(f'{case}: {path.name}: {error}')
     # Every workspace confirmation/entry action must reach the native button.
     # U10 additionally exercises the Settings entry and replacement form; a
     # successful graph alone cannot establish that the real click was delivered.
@@ -710,6 +1006,19 @@ def read_ide(report, suite):
     elif suite in ('integration', 'all') and system not in ('Windows', 'Darwin'):
         # Missing/malformed native environment is not permission to omit cases.
         expected = expected_cases(suite)
+    if suite in ('ui', 'all') and not without_problems and run_id:
+        try:
+            runner = json_file(report / 'runner.json')
+            if 'lintRelease' in runner:
+                check_lint_pair(report, runner, records)
+        except (KeyError, OSError, TypeError, ValueError) as error:
+            errors.append(f'B5.2: {error}')
+    for case in (isolation.MODULES, isolation.SDK):
+        if records.get(case, {}).get('status') == 'PASS':
+            outcome = isolation.outcome(case, report / 'execution-traces', run_id)
+            if outcome != 'PASS':
+                message = isolation.UNAVAILABLE if outcome == 'NOT_RUN' else 'B3.4 missing or inconsistent transition evidence'
+                records[case] = result(case, outcome, records[case]['seconds'], message)
     return [records.get(id, result(id, 'NOT_RUN', error='No completed case record')) for id in expected], errors
 
 
@@ -775,8 +1084,16 @@ def write_report(report, suite, records, errors, revision=None):
         if r['status'] != 'PASS':
             ET.SubElement(element, 'failure', message=r['status']).text = r['error'] or r['status']
     ET.ElementTree(xml).write(report / 'junit.xml', encoding='utf-8', xml_declaration=True)
+    def diagnostics(record):
+        details = [str(record.get('error') or '')]
+        if 'live' in record:
+            details.append(f"{record['live']} · {record.get('version', '—')}")
+        if 'withoutProblems' in record:
+            details.append("Verified again without Problems View")
+        return html.escape('\n'.join(filter(None, details)))
+
     rows = ''.join(f'<tr><td>{html.escape(r["id"])}</td><td class="{r["status"]}">{r["status"]}</td>'
-                   f'<td>{r["seconds"]:.2f}</td><td><pre>{html.escape(str(r["error"] or ""))}</pre></td></tr>' for r in records)
+                   f'<td>{r["seconds"]:.2f}</td><td><pre>{diagnostics(r)}</pre></td></tr>' for r in records)
     coverage_rows = ''.join(f'<tr><td>{html.escape(name)}</td><td class="{item["status"]}">{item["status"]}</td><td>{html.escape(", ".join(item["cases"]) + (" · " + item["redoBehavior"] if "redoBehavior" in item else ""))}</td></tr>'
                             for name, item in summary.get('coverage', {}).items())
     coverage_html = ('<h2>Feature coverage (this run only)</h2><table><thead><tr><th>Feature</th><th>Status</th><th>Cases</th></tr></thead><tbody>'
@@ -810,14 +1127,34 @@ def main():
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--revision')
     parser.add_argument('--github-summary', type=Path)
+    parser.add_argument('--lint-ci', action='store_true')
     args = parser.parse_args()
     args.report.mkdir(parents=True, exist_ok=True)
     records, errors = read_native(args.report) if args.suite == 'native' else read_ide(args.report, args.suite)
+    if args.suite != 'native':
+        try:
+            runner = json_file(args.report / 'runner.json')
+            if args.lint_ci and args.suite in ('ui', 'all') and (
+                    not runner.get('lintRelease') or runner['lintRelease'] != os.environ.get('GO_LINT_RELEASE')):
+                errors.append('B5.2: missing or mismatched provisioned release')
+            candidate = go_candidate.validate(go_candidate.requested(), args.revision or '')
+            check_installations(args.report, candidate, args.suite != 'ui' and runner['platform'] == 'Linux',
+                                f"{runner['theme']} {runner['scale']}")
+        except (KeyError, ValueError, OSError) as error:
+            errors.append(f'Go Tools installation: {error}')
     summary = write_report(args.report, args.suite, records, errors, args.revision)
     message = f'Acceptance {args.suite}: {summary["pass"]} PASS, {summary["fail"]} FAIL, {summary["notRun"]} NOT_RUN, {len(errors)} infrastructure errors'
     print(message)
     if args.github_summary:
         with args.github_summary.open('a') as stream:
+            if args.suite in ('ui', 'all'):
+                for record in records:
+                    if record['id'] == LINT_SETTINGS and record.get('filePriority') is True:
+                        stream.write(f"B5.4 · {record['ruleCount']} linters · {' '.join(record['defaults'])} · file priority verified\n\n")
+                    if record['id'] in (LINT_SAVE, LINT_SETTINGS):
+                        stream.write(f"{record['id']} · {record.get('version', '—')} · {record.get('live', 'NOT_RUN')}\n\n")
+            if any(r['error'] == isolation.UNAVAILABLE for r in records):
+                stream.write(isolation.UNAVAILABLE + '\n\n')
             stream.write(f'### {message}\n\n| Case | Result |\n|---|---|\n' + ''.join(f'| {r["id"]} | {r["status"]} |\n' for r in records))
     return 0 if summary['success'] else 1
 

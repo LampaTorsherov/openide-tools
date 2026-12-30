@@ -15,7 +15,7 @@ internal fun wrapGoInlayServer(server: LanguageServer): LanguageServer {
     val adapted = interceptGoInterfaceMethod(
         TextDocumentService::class.java, documents,
         TextDocumentService::class.java.getMethod("inlayHint", InlayHintParams::class.java)
-    ) { args -> normalizeGoInlayResponse(documents.inlayHint(args.single() as InlayHintParams)) }
+    ) { args -> normalizeGoListResponse(documents.inlayHint(args.single() as InlayHintParams)) }
     return interceptGoInterfaceMethod(
         LanguageServer::class.java, server,
         LanguageServer::class.java.getMethod("getTextDocumentService")

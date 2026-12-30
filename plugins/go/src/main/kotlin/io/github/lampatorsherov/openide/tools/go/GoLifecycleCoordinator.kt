@@ -33,7 +33,8 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
     private val manager = LspClientManager.getInstance(project)
     private val state = GoLifecycleState<GoLspIntent>()
     private val sdkTransition = GoSdkTransition()
-    private val trustRestore = GoTrustRestoreBarrier()
+    private val trustRestore = sdkTransition.trust
+    private var sdkNotice: Notification? = null
     private val log = Logger.getInstance("openide.go.lifecycle")
     private var generation = 0L
     private var reason = GoLifecycleReason.DEMAND
@@ -103,9 +104,11 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
     }
 
     /** Diagnostic observation on EDT; does not request, start or retain a client. */
+    val waitingForSdk get() = sdkTransition.deferReplacement || trustRestore.waiting
+
     fun isReconciled(client: LspClient): Boolean {
         check(app.isDispatchThread)
-        if (closed || project.isDisposed || dirty || queued || computing || sdkTransition.deferReplacement) return false
+        if (closed || project.isDisposed || dirty || queued || computing || waitingForSdk) return false
         if (manager.getClients(provider).singleOrNull() !== client || !goSessionCurrent(project, client)) return false
         val descriptor = client.descriptor as? GoLspDescriptor ?: return false
         val intent = if (descriptor === confirmedDescriptor) confirmedIntent ?: descriptor.intent else descriptor.intent
@@ -115,14 +118,46 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
     /** Called by SDK reconciliation on EDT. Its async callbacks share this epoch. */
     fun beginSdkChange(explicit: Boolean): Long = sdkTransition.begin(explicit).also { request(GoLifecycleReason.SDK) }
     fun isCurrentSdkChange(ticket: Long): Boolean = !closed && !project.isDisposed && sdkTransition.current(ticket)
-    fun sdkAttached(ticket: Long, awaitResolution: Boolean) {
-        if (sdkTransition.current(ticket)) trustRestore.attached(GoSettings.autoLibraries(project))
-        sdkTransition.attached(ticket, awaitResolution)
-        request(GoLifecycleReason.SDK)
+    fun skipSdkChange(ticket: Long) {
+        if (sdkTransition.attached(ticket, resolve = false)) request(GoLifecycleReason.SDK)
     }
+
+    fun commitSdkChange(ticket: Long, hasHome: Boolean, write: () -> Unit, publish: () -> Unit,
+                        refresh: () -> Boolean): GoSdkStep? {
+        check(app.isDispatchThread)
+        if (!isCurrentSdkChange(ticket)) return null
+        var completed = false
+        var failed: GoSdkStep? = null
+        try {
+            sdkTransition.commit(ticket, hasHome, write, publish, refresh) { step ->
+                completed = true
+                failed = step
+            }
+        } catch (e: Exception) {
+            if (e is com.intellij.openapi.progress.ProcessCanceledException || e is java.util.concurrent.CancellationException)
+                throw e
+            // A superseded callback must not overwrite the newer notification.
+            val step = failed ?: return null
+            if (closed || project.isDisposed || !TrustedProjects.isProjectTrusted(project)) return null
+            val message = when (step) {
+                GoSdkStep.WRITE -> "Could not apply the Go SDK to the project."
+                GoSdkStep.LIBRARIES -> "Go SDK applied, but IDE library publication failed."
+                GoSdkStep.REFRESH -> "Go SDK applied, but dependency refresh could not be started."
+            }
+            clearSdkNotice()
+            sdkNotice = NotificationGroupManager.getInstance().getNotificationGroup("Go Tools")
+                .createNotification("$message Check the SDK selection in Go Project Structure.", NotificationType.WARNING)
+            sdkNotice?.notify(project)
+        } finally {
+            if (completed) request(GoLifecycleReason.SDK)
+        }
+        if (completed && failed == null) clearSdkNotice()
+        return failed
+    }
+    private fun clearSdkNotice() { sdkNotice?.expire(); sdkNotice = null }
+
     fun resolutionSettled() {
         sdkTransition.settled()
-        trustRestore.settled()
         request(GoLifecycleReason.SNAPSHOT)
     }
 
@@ -154,7 +189,7 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
             dirty = false
             allowStart = false
             sdkTransition.invalidate()
-            trustRestore.clear()
+            clearSdkNotice()
             state.invalidate()
             confirmedDescriptor = null; confirmedIntent = null
             startJob?.cancel()
@@ -343,7 +378,9 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
 
     override fun dispose() {
         closed = true
+        sdkTransition.invalidate()
         startJob?.cancel()
+        clearSdkNotice()
         expireNotice()
         adapterNotice?.expire()
         adapterNotice = null
@@ -352,6 +389,14 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
 
 /** Both native demand sources feed the same coordinator, never a second owner. */
 class GoEditorDemandListener(private val project: Project) : com.intellij.openapi.fileEditor.FileEditorManagerListener {
+    override fun selectionChanged(event: com.intellij.openapi.fileEditor.FileEditorManagerEvent) {
+        // In a split the old editor can stay visible. Re-selecting it must not revive a previous jump.
+        val old = (event.oldEditor as? com.intellij.openapi.fileEditor.TextEditor)?.editor ?: return
+        if (old.isDisposed || old.project !== project || old === (event.newEditor as? com.intellij.openapi.fileEditor.TextEditor)?.editor) return
+        goCancelDeclaration(old)
+        goCancelPendingTarget(old)
+    }
+
     override fun fileOpened(source: FileEditorManager, file: VirtualFile) {
         if (source !== FileEditorManager.getInstance(project) || !isGoFile(file) ||
             !isLocalProject(project) || !TrustedProjects.isProjectTrusted(project) || !isGoProject(project)) return

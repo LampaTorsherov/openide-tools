@@ -18,6 +18,8 @@
         <internalFileTemplate name="Go Empty"/>
         <internalFileTemplate name="Go Application"/>
         <internalFileTemplate name="Go Test"/>
+        <liveTemplateContext contextId="OPENIDE_GO_SOURCE" implementation="io.github.lampatorsherov.openide.tools.go.GoLiveTemplateContext"/>
+        <defaultLiveTemplates file="/liveTemplates/GoTools.xml"/>
         <search.optionContributor implementation="io.github.lampatorsherov.openide.tools.go.GoSettingsSearch"/>
         <applicationConfigurable groupId="root" groupWeight="1000" id="openide.tools.go" displayName="Go" instance="io.github.lampatorsherov.openide.tools.go.GoSettingsConfigurable"/>
         <applicationConfigurable parentId="openide.tools.go" id="openide.tools.go.coverage" displayName="Coverage" instance="io.github.lampatorsherov.openide.tools.go.GoCoverageConfigurable"/>
@@ -80,6 +82,9 @@
         <listener class="io.github.lampatorsherov.openide.tools.go.GoRunLocalListener" topic="com.intellij.execution.RunManagerListener"/>
     </projectListeners>
     <actions>
+        <action id="OpenIDETools.GoPreviewRefactoring" class="io.github.lampatorsherov.openide.tools.go.GoPreviewRefactoringAction" text="Preview Go Refactoring…" description="Review gopls text changes in open Go files">
+            <add-to-group group-id="RefactoringMenu" anchor="last"/>
+        </action>
         <action id="OpenIDETools.GoProfileHistory" class="io.github.lampatorsherov.openide.tools.go.GoProfileHistoryAction" text="Go Profile History">
             <add-to-group group-id="RunMenu" anchor="last"/>
         </action>
@@ -124,6 +129,9 @@
         <action id="OpenIDETools.GoNewTestFile" class="io.github.lampatorsherov.openide.tools.go.GoNewTestFileAction" text="Go Test File" description="Create a Go test source file" icon="/icons/goTestFile.svg">
             <add-to-group group-id="NewGroup" anchor="after" relative-to-action="OpenIDETools.GoNewFile"/>
         </action>
+        <action id="OpenIDETools.GoNewScratch" class="io.github.lampatorsherov.openide.tools.go.GoNewScratchAction" text="Go Scratch File" description="Open a new Go scratch outside the project" icon="/icons/goFile.svg">
+            <add-to-group group-id="NewGroup" anchor="after" relative-to-action="OpenIDETools.GoNewTestFile"/>
+        </action>
         <action id="OpenIDETools.GoNewModuleManifest" class="io.github.lampatorsherov.openide.tools.go.GoNewModuleManifestAction" text="Go Module" description="Create go.mod in the selected directory" icon="/icons/goModule.svg">
             <add-to-group group-id="NewGroup" anchor="after" relative-to-action="OpenIDETools.GoNewTestFile"/>
         </action>
@@ -131,6 +139,12 @@
             <add-to-group group-id="NewGroup" anchor="after" relative-to-action="OpenIDETools.GoNewModuleManifest"/>
         </action>
         <action id="GotoDeclaration" class="io.github.lampatorsherov.openide.tools.go.GoDeclarationOrUsages" overrides="true" text="Go to Declaration or Usages"/>
+        <action id="OpenIDETools.GoSwitchTestSource" class="io.github.lampatorsherov.openide.tools.go.GoSwitchTestSourceAction" text="Switch Go Test / Source" description="Choose an active test or source in this package">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+        <action id="OpenIDETools.GoGenerateDirective" class="io.github.lampatorsherov.openide.tools.go.GoGenerateDirectiveAction" text="Run Go Generate Directive…" description="Review and run the generator on the current line">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
         <action id="OpenIDETools.GoRunPackage" class="io.github.lampatorsherov.openide.tools.go.GoRunPackageAction" text="Run Go Package" description="Run the observed Go main package" icon="AllIcons.Actions.Execute">
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
             <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>

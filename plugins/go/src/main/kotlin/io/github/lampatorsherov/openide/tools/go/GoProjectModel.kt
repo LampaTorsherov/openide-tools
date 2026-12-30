@@ -200,7 +200,7 @@ internal fun refreshGoSdk(project: Project, restart: Boolean, registryOnly: Bool
     val synchronizer = project.getService(GoLibrarySynchronizer::class.java)
     if (!registryOnly) synchronizer.settingsChanged(scheduleRefresh = false)
     if (!com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project)) {
-        coordinator.sdkAttached(generation, awaitResolution = false)
+        coordinator.skipSdkChange(generation)
         return
     }
     val app = ApplicationManager.getApplication()
@@ -212,21 +212,25 @@ internal fun refreshGoSdk(project: Project, restart: Boolean, registryOnly: Bool
             } }?.takeIf { LocalFileSystem.getInstance().refreshAndFindFileByNioFile(it.resolve("src")) != null }
         }.getOrNull()
         app.invokeLater {
-            if (project.isDisposed || !isDedicatedGoProject(project) || !coordinator.isCurrentSdkChange(generation) ||
-                !com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project)) return@invokeLater
-            val now = runCatching { GoSettings.projectConfiguration(project) }.getOrNull()
-            if (now != configuration && (now == null || configuration == null || goConfigurationDiff(configuration, now, false, false).launcher)) {
-                coordinator.sdkAttached(generation, awaitResolution = false)
+            if (!coordinator.isCurrentSdkChange(generation)) return@invokeLater
+            if (!isDedicatedGoProject(project) || !com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project)) {
+                coordinator.skipSdkChange(generation)
                 return@invokeLater
             }
-            WriteAction.run<RuntimeException> {
-                if (home != null) attachGoSdk(project, home)
-                else if (selection.isNotBlank() || restart) ProjectRootManager.getInstance(project).projectSdk = null
+            val now = runCatching { GoSettings.projectConfiguration(project) }.getOrNull()
+            if (now != configuration && (now == null || configuration == null || goConfigurationDiff(configuration, now, false, false).launcher)) {
+                coordinator.skipSdkChange(generation)
+                return@invokeLater
             }
-            synchronizer.configuredSdkChanged(home)
-            if (home == null) SDK_LOG.debug("Selected SDK home or source root unavailable during reconciliation")
-            coordinator.sdkAttached(generation, awaitResolution = restart && home != null && GoSettings.autoLibraries(project))
-            if (!registryOnly) synchronizer.request()
+            coordinator.commitSdkChange(generation, home != null, write = {
+                WriteAction.run<RuntimeException> {
+                    if (home != null) attachGoSdk(project, home)
+                    else if (selection.isNotBlank() || restart) ProjectRootManager.getInstance(project).projectSdk = null
+                }
+            }, publish = {
+                synchronizer.configuredSdkChanged(home)
+                if (home == null) SDK_LOG.debug("Selected SDK home or source root unavailable during reconciliation")
+            }, refresh = { !registryOnly && synchronizer.queueRefresh() })
         }
     }
 }
@@ -276,13 +280,16 @@ class GoProjectOpenProcessor : ProjectOpenProcessor() {
     override val isStrongProjectInfoHolder: Boolean get() = true
     override fun lookForProjectsInDirectory() = false
     override fun isProjectFile(file: VirtualFile) = !file.isDirectory && file.name in setOf("go.mod", "go.work") && canOpenProject(file)
-    override suspend fun openProjectAsync(virtualFile: VirtualFile, projectOpenOptions: ProjectOpenOptions): Project? {
+    override suspend fun openProjectAsync(virtualFile: VirtualFile, projectOpenOptions: ProjectOpenOptions): Project? =
+        openFresh(virtualFile, projectOpenOptions.toOpenProjectTask())
+
+    internal suspend fun openFresh(virtualFile: VirtualFile, task: OpenProjectTask): Project? {
         val dir = root(virtualFile) ?: return null
         if (!canOpenProject(dir)) return null
         val path = dir.toNioPath()
         // Open/import is structural only. Startup reconciles local tools after
         // the platform trust decision; invalid SDK settings cannot block opening.
-        val options = goImportTask(projectOpenOptions.toOpenProjectTask(), path) { project ->
+        val options = goImportTask(task, path) { project ->
             withContext(Dispatchers.EDT) {
                 WriteAction.run<RuntimeException> {
                     val modules = ModuleManager.getInstance(project).getModifiableModel()

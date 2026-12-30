@@ -95,6 +95,28 @@ def valid_sdk_click(data, run_id, attempt, sdk_index):
             and data.get('selectedRows') == [row] and data.get('currentRow') == row)
 
 
+def valid_sdk_recovery(rows, primary):
+    phases = ('write', 'libraries', 'manual', 'retrust')
+    if not isinstance(rows, list) or len(rows) != len(phases):
+        return False
+    for row, phase in zip(rows, phases):
+        write = phase in ('write', 'retrust')
+        if not (isinstance(row, dict) and row.get('phase') == phase
+                and row.get('automatic') is (phase != 'manual')
+                and row.get('restoring') is (phase == 'retrust')
+                and row.get('failure') == ('WRITE' if write else 'LIBRARIES')
+                and row.get('calls') == (['write'] if write else ['write', 'libraries'])
+                and type(row.get('nativeAfterFailure')) is int and row['nativeAfterFailure'] == (0 if write else 1)
+                and row.get('waiting') is False and row.get('pending') is False
+                and type(row.get('lateCalls')) is int and row['lateCalls'] == 0
+                and row.get('waitingForNext') is (phase != 'retrust')
+                and row.get('warningExpired') is True
+                and _path(row.get('recoveredHome')) == _path(primary)
+                and type(row.get('clients')) is int and row['clients'] == 1):
+            return False
+    return True
+
+
 def valid_sdk_evidence(data):
     homes, launchers, phases = data.get('homes'), data.get('launchers'), data.get('phases')
     if (not isinstance(homes, list) or len(homes) != 2 or not all(_absolute(home) for home in homes)
@@ -113,6 +135,8 @@ def valid_sdk_evidence(data):
                 or phase.get('nativeVersion') != VERSIONS[index] or phase.get('effectiveVersion') != VERSIONS[index]
                 or type(phase.get('clients')) is not int or phase['clients'] != 1 or not _count(phase.get('modules'))):
             return False
+    if not valid_sdk_recovery(data.get('recovery'), homes[0]):
+        return False
     guards = data.get('guards')
     return (isinstance(guards, dict) and set(guards) == set(GUARDS) and all(guards[key] is True for key in GUARDS)
             and data.get('removedFilesPreserved') is True and data.get('registryRestored') is True)

@@ -94,6 +94,49 @@ object GoWorkspaceChecks {
             check(retainStaleGoContexts(GoProjectSnapshot(), old).contexts.isEmpty())
             check(goExtractQueryDiagnostics(temp, GoQueryOperation.MODULE_LIST, "407 Proxy Authentication Required", 1).single().cause == GoQueryCause.ACCESS)
             check(goExtractQueryDiagnostics(temp, GoQueryOperation.MODULE_LIST, "checksum mismatch", 1).single().cause == GoQueryCause.CHECKSUM)
+            val home = Files.createDirectories(temp.resolve("path-mode"))
+            val sourceRoot = Files.createDirectories(home.resolve("src"))
+            val selected = Files.createDirectories(sourceRoot.resolve("example.invalid/p"))
+            val settings = mapOf("GO111MODULE" to "off", "GOPATH" to listOf(temp.toString(), home.toString()).joinToString(java.io.File.pathSeparator))
+            check(goPathProject(selected, settings))
+            check(!goPathProject(home, settings) && !goPathProject(sourceRoot, settings))
+            check(!goPathProject(home.resolve("src-other"), settings))
+            check(!goPathProject(selected, settings - "GO111MODULE"))
+            check(!goPathProject(selected, settings + ("GO111MODULE" to "on")))
+            check(goLocalSessionSeed(setOf(selected), settings, sdk) == null)
+            Files.writeString(sourceRoot.resolve("go.mod"), "module example.invalid/ancestor\ngo 1.23.0\n")
+            check(discoverGoContexts(listOf(selected), emptyList(), modulesOff = true) {} == setOf(selected))
+            check(discoverGoContexts(listOf(selected), listOf(selected), modulesOff = true) {}.isEmpty())
+
+            val probe = GoWorkspaceResolver(GoQueryRunner { _, arguments ->
+                check(arguments.first() == "env")
+                com.google.gson.Gson().toJson(settings)
+            }, emptyList()) {}
+            check(probe.resolve(setOf(selected), listOf(selected.resolve("child"))).contexts.getValue(selected).members.isEmpty())
+
+            val serializer = com.google.gson.Gson()
+            fun row(dir: Path, name: String, dep: Boolean) = serializer.toJson(mapOf(
+                "Dir" to dir.toString(), "Name" to "probe", "ImportPath" to name, "Match" to listOf("./..."),
+                "GoFiles" to listOf("p.go"), "DepOnly" to dep))
+            val selectedGraph = GoWorkspaceResolver(GoQueryRunner { cwd, arguments ->
+                check(cwd == selected)
+                when (arguments.first()) {
+                    "env" -> serializer.toJson(settings)
+                    "list" -> {
+                        check("-m" !in arguments && arguments.last() == "./..." && "-tags=probe" in arguments)
+                        listOf(row(selected, "example.invalid/p", false),
+                            row(selected.resolve("vendor/q"), "q", true),
+                            row(sourceRoot.resolve("other"), "other", false)).joinToString("\n")
+                    }
+                    else -> error("Unexpected GOPATH query")
+                }
+            }, listOf("-tags=probe")) {}.resolve(setOf(selected))
+            val selectedContext = selectedGraph.contexts.getValue(selected)
+            check(selectedContext.status == GoResolutionStatus.RESOLVED && selectedContext.mainModules.isEmpty())
+            check(selectedContext.mainPackages == mapOf("example.invalid/p" to selected))
+            check(selectedContext.mainSourceFiles == mapOf(selected to setOf("p.go")))
+            check(selectedGraph.manifests.isEmpty() && selectedGraph.watchedRoots == setOf(selected))
+
             println("Go workspace core checks PASS")
         } finally { temp.toFile().deleteRecursively() }
         if (args.isNotEmpty()) realGo(args.single())
@@ -130,6 +173,65 @@ object GoWorkspaceChecks {
             return goPath(dir)
         }
         try {
+            val pathHome = Files.createDirectories(temp.resolve("path-home"))
+            val pathProject = Files.createDirectories(pathHome.resolve("src/example.invalid/legacy"))
+            val pathEnv = mapOf("GO111MODULE" to "off", "GOPATH" to pathHome.toString(), "CGO_ENABLED" to "0")
+            Files.writeString(pathProject.resolve("legacy.go"), "package legacy\n")
+            Files.writeString(pathProject.resolve("extra.go"), "//go:build b64\n\npackage legacy\n")
+            Files.writeString(pathProject.resolve("legacy_test.go"), "package legacy\n")
+            val otherPackage = Files.createDirectories(pathHome.resolve("src/example.invalid/other"))
+            Files.writeString(otherPackage.resolve("other.go"), "package other\n")
+            Files.writeString(pathProject.resolve("native.go"), "package legacy\nimport \"C\"\nvar Native C.int\n")
+            for (tag in listOf(false, true)) {
+                val flags = if (tag) listOf("-tags=b64") else emptyList()
+                val graph = GoWorkspaceResolver(GoQueryRunner { cwd, args ->
+                    check(cwd == pathProject && "-m" !in args)
+                    command(cwd, args, pathEnv)
+                }, flags) {}.resolve(setOf(pathProject))
+                val context = graph.contexts.getValue(pathProject)
+                check(context.status == GoResolutionStatus.RESOLVED && context.mainModules.isEmpty() && !context.completeBuildList)
+                check(context.mainPackages == mapOf("example.invalid/legacy" to pathProject))
+                check(context.mainTestPackages == setOf("example.invalid/legacy"))
+                val included = setOf("legacy.go", "legacy_test.go") + if (tag) setOf("extra.go") else emptySet()
+                check(context.mainSourceFiles == mapOf(pathProject to included))
+                check(graph.watchedRoots == setOf(pathProject) && graph.workspaceRoots == setOf(pathProject))
+                check(context.toolchain?.version == command(pathProject, listOf("env", "GOVERSION"), pathEnv).trim())
+            }
+            val nativeEnv = pathEnv - "CGO_ENABLED"
+            if (command(pathProject, listOf("env", "CGO_ENABLED"), nativeEnv).trim() == "1") {
+                val graph = GoWorkspaceResolver(GoQueryRunner { cwd, args ->
+                    command(cwd, args, nativeEnv)
+                }, emptyList()) {}.resolve(setOf(pathProject))
+                val context = graph.contexts.getValue(pathProject)
+                check(context.status == GoResolutionStatus.RESOLVED && context.effectiveEnvironment["CGO_ENABLED"] == "1")
+                check(context.mainSourceFiles.getValue(pathProject) == setOf("legacy.go", "legacy_test.go", "native.go"))
+                command(pathProject, listOf("build", "."), nativeEnv)
+                println("B6.4 native cgo library build PASS")
+            } else println("B6.4 native cgo library build unavailable (go env CGO_ENABLED != 1)")
+
+            println("B6.4 GOPATH project selection and build tags PASS")
+
+            // Use the two IDE fixture versions with the real host Go executable.
+            val incompatible = create(temp.resolve("too-new"), "example.invalid/too-new", "package fixture\n")
+            val modFile = incompatible.resolve("go.mod")
+            val compatible = Files.readString(modFile)
+            val running = command(incompatible, listOf("env", "GOVERSION")).trim().removePrefix("go")
+            for (required in listOf("1.99rc2", "1.99beta1", "1.99.0")) {
+                Files.writeString(modFile, compatible.replace("go 1.23.0", "go $required"))
+                try {
+                    command(incompatible, listOf("list", "-m"))
+                    error("Expected the local Go toolchain to reject go $required")
+                } catch (failure: GoQueryFailure) {
+                    check(failure.facts.any { it.cause == GoQueryCause.TOOLCHAIN &&
+                        it.parameters == GoCauseParameters(required, running, true) }) {
+                        "Incomplete toolchain diagnostic for go $required"
+                    }
+                }
+            }
+            Files.writeString(modFile, compatible)
+            check(command(incompatible, listOf("list", "-m")).trim() == "example.invalid/too-new")
+            println("B3.1 real Go toolchain diagnostics and recovery PASS")
+
             // Model the I32 transition with the real Go CLI; the exact absent
             // workspace identity must remain observable after deleting it.
             val ancestor = Files.createDirectory(temp.resolve("ancestor-lookup"))

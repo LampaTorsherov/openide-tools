@@ -12,6 +12,24 @@ object GoExecutionDxChecks {
     @JvmStatic fun main(args: Array<String>) {
         val root = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().normalize()
         val dir = root.resolve("app space")
+        val active = setOf("z.go", "a.go", "z_test.go", "a_test.go", "inactive.txt")
+        check(goTestCounterparts("z.go", active) == listOf("z_test.go", "a_test.go"))
+        check(goTestCounterparts("z_test.go", active) == listOf("z.go", "a.go"))
+        check(goTestCounterparts("off.go", active).isEmpty())
+        val command = "//go:generate go run ./build.go a+b"
+        check(goGenerateArgs("package p\n$command\n", 1, "foo.go") ==
+            listOf("generate", "-run=^//go:generate go run \\./build\\.go a\\+b$", "./foo.go"))
+        for (bad in listOf(" $command", "$command\n$command  ", "//go:generate -command go false", "//go:generate ")) {
+            check(runCatching { goGenerateArgs(bad, 0, "foo.go") }.isFailure)
+        }
+        check(runCatching { goGenerateArgs("//go:generate -command go false\n$command", 1, "foo.go") }.isFailure)
+        val reply = com.google.gson.JsonParser.parseString("""{"Packages":[{"TestFiles":[{"URI":"file:///a_test.go",
+            "Tests":[{"Name":"Example_b8","Loc":{"uri":"file:///a_test.go","range":{"start":{"line":3}}}},
+                     {"Name":"Example_wrong","Loc":{"uri":"file:///b_test.go","range":{"start":{"line":4}}}},
+                     {"Name":"Example_b8/sub"},{"Name":"TestFoo"}]}]}]}""")
+        check(goPackageExamples(reply) { it == "file:///a_test.go" } == setOf("Example_b8" to 3))
+        check(goPackageExamples(reply) { false }.isEmpty())
+        check(goPackageExamples(JsonNull.INSTANCE) { true }.isEmpty())
         val lib = root.resolve("lib")
         val app = GoContextPackage("example.invalid/app", dir, dir, null, setOf("main"), true)
         val library = GoContextPackage("example.invalid/lib", lib, lib, null, setOf("lib"), false)

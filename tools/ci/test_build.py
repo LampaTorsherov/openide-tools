@@ -8,8 +8,10 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
 
+from go_contract import candidate_version
 from check_build import ROOT, TASKS, PLUGIN_IDS, check_log, check_plugin
 
 
@@ -19,6 +21,7 @@ class BuildTests(unittest.TestCase):
         output = ''.join(f'> Task :{task}\n' for task in TASKS[kind])
         output += 'Go lint structured replacement guards and 10000 issues PASS\n'
         output += 'Go lint byte offsets, ranges and source identity PASS\n'
+        output += 'B5.4 lint selection, CPU limits and file priority PASS\n'
         output += 'Go lint report integrity, limits and cancellation PASS\n'
         output += 'Go gopls typed options, policy and JSON exchange PASS\n'
         output += 'Go gopls analyzer inheritance, sources and state filters PASS\n'
@@ -37,9 +40,23 @@ class BuildTests(unittest.TestCase):
         output += 'Go DAP advanced breakpoints and assignment PASS\n'
         output += 'Go DAP framing and debug selection PASS\n'
         output += 'R28 D26-03 diagnostic grouping and deterministic ordering PASS\n'
+        output += 'B3.3 first-match workspace projection 100 500 2000 PASS\n'
+        output += 'B4.1 wizard SDK controls narrow wide narrow PASS\n'
+        output += 'B4.3 selected observation values, masking and reasons PASS\n'
+        output += 'B4.4 flame occurrence and zoom bounds PASS\n'
+        output += 'B4.4 trace lane, range and dense event selection PASS\n'
+        output += 'B4.2 wizard field errors and destination recheck PASS\n'
+        output += 'B3.5 native paths, providers and environment PASS\n'
+        output += 'B3.2 external editable directories and bounded active workspace probes PASS\n'
+        output += 'B3.1 complete Go versions and workspace diagnostic grouping PASS\n'
         if kind == 'plugins':
             output += 'Go coverage SDK ProjectData and gutter line mapping PASS\n'
         if kind == 'host':
+            output += 'B3.5 host=UNIX caseSensitive=true symlink=true UNC=lexical\n'
+            output += 'B3.5 native=linux/amd64 build-only=windows/amd64 PASS\n'
+            output += 'Real Go build + owned executable, separate cwd, quoted/empty argv, env, exit status PASS\n'
+            output += 'Real Go build-only cross target library artifact PASS\n'
+            output += 'Go Foundation real local SDK and explicit tool validation PASS\n'
             output += 'Go lint disabled and unavailable PASS\n'
             output += 'Go lint real CLI comparison SKIP (golangci-lint unavailable)\n'
             output += 'Go gopls CLI schema, defaults, invalidation and cancellation PASS\n'
@@ -52,9 +69,12 @@ class BuildTests(unittest.TestCase):
             output += 'Go pprof real CPU, memory, block, mutex and goroutine profiles PASS\n'
             output += 'Go coverage execution: selected files, subtest, benchmark, corpus, failure, coverpkg, stdin and exit PASS\n'
             output += 'Go coverage original and combined profiles, Go CLI and HTML PASS\n'
+            output += 'B8 Go parallel builds and stale output isolation PASS\n'
+            output += 'B8 Go selected files, missing helper, package, coverage, debug binary and generate PASS\n'
             output += 'Go coverage real race test and build atomic PASS\n'
             output += 'Go coverage test and build CLI checks PASS\nGo coverage replace and workspace vendor checks PASS\n'
             output += 'Go real Delve Linux watchpoint and core PASS\n'
+            output += 'Go real Delve pprof label PASS\n'
             output += 'Go real Delve frames, steps and logpoint PASS\n'
             output += 'Go real Delve instruction and platform watchpoint PASS\n'
             output += 'Go real Delve panic and fatal filters PASS\n'
@@ -64,6 +84,7 @@ class BuildTests(unittest.TestCase):
             output += 'Real Go debug corpus replay PASS\nGo real Delve DAP main PASS\nGo real Delve DAP test PASS\n'
             output += ''.join(f'R28 CP03-T {case} PASS\n' for case in
                               ('default', 'empty', 'config-override', 'explicit-absolute', 'explicit-relative', 'off', 'authoritative GOENV'))
+            output += 'B3.1 real Go toolchain diagnostics and recovery PASS\n'
             output += 'R28 I32 real Go ancestor workspace lookup identity PASS\n'
         return output + 'BUILD SUCCESSFUL in 1s\n'
 
@@ -75,12 +96,27 @@ class BuildTests(unittest.TestCase):
         skip = 'Go lint real CLI comparison SKIP (golangci-lint unavailable)'
         live = 'Go lint real CLI comparison and file preservation PASS'
         workspace = 'Go lint workspace, module CLI equivalence, test package, partial failure and scoped replacement PASS'
-        reference = log.replace(skip, workspace + '\n' + live)
+        metadata = 'B5.2 lint=2.12.1 config-json=true run-json=true abs=true no-fix=true outputOverrides=7'
+        controls = 'B5.4 controls rules=150 only=govet CPUs=2 fileWins=true diff=true stdin=true'
+        reference = log.replace(skip, '\n'.join((metadata, controls, 'B5.2 local replace and independent JSON PASS', workspace, live)))
+        with self.assertRaises(ValueError):
+            check_log('host', log, lint_version='2.12.1')
+        with self.assertRaises(ValueError):
+            check_log('host', log, require_lint=True)
         with self.assertRaises(ValueError):
             check_log('host', reference)
         for result in ('Go lint offline local dependency, real suggestion and clean recheck PASS',
                        'Go lint offline local dependency PASS, structured suggestion SKIP (diagnostic only)'):
-            self.assertFalse(check_log('host', reference + result + '\n'))
+            valid = reference + result + '\n'
+            self.assertFalse(check_log('host', valid, lint_version='2.12.1'))
+            unsupported = valid.replace(controls, 'B5.4 controls SKIP (unsupported CLI capabilities)')
+            self.assertFalse(check_log('host', unsupported))
+            for invalid in (unsupported, valid.replace(controls, ''), valid + controls + '\n',
+                            valid.replace('fileWins=true', 'fileWins=false'), valid.replace('CPUs=2', 'CPUs=0'),
+                            valid.replace('rules=150', 'rules=1025'), valid.replace('2.12.1', '2.12.2'), valid.replace('no-fix=true', 'no-fix=false'),
+                            valid.replace('B5.2 local replace and independent JSON PASS', ''), valid + metadata + '\n'):
+                with self.assertRaises(ValueError):
+                    check_log('host', invalid, lint_version='2.12.1')
             with self.assertRaises(ValueError):
                 check_log('host', log + result + '\n')
         for inconsistent in (log.replace(skip, live), log + workspace + '\n'):
@@ -90,6 +126,53 @@ class BuildTests(unittest.TestCase):
         for bad in (log + live + '\n', log.replace(skip, ''), log.replace('Go lint disabled and unavailable PASS', '')):
             with self.assertRaises(ValueError):
                 check_log('host', bad)
+
+    def test_workspace_projection_evidence(self):
+        marker = 'B3.3 first-match workspace projection 100 500 2000 PASS\n'
+        for kind in ('plugins', 'host'):
+            log = self.output(kind)
+            if kind == 'host':
+                log += 'Go Delve native executable fixtures PASS (not real dlv)\n'
+            for invalid in (log.replace(marker, ''), log + marker):
+                with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, 'B3.3'):
+                    check_log(kind, invalid)
+
+    def test_native_path_and_wizard_evidence(self):
+        for marker in ('B3.5 native paths, providers and environment PASS\n',
+                       'B4.1 wizard SDK controls narrow wide narrow PASS\n',
+                       'B4.3 selected observation values, masking and reasons PASS\n',
+                       'B4.4 flame occurrence and zoom bounds PASS\n',
+                       'B4.4 trace lane, range and dense event selection PASS\n',
+                       'B4.2 wizard field errors and destination recheck PASS\n'):
+            for kind in ('plugins', 'host'):
+                log = self.output(kind)
+                if kind == 'host':
+                    log += 'Go Delve native executable fixtures PASS (not real dlv)\n'
+                for invalid in (log.replace(marker, ''), log + marker):
+                    with self.subTest(kind=kind, marker=marker), self.assertRaisesRegex(ValueError, marker[:4]):
+                        check_log(kind, invalid)
+
+    def test_external_workspace_probe_evidence(self):
+        marker = 'B3.2 external editable directories and bounded active workspace probes PASS\n'
+        for kind in ('plugins', 'host'):
+            log = self.output(kind)
+            if kind == 'host':
+                log += 'Go Delve native executable fixtures PASS (not real dlv)\n'
+            for invalid in (log.replace(marker, ''), log + marker):
+                with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, 'B3.2'):
+                    check_log(kind, invalid)
+
+    def test_complete_version_diagnostic_evidence(self):
+        for kind in ('plugins', 'host'):
+            log = self.output(kind)
+            markers = ['B3.1 complete Go versions and workspace diagnostic grouping PASS\n']
+            if kind == 'host':
+                log += 'Go Delve native executable fixtures PASS (not real dlv)\n'
+                markers.append('B3.1 real Go toolchain diagnostics and recovery PASS\n')
+            for marker in markers:
+                for invalid in (log.replace(marker, ''), log + marker):
+                    with self.subTest(kind=kind, marker=marker), self.assertRaisesRegex(ValueError, 'B3.1'):
+                        check_log(kind, invalid)
 
     def test_gopls_evidence_exactly_once(self):
         for kind in ('plugins', 'host'):
@@ -163,9 +246,20 @@ class BuildTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_log('host', success + self.visibility)
 
+    def test_path_capabilities_and_explicit_launcher_are_host_bound(self):
+        log = self.output('host') + 'Go Delve native executable fixtures PASS (not real dlv)\n'
+        for invalid in (log.replace('host=UNIX', 'host=WINDOWS'), log.replace('caseSensitive=true ', ''),
+                        log.replace('build-only=windows', 'build-only=linux'), log.replace('native=linux', 'native=windows'),
+                        log.replace('UNC=lexical', 'UNC=live'), log.replace('real local SDK', 'mock SDK'),
+                        log + 'B3.5 host=UNIX caseSensitive=true symlink=true UNC=lexical\n'):
+            with self.assertRaises(ValueError):
+                check_log('host', invalid)
+
     def test_delve_evidence_is_platform_specific(self):
         linux = self.output('host') + 'Go Delve native executable fixtures PASS (not real dlv)\n'
-        windows = linux.replace('Linux watchpoint and core', 'Windows watchpoint exclusion')
+        windows = linux.replace('Linux watchpoint and core', 'Windows watchpoint exclusion').replace(
+            'host=UNIX caseSensitive=true symlink=true', 'host=WINDOWS caseSensitive=false symlink=false').replace(
+            'native=linux/amd64 build-only=windows', 'native=windows/amd64 build-only=linux')
         self.assertFalse(check_log('host', windows, windows=True))
         for log, platform in ((linux, True), (windows, False),
                               (windows + 'Go real Delve Linux watchpoint and core PASS\n', True)):
@@ -206,42 +300,258 @@ class BuildTests(unittest.TestCase):
                 check_plugin(folder, 'demo')
 
 
+def archive(entries):
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, 'w') as package:
+        for path, data in entries.items():
+            package.writestr(zipfile.ZipInfo(path), data)
+    return stream.getvalue()
+
+
+GO_NS = 'io/github/lampatorsherov/openide/tools/go/'
+GRAPH = {'com/mxgraph/' + name + '.class': b'fixture' for name in (
+    'layout/hierarchical/mxHierarchicalLayout', 'model/mxCell', 'swing/mxGraphComponent', 'view/mxGraph')}
+
+
+def production_entries(module):
+    resources = ROOT / 'plugins' / module / 'src/main/resources'
+    descriptor = ET.parse(resources / 'META-INF/plugin.xml').getroot()
+    ET.SubElement(descriptor, 'version').text = candidate_version() if module == 'go' else '1.0'
+    ET.SubElement(descriptor, 'idea-version', {'since-build': '263.7307.200.5', 'until-build': '263.*'})
+    entries = {'META-INF/plugin.xml': ET.tostring(descriptor), 'META-INF/LICENSE.md': (ROOT / 'LICENSE.md').read_bytes()}
+    for action in descriptor.iter('action'):
+        if action.get('class'):
+            entries[action.get('class').replace('.', '/') + '.class'] = b'fixture'
+    if module == 'go':
+        for name in ('META-INF/licenses/jgraphx.txt', 'icons/NOTICE.txt'):
+            entries[name] = (resources / name).read_bytes()
+        for xml in (resources / 'META-INF').glob('go-*.xml'):
+            entries['META-INF/' + xml.name] = xml.read_bytes()
+        for path, data in list(entries.items()):
+            if path.endswith('.xml'):
+                for node in ET.fromstring(data).iter():
+                    for value in node.attrib.values():
+                        if value.startswith('io.github.'):
+                            entries[value.replace('.', '/') + '.class'] = b'fixture'
+        for name in ('GoTestEventsKt', 'GoTestType$Factory'):
+            entries[GO_NS + name + '.class'] = b'fixture'
+    return entries
+
+
+def distribution(module, entries):
+    files = {f'{module}/lib/{module}.jar': archive(entries)}
+    if module == 'go':
+        files['go/lib/jgraphx-4.2.2.jar'] = archive(GRAPH)
+    return files
+
+
+def plugin(module='go'):
+    return archive(distribution(module, production_entries(module)))
+
+
+class PackagingTests(unittest.TestCase):
+    def setUp(self):
+        temp = self.enterContext(tempfile.TemporaryDirectory())
+        self.folder = Path(temp)
+        self.classes = self.folder / 'classes'
+        self.reference = self.folder / 'packaging-reference/jgraphx-4.2.2.jar'
+        self.reference.parent.mkdir()
+        self.reference.write_bytes(archive(GRAPH))
+        self.zip = self.folder / 'distribution.zip'
+
+    def check(self, module, files, **kwargs):
+        self.zip.write_bytes(archive(files))
+        return check_plugin(self.folder, PLUGIN_IDS[module], **kwargs)
+
+    def compile(self, source, names):
+        for name in names:
+            file = self.classes / 'kotlin' / source / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b'before instrumentation')
+
+    def test_both_clean_archives_and_real_go_test_names(self):
+        for module in ('go', 'remote'):
+            with self.subTest(module=module):
+                entries = production_entries(module)
+                result = self.check(module, distribution(module, entries))
+                self.assertEqual(result.findtext('id'), PLUGIN_IDS[module])
+
+    def test_independent_candidate_identity_and_bounds(self):
+        for old, new in [(PLUGIN_IDS['go'], 'wrong.id'), (candidate_version(), '0.0.0'),
+                         ('263.7307.200.5', '263.1'), ('263.7307.200.5', '263.7307.200.6'),
+                         ('263.*', '264.*'), ('</id>', '</id><id>also.wrong</id>'),
+                         ('</version>', '</version><version>0</version>')]:
+            entries = production_entries('go')
+            path = 'META-INF/plugin.xml'
+            entries[path] = entries[path].replace(old.encode(), new.encode())
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                self.check('go', distribution('go', entries))
+
+    def test_all_five_dependencies_must_remain_mandatory(self):
+        for name in ('com.intellij.modules.platform', 'com.intellij.modules.xdebugger',
+                     'com.intellij.modules.coverage', 'com.intellij.modules.lsp', 'com.intellij.platform.testRunner'):
+            original = f'<depends>{name}</depends>'.encode()
+            for change in (b'', original * 2, f'<depends optional="true">{name}</depends>'.encode()):
+                entries = production_entries('go')
+                path = 'META-INF/plugin.xml'
+                entries[path] = entries[path].replace(original, change)
+                with self.subTest(name=name, change=change), self.assertRaisesRegex(ValueError, name):
+                    self.check('go', distribution('go', entries))
+
+    def test_conditional_descriptors_are_bound_to_the_right_plugin_and_jar(self):
+        for filename in ('go-java-actions.xml', 'go-textmate.xml', 'go-lint-problems.xml'):
+            path = 'META-INF/' + filename
+            for change in ('missing', 'broken', 'required', 'wrong-path', 'shadow'):
+                entries = production_entries('go')
+                original = entries[path]
+                if change == 'missing':
+                    del entries[path]
+                elif change == 'broken':
+                    entries[path] = b'<idea-plugin>'
+                elif change in ('required', 'wrong-path'):
+                    binding = f'optional="true" config-file="{filename}"'.encode()
+                    replacement = b'' if change == 'required' else b'optional="true" config-file="other.xml"'
+                    entries['META-INF/plugin.xml'] = entries['META-INF/plugin.xml'].replace(binding, replacement)
+                files = distribution('go', entries)
+                if change == 'shadow':
+                    files['go/lib/other.jar'] = archive({path: original})
+                with self.subTest(file=filename, change=change), self.assertRaises(ValueError):
+                    self.check('go', files)
+
+    def test_conditional_extensions_actions_and_implementation_classes(self):
+        for name in ('GoNewProjectWizard', 'GoNewModuleGuard', 'GoTextMateLiteralHighlighter',
+                     'GoLintProblemSink', 'GoLintProblems', 'GoCoverageEngine', 'GoLspIntegrationProvider'):
+            entries = production_entries('go')
+            del entries[GO_NS + name + '.class']
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                self.check('go', distribution('go', entries))
+        for file, old, new in [
+                ('go-java-actions', 'newProjectWizard.languageGenerator', 'differentGenerator'),
+                ('go-java-actions', 'overrides="true"', 'overrides="false"'),
+                ('go-java-actions', 'id="CompileDirty"', 'id="NewModule"'),
+                ('go-textmate', 'language="textmate"', 'language="go"'),
+                ('go-textmate', 'defaultExtensionNs="com.intellij"', 'defaultExtensionNs="other"'),
+                ('go-lint-problems', 'GoLintProblemSink', 'GoLintProblems'),
+                ('plugin', 'coverageEngine', 'noCoverage'),
+                ('plugin', '</actions>', '<action id="NewModule"/></actions>')]:
+            path = f'META-INF/{file}.xml'
+            entries = production_entries('go')
+            entries[path] = entries[path].replace(old.encode(), new.encode())
+            with self.subTest(file=file, old=old), self.assertRaises(ValueError):
+                self.check('go', distribution('go', entries))
+
+    def test_compilation_membership_uses_complete_jvm_names(self):
+        entries = production_entries('go')
+        self.compile('main', [n for n in entries if n.endswith('.class')])
+        def validate():
+            self.check('go', distribution('go', entries), build_dir=self.folder)
+        with self.assertRaisesRegex(ValueError, 'Missing compiled classes.*productChecks'):
+            validate()
+        for source in ('productChecks', 'test', 'acceptanceChecks'):
+            name = GO_NS + source.capitalize() + 'Helper$1.class'
+            self.compile(source, [name])
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, source + ' classes'):
+                entries[name] = b'leak'
+                validate()
+            del entries[name]
+        validate()
+        entries[GO_NS + 'UnknownKt.class'] = b'extra'
+        with self.assertRaisesRegex(ValueError, 'unexpected=.*UnknownKt'):
+            validate()
+        del entries[GO_NS + 'UnknownKt.class'], entries[GO_NS + 'GoTestType$Factory.class']
+        with self.assertRaisesRegex(ValueError, 'missing=.*GoTestType'):
+            validate()
+
+    def test_remote_has_its_own_compilation_and_actions(self):
+        remote = production_entries('remote')
+        self.compile('main', [n for n in remote if n.endswith('.class')])
+        self.check('remote', distribution('remote', remote), build_dir=self.folder)
+        remote['META-INF/plugin.xml'] = remote['META-INF/plugin.xml'].replace(b'OpenIDETools.RemotePlatformProbe', b'wrong')
+        with self.assertRaisesRegex(ValueError, 'Wrong Remote'):
+            self.check('remote', distribution('remote', remote))
+
     def test_go_distribution_excludes_engineering_and_tests(self):
-        with tempfile.TemporaryDirectory() as out:
-            folder = Path(out)
-            namespace = 'io/github/lampatorsherov/openide/tools/go/'
-            def write(extra=None, menu=False, debugger=True):
-                data = io.BytesIO()
-                group = '<group text="Go Tools Engineering Diagnostics"/>' if menu else ''
-                with zipfile.ZipFile(data, 'w') as jar:
-                    extensions = ''
-                    for tag, name in [('programRunner', 'GoDebugRunner'), *[('xdebugger.breakpointType', f'Go{kind}BreakpointType') for kind in ('Line', 'Function', 'Instruction', 'Panic', 'Throw')]]:
-                        extensions += f'<{tag} implementation="{namespace.replace("/", ".")}{name}"/>'
-                        if debugger:
-                            jar.writestr(namespace + name + '.class', b'fake')
-                    jar.writestr('META-INF/plugin.xml', f'<idea-plugin><id>{PLUGIN_IDS["go"]}</id>'
-                                 f'<depends>com.intellij.modules.xdebugger</depends><extensions>{extensions}</extensions>'
-                                 f'<actions><action class="d.A"/>{group}</actions></idea-plugin>')
-                    jar.writestr('d/A.class', b'fake')
-                    jar.writestr(namespace + 'GoSettings.class', b'fake')
-                    if extra:
-                        jar.writestr(namespace + extra, b'fake')
-                with zipfile.ZipFile(folder / 'plugin.zip', 'w') as z:
-                    z.writestr('go/lib/go.jar', data.getvalue())
-            write()
-            check_plugin(folder, PLUGIN_IDS['go'])
-            for name in ('GoBuildUiProbeKt.class', 'LocalToolProbe$Client.class', 'GoRunProbeType.class',
-                         'GoAcceptanceStartup.class', 'GoNativeAuditTest.class', 'GoLibraryManifestChecks.class'):
-                with self.subTest(name=name):
-                    write(name)
-                    with self.assertRaisesRegex(ValueError, 'Engineering/test classes'):
-                        check_plugin(folder, PLUGIN_IDS['go'])
-            write(debugger=False)
-            with self.assertRaisesRegex(ValueError, 'Go Debug registration'):
-                check_plugin(folder, PLUGIN_IDS['go'])
-            write(menu=True)
+        for name in ('GoMixedNativeAuditTest', 'GoCoverageProjectionTest', 'GoBuildUiProbeKt',
+                     'LocalToolProbe', 'GoRunProbeType', 'GoAcceptanceStartup', 'GoNativeAuditTest',
+                     'GoLibraryManifestChecks', 'GoResolverFixture'):
+            for suffix in ('.class', '$Nested$1.class'):
+                entries = production_entries('go')
+                entries[GO_NS + name + suffix] = b'leak'
+                with self.subTest(name=name, suffix=suffix), self.assertRaisesRegex(ValueError, 'Engineering/test classes'):
+                    self.check('go', distribution('go', entries))
+
+    def test_engineering_registrations_and_debug_regression(self):
+        for extra in (b'<group text="Go Tools Engineering Diagnostics"/>',
+                      b'<action id="OpenIDETools.GoPlatformProbe"/>'):
+            entries = production_entries('go')
+            entries['META-INF/plugin.xml'] = entries['META-INF/plugin.xml'].replace(b'</actions>', extra + b'</actions>')
             with self.assertRaisesRegex(ValueError, 'Engineering menu'):
-                check_plugin(folder, PLUGIN_IDS['go'])
+                self.check('go', distribution('go', entries))
+        entries = production_entries('go')
+        del entries[GO_NS + 'GoDebugRunner.class']
+        with self.assertRaisesRegex(ValueError, 'Go Debug registration'):
+            self.check('go', distribution('go', entries))
+
+    def test_separate_compilation_cannot_hide_in_library(self):
+        entries = production_entries('go')
+        self.compile('main', [n for n in entries if n.endswith('.class')])
+        helper = 'separate/Helper$1.class'
+        self.compile('productChecks', [helper])
+        files = distribution('go', entries)
+        files['go/lib/second.jar'] = archive({helper: b'not a product class'})
+        with self.assertRaisesRegex(ValueError, 'productChecks classes'):
+            self.check('go', files, build_dir=self.folder)
+
+    def test_no_leak_via_secondary_jar_companion_or_nested_archive(self):
+        for path, data in (
+            ('go/lib/extra.jar', archive({GO_NS + 'GoMixedNativeAuditTest$1.class': b'leak'})),
+            ('go/lib/modules/extra.jar', archive({GO_NS + 'GoCoverageProjectionTest.class': b'leak'})),
+            ('go/lib/go-acceptance.jar', archive({'META-INF/plugin.xml':
+                (ROOT / 'plugins/go/src/acceptanceChecks/resources/META-INF/plugin.xml').read_bytes()})),
+            ('go/lib/extra.jar', archive({'hidden.jar': archive({'Fixture.class': b'leak'})})),
+            ('go/go-acceptance.zip', archive({'extra': b'leak'}))):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                self.check('go', {**distribution('go', production_entries('go')), path: data})
+
+    def test_notices_are_exact_and_in_descriptor_jar(self):
+        for module, name in (('remote', 'META-INF/LICENSE.md'), ('go', 'META-INF/LICENSE.md'),
+                             ('go', 'META-INF/licenses/jgraphx.txt'), ('go', 'icons/NOTICE.txt')):
+            for replacement in (None, b'changed'):
+                entries = production_entries(module)
+                correct = entries.pop(name)
+                if replacement is not None:
+                    entries[name] = replacement
+                files = distribution(module, entries)
+                files[f'{module}/lib/other.jar'] = archive({name: correct})
+                with self.subTest(module=module, name=name, replacement=replacement), self.assertRaisesRegex(ValueError, name):
+                    self.check(module, files)
+
+    def test_duplicate_notice_cannot_override_earlier_entry(self):
+        jar = io.BytesIO(archive(production_entries('go')))
+        with self.assertWarns(UserWarning), zipfile.ZipFile(jar, 'a') as duplicate:
+            duplicate.writestr('META-INF/LICENSE.md', b'replaced')
+        with self.assertRaisesRegex(ValueError, 'Duplicate archive member'):
+            self.check('go', {'go/lib/go.jar': jar.getvalue(), 'go/lib/jgraphx-4.2.2.jar': archive(GRAPH)})
+
+    def test_graph_bytes_must_match_gradle_even_with_all_classes(self):
+        entries = production_entries('go')
+        files = distribution('go', entries)
+        files['go/lib/jgraphx-4.2.2.jar'] = archive({**GRAPH, 'changed': b'other bytes'})
+        with self.assertRaisesRegex(ValueError, 'resolved compile dependency'):
+            self.check('go', files, build_dir=self.folder)
+        self.reference.unlink()
+        with self.assertRaisesRegex(ValueError, 'resolved compile dependency'):
+            self.check('go', distribution('go', entries), build_dir=self.folder)
+
+    def test_jgraphx_required_in_separate_pinned_jar(self):
+        path = 'go/lib/jgraphx-4.2.2.jar'
+        for replacement in ({}, {path: archive({'empty': b'fake'})},
+                            {'go/lib/jgraphx-4.2.1.jar': archive(GRAPH)},
+                            {path: archive(GRAPH), 'go/lib/other.jar': archive(GRAPH)}):
+            files = distribution('go', production_entries('go'))
+            del files[path]
+            with self.assertRaisesRegex(ValueError, '[jJ][gG]raph'):
+                self.check('go', {**files, **replacement})
 
 
 class GoToolCachePolicyTests(unittest.TestCase):

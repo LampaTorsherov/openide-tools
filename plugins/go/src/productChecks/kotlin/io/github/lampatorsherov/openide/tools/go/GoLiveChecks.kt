@@ -7,6 +7,14 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
+/** Bounded allowlist only. Never print raw DAP data, IDs, paths or goroutine names. */
+internal fun goCheckCapabilities(target: String, caps: JsonObject) {
+    val fields = listOf("ConfigurationDoneRequest", "ConditionalBreakpoints", "LogPoints",
+        "FunctionBreakpoints", "InstructionBreakpoints", "DataBreakpoints", "SetVariable", "EvaluateForHovers")
+    check(caps.supports("supportsConfigurationDoneRequest"))
+    println("Go Delve $target " + fields.joinToString(" ") { "$it=" + caps.supports("supports$it") })
+}
+
 /** Real Delve only. Only children and binaries owned by this invocation are eligible. */
 internal class GoLiveChecks(private val dlv: String, private val root: Path) {
     private val source = root.resolve("main.go")
@@ -66,7 +74,7 @@ internal class GoLiveChecks(private val dlv: String, private val root: Path) {
 
     private fun Events.launch(mode: String, options: GoDebugOptions = GoDebugOptions()): JsonObject {
         client.local(dlv, root, System.getenv())
-        return client.initialize(false, goDapLaunch(binary, root, listOf(mode)), options)
+        return client.initialize(false, goDapLaunch(binary, root, listOf(mode)), options).also { goCheckCapabilities("exec-$mode", it) }
     }
 
     private fun GoDap.frames(thread: Int) = request("stackTrace", dapObject("threadId" to thread, "levels" to 32)).items("stackFrames")
@@ -87,7 +95,7 @@ internal class GoLiveChecks(private val dlv: String, private val root: Path) {
 
     private fun controls() = Events().use { events ->
         val dap = events.client
-        events.launch("flow", GoDebugOptions(stopOnEntry = true, globals = true, registers = false))
+        events.launch("flow", GoDebugOptions(stopOnEntry = true, globals = true, registers = false, pprofLabels = listOf("b8")))
         dap.points(point("call"))
         dap.request("configurationDone")
         dap.move(events.stop("entry"))
@@ -98,7 +106,8 @@ internal class GoLiveChecks(private val dlv: String, private val root: Path) {
         check(scopes.any { it.text("name").startsWith("Globals") } && scopes.none { it.text("name") == "Registers" })
         val worker = dap.request("threads").items("threads").first { it.number("id") != thread &&
             dap.frames(it.number("id")).any { frame -> frame.text("name") == "main.worker" } }
-        check(worker.number("id") > 0)
+        check(worker.number("id") > 0 && "B8-worker" in worker.text("name"))
+        println("Go real Delve pprof label PASS")
         dap.points(point("finish").apply { addProperty("logMessage", "D5-log={Watched}") })
         dap.move(thread, "stepIn")
         val frames = dap.frames(events.stop("step"))
@@ -251,6 +260,7 @@ internal class GoLiveChecks(private val dlv: String, private val root: Path) {
                 val dap = events.client
                 dap.connect(port)
                 dap.initialize(true, goAttachArgs(Math.toIntExact(owned.pid())), GoDebugOptions(stopOnEntry = true))
+                    .also { goCheckCapabilities("local", it) }
                 dap.request("configurationDone")
                 events.stop("entry")
                 check(dap.request("threads").items("threads").isNotEmpty())
@@ -278,7 +288,7 @@ internal class GoLiveChecks(private val dlv: String, private val root: Path) {
                     val dap = events.client
                     dap.connect(port)
                     dap.initialize(true, goAttachArgs(null).apply { addSourceMappings(mappings) },
-                        GoDebugOptions(stopOnEntry = index == 1))
+                        GoDebugOptions(stopOnEntry = index == 1)).also { goCheckCapabilities("remote", it) }
                     if (index == 0) dap.points(point("call"), file = local)
                     dap.request("configurationDone")
                     val reported = events.stop(if (index == 0) "breakpoint" else "entry")

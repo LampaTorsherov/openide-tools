@@ -25,7 +25,7 @@ CLICKS = {'cancel-module-0': 'OK', 'cancel-module-1': 'Cancel', 'create-module-0
 SCREENSHOTS = {
     STD: ('completed',), TRANSPORT: ('checksum', 'tls', 'refused', 'checksum-run-completed', 'recovered-run-completed', 'completed'),
     CONTEXT: tuple(p[0]+'-completed' for p in RUNS)+('completed',), CONFIGURE: ('settings',),
-    MANIFEST: ('cancel-module', 'create-module', 'cancel-workspace', 'create-workspace', 'completed'),
+    MANIFEST: ('path-chooser', 'Tidy-Go-Module-cancel', 'Sync-Go-Workspace-cancel', 'cancel-module', 'create-module', 'cancel-workspace', 'create-workspace', 'completed'),
     ADVANCED: ('rejected', 'valid-draft', 'completed'),
 }
 
@@ -47,9 +47,12 @@ def fixture(case):
         root = {'go.mod': 'a'*64, 'go.sum': 'absent', 'go.work': 'b'*64, 'go.work.sum': 'absent'}
         return dict(phases=[dict(phase='cancel-module', exists=False, selected=''),
                             dict(phase='create-module', text='module example.invalid/r28-created-action\n\ngo 1.23.0\n',
-                                 selected='go.mod', duplicateEnabled=False, resolved='RESOLVED'),
+                                 selected='r28 Модуль #1/go.mod', duplicateEnabled=False, resolved='RESOLVED'),
                             dict(phase='cancel-workspace', exists=False, selected=''),
-                            dict(phase='create-workspace', text='go 1.23.0\n', selected='go.work', duplicateEnabled=False)],
+                            dict(phase='create-workspace', text='go 1.23.0\n', selected='r28 Работа #2/go.work', duplicateEnabled=False)],
+                    paths=dict(aliasStable=True, copyEmpty=True, moveEmpty=True, caseDistinct=True,
+                               symlinkBoundByVfs=True, foreignRejected=True, safeRows=2, chosen='case #1/цель\u202e.go', caret=8),
+                    cancelledWithoutLaunch=['GoModTidy', 'GoWorkSync'],
                     rootPreserved=True, nativeModulesPreserved=True, rootManifestsBefore=root.copy(),
                     rootManifestsAfter=root.copy(), effectiveGowork="off", dependencyMode="READONLY",
                     settingsRestored=True, graphRestored=True, fixtureRemoved=True)

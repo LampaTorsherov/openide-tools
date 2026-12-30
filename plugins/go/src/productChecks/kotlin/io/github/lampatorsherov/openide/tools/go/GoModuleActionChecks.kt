@@ -11,6 +11,7 @@ object GoModuleActionChecks {
         check(!goModuleManifestTarget(module.resolveSibling("go.sum"), false))
         check(GoModuleOperation.entries.map { it.arguments } == listOf(listOf("mod", "download"), listOf("mod", "tidy"),
             listOf("mod", "verify"), listOf("mod", "vendor"), listOf("work", "sync"), listOf("work", "vendor")))
+        check(GoModuleOperation.entries.all { it.effect.isNotBlank() && goToolMayMutate(it.arguments) })
         check(GoModuleOperation.entries.filter { it.workspace }.toSet() == setOf(GoModuleOperation.WORK_SYNC, GoModuleOperation.WORK_VENDOR))
         check(goModuleVersionOperand("example.invalid/module/v2", "v2.1.0") == "example.invalid/module/v2@v2.1.0")
         check(goModuleVersionOperand("example.invalid/module", "v0.0.0-20240101010101-0123456789ab") != null)

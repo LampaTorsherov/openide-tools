@@ -17,12 +17,14 @@ internal enum class GoLintConfig(val label: String) {
 
 internal data class GoLintOptions(var enabled: Boolean = false, var executable: String = "",
                                   var config: GoLintConfig = GoLintConfig.AUTO, var file: String = "",
-                                  var verified: String = "", var onSave: Boolean = false) {
+                                  var verified: String = "", var onSave: Boolean = false,
+                                  var only: String = "", var concurrency: Int = 0) {
     val active get() = enabled && verified.isNotBlank()
 }
 
 internal class GoLintFailure(message: String, val unavailable: Boolean = false) : Exception(message)
-internal data class GoLintTool(val path: Path, val identity: String, val version: String, val outputs: List<String>)
+internal data class GoLintTool(val path: Path, val identity: String, val version: String, val outputs: List<String>,
+                               val runFlags: Set<String> = emptySet())
 internal data class GoLintIssue(val rule: String, val message: String, val severity: String,
                                 val file: String, val line: Int, val column: Int,
                                 val from: Int = line, val to: Int = line, val byteOffset: Int? = null, val edit: GoLintEdit? = null) {
@@ -71,9 +73,16 @@ private fun lintCommand(binary: Path, args: List<String>, cwd: Path, env: Map<St
     } finally { goStopBoundedProcess(process) }
 }
 
-internal fun lintOutputs(help: String): List<String> {
-    val flags = Regex("""(?m)^\s*(?:-\w,\s+)?--([a-z0-9.-]+)(?=\s|\[|$)""").findAll(help)
+internal val GoLintTool.release: String
+    get() = Regex("""\bversion\s+v?(\d+\.\d+(?:\.\d+)?)(?![\d.])""", RegexOption.IGNORE_CASE)
+        .find(version.substringBefore(" built with "))?.groupValues?.get(1) ?: "unknown"
+
+private fun lintFlags(help: String): Set<String> =
+    Regex("""(?m)^\s*(?:-\w,\s+)?--([a-z0-9.-]+)(?=\s|\[|$)""").findAll(help)
         .map { it.groupValues[1] }.toSet()
+
+internal fun lintOutputs(help: String): List<String> {
+    val flags = lintFlags(help)
     if (!flags.containsAll(listOf("config", "no-config", "fix", "issues-exit-code", "path-mode", "path-prefix",
             "output.json.path", "output.text.path", "show-stats", "build-tags", "modules-download-mode")))
         throw GoLintFailure(WRONG_TOOL, true)
@@ -94,10 +103,69 @@ internal fun probeGoLint(path: Path, env: Map<String, String>, check: () -> Unit
         val version = query("version").lineSequence().first().take(240)
         if (!version.contains("golangci-lint") || !query("config", "path", "--help").contains("--json"))
             throw GoLintFailure(WRONG_TOOL, true)
-        val outputs = lintOutputs(query("run", "--help"))
+        val runHelp = query("run", "--help")
+        val outputs = lintOutputs(runHelp)
         if (lintIdentity(path) != identity) throw GoLintFailure(LOST_TOOL, true)
-        return GoLintTool(path, identity, version, outputs)
+        return GoLintTool(path, identity, version, outputs, lintFlags(runHelp))
     } finally { Files.deleteIfExists(tmp) }
+}
+
+internal const val LINT_MAX_CPUS = 1024
+private val lintName = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+
+/** Only a confirmed absence of configuration permits IDE defaults. */
+internal fun lintFallback(options: GoLintOptions, flags: Set<String>, config: Path?): List<String> {
+    if (config != null) return emptyList()
+    val args = mutableListOf<String>()
+    if (options.only.isNotEmpty()) {
+        if ("enable-only" !in flags) throw GoLintFailure("This CLI lacks --enable-only. Clear the IDE rule selection.")
+        if (options.only.length > 8192) throw GoLintFailure("Select fewer linters.")
+        val names = options.only.split(',')
+        if (names.size > 1024 || names.distinct().size != names.size ||
+            names.any { !lintName.matches(it) }) throw GoLintFailure("Invalid lint selection. Reload the list and select rules again.")
+        args.add("--enable-only=" + options.only)
+    }
+    if (options.concurrency != 0) {
+        if ("concurrency" !in flags) throw GoLintFailure("This CLI lacks --concurrency. Reset CPUs to 0.")
+        if (options.concurrency !in 1..LINT_MAX_CPUS) throw GoLintFailure("Invalid golangci-lint CPU limit.")
+        args.add("--concurrency=" + options.concurrency)
+    }
+    return args
+}
+
+internal fun lintRuleNames(json: String): List<String> {
+    try {
+        require(json.length <= 1024 * 1024)
+        val root = strictObject("""{"rules":$json}""")
+        require(root.size() == 1)
+        val rows = root.getAsJsonArray("rules")
+        require(rows.size() in 1..1024)
+        val names = rows.map { it.asJsonObject.lintText("name", 128) }
+        require(names.all { lintName.matches(it) } && names.toSet().size == names.size)
+        return names.sorted()
+    } catch (_: Exception) {
+        throw GoLintFailure("Unsupported rule list. Check help linters --json with this executable.")
+    }
+}
+
+internal data class GoLintCatalog(val names: List<String>, val diff: Boolean, val stdin: Boolean)
+
+/** A user-requested lookup, isolated from the selected project and its local plugins. */
+internal fun lintCatalog(tool: GoLintTool, env: Map<String, String>, check: () -> Unit): GoLintCatalog {
+    val dir = Files.createTempDirectory("go-lint-catalog-")
+    try {
+        fun query(vararg args: String): String {
+            check()
+            if (lintIdentity(tool.path) != tool.identity) throw GoLintFailure(LOST_TOOL, true)
+            val result = lintCommand(tool.path, args.toList(), dir, env,
+                GoLintLimits(Duration.ofSeconds(6), stream = 1024 * 1024), check)
+            return if (result.code == 0) result.out else ""
+        }
+        val names = if ("enable-only" in tool.runFlags) lintRuleNames(query("help", "linters", "--json")) else emptyList()
+        val fmt = lintFlags(query("fmt", "--help"))
+        if (lintIdentity(tool.path) != tool.identity) throw GoLintFailure(LOST_TOOL, true)
+        return GoLintCatalog(names, "diff" in fmt, "stdin" in fmt)
+    } finally { Files.deleteIfExists(dir) }
 }
 
 private fun JsonObject.lintText(key: String, max: Int): String {
@@ -203,6 +271,7 @@ internal fun runGoLint(options: GoLintOptions, tool: GoLintTool, sdk: GoInvocati
         throw GoLintFailure("The Go workspace has changed. Refresh the project and rerun.")
     verify()
     val config = lintConfig(options, tool, dir, env, check)
+    val fallback = lintFallback(options, tool.runFlags, config)
     beforeRun(mod.parent, work, config)
     val tmp = Files.createTempDirectory("go-lint-result-")
     val report = tmp.resolve("issues.json")
@@ -210,6 +279,7 @@ internal fun runGoLint(options: GoLintOptions, tool: GoLintTool, sdk: GoInvocati
         val args = buildList {
             add("run")
             add(config?.let { "--config=$it" } ?: "--no-config")
+            addAll(fallback)
             addAll(tool.outputs)
             add("--output.json.path=$report")
             add("--show-stats=false")
@@ -241,7 +311,7 @@ internal fun runGoLint(options: GoLintOptions, tool: GoLintTool, sdk: GoInvocati
         if (bytes.size > limits.json) throw GoLintFailure("Report limit exceeded.")
         val issues = readGoLintIssues(bytes.decodeToString(throwOnInvalidSequence = true), result.code, limits, check)
         return GoLintReport(config, mod.parent, work, info.lintText("GOVERSION", 128), issues,
-            args.filter { it in setOf("run", "--fix=false", "--path-mode=abs", "--no-config", ".", "./...") ||
+            args.filter { it in fallback || it in setOf("run", "--fix=false", "--path-mode=abs", "--no-config", ".", "./...") ||
                 it.startsWith("--config=") || it.startsWith("--output.json.path=") }
                 .map { if (it.startsWith("--config=") || it.startsWith("--output.json.path=")) it.substringBefore('=') + "=<path>" else it })
     } finally {

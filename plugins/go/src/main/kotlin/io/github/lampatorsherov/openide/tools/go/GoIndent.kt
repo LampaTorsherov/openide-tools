@@ -96,3 +96,14 @@ internal class GoIndentPrefix {
         return state.takeIf { cursor == end }
     }
 }
+
+/** Expand statement/declaration snippets only at the first token of a line. */
+internal fun goTemplatePosition(text: CharSequence, offset: Int, prefix: GoIndentPrefix): Boolean {
+    if (offset !in 0..text.length) return false
+    var i = offset
+    while (i > 0 && text[i - 1] != '\n') {
+        if (offset - i >= 65536 || text[i - 1] !in " \t") return false
+        i--
+    }
+    return prefix.stateAt(text, offset) == GoIndent.State.CODE
+}

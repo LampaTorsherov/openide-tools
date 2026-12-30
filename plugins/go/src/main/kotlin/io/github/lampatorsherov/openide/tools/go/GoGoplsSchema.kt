@@ -45,6 +45,12 @@ internal enum class GoAnalyzerState(val label: String) {
 }
 
 internal data class GoAnalyzerRow(val rule: GoGoplsAnalyzer, val override: Boolean?, val enabled: Boolean, val origin: String) {
+    fun summary(): String {
+        val choice = when (override) { true -> "On"; false -> "Off"; null -> "Inherit" }
+        val effective = if (enabled) "On" else "Off"
+        return listOf(rule.name, "Override  $choice", "Effective  $effective", "From  $origin", "Source  " + rule.source.label).joinToString("  ·  ")
+    }
+
     fun matches(query: String, source: GoAnalyzerSource?, state: GoAnalyzerState): Boolean =
         (source == null || rule.source == source) &&
         when (state) {

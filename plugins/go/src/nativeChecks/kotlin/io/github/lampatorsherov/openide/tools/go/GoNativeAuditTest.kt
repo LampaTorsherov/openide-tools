@@ -253,6 +253,40 @@ class GoNativeAuditTest : BasePlatformTestCase() {
                 assertFalse(afterSave.isSelected)
                 assertFalse(afterSave.isEnabled)
                 assertFalse(initial.onSave)
+                val grid = children(page).filterIsInstance<javax.swing.JTable>().single { it.name == "Go lint rules" }
+                val cpus = children(page).filterIsInstance<javax.swing.JTextField>().single { it.name == "Go lint CPUs" }
+                val load = children(page).filterIsInstance<javax.swing.JButton>().single { it.text == "Load linters" }
+                assertFalse(load.isEnabled)
+                assertFalse(cpus.isEnabled)
+                assertEquals(0, grid.rowCount)
+                assertEquals(2, grid.columnCount)
+                assertEquals(Boolean::class.javaObjectType, grid.getColumnClass(0))
+                assertEquals("", initial.only)
+                assertEquals(0, initial.concurrency)
+                val controls = GoLintDefaults()
+                val form = GoForm()
+                controls.addTo(form) { error("Unexpected CLI launch") }
+                val stored = initial.copy(only = "errcheck,govet", concurrency = 2)
+                controls.reset(stored)
+                controls.activate(true)
+                val list = children(form).filterIsInstance<javax.swing.JTable>().single()
+                val input = children(form).filterIsInstance<javax.swing.JTextField>().single { it.name == "Go lint CPUs" }
+                val search = children(form).filterIsInstance<javax.swing.JTextField>().single { it.name == "Go lint filter" }
+                assertEquals("2", input.text)
+                assertEquals(2, list.rowCount)
+                search.text = "VET"
+                assertEquals(1, list.rowCount)
+                assertEquals("govet", list.getValueAt(0, 1))
+                list.setValueAt(false, 0, 0)
+                assertEquals("errcheck", controls.draft(initial).only)
+                for (bad in listOf("-2", "0", "1025", "1.5", "--fix")) {
+                    input.text = bad
+                    assertTrue(runCatching { controls.validate(controls.draft(initial)) }.exceptionOrNull()
+                        is com.intellij.openapi.options.ConfigurationException)
+                }
+                controls.reset(stored)
+                assertEquals(stored, controls.draft(initial))
+                assertEquals(initial, GoLintSettings.get().state)
                 path.text = "missing-lint-fixture"
                 assertTrue(lint.isModified())
                 assertFalse(optIn.isEnabled)
@@ -360,6 +394,7 @@ class GoNativeAuditTest : BasePlatformTestCase() {
     }
 
     fun testDocumentLexicalInvalidation() {
+        checkGoTemplates()
         val text = "// header\n" + "var x = 1\n".repeat(8000) + "func f() {"
         val document = EditorFactory.getInstance().createDocument(text)
         val cache = goDocumentIndent(document)
@@ -368,6 +403,20 @@ class GoNativeAuditTest : BasePlatformTestCase() {
         assertTrue(GoIndent.isProtected(cache.stateAt(document.charsSequence, document.textLength)))
         WriteCommandAction.runWriteCommandAction(project, Runnable { document.replaceString(0, 2, "//") })
         assertEquals(GoIndent.State.CODE, cache.stateAt(document.charsSequence, document.textLength))
+    }
+
+    private fun checkGoTemplates() {
+        val manager = com.intellij.ide.fileTemplates.FileTemplateManager.getInstance(project)
+        val expected = mapOf("Go Empty" to "package b63", "Go Test" to "package b63",
+            "Go Application" to "package main\n\nfunc main() {\n}")
+        for ((name, source) in expected) {
+            val template = manager.getInternalTemplate(name)
+            assertEquals("go", template.extension)
+            assertEquals(source, template.getText(mapOf("GO_PACKAGE" to "b63")).trimEnd())
+        }
+        assertEquals("b63_test", goNewFileBase("b63.go", true))
+        assertEquals("b63_test", goNewFileBase("b63_test.go", true))
+        assertNotNull(com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("OpenIDETools.GoNewScratch"))
     }
 
     fun testAdaptiveNativeFieldLayout() {

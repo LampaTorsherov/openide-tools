@@ -75,25 +75,59 @@ internal fun <R, M> goProjectionChange(old: Map<R, M>, next: Map<R, M>): GoProje
     else -> GoProjectionChange.NONE
 }
 
-/** Coordinate explicit SDK attachment and the first terminal resolution result.
- * Existing clients can serve until this transition settles. No barrier for a
- * first editor demand or when automatic resolution is disabled. */
+internal enum class GoSdkStep { WRITE, LIBRARIES, REFRESH }
+
+/** Each EDT completion owns just one attachment. Background reconciliation
+ * (startup or registry change) must not defer an existing client's replacement. */
 internal class GoSdkTransition {
-    private enum class Phase { ATTACH, RESOLVE }
+    private enum class Phase { BACKGROUND, ATTACH, RESOLVE }
     private var epoch = 0L
     private var phase: Phase? = null
-    val deferReplacement get() = phase != null
+    val trust = GoTrustRestoreBarrier()
+    val deferReplacement get() = phase == Phase.ATTACH || phase == Phase.RESOLVE
+
     fun begin(explicit: Boolean): Long {
-        phase = if (explicit) Phase.ATTACH else null
+        // Replacing a pending refresh supersedes its trust-restoration wait.
+        // A late resolver terminal event must not release the new attachment.
+        if (trust.waiting) trust.begin(true)
+        phase = if (explicit) Phase.ATTACH else Phase.BACKGROUND
         return ++epoch
     }
-    fun current(ticket: Long) = epoch == ticket
-    fun attached(ticket: Long, resolve: Boolean) {
-        if (!current(ticket)) return
-        if (phase == Phase.ATTACH) phase = if (resolve) Phase.RESOLVE else null
+    fun current(ticket: Long) = epoch == ticket && (phase == Phase.ATTACH || phase == Phase.BACKGROUND)
+
+    fun attached(ticket: Long, resolve: Boolean, hasHome: Boolean = true): Boolean {
+        if (!current(ticket)) return false
+        phase = if (phase == Phase.ATTACH && resolve && hasHome) Phase.RESOLVE else null
+        trust.attached(resolve)
+        return true
     }
-    fun settled() { if (phase == Phase.RESOLVE) phase = null }
-    fun invalidate() { epoch++; phase = null }
+
+    /** Native writes can synchronously notify listeners and start a newer
+     * transition. Recheck ownership before each subsequent side effect. */
+    fun commit(ticket: Long, hasHome: Boolean, write: () -> Unit, publish: () -> Unit,
+               refresh: () -> Boolean, completed: (GoSdkStep?) -> Unit) {
+        if (!current(ticket)) return
+        fun <T> runStep(step: GoSdkStep, operation: () -> T): T = try {
+            operation()
+        } catch (failure: Throwable) {
+            // Release this attachment even on cancellation. Never turn a
+            // failed operation into a wait for a nonexistent resolver.
+            if (attached(ticket, resolve = false)) completed(step)
+            throw failure
+        }
+        runStep(GoSdkStep.WRITE, write)
+        if (!current(ticket)) return
+        runStep(GoSdkStep.LIBRARIES, publish)
+        if (!current(ticket)) return
+        val queued = runStep(GoSdkStep.REFRESH, refresh)
+        if (attached(ticket, queued, hasHome)) completed(null)
+    }
+
+    fun settled() {
+        if (phase == Phase.RESOLVE) phase = null
+        trust.settled()
+    }
+    fun invalidate() { epoch++; phase = null; trust.clear() }
 }
 
 /** On re-trust of an already open dedicated project, wait for the SDK and

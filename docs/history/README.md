@@ -1,20 +1,20 @@
-# Historical development records
+# Historical records
 
-These snapshots preserve earlier instructions, proposals and verification records. Earlier `CI_PENDING`, probe recipes and proposed implementation descriptions record their original checkpoints only. For current state use [STATUS](../STATUS.md), [SMOKE_TEST](../SMOKE_TEST.md), [HANDOFF](../HANDOFF.md) and [R29](../R29_CORRECTION_PLAN.md).
+The last complete snapshot before the documentation cleanup is [931cc98](https://github.com/LampaTorsherov/openide-tools/tree/931cc98a9d1f4618a6791d10a2f8e0ccba31e8a5). Use the [handoff](../HANDOFF.md), [status](../STATUS.md), [plan](../PLAN.md) and [acceptance procedure](../SMOKE_TEST.md) for current decisions.
 
-## R29 through Final.5.1
+| Historical question | File at 931cc98 |
+|---|---|
+| Original R28 and R29 failure logs, intermediate handoffs and earlier API proposals | [docs/history](https://github.com/LampaTorsherov/openide-tools/tree/931cc98a9d1f4618a6791d10a2f8e0ccba31e8a5/docs/history) |
+| Stage-by-stage evidence, failed candidates and earlier Verifier notes | [STATUS](https://github.com/LampaTorsherov/openide-tools/blob/931cc98a9d1f4618a6791d10a2f8e0ccba31e8a5/docs/STATUS.md) and [API_AUDIT](https://github.com/LampaTorsherov/openide-tools/blob/931cc98a9d1f4618a6791d10a2f8e0ccba31e8a5/docs/API_AUDIT.md) |
+| Completed implementation plans | [docs](https://github.com/LampaTorsherov/openide-tools/tree/931cc98a9d1f4618a6791d10a2f8e0ccba31e8a5/docs) · COVERAGE_PLAN, TRACE_PLAN, OPT_PLAN, GOLANGCI_LINT_PLAN |
+| Original change entries including incomplete attempts | [CHANGELOG](https://github.com/LampaTorsherov/openide-tools/blob/931cc98a9d1f4618a6791d10a2f8e0ccba31e8a5/CHANGELOG.md) |
 
-- [Corrective plan and original item criteria](R29_CORRECTION_PLAN-through-R29-Final-5-1.md)
-- [Builds, test results and known limitations](STATUS-through-R29-Final-5-1.md)
-- [Handoff checkpoints](HANDOFF-through-R29-Final-5-1.md)
-- [Targeted smoke recipes](SMOKE_TEST-through-R29-Final-5-1.md)
+With the commit available locally, inspect a previous file without switching branches.
 
-## R28 and earlier
+```sh
+git ls-tree -r --name-only 931cc98 -- docs
+git show 931cc98:docs/STATUS.md
+git show 931cc98:docs/history/ACCEPTANCE-through-R28.md
+```
 
-- [Status through R28-H17.1](STATUS-through-R28.md)
-- [Smoke recipes through R28-H17.1](SMOKE_TEST-through-R28.md)
-- [Original handoff and early checkpoints](HANDOFF-through-R28.md)
-- [Acceptance implementation history and R28-G lessons](ACCEPTANCE-through-R28.md)
-- [API contract history](API-through-R28.md) and [architecture history](ARCHITECTURE-through-R28.md)
-
-[CHANGELOG](../../CHANGELOG.md) and [API_AUDIT](../API_AUDIT.md) retain their chronological checkpoint records. The original R28 plan remains at its hash-pinned path; do not edit it to mark later progress.
+The [R28 source](../R28_ACCEPTANCE_PLAN.md) stays at its original path because the runner verifies its digest. Current [runner guidance](../../tools/acceptance/README.md) retains the R28-G lessons. The [R29 receipt](../R29_CORRECTION_PLAN.md) identifies the accepted build independently of the current candidate.

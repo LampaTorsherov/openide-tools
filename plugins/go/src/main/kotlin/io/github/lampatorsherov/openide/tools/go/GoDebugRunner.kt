@@ -30,9 +30,17 @@ import javax.swing.JComboBox
 internal fun GoExecutionConfiguration.supportsGoDebug(): Boolean = when (kind) {
     GoExecutionKind.TOOL -> false
     GoExecutionKind.BUILD -> !buildOnly
-    GoExecutionKind.TEST -> targetKind == GoTargetKind.PACKAGE &&
+    GoExecutionKind.TEST ->
         (testMode != GoTestMode.FUZZ || runCatching { goDebugCorpusPattern(pattern) }.isSuccess) &&
-        local.testShards.isEmpty() && runCatching { goSinglePackageTarget(goParseRunArguments(target)) }.getOrDefault(false)
+        local.testShards.isEmpty() && runCatching {
+            val values = goParseRunArguments(target)
+            when (targetKind) {
+                GoTargetKind.PACKAGE -> goSinglePackageTarget(values)
+                GoTargetKind.FILES -> values.isNotEmpty() && values.distinct().size == values.size &&
+                    values.all { !it.startsWith('-') && it.endsWith("_test.go") }
+                GoTargetKind.DIRECTORY -> false
+            }
+        }.getOrDefault(false)
 }
 
 internal class GoDebugState(val config: GoExecutionConfiguration? = null, val direct: GoDebugTarget? = null) : RunProfileState {

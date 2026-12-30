@@ -6,6 +6,7 @@ fixed scenarios are executed. This is intentionally independent of Starter's
 published product-specific artifacts, which may not exist for OpenIDE.
 """
 import argparse
+import copy
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -13,6 +14,7 @@ import platform
 import shutil
 import signal
 import stat
+import sys
 import subprocess
 import tempfile
 import time
@@ -20,9 +22,14 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from editor_fixtures import EDITOR_FIXTURES
+import save_fixtures as saves
+import navigation_fixtures as nav
 from native_desktop import capture_command, launch_windows
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/ci'))
+import go_candidate
+
 BUILD = '263.7307.200.5'
 PLUGIN = 'io.github.lampatorsherov.go.tools'
 COMPANION = PLUGIN + '.acceptance'
@@ -159,13 +166,15 @@ func main() {
     return project
 
 
-def prepare(root, sdk, plugin, companion, suite, scale, theme="dark", with_toolchain_fixture=True):
+def prepare(root, sdk, plugin, companion, suite, scale, evidence, theme="dark", with_toolchain_fixture=True, without_problems=False):
     launcher, vendor_vm, java = select_launcher(sdk)
     for name in ('config', 'system', 'plugins', 'logs', 'report', 'home', 'tmp', 'cache', 'go-path'):
         (root / name).mkdir()
     (root / 'xdg-runtime').mkdir(mode=0o700)
     project = make_fixture(root)
-    install_plugin(plugin, root / 'plugins', PLUGIN)
+    if platform.system() == "Linux":
+        shutil.copyfile(Path(__file__).with_name("trust_gate.py"), root / "trust_gate.py")
+    install_plugin(go_candidate.installation(plugin, evidence), root / 'plugins', PLUGIN)
     install_plugin(companion, root / 'plugins', COMPANION)
     paths = {f'idea.{name}.path': str(root / directory) for name, directory in
              [('config', 'config'), ('system', 'system'), ('plugins', 'plugins'), ('log', 'logs')]}
@@ -176,6 +185,8 @@ def prepare(root, sdk, plugin, companion, suite, scale, theme="dark", with_toolc
     component = ET.SubElement(app, 'component', name='Trusted.Paths')
     option = ET.SubElement(component, 'option', name='TRUSTED_PROJECT_PATHS')
     trusted = (project, root / 'r28-external-demand', root / 'r28-external-extra')
+    if suite in ('integration', 'all') and with_toolchain_fixture:
+        trusted += (saves.prepare(root), nav.prepare(root))
     entries = ET.SubElement(option, 'map')
     for path in trusted:
         ET.SubElement(entries, 'entry', key=str(path), value='true')
@@ -194,6 +205,9 @@ def prepare(root, sdk, plugin, companion, suite, scale, theme="dark", with_toolc
              'jb.consents.confirmation.enabled': 'false', 'user.language': 'en', 'user.country': 'US',
              'user.home': str(root / 'home'), 'java.io.tmpdir': str(root / 'tmp'),
              'idea.auto.reload.plugins': 'false', 'ide.ui.scale': scale}
+    if without_problems:
+        (root / 'config/disabled_plugins.txt').write_text('com.intellij.problemsView\n', encoding='utf-8')
+        props['go.acceptance.lint.withoutProblems'] = 'true'
     # A launcher may read idea.properties or a product-specific VM options
     # variable. Give both the identical values. Preserve the vendor's JVM flags.
     if platform.system() == 'Windows':
@@ -210,7 +224,7 @@ def prepare(root, sdk, plugin, companion, suite, scale, theme="dark", with_toolc
     # Restrict inherited environment: no GITHUB_TOKEN, proxy passwords, or
     # arbitrary Go settings. Only CI's display, locale and tool PATH are needed.
     env = {k: os.environ[k] for k in ('PATH', 'DISPLAY', 'XAUTHORITY', 'LANG', 'LC_ALL', 'LC_CTYPE', 'JAVA_HOME',
-                                                'GO_ACCEPTANCE_SECONDARY_HOME', 'SystemRoot', 'WINDIR', 'ComSpec', 'PATHEXT', 'SystemDrive') if k in os.environ}
+                                                'GO_ACCEPTANCE_SECONDARY_HOME', 'GO_ACCEPTANCE_EXACT_HOME', 'SystemRoot', 'WINDIR', 'ComSpec', 'PATHEXT', 'SystemDrive') if k in os.environ}
     # JAVA_TOOL_OPTIONS is recognized by a JVM created via the native JNI
     # launcher as well. This is a second, sandbox-only isolation fence if a
     # vendor-specific launcher ignores IDEA_PROPERTIES / IDEA_VM_OPTIONS.
@@ -435,7 +449,9 @@ def run(args):
     monitor = None
     completed = False
     try:
-        launcher, env, project = prepare(root, args.sdk.resolve(), args.plugin.resolve(), args.companion.resolve(), args.suite, args.scale, getattr(args, 'theme', 'dark'))
+        launcher, env, project = prepare(root, args.sdk.resolve(), args.plugin.resolve(), args.companion.resolve(),
+                                         args.suite, args.scale, destination, getattr(args, 'theme', 'dark'),
+                                         True, getattr(args, 'without_problems', False))
         if getattr(args, 'agreement_agent', None) is not None:
             configure_agreement_agent(env, args.agreement_agent, args.agreement_build)
         with (root / 'report/launcher.log').open('wb') as log:
@@ -492,6 +508,11 @@ def run(args):
             else:
                 message = ('IDE acceptance timeout: a scenario or modal dialog did not finish' if startup_seen
                            else 'IDE startup timeout: project activity never started')
+        if completed and (root / 'report' / nav.TRACE).is_file():
+            nav.verify(root)
+        if completed and (root / 'report' / saves.TRACE).is_file():
+            proof = saves.repository(root)
+            (root / 'report' / saves.REPO).write_text(json.dumps(proof, indent=2), encoding='utf-8')
         if message or scenario_failures:
             failure_evidence(root, process, job) if job is not None else failure_evidence(root, process)
     except Exception as error:
@@ -527,7 +548,9 @@ def run(args):
                     shutil.copy2(f, target)
         (destination / 'runner.json').write_text(json.dumps({'runId': root.name, 'suite': args.suite, 'scale': args.scale, 'theme': getattr(args, 'theme', 'dark'),
             'platform': platform.system(), 'arch': platform.machine(), 'seconds': round(time.monotonic() - started, 2), 'startupSeen': startup_seen, 'error': message,
-            'scenarioFailures': scenario_failures}, indent=2))
+            'scenarioFailures': scenario_failures,
+            **({'lintRelease': os.environ.get('GO_LINT_RELEASE'), 'withoutProblems': getattr(args, 'without_problems', False)}
+               if getattr(args, 'lint_ci', False) and args.suite in ('ui', 'all') else {})}, indent=2))
         # Never recursively remove anything outside the directory created here.
         if not cleanup_failed:
             shutil.rmtree(root, ignore_errors=True)
@@ -538,6 +561,7 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--lint-ci', action='store_true')
     parser.add_argument('--sdk', type=Path, required=True)
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--companion', type=Path, required=True)
@@ -554,7 +578,15 @@ def main():
         parser.error('timeout must be between 60 and 2100 seconds')
     if platform.system() not in ('Linux', 'Windows', 'Darwin') or (platform.system() != 'Linux' and not args.native_desktop):
         parser.error('Windows/macOS require explicit --native-desktop and a real interactive desktop')
-    return run(args)
+    status = run(args)
+    if args.lint_ci and args.suite in ('all', 'ui'):
+        extra = copy.copy(args)
+        extra.without_problems = True
+        extra.report = args.report / 'without-problems'
+        extra.suite = 'ui'
+        extra.timeout = min(args.timeout, 900)
+        status = max(status, run(extra))
+    return status
 
 
 if __name__ == '__main__':

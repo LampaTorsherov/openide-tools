@@ -129,17 +129,8 @@ internal fun goWaitBounded(process: Process, timeout: java.time.Duration, output
     try {
         observe()
         process.outputStream.close()
-        val started = System.nanoTime()
-        while (true) {
-            checkCanceled()
-            observe()
-            if (outputExceeded()) return GoBoundedExit(limit = GoBoundedLimit.OUTPUT)
-            if (process.waitFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                checkCanceled()
-                return if (outputExceeded()) GoBoundedExit(limit = GoBoundedLimit.OUTPUT)
-                    else GoBoundedExit(exitCode = process.exitValue())
-            }
-            if (System.nanoTime() - started >= timeout.toNanos()) return GoBoundedExit(limit = GoBoundedLimit.TIME)
+        return goAwaitBoundedExit(timeout, System::nanoTime, checkCanceled, outputExceeded, ::observe) { nanos ->
+            if (process.waitFor(nanos, java.util.concurrent.TimeUnit.NANOSECONDS)) process.exitValue() else null
         }
     } finally {
         observe()
@@ -149,6 +140,27 @@ internal fun goWaitBounded(process: Process, timeout: java.time.Duration, output
         goStopBoundedProcess(process)
     }
 }
+
+/** Accept an exit only while the wait budget is open. A timed wait may wake late,
+ * even when it reports success. Check cancellation and output on every wakeup. */
+internal fun goAwaitBoundedExit(timeout: java.time.Duration, nanoTime: () -> Long,
+                               checkCanceled: () -> Unit, outputExceeded: () -> Boolean,
+                               observe: () -> Unit, waitFor: (Long) -> Int?): GoBoundedExit {
+    val budget = timeout.toNanos()
+    val slice = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(50)
+    val started = nanoTime()
+    var exitCode: Int? = null
+    while (true) {
+        checkCanceled()
+        if (exitCode == null) observe()
+        if (outputExceeded()) return GoBoundedExit(limit = GoBoundedLimit.OUTPUT)
+        val elapsed = nanoTime() - started
+        if (elapsed >= budget) return GoBoundedExit(limit = GoBoundedLimit.TIME)
+        if (exitCode != null) return GoBoundedExit(exitCode = exitCode)
+        exitCode = waitFor(minOf(slice, budget - elapsed))
+    }
+}
+
 internal fun goStopBoundedProcess(process: Process) {
     if (!process.isAlive) return
     // Snapshot descendants before stopping the parent. ProcessHandle is a

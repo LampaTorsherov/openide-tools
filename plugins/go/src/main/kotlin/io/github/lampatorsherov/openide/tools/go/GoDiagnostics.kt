@@ -20,16 +20,25 @@ internal enum class GoCauseSubtype(val label: String) {
     GOROOT_CONFLICT("GOROOT does not identify the selected local SDK"), SAMPLE_INCOMPLETE("stderr sample incomplete")
 }
 
-private val versionRequirement = Regex("(?:go\\.(?:mod|work)|module) requires go >= ([0-9]{1,6}(?:\\.[0-9]{1,6}){1,2})(?: \\(running go ([0-9]{1,6}(?:\\.[0-9]{1,6}){1,2})(?:; GOTOOLCHAIN=(local))?\\))?")
+// Extract whole allowlisted tokens only. A vendor suffix or an overlong component
+// must never become a different version in the cause key or the SDK warning.
+private const val diagnosticVersion = """[1-9][0-9]{0,5}\.(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})|(?:rc|beta)[1-9][0-9]{0,5})?"""
+private val versionRequirement = Regex(
+    """(?:go\.(?:mod|work)|module|listed in go\.work file) requires go >= ($diagnosticVersion)""" +
+    """(?: \(running go ($diagnosticVersion)(?:; GOTOOLCHAIN=(local))?(?=[;)])|(?! \(running go )(?=[ \t,;)\r\n]|\z))"""
+)
 private val statusPattern = Regex("\\b(401 Unauthorized|403 Forbidden|407 Proxy Authentication Required|404 Not Found|410 Gone|429 Too Many Requests|500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\\b", RegexOption.IGNORE_CASE)
 
-internal fun goExtractQueryDiagnostics(directory: Path, operation: GoQueryOperation, stderr: String, exit: Int): List<GoQueryDiagnostic> {
+internal fun goExtractQueryDiagnostics(directory: Path, operation: GoQueryOperation, stderr: String, exit: Int,
+                                       complete: Boolean = true): List<GoQueryDiagnostic> {
     val sample = stderr.take(65536)
     val text = sample.lowercase(Locale.ROOT)
     val facts = linkedSetOf<GoQueryDiagnostic>()
     fun add(cause: GoQueryCause, params: GoCauseParameters = GoCauseParameters()) { facts += GoQueryDiagnostic(directory, operation, cause, exit, params) }
     fun has(phrase: String) = phrase in text
-    versionRequirement.findAll(sample).forEach { m -> add(GoQueryCause.TOOLCHAIN, GoCauseParameters(
+    // A cut immediately after "1.27" could still be the start of "1.27rc2".
+    val lines = if (complete && sample.length == stderr.length) sample else sample.substringBeforeLast('\n', "")
+    versionRequirement.findAll(lines).forEach { m -> add(GoQueryCause.TOOLCHAIN, GoCauseParameters(
         m.groupValues[1], m.groupValues[2].ifBlank { null }, m.groupValues[3] == "local")) }
     if (has("toolchain not available")) add(GoQueryCause.TOOLCHAIN, GoCauseParameters(subtype = GoCauseSubtype.TOOLCHAIN_UNAVAILABLE))
     statusPattern.findAll(sample).map { it.value.take(3).toInt() }.distinct().forEach { status ->

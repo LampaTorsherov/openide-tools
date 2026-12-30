@@ -35,6 +35,10 @@ jobs:
           version: ${{ env.GO_HOST_VERSION }}
       - uses: ./.github/actions/delve-fixture
       - uses: ./.github/actions/gopls-fixture
+      - name: Acquire current golangci-lint release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -B tools/ci/install_lint.py
       - name: Run independent Go host checks
         shell: bash
         run: |
@@ -57,7 +61,8 @@ jobs:
           export GO_CHECK_EXECUTABLE GO_CHECK_DELVE_FIXTURE
           go build -o "$GO_CHECK_DELVE_FIXTURE" tools/go-checks/delve_fixture.go
           gradle --no-daemon --no-build-cache --rerun-tasks --console=plain --warning-mode=all -p tools/go-checks check 2>&1 | tee host-gradle.log
-          python tools/ci/check_build.py host host-gradle.log
+          python tools/ci/check_build.py host host-gradle.log --lint-version "$GO_LINT_RELEASE"
+          python -B tools/ci/check_refactoring.py
       - name: Retain host diagnostics
         if: always()
         uses: actions/upload-artifact@v6
@@ -66,6 +71,7 @@ jobs:
           path: |
             tools/go-checks/build/reports/problems/
             host-gradle.log
+            host-b7.json
           retention-days: 7
           if-no-files-found: ignore
   build:
@@ -95,10 +101,15 @@ jobs:
           gradle --no-daemon --no-build-cache --rerun-tasks --console=plain --warning-mode=all :go-tools:check :remote-tools:check :go-tools:buildPlugin :remote-tools:buildPlugin 2>&1 | tee build-gradle.log
           python3 tools/ci/check_build.py plugins build-gradle.log
       - uses: actions/upload-artifact@v6
+        id: product
         with:
           name: go-tools
           path: plugins/go/build/distributions/*.zip
           if-no-files-found: error
+      - name: Record the published Go Tools artifact and inner ZIP
+        env:
+          BUILD_ARTIFACT_ID: ${{ steps.product.outputs.artifact-id }}
+        run: python3 -B tools/ci/go_candidate.py publish plugins/go/build/distributions
       - uses: actions/upload-artifact@v6
         with:
           name: remote-tools
@@ -124,6 +135,7 @@ jobs:
           name: plugin-build-reports
           path: |
             build-gradle.log
+            go-candidate.json
             build/ci-api/
             build/reports/problems/
             plugins/*/build/reports/

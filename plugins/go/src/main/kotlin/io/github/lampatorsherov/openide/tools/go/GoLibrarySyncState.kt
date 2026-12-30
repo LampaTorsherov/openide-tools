@@ -87,17 +87,34 @@ internal fun goExternalProbePaths(manifests: Collection<Path>, recoveryRoots: Co
         .filter { path -> recursiveRoots.none { path.startsWith(it) } }.toSet()
 
 internal data class GoInputStamp(val modified: FileTime, val created: FileTime, val size: Long,
-                                 val fileKey: String?, val regular: Boolean, val directory: Boolean)
+                                 val fileKey: String?, val regular: Boolean, val directory: Boolean,
+                                 val workDigest: String? = null)
 
-/** One attribute read per exact path; no directory traversal, polling or VFS
- * refresh. Null represents an absent/unreadable input. Run off EDT. */
-internal fun goInputStamps(paths: Collection<Path>): Map<Path, GoInputStamp?> = paths.associateWith { path ->
-    try {
-        val a = Files.readAttributes(path, BasicFileAttributes::class.java)
-        GoInputStamp(a.lastModifiedTime(), a.creationTime(), a.size(), a.fileKey()?.toString(), a.isRegularFile, a.isDirectory)
+internal const val GO_WORK_PROBE_LIMIT = 1024 * 1024
+
+/** Bound the stream too, in case a file grows after stat. Keep the attributes
+ * when a manifest is oversized, unreadable or changing under the probe. */
+private fun goWorkDigest(path: Path, size: Long): String? {
+    if (size !in 0L..GO_WORK_PROBE_LIMIT.toLong()) return null
+    return try {
+        val bytes = Files.newInputStream(path).use { it.readNBytes(GO_WORK_PROBE_LIMIT + 1) }
+        if (bytes.size.toLong() != size) null
+        else java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes))
     } catch (_: java.io.IOException) { null }
     catch (_: SecurityException) { null }
 }
+
+/** Off EDT, exact paths only. Potential ancestors and recovery files stay
+ * metadata-only. Null represents an absent/unreadable attribute record. */
+internal fun goInputStamp(path: Path, activeWork: Boolean): GoInputStamp? = try {
+    val a = Files.readAttributes(path, BasicFileAttributes::class.java)
+    GoInputStamp(a.lastModifiedTime(), a.creationTime(), a.size(), a.fileKey()?.toString(), a.isRegularFile, a.isDirectory,
+        if (activeWork && a.isRegularFile) goWorkDigest(path, a.size()) else null)
+} catch (_: java.io.IOException) { null }
+catch (_: SecurityException) { null }
+
+internal fun goInputStamps(paths: Collection<Path>, activeWork: Set<Path> = emptySet()): Map<Path, GoInputStamp?> =
+    paths.associateWith { path -> goInputStamp(path, path in activeWork) }
 
 /** Vendor next to an external workspace is a specific subtree, not permission
  * to classify arbitrary siblings of that workspace as project inputs. */
@@ -132,6 +149,13 @@ internal fun isGoVendorStructureEvent(path: Path, roots: Collection<Path>, direc
     if (!directory && path.fileName?.toString()?.endsWith(".go") != true) return false
     return generateSequence(path) { it.parent }.any { isGoVendorDirectoryEvent(it, roots) }
 }
+
+/** A whole package may move without a separate event for any child file.
+ * Use the old path in before and the new path in after, including local replacements. */
+internal fun isGoEditableDirectoryEvent(path: Path, roots: Collection<Path>, excludes: Collection<Path>): Boolean =
+    excludes.none { path.startsWith(it) } && roots.any { root ->
+        root.parent != null && path.startsWith(root) && !goIgnoredRelativeDirectory(root.relativize(path))
+    }
 
 /** A source file may change the observed package set without any manifest edit.
  * Call only for real local VFS events, including saved source content changes (not keystrokes).

@@ -75,7 +75,7 @@ internal fun JsonObject.goDirectTarget(): Boolean =
 internal fun goTestFileTargets(listed: JsonObject, files: List<Path>): List<String> {
     val directory = Path.of(listed.get("Dir").asString).toRealPath()
     val tests = (listed.goNames("TestGoFiles") + listed.goNames("XTestGoFiles")).map { directory.resolve(it) }.toSet()
-    require(files.isNotEmpty() && files.all { it in tests }) {
+    require(files.isNotEmpty() && files.distinct().size == files.size && files.all { it in tests }) {
         "Selected Go test files must belong to one active package. Check build tags and file names."
     }
     val production = listed.goNames("GoFiles") + listed.goNames("CgoFiles")

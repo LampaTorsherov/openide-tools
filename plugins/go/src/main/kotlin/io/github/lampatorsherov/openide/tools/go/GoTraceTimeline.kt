@@ -56,6 +56,60 @@ internal class GoTraceRow(val label: String, val spans: List<GoTraceSpan>) {
     }
 }
 
+/** Selection is in SDK event order, independent of pixel rounding and zoom. */
+internal class GoTraceCursor(private val rows: List<GoTraceRow>) {
+    var row = -1
+        private set
+    var index = -1
+        private set
+    private var time = 0L
+    private var anchor: GoTraceSpan? = null
+    val span get() = rows.getOrNull(row)?.spans?.getOrNull(index)
+
+    fun pick(lane: Int, event: Int) {
+        row = lane
+        index = event
+        time = rows[lane].spans[event].start
+        anchor = null
+    }
+
+    fun clearRange() { anchor = null }
+
+    fun horizontal(step: Int, extend: Boolean): LongRange? {
+        if (rows.isEmpty()) return null
+        val origin = if (extend) anchor ?: span else null
+        val lane = maxOf(0, row)
+        pick(lane, (index + step).coerceIn(0, rows[lane].spans.lastIndex))
+        if (!extend) return null
+        val current = requireNotNull(span)
+        val first = origin ?: current
+        anchor = first
+        val left = minOf(first.start, current.start)
+        // An unfinished event contributes its start, never an invented duration.
+        val right = maxOf(first.end ?: first.start, current.end ?: current.start)
+        return (left..right).takeIf { right > left }
+    }
+
+    fun vertical(step: Int) {
+        if (rows.isEmpty()) return
+        if (row < 0) return pick(0, 0)
+        anchor = null
+        val lane = row + step
+        if (lane !in rows.indices) return
+        // Preserve the original time over successive lane changes, even across gaps.
+        row = lane
+        val spans = rows[lane].spans
+        val i = rows[lane].firstVisible(time)
+        index = when {
+            i == spans.size -> spans.lastIndex
+            spans[i].end == time && spans.getOrNull(i + 1)?.start == time -> i + 1
+            i == 0 || spans[i].start <= time -> i
+            time - requireNotNull(spans[i - 1].end) <= spans[i].start - time -> i - 1
+            else -> i
+        }
+    }
+}
+
 internal class GoTraceTimeline(val length: Long, val rows: List<GoTraceRow>, val recordedMillis: Long) {
     fun filter(goroutine: Long?, state: String?, check: () -> Unit = {}): List<GoTraceRow> {
         if (goroutine == null && state == null) return rows

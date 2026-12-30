@@ -57,6 +57,7 @@ object GoTargetAndFileChecks {
         check(resolve()?.size == 2)
         existing.remove("worker.go")
         check(resolve() == null) // incomplete, not one usage or zero usages
+        check(goResolveComplete<String, String>(null) { error("Unanswered request") } == null)
         check(goResolveComplete(emptyList<String>()) { it } == emptyList<String>())
         existing.add("worker.go")
         check(resolve()?.size == 2)

@@ -120,3 +120,32 @@ internal fun goDecodeTestLens(arguments: List<JsonElement>): GoTestLensSelection
         else -> null
     }?.takeIf { goExactTestPattern(it.names) != null }
 }
+
+/** Match one file in gopls.packages (NeedTests). Only top-level examples are relevant.
+ * Never execute go test -list for automatic editor discovery: it may run project code. */
+internal fun goPackageExamples(reply: JsonElement, sameFile: (String) -> Boolean): Set<Pair<String, Int>> {
+    val matches = mutableSetOf<Pair<String, Int>>()
+    var budget = 4096
+    fun rows(node: JsonElement, key: String): Iterable<JsonElement> {
+        val items = node.takeIf { it.isJsonObject }?.asJsonObject?.get(key)?.takeIf { it.isJsonArray }?.asJsonArray
+            ?: return emptyList()
+        budget -= items.size()
+        return if (budget < 0) emptyList() else items
+    }
+    fun JsonElement.field(name: String) = takeIf { it.isJsonObject }?.asJsonObject?.get(name)
+    fun JsonElement.string(name: String) = field(name)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+    for (pkg in rows(reply, "Packages")) for (file in rows(pkg, "TestFiles")) {
+        if (!sameFile(file.string("URI") ?: continue)) continue
+        for (test in rows(file, "Tests")) {
+            val name = test.string("Name") ?: continue
+            if (!name.startsWith("Example") || '/' in name) continue
+            val loc = test.field("Loc") ?: continue
+            if (!sameFile(loc.string("uri") ?: continue)) continue
+            val raw = loc.field("range")?.field("start")?.field("line") ?: continue
+            if (!raw.isJsonPrimitive || !raw.asJsonPrimitive.isNumber) continue
+            val line = raw.asDouble
+            if (line >= 0 && line == line.toInt().toDouble()) matches.add(name to line.toInt())
+        }
+    }
+    return if (budget < 0) emptySet() else matches
+}

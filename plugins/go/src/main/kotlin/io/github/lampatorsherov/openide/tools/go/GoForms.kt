@@ -526,10 +526,23 @@ internal class GoObservationTable(vararg columns: String, details: Boolean = fal
     }
     private fun selected() = table.selectedRow.takeIf { it >= 0 }?.let { rows.getOrNull(table.convertRowIndexToModel(it)) }
     private fun updateDetails() {
-        val next = selected()?.let { (it.cells.mapIndexed { index, value -> it.fullCells[index] ?: value } + (it.lazyDetail?.invoke() ?: it.detail)).filter(String::isNotBlank).joinToString("\n").let { text -> if (text.length > 32768) text.take(32768) + "\n… additional details omitted" else text } }.orEmpty()
+        val next = selected()?.selectedText().orEmpty()
         if (detail.text != next) { detail.text = next; detail.caretPosition = 0 }
         val visible = selected() != null && next.isNotBlank()
         if (detailPanel.isVisible != visible) { detailPanel.isVisible = visible; revalidate() }
+    }
+    /** Initial navigation from a resolution warning. Do not override a user selection. */
+    fun showFirstDiagnostic() {
+        if (selection != null || filter.text.isNotBlank()) return
+        val index = rows.indexOfFirst { it.identity.kind == "diagnostic" }
+        if (index < 0) return
+        val view = table.convertRowIndexToView(index)
+        if (view < 0) return
+        table.changeSelection(view, 0, false, false)
+        val selected = selection
+        SwingUtilities.invokeLater {
+            if (selection == selected && detailPanel.isShowing) detailPanel.scrollRectToVisible(Rectangle(detailPanel.size))
+        }
     }
     fun selectedIdentity(): GoObservationKey? = selection
     private fun publish(next: List<GoObservationRow>) {

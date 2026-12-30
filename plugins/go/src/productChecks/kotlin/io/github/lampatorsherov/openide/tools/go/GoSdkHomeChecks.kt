@@ -3,7 +3,7 @@ package io.github.lampatorsherov.openide.tools.go
 import java.nio.file.Files
 import java.nio.file.Path
 
-/** Filesystem-only SDK selection regression checks. No process or network access. */
+/** Local SDK selection, process deadlines and child cleanup. No network access. */
 object GoSdkHomeChecks {
     @JvmStatic fun main(args: Array<String>) {
         if (args.firstOrNull() == "bounded-child") {
@@ -31,6 +31,7 @@ object GoSdkHomeChecks {
             return
         }
         ownership()
+        boundedDeadline()
         val dir = Files.createTempDirectory("go-sdk-home-check-")
         try {
             val suffix = if (System.getProperty("os.name").startsWith("Windows", true)) ".exe" else ""
@@ -58,6 +59,52 @@ object GoSdkHomeChecks {
             boundedProcesses(dir)
             println("Go SDK home checks PASS")
         } finally { dir.toFile().deleteRecursively() }
+    }
+
+    private fun boundedDeadline() {
+        val timeout = GoBoundedExit(limit = GoBoundedLimit.TIME)
+        val overflow = GoBoundedExit(limit = GoBoundedLimit.OUTPUT)
+        val slice = 50_000_000L
+        val budget = slice + 7
+        // Cross the signed nanoTime boundary during the first wait.
+        val origin = Long.MAX_VALUE - 10
+        val canceled = java.util.concurrent.CancellationException()
+        fun finish(at: Long, code: Int? = 7, cancel: Boolean = false, over: Boolean = false): GoBoundedExit {
+            var now = origin
+            val waits = mutableListOf<Long>()
+            val result = goAwaitBoundedExit(java.time.Duration.ofNanos(budget), { now },
+                checkCanceled = { if (cancel && waits.size == 2) throw canceled },
+                outputExceeded = { over && waits.size == 2 },
+                observe = { if (waits.size == 1) now += 4 }) { nanos ->
+                waits.add(nanos)
+                when (waits.size) {
+                    1 -> { now += slice; null }
+                    2 -> { now = origin + at; code }
+                    else -> error("Unexpected wait beyond the deadline")
+                }
+            }
+            check(waits == listOf(slice, 3L)) { "Unexpected wait requests: $waits" }
+            return result
+        }
+        check(finish(budget - 1) == GoBoundedExit(exitCode = 7))
+        check(finish(budget, code = 0) == timeout)
+        check(finish(budget + 1) == timeout)
+        check(finish(budget, code = null) == timeout)
+        check(finish(budget - 1, over = true) == overflow)
+        check(finish(budget, code = null, over = true) == overflow)
+        check(runCatching { finish(budget - 1, cancel = true) }.exceptionOrNull() === canceled)
+        check(runCatching { finish(budget, cancel = true, over = true) }.exceptionOrNull() === canceled)
+
+        fun noWait(nanos: Long, over: Boolean = false): GoBoundedExit {
+            var now = 0L
+            return goAwaitBoundedExit(java.time.Duration.ofNanos(nanos), { now }, {}, { over }, { now++ }) {
+                error("No wait allowed after expiry or overflow")
+            }
+        }
+        check(noWait(0) == timeout)
+        check(noWait(1) == timeout)
+        check(noWait(slice, over = true) == overflow)
+        println("Go bounded process deadline regression PASS")
     }
 
     private fun boundedProcesses(dir: Path) {

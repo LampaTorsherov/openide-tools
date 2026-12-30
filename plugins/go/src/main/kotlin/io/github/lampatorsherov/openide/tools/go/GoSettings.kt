@@ -51,6 +51,11 @@ internal object GoSettings {
         if (descriptor != null && !descriptor.isInLocalFileSystem) return null
         val path = descriptor?.let { runCatching { it.toNioPath() }.getOrNull() }
             ?: goAbsoluteHostPath(project.projectFilePath) ?: return null
+        return localDescriptorKey(path, key, bind)
+    }
+    internal fun localDescriptorKey(path: java.nio.file.Path, key: String, bind: Boolean = false): String? {
+        // Reject foreign providers before asking the local VFS to interpret the path.
+        if (!goNativeDescriptor(path)) return null
         val current = localBinding(path) ?: return null
         val identity = goLocalProjectIdentityPath(current.path) ?: return null
         // The native path hash selects a small candidate bucket, not the identity.
@@ -364,6 +369,7 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
     private val registers = JBCheckBox("Show registers")
     private val depth = JBTextField(8)
     private val stringBytes = JBTextField(8)
+    private val pprofLabels = JBTextField(24)
     private val goPicker = executablePicker(go)
     private val goplsPicker = executablePicker(gopls)
     private val local = JBTextField(40)
@@ -416,7 +422,7 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
         val root = GoSettingsHost { com.intellij.util.ui.JBUI.size(760, 560) }.also { settingsRoot = it }
         reset()
         if (recovery.active) return root
-        val tabs = JTabbedPane().also { sections = it }
+        val tabs = JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT).also { sections = it }
         fun page(name: String, content: GoForm.() -> Unit) {
             tabs.addTab(name, goFormScroll(GoForm().apply { content(); finish() }))
         }
@@ -439,6 +445,7 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
         full(registers)
         field("Stack depth", depth, "1–4096 frames")
         field("String limit", stringBytes, "1–65536 bytes per string")
+        field("pprof labels", pprofLabels, "Goroutine names can expose label values. Enter keys separated by commas, * for all, or leave blank.")
         heading("Application defaults")
         field("Default toolchain policy", defaults.toolchain)
         field("Default dependency mode", defaults.dependencyMode)
@@ -506,7 +513,8 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
         "autoUnusedImports" to autoUnusedImports.isSelected.toString()
     ) + mapOf("debug.entry" to entry.isSelected.toString(), "debug.globals" to globals.isSelected.toString(),
         "debug.hideSystem" to hideSystem.isSelected.toString(), "debug.registers" to registers.isSelected.toString(),
-        "debug.depth" to depth.text.trim(), "debug.stringBytes" to stringBytes.text.trim()) + hints.map { (key, box) -> "hint.$key" to box.isSelected.toString() }.toMap()
+        "debug.depth" to depth.text.trim(), "debug.stringBytes" to stringBytes.text.trim(),
+        "debug.pprofLabels" to pprofLabels.text.trim()) + hints.map { (key, box) -> "hint.$key" to box.isSelected.toString() }.toMap()
     override fun isModified() = if (recovery.active) recovery.modified else defaults.editing() || runCatching { defaults.readLocal() != defaultBaseline }.getOrDefault(true) || editedFields() != globalBaseline
     override fun reset() {
         generation++
@@ -523,6 +531,7 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
         registers.isSelected = globalBaseline.getValue("debug.registers").toBoolean()
         depth.text = globalBaseline.getValue("debug.depth")
         stringBytes.text = globalBaseline.getValue("debug.stringBytes")
+        pprofLabels.text = globalBaseline.getValue("debug.pprofLabels")
         defaults.reset(GoProjectCoreDraft("", true, defaultBaseline, GoConfigurationLayer(), ""))
         go.text = GoSettings.get("go"); gopls.text = configuredGopls().orEmpty(); delve.selection = GoSettings.get("dlv")
         local.text = GoSettings.get("local"); strict.isSelected = GoSettings.enabled("gofumpt")
@@ -558,6 +567,8 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
                 throw GoDraftValidation("Debugger", depth, IllegalArgumentException("Enter a stack depth from 1 to 4096"))
             if (desired.getValue("debug.stringBytes").toIntOrNull() !in 1..65536)
                 throw GoDraftValidation("Debugger", stringBytes, IllegalArgumentException("Enter a string limit from 1 to 65536 bytes"))
+            try { goPprofLabelKeys(desired.getValue("debug.pprofLabels")) }
+            catch (e: IllegalArgumentException) { throw GoDraftValidation("Debugger", pprofLabels, e) }
             try { GoSettings.semanticObject(desired.getValue("advanced"), schema = catalog.schema()) }
             catch (e: IllegalArgumentException) { throw GoDraftValidation("Environment", advanced, e) }
             for ((key, field) in listOf("go" to go, "gopls" to gopls, "dlv" to delve)) if (desired.getValue(key).isNotBlank() && !validLocalToolPath(desired.getValue(key)))

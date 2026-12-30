@@ -290,7 +290,7 @@ def run_case(args, destination, case, main):
     error = None
     try:
         launcher, env, project = run_ide.prepare(root, args.sdk.resolve(), args.plugin.resolve(), args.companion.resolve(),
-                                                 'integration', args.scale, args.theme, with_toolchain_fixture=False)
+                                                 'integration', args.scale, destination, args.theme, with_toolchain_fixture=False)
         if args.agreement_agent:
             run_ide.configure_agreement_agent(env, args.agreement_agent, args.agreement_build)
         actual = shutil.which('gopls', path=env['PATH'])

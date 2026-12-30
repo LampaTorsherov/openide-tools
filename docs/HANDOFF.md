@@ -1,52 +1,133 @@
-# Go Tools handoff
+# Go Tools · передача разработки · 30 декабря 2026
 
-**[Coverage Final](COVERAGE_PLAN.md#final) closed on dev.47.** The owner confirmed full acceptance, including R30 and W1–W2. See [evidence limits](STATUS.md). The owner accepted W3 and W4 for OpenIDE and the planned IntelliJ IDEA Community light port. Both are off the remediation list.
+**B10 · dev.86 — готов к первому прогону.** Общий патч применяется к чистому коммиту `931cc98` в отдельном рабочем каталоге. Включены исходные правки документации владельца и B1–B9. Сохранить старый рабочий каталог. После push кандидата в dev запустить [сборщик](SMOKE_TEST.md#full-candidate-checks) один раз в новом каталоге и передать архив даже при сбое. Выпуск остаётся открытым.
 
-## Go Trace · dev.54
+**B9 · dev.85 — [сверка требований](B9_MATRIX.md) и [байткод dev.63](API_AUDIT.md#b9-bytecode).** Отдельный патч B9 рассчитан на дерево dev.84 `e09d68ab21dc1e2564d8aefcf31327b12007fbe5`. Восстановлены 43 позиции после R28. Сверка с исходным поимённым списком A1 остаётся открытой.
 
-**[Trace T1–T3 closed on dev.54](STATUS.md#trace-final).** The [three stages](TRACE_PLAN.md) cover capture and import, timeline and source navigation, then whole-trace profiles and history. Retain the Host fixtures and [I77/I78](SMOKE_TEST.md#go-trace-t3). Keep I51, I52 and I76 as regressions.
+B8 · dev.84 — запуск и отладка ждут Host и проверок в IDE. B7 ждёт Host и I20. B6.4 ждёт Host и Integration. B6.3 ждёт Native и Integration. B6.1 и B6.2 ждут I20. B5.4 ждёт Host, Native, Integration и UI. B5.3 ждёт U42–U44. B5.2 ждёт Host и двух профилей U45/U46. B5.1 ждёт I13. Форматирование проекта и Commit Checks ждут прогона в OpenIDE. UX-05 ждёт I76–I78. UX-03 и UX-04 ждут проверок в OpenIDE. UX-02 ждёт U11. UX-01 ждёт U09. B3.5 ждёт Host, I39 и U33. L19-05 и L19-06 ждут I29 и I24. A2-06 ждёт замеров в OpenIDE. A2-04 и A2-05 ждут фактического прогона I32. A1 F1 ждёт подтверждения в CI. A3-05 ждёт проверки на реальных дистрибутивах. A3-01 ждёт проверки на реальном артефакте. Запуск GitHub CI отложен до конца работы по решению владельца. A3-03 и A3-04 ждут проверки реальных ZIP. A3-02 ждёт первого отчёта GitHub Actions. A2-08 остаётся открытым до проверки на точной OpenIDE. A2-07 ждёт Build и Host на Linux и Windows. A2-01 остаётся открытым до Build, Host и U15. Для B1.1 подготовлены проверки, A2-02 и A2-03 ждут наблюдений на хосте. Публикацию и слияние в main решает владелец.
 
-## Go profiling
+## Следующая работа
 
-**[pprof P1–P3 closed on dev.51](STATUS.md#pprof-final).** The owner confirmed the green matrix after the I51 fix. Keep I51, I52 and I76 in the regression suite.
+**B10 · Зафиксировать кандидата.** Выполнить [итоговые проверки](SMOKE_TEST.md#full-candidate-checks), сохранить один ZIP Build и раздельные результаты двух IDE. Для каждой части таблицы B9 указать результат и путь к свидетельству. При отсутствии разрешения на запуск IDEA OSS оставить её выполнение открытым.
 
-| Stage | Scope |
-|---|---|
-| P1 · Core and execution | Implemented in dev.48. Parse and import binary pprof, profile tests and benchmarks through Go Test, show sample totals and save original bytes. See [status](STATUS.md) and [checks](SMOKE_TEST.md#go-profiling-p1). |
-| P2 · Visualization | Implemented in dev.49. Hot Spots, Call Tree, Flame Graph, metric selection and guarded source navigation. Keep [I76 and the CLI comparisons](SMOKE_TEST.md#go-profiling-p2) in regression testing. |
-| P3 · Management and stabilization | Implemented in dev.50. Project history, compatible metric comparison, original export and deletion, opt-in application output flag and [stabilization checks](SMOKE_TEST.md#go-profiling-p3). |
+По [плану](PLAN.md) GitHub CI/CD остаётся на B10. Публикацию и слияние решает владелец.
 
-## Opt · dev.57
+## С чего начать
 
-**[Opt O1–O3 closed on dev.57](STATUS.md#opt-final).** The owner confirmed green acceptance. Retain [I79 and I80](SMOKE_TEST.md#opt-o3), both Host comparisons and the existing regressions.
+1. Проверить рабочее дерево и фактический HEAD. Исходная база перед обновлением документации — `dev`, `931cc98a9d1f4618a6791d10a2f8e0ccba31e8a5`. Если [план](PLAN.md) уже есть, патч документации повторно не применять. Последующие патчи готовить от подтверждённой базы владельца.
+2. Прочитать [правила](../AGENTS.md), [статус](STATUS.md), [требования](REQUIREMENTS.md) и [план B1–B10](PLAN.md). Для изменений сверяться с [архитектурой](ARCHITECTURE.md), [API](API.md), [проверенными границами API](API_AUDIT.md), [приёмкой](SMOKE_TEST.md) и [правилами диагностики CI](../tools/acceptance/README.md).
+3. Работать на экспериментальной ветке. Сборка и валидация продукта — в GitHub CI/CD. Доступность полной IDEA OSS проверяется отдельно от сборки. Отсутствие второй IDE не мешает локальным функциям Go Tools.
 
-## gopls G3 · dev.60
+## Проверка B8
 
-**[G1–G3 closed on dev.60](STATUS.md#gopls-final).** The owner confirmed green acceptance after the Host fix. Retain U42–U44, the existing settings checks and the combined Host log validation. Preserve the repository license in both plugin distributions.
+База B8 — дерево dev.83 `773475ab82ff110b7b35b0e6d806c70404485db3`. Сверить [проверки запуска и отладки](SMOKE_TEST.md#b8-execution-and-debugging) в B10. Для C18-09 отдельно наблюдать Run, Coverage и Debug. В Files пропущенный helper должен привести к ошибке сборки. Отдельно собрать результаты Host и каждой IDE. Дампы и значения отладчика в отчёт не включать.
 
-## golangci-lint Final · dev.63
+## Проверка B7
 
-**[L1–L3 closed on dev.63](STATUS.md#golangci-lint-final).** The owner confirmed green acceptance. Preserve [U45 and U46](SMOKE_TEST.md#golangci-lint-l3), optional local tool discovery, independent gopls diagnostics and explicit opt-in for save checks.
+Исходная база B7 — дерево dev.82 `0168d970ef67e3e38549a5cc48520ea676ec2b1d`. В B10 проверить [оба Host и I20](SMOKE_TEST.md#b7-refactoring-and-generation). Сохранить host-b7.json каждого хоста, снимок и отчёт I20. Для команд с диалогами и файловых операций проверить данные обеих IDE отдельно. NO_RESULT, NOT_OBSERVED, NOT_OFFERED и DIALOG_UNTESTED оставляют соответствующую часть открытой. Нельзя применять команду второй раз для получения предпросмотра.
 
-## Go Tools pre-release audit
+## Проверка B6.4
 
-1. Reconcile [current requirements](REQUIREMENTS.md) and the [92 original R28 scenarios](R28_ACCEPTANCE_PLAN.md) with the implementation and available evidence. The [mapping](../tools/acceptance/r28_plan.json) classifies 89 rows as PARTIAL and three as COMPLETE_DESIGN. These labels describe test coverage. Verify each scenario before drawing conclusions about product defects.
-2. Check editor and settings behavior first. Review outstanding manual observations in the [smoke checklist](SMOKE_TEST.md), including conditional tool availability. Distinguish reproducible defects, missing evidence and accepted constraints. W3 and W4 remain accepted.
-3. Complete the [JetBrains Platform work](#jetbrains-platform-before-release) before proposing a release. Record impact and a targeted regression for each confirmed gap. Check the release ZIP, bundled license, declared dependencies and documentation against the selected revision. Present the findings to the owner for the release decision.
+В итоговом CI проверить оба Host и [частичный Integration](SMOKE_TEST.md#b64-project-context). В cliGoWorkspaceChecks различать успешную сборку библиотеки с import "C" и недоступность cgo. I19 должен показать 8, 8, 8, 1 и 0 подсказок. В I20 сверить ответы go list, выбор файла, диагностику и переход к B64Pick на каждом шаге. Сопоставить с I45, I48, I59 и I60. Проверка переходов выполняется в модульном проекте. Для GOPATH отдельно проверяется модель пакетов на Host.
 
-### JetBrains Platform before release
+## Проверка B6.3
 
-The [inventory](API_AUDIT.md#jetbrains-platform-263) found no missing Go Tools dependencies on IntelliJ IDEA OSS IC-263.8311.190. Keep one ZIP and the existing native Coverage and wizard integrations. No porting work is scheduled for other products.
+В конце разработки проверить Build, Host, Native и частичный Integration на одном кандидате. В Native нужен testDocumentLexicalInvalidation, в [I11](SMOKE_TEST.md#b63-editing-and-templates) оба отчёта и снимки. На снимке scope проверить имя b63Probe в breadcrumbs и закреплённую строку функции. В I58 сверить случай назначения JSON файлу с расширением .go. При сбое postfix разделить фактические настройки клиента, ответ gopls и результат вставки в редактор.
 
-1. Obtain a complete IDEA OSS distribution on the 263 line with its own module descriptors. Run the [same-ZIP check](SMOKE_TEST.md#jetbrains-platform-check) against it and the pinned OpenIDE. Record both verdicts and review API warnings. Both products use code IC, so verify their names and builds.
-2. Run the candidate on the exact IDEA OSS build in an isolated profile. Verify Go and ordinary Java projects, map the existing regressions and report any reproducible differences separately from missing evidence. Retain the full OpenIDE acceptance. Only claim compatibility for tested builds.
+## Проверка B6.2
 
-Remote Tools follows the Go feature release, with SSH first and WSL later.
+В том же [I20](SMOKE_TEST.md#b62-native-hierarchies) сохранить оба отчёта навигации и снимки. В отчёте B6.2 проверить направления, места вызовов, рекурсивное ребро и смену B62Branch на B62Target. При сбое разделить ответ gopls, доступность действия в редакторе и отображение дерева. Закрытие вкладки проверяет отмену со стороны пользователя. Доставку отмены до сервера этот сценарий не измеряет.
 
-## Earlier milestones
+## Проверка B6.1
 
-R29 closed on `2755517f8389174aa0656b0f2d67f146125f4f45` with 595/595 verified executions. The [status](STATUS.md) records the artifact hash, workflow IDs, runtime findings and coverage limits. The [R29 checklist](R29_CORRECTION_PLAN.md) records the decisions. Earlier failures remain in the status and [history](history/HANDOFF-through-R29-Final-5-1.md).
+На запланированном запуске GitHub CI проверить Build, оба Host и частичный Integration. Для [I20](SMOKE_TEST.md#b61-native-navigation) проверить 11 переходов и отмен, восемь снимков, адреса двух вызовов на одной строке и неизменность файлов. Сверить I10, I15, I17, I27, I48 и I58. При отказе штатного действия сохранить последнюю успешную фазу и снимок, затем сопоставить данные действующего клиента с отображением в IDE.
 
-The dev.37 baseline passed Dark 100% and Native on `01c41ff`. D2 adds advanced breakpoints and assignment in dev.38. D3 adds register, memory, disassembly and core inspection in dev.39. D4 adds editor and console integration, session controls, attach and corpus replay in dev.40. The owner reported D4 passing after the mutation fixture correction. D5 extends the host checks and the IDE suite in dev.41. The owner reported Build, partial acceptance and the full D5 matrix green after the host fixture fixes. Preserve the [D5 checks](SMOKE_TEST.md) as the Coverage regression baseline. Keep dumps private. Preserve failures and distinguish debugger permissions from adapter errors. The owner decides release and merge. The original R28 requirements audit remains separate.
+## Проверка B5.4
 
-Keep the exact OpenIDE target, project trust, Go CLI and single gopls session boundaries. Follow [AGENTS.md](../AGENTS.md) and [requirements](REQUIREMENTS.md). Backward compatibility remains out of scope until the owner explicitly reinstates it.
+На общем запуске GitHub CI сверить [проверки настроек](SMOKE_TEST.md#b54-lint-controls) на обоих Host, в Native, I12–I14, U03 и обоих профилях U45/U46. В U45 проверить выбор errcheck и двух CPU без файла, отмену после повторного открытия и независимые настройки двух модулей. Для fmt сверить фактические возможности CLI и сохранность временного файла. Форматирование по-прежнему выполняет gopls.
+
+## Проверка B5.3
+
+На контрольном запуске GitHub CI проверить Build и Host, затем U42–U44 в обычном профиле UI с Problems на том же ZIP. В [сценарии U44](SMOKE_TEST.md#b53-editor-diagnostics) проверить пять снимков и журнал. После исправления должна остаться строка `y = x + 1`, после Undo должны вернуться обе диагностики. При расхождении проверить фактический текст действия, позицию курсора и отчёт gopls. Профиль без Problems предназначен для B5.2.
+
+## Проверка B5.2
+
+В конце проверить [Host и U45/U46](SMOKE_TEST.md#b52-live-lint) на одной сборке. Сопоставить версию CLI с релизом каждого задания. Проверить отчёт without-problems с другим идентификатором запуска и тем же ZIP. При diagnostic-only сохранить результат как частичный и разобрать фактический ответ линтера. Не засчитывать исправление по одному наличию диагностики.
+
+## Проверка B5.1
+
+В конце сверить Build, оба Host и [I12–I14, U03](SMOKE_TEST.md#b51-native-save). Для I13 нужны прежний отчёт об импортах и два новых файла с окончаниями -save.json и -repository.json. При сбое посмотреть -save-progress.json и снимок до закрытия временного проекта. Не заменять недоступные Commit Checks вызовом форматирования вручную. Решение по Redo в I12 остаётся в силе.
+
+## Проверка B4.4
+
+В конце сверить Build, оба Host и [I76–I78](SMOKE_TEST.md#b44-chart-keyboard-navigation). В I76 проверить четыре рекурсивных кадра, масштаб, Enter и повторный переход через Hot Spots. В I78 сверить дорожки, длительность выбранного региона, пустой фильтр, строку 9 и отказ для изменённого файла. Вручную сравнить работу мышью и клавиатурой. Проверить видимый фокус и выход из графиков. Для всего B4 сохранить U20–U22, Dark 100% и Light 200%. Полная матрица остаётся на B10.
+
+## Проверка B4.3
+
+В конце сверить Build, оба Host и [U02, U03, U23, U42, U43](SMOKE_TEST.md#b43-compact-settings) для одного ZIP в Dark 100% и Light 200%. Сравнить 540 × 420 с широким окном. Для Build и Environment проверить источник и маскирование, для Dependencies — видимую причину из предупреждения. Сопоставить семь замечаний о Staticcheck со снимками после загрузки схемы. Проверить приоритет отдельных правил и сохранение наблюдаемой серьёзности. Полная матрица остаётся на B10.
+
+## Проверка B4.2
+
+В конце сверить маркер в Build и обоих Host, затем проверить [U11](SMOKE_TEST.md#b42-wizard-validation) для одного ZIP в Dark 100% и Light 200%. Для каждого отказа проверить фокус до исправления, доступность Git и снимок после правки. При дубликате выделена третья строка, при слишком низкой версии фокус получает директива. Для занятого каталога проверить выход по Tab из общего пояснения. Сопоставить с U09 и успешным созданием проектов. Полная матрица остаётся на B10.
+
+## Проверка B4.1
+
+В конце проверить [U09](SMOKE_TEST.md#b41-wizard-sdk-controls) сначала в Dark 100%, затем в Light 200%. Сверить исходный вид до прокрутки, оба варианта Module, Workspace и Empty. Обе команды SDK должны помещаться целиком, последняя строка подсказки должна читаться. Сопоставить Advanced и остальные сценарии создания проектов с тем же ZIP. Подсветка ошибок U11 относится к B4.2.
+
+## Проверка B3.5
+
+В конце сверить [Build и оба Host, I39 и U33](SMOKE_TEST.md#b35-paths-and-manifests). В U33 проверить выбранные пути, безопасные подписи и отмену до запуска. Переносятся временные дескрипторы, открытый проект остаётся на месте. В I39 сопоставить требования v1.0.0 и v1.1.0 с MVS v1.1.0. После явного выбора v1.2.0 нужен переход к исходнику именно этой версии. Для Stop нужны запрос к локальному прокси, разрыв соединения, ненулевой код выхода и новая ревизия с актуальными библиотеками. Сетевое подключение UNC не проверено.
+
+## Проверка B3.4
+
+В конце на одном ZIP сверить [I29, I24, I27 и U15](SMOKE_TEST.md#b34-module-and-sdk-isolation). Для I29 нужны пять переходов, десять запусков и работа редактора B при ошибке A. Для I24 сравнить PID и зарегистрированные клиенты gopls в каждом из двух циклов. В первом нужна ровно одна согласованная замена на каждое переключение SDK. Во втором требуется фактическая диагностика ограничения Go 1.27.0 и восстановление. Если точная 1.26.12 недоступна, отчёт покажет NOT_RUN. Существующие проверки с 1.26.0 остаются отдельными. Продуктовый код и версия не менялись.
+
+## Проверка B3.3
+
+В конце сверить [Build, Host и частичную приёмку](SMOKE_TEST.md#b33-workspace-projection) на одном коммите. В I32 проверить равенство библиотек и число чтений модулей. Сравнить интервалы в потоке интерфейса и внутри WriteAction по файлу `I32-above-root-workspace-projection.json`. Временные каталоги участвуют только в подготовке и проверке результата. Реальные изменения библиотек и навигацию сверить отдельно по I32, I39 и U15.
+
+## Проверка B3.2
+
+В конце проверить [Build, оба Host и I32](SMOKE_TEST.md#b32-external-workspace-inputs). В I32 сравнить переименование, перенос за границу модуля и обратно, удаление и контрольный соседний каталог. Для замены go.work без изменения атрибутов проверить устаревание списка, запуск go version и явное обновление. Вызов общей проверки активации не подтверждает доставку системного события смены фокуса.
+
+## Проверка B3.1
+
+В конце сверить [результаты Build, двух Host и частичного профиля OpenIDE](SMOKE_TEST.md#b31-toolchain-diagnostics) на одном коммите. Для I24 проверить полную причину с 1.99rc2 и восстановление подсветки. Для U23 сопоставить 1.99beta1 в уведомлении и строке Dependencies, переход на SDKs и снятие предупреждения после восстановления. Выбор SDK и переменные окружения продукта не менялись.
+
+## Проверка B2.4
+
+В конце выполнить Build и [ручную проверку платформ](SMOKE_TEST.md#b24-compatibility-checks) на одном ZIP. При ошибке упаковки проверить `contractError` в отчёте проверки платформ или сообщение Build. Сопоставить `product-info.json` каждой IDE с условиями загрузки, наличием TextMate и Java и отдельным вердиктом Verifier. Отсутствие Problems View допустимо. Статическая проверка оставляет `runtime=NOT_RUN`. Фактическую работу мастера, владение файлами Go и поведение при отключённом Problems View проверить в B10.
+
+## Проверка B2.3
+
+Взять из итогов успешного Build значения `build_run_id`, `artifact_id` и `plugin_sha256`. Передать одну тройку в [частичный GUI и проверку платформ](SMOKE_TEST.md#b23-one-build-zip) на том же коммите. Сопоставить хеши основного запуска, I51, I52 и обоих вызовов Verifier. В B10 использовать те же байты в разрешённых чистых профилях обеих IDE. Полную матрицу и запуск сборщика в режиме `run` оставить до B10.
+
+## Проверка B2.2
+
+В конце проверить [состав обоих дистрибутивов](SMOKE_TEST.md#b22-distribution-checks) на одной ревизии. В Build нужны выполненная задача `goGraphReference`, обе строки `Checked distribution` и два опубликованных архива. При сбое сначала сверить фактические пути классов Gradle, имя библиотеки и содержимое JAR с дескриптором. Не менять штатные действия Remote Tools ради фильтра Go. В итоговом архиве нужны `go-tools/` и `remote-tools/` одного запуска Build.
+
+## Проверка B2.1
+
+После появления [workflow](../.github/workflows/go-platform.yml) в ветке по умолчанию запустить **Go Tools platform check** на том же SHA, что и успешный Build. Ввести три значения из сводки Build. Подробности в [инструкции](SMOKE_TEST.md#b21-manual-workflow). Сохранить первый артефакт `go-platform-*`, в том числе при сбое. Сопоставить `probe.json`, исходные метаданные и `verification/summary.json`. Разобрать каждый продукт отдельно. Отсутствие архива или метаданных оставляет результат открытым. Продуктовый код и версия в B2.1 не менялись.
+
+## Проверка B1.1–B1.4 в B10
+
+1. На ревизии с проверками запустить [частичный профиль](SMOKE_TEST.md#b11-rapid-trust-changes) в GitHub Actions. Нужны `all`, Dark 100% и исходные артефакты первого запуска. Оставить полную матрицу до B10.
+2. Сверить I40, I41, I57 и U28 с `execution-traces/*-b11-*.json`. Проверить фактическое достижение блокировки, события доверия, порядок смены клиентов, PID, файлы и число завершений. Если приёмочный плагин не собрался или тест не достиг нужной фазы, сначала исправить проверку. Разбор кода приведён в [API_AUDIT](API_AUDIT.md#rapid-trust-changes).
+3. Если хост уже гарантирует результат, сохранить проверку и зафиксировать свидетельства. При воспроизведении исправить только подтверждённую ветку. Отмена старой операции должна пережить возврат доверия. Сохранить ручной Stop, поведение Attach и независимость проектов.
+4. Для [B1.2](SMOKE_TEST.md#b12-sdk-attachment-recovery) проверить GoLifecycleChecks в Build и Host, затем сопоставить U15 `-sdk.json` и `-b12.json` одного запуска. В U15 исключения заданы в приёмочном плагине. После неудачной записи остаётся основной SDK, после сбоя публикации виден второй. После восстановления нужны основной SDK, унаследованные корни и одна актуальная сессия. Убедиться, что прежний ответ B не снимает ожидание C и что при отключённой синхронизации нет незапрошенного обновления.
+5. Для [B1.3](SMOKE_TEST.md#b13-service-process-deadlines) сверить результаты GoSdkHomeChecks в Build и обоих Host. Служебный процесс должен вернуть результат до истечения бюджета. Очистка дерева процессов может занять дополнительное время.
+6. Для [B1.4](SMOKE_TEST.md#b14-before-launch-startup) проверить GoExecutionChecks и шесть файлов `execution-traces/*-b14-*.json` из I09 и U28. Разделить отказ уже отменённого профиля, искусственный пропуск события и старт обычной команды. Исход `no-event-by-guard` относится к заранее отменённому профилю. Он требует разбора, сам по себе не подтверждает потерю события при штатном старте. Не ограничивать время работы команды.
+7. По первым отчётам вернуться к открытым вопросам B1–B6.
+
+## Решения владельца
+
+- **I12 и Redo закрыты.** После восстановления пользовательской правки допустимы оба результата IDE, `WITH_FORMATTING` и `WITHOUT_FORMATTING`. Требуется точное сохранение ввода. Не менять UndoManager, группировку и тест ради одного исхода. U10 и Undo исправления lint проверяются отдельно.
+- W3/W4 в `GoLifecycleCoordinator.kt` приняты. Сохранить обе проверки предупреждений. Сценарии G03/W03 и G04/W04 из R28 относятся к workspace и остаются в регрессии.
+- В режиме Files сохранять активные исходники пакета и только выбранные тестовые файлы. Для общего helper его выбирают явно. Для всего пакета есть Package. Это уточнение к C18-09.
+- Семантика Go поступает из одной существующей сессии gopls. Отладка идёт через Delve DAP. Локальный golangci-lint включается явно, без закрепления версии. Использовать штатные Go и API IDE. Не эмулировать неподдерживаемые семантические операции. Если новая семантика обоснована, уточнить документацию.
+- Основная цель — OpenIDE IC-263.7307.200.5, Java 25. Единственная дополнительная — IntelliJ IDEA OSS 263. Один ZIP Go Tools, нативные Coverage и мастер. Согласие на соглашение IDE дано только для точной OpenIDE в одноразовом профиле приёмки. Remote Tools отложен до выпуска Go Tools, сначала SSH, затем WSL. Обратная совместимость не включена.
+
+## Что передать после изменения
+
+Вместе с кодом обновить затронутые документы. Дать один накопительный патч для подтверждённой базы, проверить `git apply --check` и воспроизведение дерева. В B10 запустить Build и Host через push/PR, Native и GUI вручную. У текущего workflow нет отбора отдельных ID. Полную Linux-матрицу оставить на B10. Сохранить первые сбои и явно разделить результаты статической проверки, сборки и выполнения в IDE.

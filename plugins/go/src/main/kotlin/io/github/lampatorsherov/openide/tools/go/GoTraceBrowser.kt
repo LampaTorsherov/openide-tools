@@ -61,6 +61,7 @@ internal class GoTraceBrowser(
     private val zoomOut = JButton("−")
     private val fit = JButton("Fit")
     private var description = ""
+    private var spanTooltip = ""
 
     init {
         border = JBUI.Borders.empty(2, 4)
@@ -89,13 +90,7 @@ internal class GoTraceBrowser(
             updateFrame()
             details.text = description
         }
-        open.addActionListener {
-            val frame = (frames.model as TraceFrames).frame() ?: return@addActionListener
-            val generation = version.get()
-            val request = ++navigation
-            navigateGoProfileSource(project, GoProfileSite(frame.file, frame.line), model?.recordedMillis ?: 0L,
-                details, { current(generation) }, { navigation == request && isShowing })
-        }
+        open.addActionListener { openSource() }
         val controls = JPanel(FlowLayout(FlowLayout.LEADING, JBUI.scale(3), 0)).apply {
             add(JBLabel("G").apply { labelFor = id })
             add(id)
@@ -197,19 +192,25 @@ internal class GoTraceBrowser(
     private fun select(label: String?, span: GoTraceSpan?) {
         navigation++
         val event = span?.event
-        description = if (span == null || event == null) "Select a span or drag a time range" else {
-            val duration = span.duration?.let { "$it ns" } ?: "Duration unknown"
-            val actor = if (event.goroutine >= 0 && event.goroutine != span.goroutine) " · by G" + event.goroutine else ""
-            val start = if (span.knownStart) "+" + span.start + " ns" else "Start unknown"
-            "$label · " + traceText(span.title) + " · $duration · $start$actor"
-        }
+        description = if (span == null || label == null) "Select a span or drag a time range" else traceSpanText(label, span)
         details.text = description
-        details.toolTipText = description + if (event == null) "" else " · " + traceText(event.details)
+        spanTooltip = if (event == null) "Arrows select intervals. Shift+Left or Right measures a range. Enter opens a frame."
+            else description + " · " + traceText(event.details)
+        details.toolTipText = spanTooltip
         frames.model = TraceFrames(span)
         frames.isEnabled = frames.itemCount > 0
         frames.isVisible = span != null
         open.isVisible = span != null
         updateFrame()
+    }
+
+    private fun openSource() {
+        if (!open.isEnabled || !timeline.isShowing || closed) return
+        val frame = (frames.model as TraceFrames).frame() ?: return
+        val generation = version.get()
+        val request = ++navigation
+        navigateGoProfileSource(project, GoProfileSite(frame.file, frame.line), model?.recordedMillis ?: 0L,
+            details, { current(generation) }, { navigation == request && isShowing })
     }
 
     private fun updateFrame() {
@@ -251,10 +252,9 @@ internal class GoTraceBrowser(
                         dirty = false
                         if (filtered.isEmpty()) display(JBLabel("No intervals match these filters.", SwingConstants.CENTER))
                         else {
-                            val next = GoTraceChart(index.length, filtered, ::select) { range ->
-                                details.text = if (range == null) description else
-                                    "Range  +" + range.first + " … +" + range.last + " ns  ·  " + (range.last - range.first) + " ns"
-                                details.toolTipText = details.text
+                            val next = GoTraceChart(index.length, filtered, ::select, ::openSource) { range ->
+                                details.text = if (range == null) description else traceRangeText(range)
+                                details.toolTipText = if (range == null) spanTooltip else details.text
                             }
                             chart = next
                             display(next.pane)

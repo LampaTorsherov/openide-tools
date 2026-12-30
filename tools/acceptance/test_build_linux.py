@@ -22,6 +22,7 @@ class LinuxBuildTests(unittest.TestCase):
                 next_status=$2
                 initial_status=$3
                 xvfb-run() {
+                    [[ "$*" == *:go-tools:goAcceptancePlugin* && "$*" != *buildPlugin* ]] || return 90
                     if [[ -e attempted ]]; then
                         if [[ $next_status == 0 ]]; then echo second; else cat first; fi
                         return "$next_status"

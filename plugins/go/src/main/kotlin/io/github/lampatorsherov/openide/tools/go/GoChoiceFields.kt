@@ -177,6 +177,7 @@ internal class GoToolchainField(private val scale: (Int) -> Int = { it }) : JPan
         mode.addActionListener { updateCustom() }
         updateCustom()
     }
+    val focusTarget: javax.swing.JComponent get() = if (custom.isVisible) custom else mode
     private fun updateCustom() {
         val active = mode.selectedIndex == policies.size
         custom.isEnabled = active
@@ -202,6 +203,32 @@ internal class GoToolchainField(private val scale: (Int) -> Int = { it }) : JPan
             mode.selectedIndex = if (index < 0) policies.size else index
             updateCustom()
         }
+}
+
+/** The wizard grid asks for a preferred size before it assigns the value
+ * column. Keep that request compact, then measure height at the assigned
+ * width. The same GoValueAction still decides whether the buttons fit. */
+internal class GoWizardCell(private val field: javax.swing.JComponent, private val scale: (Int) -> Int = { it }) :
+    JPanel(BorderLayout()) {
+    init {
+        isOpaque = false
+        add(field, BorderLayout.CENTER)
+        addComponentListener(object : java.awt.event.ComponentAdapter() {
+            private var measuredWidth = -1
+            override fun componentResized(e: java.awt.event.ComponentEvent) {
+                if (width != measuredWidth) { measuredWidth = width; revalidate() }
+            }
+        })
+    }
+
+    private fun measured(minimum: Boolean): java.awt.Dimension {
+        val lower = field.minimumSize.width
+        val request = maxOf(lower, scale(220))
+        val available = width.takeIf { it > 0 } ?: request
+        return java.awt.Dimension(if (minimum) lower else request, goPreferredAtWidth(field, available).height)
+    }
+    override fun getPreferredSize() = measured(false)
+    override fun getMinimumSize() = measured(true)
 }
 
 /** Secondary actions must keep their native preferred width, even when stacked. */

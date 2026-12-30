@@ -25,9 +25,9 @@ internal class GoProfileFlame(
 ) : JPanel(), Scrollable {
     private val rowHeight get() = maxOf(JBUI.scale(23), getFontMetrics(font).height + JBUI.scale(4))
     private var focusBar = rows.first().first()
-    private var base = 0
+    private val base get() = focusBar.level
     private var last = rows.lastIndex
-    private var selected = focusBar.cost
+    private var selected = focusBar
     private val back = JButton("Zoom out")
     private val reset = JButton("Reset")
     private val palette = listOf(
@@ -40,27 +40,28 @@ internal class GoProfileFlame(
         name = "Go Flame Graph"
         isFocusable = true
         addHierarchyListener {
-            if (isShowing && it.changeFlags and java.awt.event.HierarchyEvent.SHOWING_CHANGED.toLong() != 0L) scrollToRoot()
+            if (isShowing && it.changeFlags and java.awt.event.HierarchyEvent.SHOWING_CHANGED.toLong() != 0L) revealSelection()
         }
         getAccessibleContext().accessibleName = name
+        getAccessibleContext().accessibleDescription = description(selected.cost) + " · Level 0"
         ToolTipManager.sharedInstance().registerComponent(this)
         addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
                 if (!SwingUtilities.isLeftMouseButton(e)) return
                 val hit = hit(e) ?: return
                 requestFocusInWindow()
-                selected = hit.second.cost
-                select(selected)
+                choose(hit)
                 if (e.clickCount == 2) open()
-                repaint()
             }
         })
-        getInputMap(WHEN_FOCUSED).put(javax.swing.KeyStroke.getKeyStroke("ENTER"), "open")
-        actionMap.put("open", object : javax.swing.AbstractAction() {
-            override fun actionPerformed(e: java.awt.event.ActionEvent) = open()
-        })
-        back.addActionListener { focus(focusBar.cost.parent ?: return@addActionListener) }
-        reset.addActionListener { focus(analysis.root) }
+        goChartKey("ENTER", open)
+        goChartKey("UP") { selected.firstChild?.let(::choose) }
+        goChartKey("DOWN") { if (selected !== focusBar) selected.parent?.let(::choose) }
+        goChartKey("LEFT") { selected.neighbor(rows, focusBar, -1)?.let(::choose) }
+        goChartKey("RIGHT") { selected.neighbor(rows, focusBar, 1)?.let(::choose) }
+        goChartControls({ focus(selected) }, { focusBar.parent?.let(::focus) }, { focus(rows.first().first()) })
+        back.addActionListener { focusBar.parent?.let(::focus) }
+        reset.addActionListener { focus(rows.first().first()) }
         back.isEnabled = false
         reset.isEnabled = false
     }
@@ -71,29 +72,34 @@ internal class GoProfileFlame(
         add(reset)
     }
 
-    fun selectedCost() = selected
+    fun selectedCost() = selected.cost
 
-    private fun scrollToRoot() {
+    private fun description(cost: GoProfileCost) =
+        "Metric ${analysis.metric.name} · Total ${cost.cumulative} · Self ${cost.flat} ${analysis.metric.unit}  —  ${cost.name}"
+
+    private fun revealSelection() {
         SwingUtilities.invokeLater {
-            if (isShowing) scrollRectToVisible(Rectangle(0, maxOf(0, height - rowHeight), 1, rowHeight))
+            if (isShowing) scrollRectToVisible(Rectangle(0, height - (selected.level - base + 1) * rowHeight, 1, rowHeight))
         }
     }
 
-    private fun focus(cost: GoProfileCost) {
-        val level = generateSequence(cost) { it.parent }.count() - 1
-        val bar = rows[level].firstOrNull { it.cost === cost } ?: return
+    private fun choose(bar: GoFlameBar) {
+        selected = bar
+        getAccessibleContext().accessibleDescription = description(bar.cost) + " · Level " + bar.level
+        select(bar.cost)
+        revealSelection()
+        repaint()
+    }
+
+    private fun focus(bar: GoFlameBar) {
         if (bar.left >= bar.right) return
-        base = level
         focusBar = bar
-        selected = cost
         last = base
         while (last < rows.lastIndex && firstVisible(rows[last + 1], bar.left)?.let { it.left < bar.right } == true) last++
         back.isEnabled = base != 0
         reset.isEnabled = base != 0
-        select(cost)
         revalidate()
-        repaint()
-        scrollToRoot()
+        choose(bar)
     }
 
     private fun firstIndex(row: List<GoFlameBar>, x: Double): Int {
@@ -108,19 +114,16 @@ internal class GoProfileFlame(
 
     private fun firstVisible(row: List<GoFlameBar>, x: Double) = row.getOrNull(firstIndex(row, x))
 
-    private fun hit(event: MouseEvent): Pair<Int, GoFlameBar>? {
+    private fun hit(event: MouseEvent): GoFlameBar? {
         if (width <= 0) return null
         val level = base + (height - 1 - event.y) / rowHeight
         if (level !in base..last) return null
         val x = focusBar.left + (event.x + 0.5) / width * (focusBar.right - focusBar.left)
         val bar = firstVisible(rows[level], x) ?: return null
-        return if (bar.left <= x && x < bar.right) level to bar else null
+        return if (bar.left <= x && x < bar.right) bar else null
     }
 
-    override fun getToolTipText(event: MouseEvent): String? {
-        val cost = hit(event)?.second?.cost ?: return null
-        return "Total ${cost.cumulative} · Self ${cost.flat} ${analysis.metric.unit}  —  ${cost.name}"
-    }
+    override fun getToolTipText(event: MouseEvent) = hit(event)?.let { description(it.cost) }
 
     override fun paintComponent(g: Graphics) {
         super.paintComponent(g)
@@ -146,10 +149,6 @@ internal class GoProfileFlame(
                     else -> palette[Math.floorMod(cost.name.hashCode(), palette.size)]
                 }
                 g.fillRect(left, y, maxOf(w - 1, 1), rh - 1)
-                if (cost === selected) {
-                    g.color = JBColor(0x004BA4, 0x9FD5FF)
-                    g.drawRect(left, y, maxOf(0, w - 2), rh - 2)
-                }
                 if (w > JBUI.scale(28)) {
                     g.color = ink
                     val text = javax.swing.SwingUtilities.layoutCompoundLabel(this, metrics, cost.name, null,
@@ -158,6 +157,14 @@ internal class GoProfileFlame(
                 }
             }
         }
+        // Draw last so an adjacent bar cannot hide a subpixel selection.
+        if (width > 0) {
+            val x = ((selected.left - focusBar.left) * scale).toInt().coerceIn(0, maxOf(0, width - 3))
+            val end = ((selected.right - focusBar.left) * scale).toInt()
+            g.color = JBColor(0x004BA4, 0x9FD5FF)
+            g.drawRect(x, height - (selected.level - base + 1) * rh, maxOf(2, end - x - 2), rh - 2)
+        }
+        goChartFocus(g)
     }
 
     override fun getPreferredSize() = Dimension(JBUI.scale(500), (last - base + 1) * rowHeight)

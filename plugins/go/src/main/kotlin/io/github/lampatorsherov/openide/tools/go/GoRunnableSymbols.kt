@@ -44,8 +44,10 @@ internal fun goRunnableSymbols(client: LspClient, file: VirtualFile, tests: Bool
     if (symbols.isEmpty()) return emptyList()
     if (!tests) return symbols.filter { it.name == "main" && it.detail == "func()" }
         .map { GoRunnableSymbol(it.name, null, it.selectionRange.start) }
-    val lenses = client.sendRequestSync(timeout) { it.textDocumentService.codeLens(CodeLensParams(identifier)) } ?: return null
-    return lenses.mapNotNull { lens ->
+    val candidates = symbols.filter { it.name.startsWith("Example") && it.detail == "func()" }
+    val lenses = client.sendRequestSync(timeout) { it.textDocumentService.codeLens(CodeLensParams(identifier)) }
+    if (lenses == null && candidates.isEmpty()) return null
+    val entries = lenses.orEmpty().mapNotNull { lens ->
         val args = goTestLensSelection(lens.command ?: return@mapNotNull null, client, file) ?: return@mapNotNull null
         val name = args.names.singleOrNull() ?: return@mapNotNull null
         val mode = args.mode
@@ -53,6 +55,18 @@ internal fun goRunnableSymbols(client: LspClient, file: VirtualFile, tests: Bool
         val symbol = symbols.singleOrNull { it.name == name && it.range.start == lens.range.start } ?: return@mapNotNull null
         GoRunnableSymbol(name, mode, symbol.selectionRange.start)
     }.distinct()
+    if (candidates.isEmpty() ||
+        client.initializeResult?.capabilities?.executeCommandProvider?.commands?.contains("gopls.packages") != true) return entries
+    val params = org.eclipse.lsp4j.ExecuteCommandParams("gopls.packages",
+        listOf<Any>(mapOf("Files" to listOf(identifier.uri), "Mode" to 1)))
+    val response = try {
+        client.sendRequestSync(timeout.coerceAtMost(750)) { it.workspaceService.executeCommand(params) }
+    } catch (e: com.intellij.openapi.progress.ProcessCanceledException) { throw e }
+    catch (e: java.util.concurrent.CancellationException) { throw e }
+    catch (_: Exception) { null } ?: return entries
+    val examples = goPackageExamples(response as? JsonElement ?: Gson().toJsonTree(response)) { goUriNamesFile(client, it, file) }
+    return (entries + candidates.filter { (it.name to it.selectionRange.start.line) in examples }
+        .map { GoRunnableSymbol(it.name, GoTestMode.TEST, it.selectionRange.start) }).distinct()
 }
 
 internal fun goQueryRunMarkers(editor: com.intellij.openapi.editor.Editor, view: GoCodeVision.View): GoRunMarkersQuery {

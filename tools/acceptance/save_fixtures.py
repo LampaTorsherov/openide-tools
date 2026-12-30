@@ -1,0 +1,126 @@
+"""I13 runs on an independent, disposable module with no Git remotes."""
+import os
+import subprocess
+
+CASE = 'I13-editor-imports'
+TRACE = f'execution-traces/{CASE}-save.json'
+PREFIX = 'example.invalid/saveprobe/lib'
+PACKAGE = 'package saveprobe\n\n'
+BASE = {
+    'go.mod': 'module example.invalid/saveprobe\n\ngo 1.23.0\n',
+    'message.go': PACKAGE + 'func message() string { return "" }\n',
+    'mode.go': PACKAGE + 'const mode = 1\n',
+    'lib/value.go': 'package lib\n\nconst N = 2\n',
+    'peer/value.go': 'package peer\n\nconst N = 3\n',
+}
+
+
+def git(directory, *args):
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith('GIT_')}
+    env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='0')
+    return subprocess.run(['git', *args], cwd=directory, env=env, check=True,
+                          stdout=subprocess.PIPE, timeout=15).stdout.decode("utf-8")
+
+
+def prepare(root):
+    directory = root / 'save-probe'
+    directory.mkdir()
+    for name, text in BASE.items():
+        path = directory / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text, encoding='utf-8', newline='\n')
+    git(directory, 'init', '-q', '--template=', '--initial-branch=save-probe')
+    git(directory, 'config', 'core.autocrlf', 'false')
+    git(directory, 'add', '--', *BASE)
+    verify(directory)
+    return directory
+
+
+def verify(directory):
+    if not (directory / '.git').is_dir() or (directory / '.git').is_symlink():
+        raise ValueError('Missing private Git directory')
+    if (git(directory, 'remote') or git(directory, 'for-each-ref')
+            or git(directory, 'symbolic-ref', 'HEAD').strip() != 'refs/heads/save-probe'
+            or sorted(git(directory, 'ls-files').splitlines()) != sorted(BASE)):
+        raise ValueError('Unexpected Git state')
+    if any(git(directory, 'show', ':' + name) != text for name, text in BASE.items()):
+        raise ValueError('The IDE changed the staged fixture')
+
+
+REPO = f'execution-traces/{CASE}-repository.json'
+IMPORTS = f'import (\n\t"os"\n\n\t"{PREFIX}"\n\t"example.invalid/saveprobe/peer"\n)\n\n'
+BODY = 'func message() string {\n\treturn fmt.Sprint(peer.N, lib.N)\n}\n'
+RAW = PACKAGE + IMPORTS + BODY.replace('return ', 'return   ')
+INPUT = RAW.replace('return   ', 'return    ')
+ORGANIZED = (PACKAGE + f'import (\n\t"fmt"\n\n\t"example.invalid/saveprobe/peer"\n\n\t"{PREFIX}"\n)\n\n' + BODY)
+MODE = PACKAGE + 'const mode=0755\n'
+STANDARD = PACKAGE + 'const mode = 0755\n'
+STRICT = PACKAGE + 'const mode = 0o755\n'
+NESTED = 'package lib\n\nconst N = 4\n'
+EXPECTED = {**BASE, 'message.go': ORGANIZED, 'mode.go': STANDARD, 'lib/value.go': NESTED}
+UNGROUPED_BODY = BODY.replace('peer.N, lib.N', 'lib.N, peer.N')
+UNGROUPED = PACKAGE + IMPORTS.replace('"os"', '"fmt"') + UNGROUPED_BODY
+STEPS = [
+    ('SaveDocument', [False, False], [('message.go', RAW, RAW)]),
+    ('SaveAll', [True, True], [('message.go', INPUT, ORGANIZED), ('mode.go', MODE, STANDARD)]),
+    ('SaveDocument', [False, True], [('message.go', PACKAGE + IMPORTS + UNGROUPED_BODY, UNGROUPED)]),
+    ('SaveDocument', [True, False], [('mode.go', MODE.replace('=', '  ='), STRICT)]),
+]
+
+
+def repository(root):
+    directory = root / 'save-probe'
+    verify(directory)
+    files = {name: (directory / name).read_bytes().decode('utf-8') for name in BASE}
+    if files != EXPECTED:
+        raise ValueError('Unexpected Go sources after closing the save project')
+    return dict(runId=root.name, files=files, refs=[], remotes=[], index=BASE)
+
+
+def flags(values):
+    return isinstance(values, list) and len(values) == 2 and all(type(x) is bool for x in values)
+
+
+def snapshot(row, name, text):
+    return (isinstance(row, dict) and row.get('name') == name and row.get('disk') == row.get('document') == text
+            and all(type(row.get(key)) is int and row[key] > 0 for key in ('stamp', 'writes', 'changes')))
+
+
+def valid(data):
+    initial = data.get('initialFlags')
+    if not (flags(initial) and flags(data.get('restoredFlags')) and data['restoredFlags'] == initial
+            and data.get('restored') is True and flags(data.get('disabled')) and not any(data['disabled'])
+            and data.get('undo') in (RAW, INPUT, PACKAGE + IMPORTS + BODY, ORGANIZED.replace('return ', 'return    '))):
+        return False
+    for key, strict, prefix in [('standard', False, PREFIX), ('strict', True, '')]:
+        config = data.get(key)
+        if not (isinstance(config, dict) and config.get('gofumpt') is strict and config.get('local') == prefix
+                and all(type(config.get(cap)) is bool for cap in ('range', 'onType'))):
+            return False
+    steps = data.get('steps')
+    if not isinstance(steps, list) or len(steps) != len(STEPS):
+        return False
+    last = {}
+    for row, (action, toggles, files) in zip(steps, STEPS):
+        if not (isinstance(row, dict) and row.get('action') == action and flags(row.get('flags'))
+                and row['flags'] == toggles and row.get('before') == [src for _, src, _ in files]
+                and all(isinstance(row.get(k), list) and len(row[k]) == len(files)
+                        for k in ('after', 'repeat', 'initialWrites')) and row['after'] == row['repeat']):
+            return False
+        for (name, _, text), start, end, repeat in zip(files, row['initialWrites'], row['after'], row['repeat']):
+            if not (snapshot(end, name, text) and snapshot(repeat, name, text)
+                    and type(start) is int and start >= last.get(name, 0)
+                    and 1 <= end['writes'] - start <= (2 if any(toggles) else 1)):
+                return False
+            last[name] = end['writes']
+    project, commit = data.get('project'), data.get('commit')
+    return (isinstance(project, dict) and project.get('action') == 'ReformatCode'
+            and project.get('before') == [MODE, NESTED.replace(' = ', '=  ')]
+            and isinstance(project.get('after'), list) and len(project['after']) == 2
+            and snapshot(project['after'][0], 'mode.go', STANDARD) and snapshot(project['after'][1], 'lib/value.go', NESTED)
+            and project['after'][0]['writes'] > last['mode.go']
+            and isinstance(commit, dict) and commit.get('action') == 'Vcs.RunCommitChecks'
+            and flags(commit.get('flags')) and all(commit['flags'])
+            and snapshot(commit.get('before'), 'message.go', RAW) and snapshot(commit.get('after'), 'message.go', ORGANIZED)
+            and commit['after']['writes'] > commit['before']['writes'] >= last['message.go']
+            and commit['after']['changes'] > commit['before']['changes'])

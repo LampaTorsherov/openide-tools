@@ -121,6 +121,22 @@ open class GoModuleMaintenanceAction internal constructor(private val operation:
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val manifest = moduleActionTarget(e, operation.workspace) ?: return
+        val confirmation = object : DialogWrapper(project) {
+            init {
+                title = operation.title
+                init()
+                setOKButtonText("Run Go Command")
+            }
+            override fun createCenterPanel(): JComponent = JPanel(BorderLayout(0, JBUI.scale(6))).apply {
+                add(javax.swing.JLabel("go " + operation.arguments.joinToString(" ")), BorderLayout.NORTH)
+                add(JBTextField(goDisplayNativePath(manifest), 48).apply {
+                    isEditable = false
+                    caretPosition = text.length
+                }, BorderLayout.CENTER)
+                add(GoComment(operation.effect), BorderLayout.SOUTH)
+            }
+        }
+        if (!confirmation.showAndGet() || project.isDisposed || moduleActionTarget(e, operation.workspace) != manifest) return
         FileDocumentManager.getInstance().saveAllDocuments()
         launchModuleCommand(project, operation.title) { goModuleOperationPlan(project, manifest, operation, it) }
     }
@@ -314,5 +330,83 @@ internal fun goDependencyNavigationActions(project: Project, key: GoObservationK
                 { goDisplayNativePath(it) }, "Open")
             if (selected != null) navigate(selected.resolve("go.mod"), false)
         })
+    }
+}
+
+/** Explicit editor action only. The Go tool owns argument expansion and execution. */
+class GoGenerateDirectiveAction : DumbAwareAction() {
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+
+    private data class Selection(val path: Path, val line: Int, val stamp: Long, val directive: String)
+
+    private fun selection(e: AnActionEvent): Selection? {
+        val project = e.project ?: return null
+        if (project.isDisposed || !isLocalProject(project) || !TrustedProjects.isProjectTrusted(project)) return null
+        val editor = e.getData(CommonDataKeys.EDITOR) ?: return null
+        if (editor.isDisposed || editor.project !== project || editor.caretModel.caretCount != 1) return null
+        val doc = editor.document
+        val file = FileDocumentManager.getInstance().getFile(doc) ?: return null
+        if (!file.isValid || !file.isInLocalFileSystem || !isGoTextMateSource(file) ||
+            !com.intellij.ide.TrustedFiles.isTrusted(file, project) ||
+            !ProjectFileIndex.getInstance(project).isInContent(file) || doc.textLength > 2_000_000) return null
+        val path = goAbsoluteHostPath(file.path)?.normalize() ?: return null
+        if (path.parent?.parent == null) return null
+        val line = doc.getLineNumber(editor.caretModel.offset)
+        val start = doc.getLineStartOffset(line)
+        val end = doc.getLineEndOffset(line)
+        if (end - start !in 15..2048) return null
+        val directive = doc.charsSequence.subSequence(start, end).toString()
+        return Selection(path, line, doc.modificationStamp, directive).takeIf { isGoDirective(directive) }
+    }
+
+    override fun update(e: AnActionEvent) { e.presentation.isEnabledAndVisible = selection(e) != null }
+
+    override fun actionPerformed(e: AnActionEvent) {
+        val project = e.project ?: return
+        val choice = selection(e) ?: return
+        val doc = e.getData(CommonDataKeys.EDITOR)?.document ?: return
+        val confirmation = object : DialogWrapper(project) {
+            init {
+                title = "Run Go Generate Directive"
+                init()
+                setOKButtonText("Run Generator")
+            }
+            override fun createCenterPanel(): JComponent = JPanel(BorderLayout(0, JBUI.scale(6))).apply {
+                add(JBTextField(goDisplayNativePath(choice.path), 60).apply { isEditable = false }, BorderLayout.NORTH)
+                add(JBScrollPane(javax.swing.JTextArea(choice.directive, 4, 60).apply {
+                    isEditable = false
+                    lineWrap = true
+                }), BorderLayout.CENTER)
+                add(GoComment("This saves the file and runs project code that can change files."), BorderLayout.SOUTH)
+            }
+        }
+        if (!confirmation.showAndGet() || selection(e) != choice) return
+        FileDocumentManager.getInstance().saveDocument(doc)
+        if (selection(e) != choice || FileDocumentManager.getInstance().isDocumentUnsaved(doc)) {
+            moduleNotice(project, "The file changed while saving. Review the directive again.")
+            return
+        }
+        val text = doc.immutableCharSequence
+        launchModuleCommand(project, "Go Generate") { checkCanceled ->
+            val check = { checkCanceled(); checkGoProjectToolTrust(project) }
+            check()
+            val invocation = requireNotNull(GoToolchain.invocation(GoSettings.projectConfiguration(project), checkCanceled = check)) {
+                "Configure a Go SDK first"
+            }
+            val file = choice.path
+            require(Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS) && Files.size(file) <= 8_000_000 &&
+                file.toRealPath() == file) { "Choose a local Go source without symbolic links" }
+            val disk = Files.newInputStream(file).use { input ->
+                val bytes = input.readNBytes(8_000_001)
+                require(bytes.size <= 8_000_000) { "Go source is too large" }
+                Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString().replace("\r\n", "\n")
+            }
+            require('\r' !in disk) { "Use LF or CRLF line endings" }
+            require(disk.contentEquals(text) && doc.modificationStamp == choice.stamp &&
+                TrustedProjects.isProjectTrusted(project)) { "Review the current saved Go file first" }
+            val args = goGenerateArgs(disk, choice.line, file.fileName.toString())
+            check()
+            GoNativeInvocationPlan(GoExecutionKind.TOOL, invocation, file.parent, args)
+        }
     }
 }

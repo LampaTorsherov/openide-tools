@@ -2,8 +2,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"runtime/pprof"
 	"sync"
 	"time"
 )
@@ -32,6 +34,7 @@ func checkMuted() {
 }
 
 func worker(ready, done chan bool) {
+	pprof.SetGoroutineLabels(pprof.WithLabels(context.Background(), pprof.Labels("b8", "B8-worker")))
 	ready <- true
 	<-done
 }

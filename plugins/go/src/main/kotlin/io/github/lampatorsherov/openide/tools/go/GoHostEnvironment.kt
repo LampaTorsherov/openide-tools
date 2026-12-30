@@ -75,8 +75,11 @@ internal fun goSdkLaunchers(inherited: Map<String, String>, host: GoHost = GoHos
  * Native IDE alias/case equivalence still requires target-platform verification. */
 internal fun goLocalProjectIdentity(descriptor: String?): String? = goLocalProjectIdentityPath(goAbsoluteHostPath(descriptor))
 
+internal fun goNativeDescriptor(path: Path): Boolean =
+    path.isAbsolute && path.fileSystem === java.nio.file.FileSystems.getDefault()
+
 internal fun goLocalProjectIdentityPath(path: Path?): String? = runCatching {
-    if (path == null || !path.isAbsolute) return null
+    if (path == null || !goNativeDescriptor(path)) return null
     // Path.toUri() can inspect the filesystem to append a directory slash.
     // The descriptor spelling comes from the platform; avoid filesystem I/O here.
     path.fileSystem.provider().scheme + ":" + path.normalize().toString()

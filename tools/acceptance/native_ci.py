@@ -20,12 +20,18 @@ def append_env(file, text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('stage', choices=('secondary', 'tools', 'desktop', 'run'))
+    parser.add_argument('stage', choices=('exact', 'secondary', 'tools', 'desktop', 'run'))
     parser.add_argument('--report', type=Path, default=Path('build/acceptance-report'))
     parser.add_argument('--bundle', type=Path, default=Path('build/native-bundle'))
     args = parser.parse_args()
     args.report.mkdir(parents=True, exist_ok=True)
-    if args.stage == 'secondary':
+    if args.stage == 'exact':
+        home = Path(go_output('env', 'GOROOT')).resolve(strict=True)
+        executable = home / 'bin' / ('go.exe' if os.name == 'nt' else 'go')
+        if go_output('env', 'GOVERSION', executable=str(executable)) != 'go1.26.12':
+            raise ValueError('Wrong L19-06 SDK')
+        append_env('GITHUB_ENV', 'GO_ACCEPTANCE_EXACT_HOME=' + str(home))
+    elif args.stage == 'secondary':
         if go_output('env', 'GOVERSION') != 'go1.26.0':
             raise ValueError('Wrong secondary SDK')
         append_env('GITHUB_ENV', 'GO_ACCEPTANCE_SECONDARY_HOME=' + go_output('env', 'GOROOT'))
@@ -53,7 +59,7 @@ def main():
             if not (args.report / 'desktop-prerequisite.png').is_file():
                 raise ValueError('Native desktop prerequisite is absent')
             subprocess.run([sys.executable, 'tools/acceptance/run_ide.py', '--native-desktop',
-                            '--sdk', sdk['sdk'], '--plugin', str(args.bundle / 'product.zip'),
+                            '--sdk', sdk['sdk'], '--plugin', 'build/candidate/go-tools.zip',
                             '--companion', str(args.bundle / 'go-acceptance.zip'),
                             '--suite', os.environ['ACCEPTANCE_SUITE'], '--scale', os.environ['ACCEPTANCE_SCALE'],
                             '--theme', os.environ['ACCEPTANCE_THEME'], '--report', str(args.report), '--timeout', '1500',

@@ -113,11 +113,28 @@ internal class GoProfileAnalysis(
 
 /** Normalized frame intervals. Signed inputs keep the sign in the cost and use
  * absolute sample mass for widths. Exclusive cost leaves a gap over its caller. */
-internal data class GoFlameBar(val cost: GoProfileCost, val left: Double, val right: Double)
+internal class GoFlameBar(val cost: GoProfileCost, val left: Double, val right: Double,
+                          val parent: GoFlameBar?, val index: Int) {
+    val level: Int = (parent?.level ?: -1) + 1
+    var firstChild: GoFlameBar? = null
+        private set
+
+    init { if (parent != null && parent.firstChild == null) parent.firstChild = this }
+
+    /** Keep the actual occurrence even when adjacent bars occupy the same pixel. */
+    fun neighbor(rows: List<List<GoFlameBar>>, base: GoFlameBar, step: Int): GoFlameBar? {
+        if (level <= base.level) return null
+        val next = rows[level].getOrNull(index + step) ?: return null
+        var ancestor = next
+        while (ancestor.level > base.level) ancestor = ancestor.parent ?: return null
+        return next.takeIf { ancestor === base }
+    }
+}
+
 internal fun goFlameRows(root: GoProfileCost, check: () -> Unit = {}): List<List<GoFlameBar>> {
     if (root.mass == 0.0) return emptyList()
     val rows = mutableListOf<List<GoFlameBar>>()
-    var row = listOf(GoFlameBar(root, 0.0, 1.0))
+    var row = listOf(GoFlameBar(root, 0.0, 1.0, null, 0))
     var count = 0
     while (row.isNotEmpty()) {
         check()
@@ -128,7 +145,7 @@ internal fun goFlameRows(root: GoProfileCost, check: () -> Unit = {}): List<List
             for (child in bar.cost.children.values) {
                 if (++count % 1024 == 0) check()
                 val right = minOf(bar.right, left + child.mass / root.mass)
-                next.add(GoFlameBar(child, left, right))
+                next.add(GoFlameBar(child, left, right, bar, next.size))
                 left = right
             }
         }

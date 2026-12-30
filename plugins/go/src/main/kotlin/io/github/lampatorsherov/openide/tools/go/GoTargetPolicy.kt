@@ -43,7 +43,8 @@ internal fun goUtf16Offset(line: Int, column: Int, lineCount: Int,
 }
 
 /** An incomplete result is never an authoritative count. */
-internal fun <T, R : Any> goResolveComplete(values: List<T>, resolve: (T) -> R?): List<R>? {
+internal fun <T, R : Any> goResolveComplete(values: List<T>?, resolve: (T) -> R?): List<R>? {
+    if (values == null) return null
     val result = ArrayList<R>(values.size)
     for (value in values) result.add(resolve(value) ?: return null)
     return result

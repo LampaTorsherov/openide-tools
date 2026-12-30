@@ -29,7 +29,8 @@ public final class GoCommentProvider implements MultipleLangCommentProvider {
     }
     @Override public boolean canProcess(PsiFile file, FileViewProvider viewProvider) {
         VirtualFile virtualFile = file.getVirtualFile();
-        return virtualFile != null && ("go".equals(virtualFile.getExtension()) || manifest(virtualFile));
+        return virtualFile != null && (GoEditingKt.isGoEditingSource(virtualFile) ||
+            (manifest(virtualFile) && virtualFile.getFileType() == GoManifestFileType.INSTANCE));
     }
     @Override public Commenter getLineCommenter(PsiFile file, Editor editor, Language start, Language end) {
         return canProcess(file, file.getViewProvider()) ? (manifest(file.getVirtualFile()) ? MANIFEST : COMMENTER) : null;

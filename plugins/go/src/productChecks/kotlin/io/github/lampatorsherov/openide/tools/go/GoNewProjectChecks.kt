@@ -38,6 +38,22 @@ object GoNewProjectChecks {
             val sdk = temp.resolve("sdk")
             fun plan(dir: Path, kind: GoProjectKind, members: List<Path> = emptyList(), sample: Boolean = false, directive: String = "") =
                 goPlanCreation(dir.toString(), kind, "example.org/app", directive, members, sample, sdk, "go1.27.5", draft)
+            fun rejected(field: GoCreationField, index: Int? = null, action: () -> Unit) {
+                val problem = runCatching(action).exceptionOrNull()
+                check(problem is GoCreationProblem && problem.field == field && problem.memberIndex == index) {
+                    "Wrong creation error for $field, member $index: $problem"
+                }
+            }
+            fun inputs(kind: GoProjectKind, module: String, directive: String, members: String = "") =
+                goCreationInputs(kind, "demo", module, directive, members)
+            rejected(GoCreationField.MODULE_PATH) { inputs(GoProjectKind.MODULE, "bad path", "bad") }
+            rejected(GoCreationField.DIRECTIVE) { inputs(GoProjectKind.MODULE, "demo", "bad") }
+            rejected(GoCreationField.MEMBERS, 1) { inputs(GoProjectKind.WORKSPACE, "", "", "$sdk\n\nrelative") }
+            check(inputs(GoProjectKind.EMPTY, "bad path", "bad", "relative") == GoCreationInputs("", "", emptyList()))
+            check(inputs(GoProjectKind.MODULE, "", "", "relative").module == "demo")
+            check(inputs(GoProjectKind.WORKSPACE, "bad path", "1.23", "\n$sdk\n").members == listOf(sdk))
+            rejected(GoCreationField.SDK) { goCreationCheck(GoCreationField.SDK) { require(false) { "unrelated wording" } } }
+            rejected(GoCreationField.DESTINATION) { goCreationDirectory("relative") }
             val empty = temp.resolve("empty с пробелами")
             check(plan(empty, GoProjectKind.EMPTY).files.isEmpty() && !Files.exists(empty))
             val module = plan(empty, GoProjectKind.MODULE, sample = true, directive = "1.25")
@@ -55,24 +71,30 @@ object GoNewProjectChecks {
             val memberText = Files.readString(manifest)
             check(runCatching { plan(empty, GoProjectKind.WORKSPACE, listOf(member), directive = "1.18") }.isFailure)
             Files.writeString(manifest, memberText.replace("go 1.23", "go 1.23.0"))
-            check(runCatching { plan(empty, GoProjectKind.WORKSPACE, listOf(member), directive = "1.23") }.isFailure)
+            rejected(GoCreationField.DIRECTIVE) { plan(empty, GoProjectKind.WORKSPACE, listOf(member), directive = "1.23") }
             check(plan(empty, GoProjectKind.WORKSPACE, listOf(member), directive = "1.23.0").files.keys == setOf("go.work"))
             check(!Files.exists(empty) && Files.readString(manifest).contains("go 1.23.0"))
             Files.writeString(manifest, memberText)
             check(goModuleMinimumVersion(manifest) == "1.23")
-            check(runCatching { plan(empty, GoProjectKind.WORKSPACE, listOf(member, member)) }.isFailure)
-            check(runCatching { plan(empty, GoProjectKind.WORKSPACE, listOf(temp.resolve("missing"))) }.isFailure)
+            rejected(GoCreationField.MEMBERS, 1) { plan(empty, GoProjectKind.WORKSPACE, listOf(member, member.resolve("."))) }
+            rejected(GoCreationField.MEMBERS, 0) { plan(empty, GoProjectKind.WORKSPACE, listOf(temp.resolve("missing"))) }
+            Files.writeString(manifest, "module example.org/member\n\ngo INVALID\n")
+            rejected(GoCreationField.MEMBERS, 0) { plan(empty, GoProjectKind.WORKSPACE, listOf(member)) }
+            Files.writeString(manifest, memberText)
+            check(!Files.exists(empty))
             check(runCatching { goCreationDirectory("%PROBE%/project") }.isFailure)
             check(runCatching { goCreationDirectory(temp.resolve("%PROBE%").toString()) }.isFailure)
             check(runCatching { goCreationDirectory("relative") }.isFailure)
             Files.createDirectories(empty)
             Files.writeString(empty.resolve("main.go"), "existing")
-            check(runCatching { plan(empty, GoProjectKind.MODULE, sample = true) }.isFailure)
+            rejected(GoCreationField.SAMPLE) { plan(empty, GoProjectKind.MODULE, sample = true) }
             check(plan(empty, GoProjectKind.MODULE, sample = false).files.keys == setOf("go.mod"))
             Files.writeString(empty.resolve("go.mod"), "existing")
-            for (kind in GoProjectKind.entries) check(runCatching { plan(empty, kind) }.isFailure)
+            // A new collision after successful planning must still block publication.
+            for (kind in GoProjectKind.entries) rejected(GoCreationField.DESTINATION) { plan(empty, kind) }
             check(Files.readString(empty.resolve("go.mod")) == "existing")
             check(Files.readString(empty.resolve("main.go")) == "existing")
+            if (args.isEmpty()) println("B4.2 wizard field errors and destination recheck PASS")
             if (args.isNotEmpty()) {
                 val go = args.single()
                 val generated = Files.createDirectories(temp.resolve("generated workspace"))

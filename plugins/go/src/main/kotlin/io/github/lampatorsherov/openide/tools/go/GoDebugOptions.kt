@@ -4,6 +4,16 @@ import com.google.gson.JsonObject
 import java.nio.file.Files
 import java.nio.file.Path
 
+internal fun goPprofLabelKeys(text: String): List<String> {
+    if (text.isBlank()) return emptyList()
+    val keys = text.split(',').map { it.trim() }
+    require(keys.size <= 16 && keys.distinct().size == keys.size && ("*" !in keys || keys.size == 1) &&
+        keys.all { it.length in 1..128 && it.none(Char::isISOControl) }) {
+        "Use up to 16 distinct pprof keys separated by commas, or * alone"
+    }
+    return keys
+}
+
 /** Immutable preferences for one session. No target paths or arguments in application settings. */
 internal data class GoDebugOptions(
     val stopOnEntry: Boolean = false,
@@ -12,8 +22,10 @@ internal data class GoDebugOptions(
     val registers: Boolean = true,
     val stackDepth: Int = 4096,
     val stringBytes: Int = 512,
+    val pprofLabels: List<String> = emptyList(),
 ) {
     init {
+        require(goPprofLabelKeys(pprofLabels.joinToString(",")) == pprofLabels)
         require(stackDepth in 1..4096) { "Stack depth must be between 1 and 4096" }
         require(stringBytes in 1..65536) { "String limit must be between 1 and 65536 bytes" }
     }
@@ -25,18 +37,23 @@ internal data class GoDebugOptions(
         args.addProperty("showRegisters", registers)
         args.addProperty("stackTraceDepth", stackDepth)
         args.addProperty("maxStringLen", stringBytes)
+        if (pprofLabels.isNotEmpty()) args.add("showPprofLabels", com.google.gson.JsonArray().apply {
+            pprofLabels.forEach { add(it) }
+        })
     }
 
     fun fields() = mapOf("debug.entry" to stopOnEntry.toString(), "debug.globals" to globals.toString(),
         "debug.hideSystem" to hideSystem.toString(), "debug.registers" to registers.toString(),
-        "debug.depth" to stackDepth.toString(), "debug.stringBytes" to stringBytes.toString())
+        "debug.depth" to stackDepth.toString(), "debug.stringBytes" to stringBytes.toString(),
+        "debug.pprofLabels" to pprofLabels.joinToString(", "))
 
     companion object {
         fun read(get: (String) -> String) = GoDebugOptions(
             get("debug.entry") == "true", get("debug.globals") == "true",
             get("debug.hideSystem") == "true", get("debug.registers") != "false",
             get("debug.depth").toIntOrNull()?.takeIf { it in 1..4096 } ?: 4096,
-            get("debug.stringBytes").toIntOrNull()?.takeIf { it in 1..65536 } ?: 512)
+            get("debug.stringBytes").toIntOrNull()?.takeIf { it in 1..65536 } ?: 512,
+            runCatching { goPprofLabelKeys(get("debug.pprofLabels")) }.getOrDefault(emptyList()))
     }
 }
 

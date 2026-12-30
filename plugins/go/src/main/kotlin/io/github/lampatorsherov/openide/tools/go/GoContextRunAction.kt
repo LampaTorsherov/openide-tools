@@ -169,3 +169,43 @@ class GoCoverageFilesAction : DumbAwareAction() {
         ProgramRunnerUtil.executeConfiguration(settings, executor)
     }
 }
+
+class GoSwitchTestSourceAction : DumbAwareAction() {
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+
+    private fun candidates(project: com.intellij.openapi.project.Project, file: com.intellij.openapi.vfs.VirtualFile): List<String> {
+        if (file.isDirectory) return emptyList()
+        val sync = project.getServiceIfCreated(GoLibrarySynchronizer::class.java) ?: return emptyList()
+        val snapshot = sync.snapshot
+        val target = goContextTarget(project, file, tests = true, requireSource = true) ?: return emptyList()
+        val context = snapshot.currentContexts.singleOrNull { it.key == target.context } ?: return emptyList()
+        if (sync.snapshot !== snapshot || !sync.packagesCurrent()) return emptyList()
+        return goTestCounterparts(file.name, context.mainSourceFiles[target.directory].orEmpty())
+    }
+
+    override fun update(e: AnActionEvent) {
+        val project = e.project
+        val file = e.getData(CommonDataKeys.VIRTUAL_FILE)
+        e.presentation.isEnabledAndVisible = project != null && file != null && candidates(project, file).isNotEmpty()
+    }
+
+    override fun actionPerformed(e: AnActionEvent) {
+        val project = e.project ?: return
+        val source = e.getData(CommonDataKeys.VIRTUAL_FILE) ?: return
+        val url = source.url
+        val sync = project.getServiceIfCreated(GoLibrarySynchronizer::class.java) ?: return
+        val snapshot = sync.snapshot
+        val rows = candidates(project, source)
+        fun open(name: String) {
+            if (project.isDisposed || !source.isValid || source.url != url || sync.snapshot !== snapshot ||
+                name !in candidates(project, source)) return
+            val target = source.parent?.findChild(name) ?: return
+            if (goContextTarget(project, target, tests = true, requireSource = true) == null) return
+            com.intellij.openapi.fileEditor.OpenFileDescriptor(project, target).navigate(true)
+        }
+        if (rows.size == 1) open(rows.single())
+        else if (rows.isNotEmpty()) com.intellij.openapi.ui.popup.JBPopupFactory.getInstance().createPopupChooserBuilder(rows)
+            .setTitle(if (source.name.endsWith("_test.go")) "Go sources" else "Go tests")
+            .setItemChosenCallback { open(it) }.createPopup().showInBestPositionFor(e.dataContext)
+    }
+}

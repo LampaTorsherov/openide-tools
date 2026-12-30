@@ -1,8 +1,114 @@
-# Current smoke and acceptance procedure
+# Go Tools acceptance in GitHub Actions
 
-[golangci-lint L1–L3](STATUS.md#golangci-lint-final) closed on dev.63 after [gopls G1–G3](STATUS.md#gopls-final), [Opt](STATUS.md#opt-final) and [Trace](STATUS.md#trace-final). Retain the following regression checks for the [pre-release audit](HANDOFF.md#go-tools-pre-release-audit).
+Use [CI lanes](#ci-lanes) and [targeted runs](#targeted-runs) for development. Reserve [full candidate checks](#full-candidate-checks) for B10. See [current evidence](STATUS.md), [the plan](PLAN.md) and [failure diagnosis](../tools/acceptance/README.md#r28-g-lessons). Sections named after features describe regression checks, independent of their original delivery order.
+
+## Editor and UI contracts
+
+- I12 must keep the exact user edit through Undo and Redo. Accept either `WITH_FORMATTING` or `WITHOUT_FORMATTING`. Check ordinary typing, full-file formatting and repeating the formatter independently. No required standalone Redo entry for an undo-transparent format. U10 still requires the actual replacement on Redo.
+- C18-09 uses active Go sources and explicitly selected test files in Files. Compare a selected helper test with Package. Check saved configurations, reruns and Coverage.
+- Compare screenshots with geometry, active component identity and action results. Use the [U09 geometry checks](#b41-wizard-sdk-controls) for the main wizard and Advanced. Use the [U11 rejection checks](#b42-wizard-validation) for focus and correction.
+- Review [compact settings and failure reasons](#b43-compact-settings), keyboard access in U20–22 and focus in I76/I78. Check Save and Save All against disk. Opening the settings page does not establish save behavior.
+
+## B8 execution and debugging
+
+Collect separate Linux Host, Windows Host, OpenIDE and IDEA OSS results in B10. Keep the current product ZIP and the exact build identity with each observation.
+
+| Check | Expected observation |
+|---|---|
+| Host C18-09, I31, I62, I70, U25 | Compare Run, Coverage and Debug. Omit helper_test.go and require a compile failure. Add it and observe the selected subtest without its sibling file. Package sees both. Compare Coverage with the equivalent Go CLI. Debug must stop at the selected test with the correct frame. |
+| I07–09, I31–37, I50, I56–57, U04–06, U16–19 | Verify targets, cwd, macros, local overrides, cross-build, concurrent runs and exit. A failed compile must leave the prior output untouched and never launch it. Check one Build action and no duplicate launches. |
+| I44, single-module cold starts | Observe the actual installed test, benchmark and Example gutters, SM selection, failed reruns and package isolation. Check Files, pattern, local binding and count in both reopened JVMs. Verify optional native auto-test only if offered, first disabled and then explicitly enabled. |
+| I50 | Switch source to test and back. Inspect both chooser directions in a larger package. Opening and Cancel must leave no marker. Confirm the exact directive and check one exit and one marker on line 4. Reject repeated directives, changed buffers and untrusted projects. |
+| I61–69, I70–75, U37 | Check launch, step, stop, stdin, evaluation, assignment, breakpoint conditions, benchmark and corpus. Compare known inputs with Run mutation. Inspect pprof label visibility off and on with a disposable worker. |
+| Delve Host | Inspect the capability flags per target. Check watches on two frames, worker label, logpoint, function, instruction, data, panic and fatal paths. Keep the Windows data breakpoint exclusion. Only attach to owned children. PID detach preserves the child. Reconnect to the local headless endpoint with mapped sources and clean up. Check a disposable Linux core and deletion. |
+
+Do not include dumps, environment values, memory, label values or expression results in exported evidence. Record availability separately for native auto-test and structured label grouping. A displayed thread name alone cannot establish a group.
+
+## B7 refactoring and generation
+
+In B10 retain both Host artifacts, the I20 traces, screenshot and raw logs. Compare the same plugin ZIP separately on the two authorized products. No new scenario IDs. The registered I20 scenario still includes navigation, hierarchies and context changes.
+
+1. Inspect `host-b7.json` for Linux and Windows. The [Host script](../tools/ci/check_refactoring.py) uses the pinned CLI in a fresh disposable module per operation. Compare 21 selection cases plus 11 additional cases. Check both relative file names and actual edits, including comments and imports. TESTED requires the expected change and successful go test. REJECTED requires unchanged inputs and a recognized refusal. A partial write, unrecognized error or unexpected scope fails the check. NOT_OFFERED, UNSUPPORTED and DIALOG_UNTESTED provide no positive acceptance. Inspect them independently even if the job passed.
+2. I20 uses the same gopls client as navigation. Compare `I20-editor-relation-navigation-b7.json` to [the selections](../tools/acceptance/refactoring_fixtures.py). Each query has an invalid control in the leading comment. Empty offers leave the operation open. Separate direct edits, resolved data, commands and disabled or mixed forms. Inspect the exact menu labels observed at the first parameter. The Refactor quick list, Generate and Alt+Enter are sampled on this selection only. NO_SHORTCUT or NOT_OBSERVED needs manual examination. A command ID does not demonstrate execution.
+3. Check the preview screenshot against both originals. Cancel, then edit the other document while the second preview is open. Apply must leave the later edit intact. The third preview must update the signature and the external call exactly once. Compare both buffers after one Undo. The companion runs go test on a copy of the edited buffers. The launcher verifies the original inputs after closing. On failure inspect the partial -b7-progress.json and first failure screenshot.
+4. On each IDE complete the table below using the same disposable inputs. For each applicable row record the original and invalid selection, actual menu, offered kind, title, resolution, command, any form, preview, changed files and test exit. Check Cancel before writing, an intervening edit, a naming conflict where applicable, one Undo of the whole change and an untouched neighboring file. Require preview before destructive or cross-file edits. Stop before executing a command if its side effects cannot be safely reviewed. Distinguish omitted input, client limitation, rejected request and transport failure. Use anonymized fixture data only.
+
+| Operation | Evidence to compare |
+|---|---|
+| Rename symbol and package | I20 requests edits for Combine and calc. A package needs resource rename and import changes. On Host compare Joined and maths with Occupied and taken. Verify native Rename independently, including cross-package Undo. |
+| Extract and Inline | Function, receiver method, expression, call and local variable. Inspect retained comments and scope. Test extraction to a new file independently of interactive Move. |
+| Parameters and rewrites | Move first right and second left, remove spare. Check caller arguments, fill struct and switch, invert if, quote, split and join. Use the broken return diagnostic for quick fixes. No full Change Signature claim. |
+| Generation | Compare Double, Data.Value, a pre-existing test and TestDouble collision. Preserve existing tests. Compare a missing Read method suggested by a diagnostic with choosing an interface. Exercise search, invalid input, cancellation and server refusal only if a form is actually supported. Keep the ordinary file template separate. |
+| Tags | Compare default add and remove with explicit tag and case choices. Verify unselected fields. Record form support independently. |
+| Move | Compare the actual interactive action with move_decl on Host. Move Score within calc and to dest, verify Total, Twice, bonus and imports. Repeat with a pre-existing Score. Never use CLI direct writes on the project as an IDE fallback. |
+
+
+## B2.4 compatibility checks
+
+Use one [Build ZIP](#b23-one-build-zip) on its matching checkout and the [manual platform workflow](#b21-manual-workflow). The [contract](../tools/ci/go_contract.py) requires `io.github.lampatorsherov.go.tools`, the version declared in the checkout and exactly `263.7307.200.5` through `263.*`. Removing or weakening any of platform, XDebugger, Coverage, LSP or testRunner must fail even on an IDE that provides the dependency. Check the [three conditional XML files and registrations](API_AUDIT.md#b24-descriptor-and-target-checks) in the descriptor JAR.
+
+Read each target in `verification/summary.json` separately. A package failure records `contractError` before either Verifier invocation. Preserve incomplete reports.
+
+| Field | Required interpretation |
+|---|---|
+| `loadPrerequisites` | PASS means the build range and five mandatory dependencies match product metadata. FAIL skips Verifier for this target. NOT_CHECKED indicates an input problem. |
+| `featurePrerequisites` | Require both `textMate` and `wizardJava` for full static readiness. Missing either allows a Verifier result but blocks the aggregate pass. |
+| `optionalAbsent` | Problems View may be absent. Java and TextMate remain optional for plugin loading. |
+| `verifierStatus`, `verdict` | Require PASS and a compatible raw verdict for each target. Check individual findings separately. |
+| `runtime` | Always NOT_RUN in the static report. In separate authorized B10 profiles check the wizard, Java actions, Go file ownership and the lint window with Problems View disabled. |
+
+The final collector recalculates these prerequisites from each product-info.json and checks the raw verdicts. For local regression checks run both Python suites. They use synthetic plugin archives and simulated external commands.
+
+```bash
+python3 -B -m unittest discover -s tools/ci -v &&
+python3 -B -m unittest discover -s tools/acceptance -v
+```
+
+## B2.3 one Build ZIP
+
+Choose a successful push or manual Build of the exact commit in this repository. Copy these values from **Go Tools acceptance inputs** in its job summary to every manual GUI and platform run. The same values are saved in `plugin-build-reports/go-candidate.json`.
+
+| Dispatch field | Manifest field | Meaning |
+|---|---|---|
+| `build_run_id` | `runId` | Build workflow run |
+| `artifact_id` | `artifactId` | Published go-tools artifact within that run |
+| `plugin_sha256` | `pluginSha256` | SHA-256 of the inner installable ZIP |
+
+The downloader checks the commit, run, artifact and GitHub archive digest before comparing the inner ZIP hash. A retry with a different ID or different bytes requires a new selection. The GUI jobs compile the companion against the same checkout and never package a product ZIP. The Windows desktop investigation uses the same inputs. Host and Native continue to check the source revision.
+
+For a targeted Linux `all` or `integration` run, compare the main `go-candidate.json` and both `cold-starts/<case>/go-candidate.json` files to Build. Each installation is hashed before extraction. The seed and two restarts reuse that installation. UI-only needs just the main record. Check `targets.openide.pluginSha256` and `targets.idea.pluginSha256` in the platform report. Keep the original ZIP for both authorized B10 profiles and record its SHA-256 again immediately before each installation.
+
+For a negative check use an extracted copy of the reports. Replace only the I52 hash in Light 150% with the digest of a repacked ZIP of the same version. Run the [final validator](#verify-evidence). Require a profile-specific mismatch and zero validated executions. Never alter the source evidence.
+
+## B2.2 distribution checks
+
+The existing Build job runs [check_build.py](../tools/ci/check_build.py) before publishing either ZIP. Inspect the task log and both `Checked distribution` lines. Require one ZIP per module and one descriptor JAR per ZIP.
+
+- Compare every class entry in the plugin JAR with the relative JVM class paths in `build/classes/*/main`. Bytecode instrumentation may change class bytes. Reject missing or extra classes and overlap with non-main outputs anywhere in the distribution. Go Build requires productChecks. Include test and acceptanceChecks when compiled in the same workspace. The manual Native and GUI workflows stay separate.
+- Check GoMixedNativeAuditTest, GoCoverageProjectionTest and nested classes, fixtures, acceptance and engineering code. Keep production Go Test classes. Remote Tools requires its own platform dependency and both registered diagnostics.
+- Match `META-INF/LICENSE.md` in the descriptor JAR to the checkout for each plugin. Match `META-INF/licenses/jgraphx.txt` and `icons/NOTICE.txt` for Go. Duplicate entries and copies only in another JAR cannot satisfy these checks.
+- For Go, `goGraphReference` stages the resolved compile dependency in `build/packaging-reference/`. Build compares the packaged `jgraphx-4.2.2.jar` byte for byte. Standalone ZIP checks verify the library name, integrity and four used classes. They cannot repeat compilation comparisons without the build directory.
+- The [collector](../tools/acceptance/r29-final-6-ci.sh) downloads both distributions from the selected Build. The final validator checks both archives against the matching checkout. Missing or malformed distributions prevent a pass.
 
 ## JetBrains Platform check
+
+This check is separate from the default Build workflow. Use one inner Go Tools ZIP for both products. Record its SHA-256 before installation, the Build run and artifact IDs and the actual product builds. A positive static verdict alone cannot establish runtime behavior. Never transfer disposable agreement authorization between products.
+
+### B2.1 manual workflow
+
+Once [go-platform.yml](../.github/workflows/go-platform.yml) is on the [default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch), select **Actions → Go Tools platform check → Run workflow**. Choose a ref at the same commit as a successful push or manual Build in this repository. Enter the [three Build inputs](#b23-one-build-zip). Keep `idea_version=2026.3.2` for the first check. An alternative numbered 2026.3 release must have an official `idea/` tag. The job looks up the single unexpired `go-tools` artifact and records its ID. It never rebuilds the ZIP.
+
+The job uses Temurin 25 on Linux, the existing verified OpenIDE archive and a fresh Linux x64 archive from JetBrains/intellij-community. Both checks use the same inner ZIP and the same Verifier CLI 1.411 in offline mode. Keep the first `go-platform-<run ID>-<attempt>` artifact even on failure.
+
+| Evidence | What to check |
+|---|---|
+| `probe.json`, `probe.log`, `openide-fetch.log`, `java-version.txt` | Match the revision, Build run and artifact IDs, both archive digests, inner ZIP digest, Java version and CLI source, version and digest. Check each input error before interpreting a missing verdict. |
+| `openide/`, `idea/` | Compare original product-info.json and build.txt with each recorded name, product code and build. Both homes need a readable local modules/module-descriptors.jar. Never supply a replacement from another installation. |
+| `verification/summary.json`, logs and per-target reports | Require two compatible verdicts and `staticPassed=true`. Compare sha256 with inputs.build.pluginSha256 and verifierSha256 with inputs.verifier.sha256. Missing prerequisites can prevent verification entirely. If one IDE is unavailable, retain the other IDE's result. |
+
+An input error leaves platform support open. Review API findings separately. Continue OpenIDE development when OSS is unavailable.
+
+### Offline check and runtime acceptance
 
 Before release, run [check_go_platform.py](../tools/ci/check_go_platform.py) on the actual inner Go Tools distribution. Keep the existing Build, Host and [full OpenIDE acceptance](#full-candidate-checks). Use JDK 25 on PATH, a local JetBrains Plugin Verifier CLI all-in-one JAR (tested with 1.411) and complete unpacked Linux distributions of the pinned OpenIDE and IntelliJ IDEA OSS (IC). Record their origins and hashes. The reports path must be new.
 
@@ -20,6 +126,8 @@ python3 -B tools/ci/check_go_platform.py \
 
 ## golangci-lint L3
 
+Read `live` in `execution-traces/U45-lint-settings-lint.json` and `execution-traces/U46-lint-save-save.json`. Only `preview-cancel-apply-recheck-undo` confirms that U46 exercised the complete fix path. Retain diagnostic-only, unavailable and unsupported outcomes separately. Do not make the CLI mandatory for normal use.
+
 - Preserve [L1](#golangci-lint-l1), [L2](#golangci-lint-l2), U42–U45, I51/I52 and I76–I80. Host must exercise disabled and missing tools. With a compatible local CLI, also compare a module using a local replacement with network resolution disabled in the fixture. Check structured changes against an independent CLI report and verify a clean rerun. Record a distinct diagnostic-only outcome for tools without matching edits.
 - Native checks reset and disabled state, no pending save while disabled, a 10,000-row table, filtering by its last file, clearing and disposal. Product checks reject malformed and ambiguous suggestions, stale lines and invalid byte offsets.
 - U46 opens the settings page and checks the default and restored state. With the tool available, save with a dirty sibling, then save a burst and expect one background check. Verify that the tool window stays hidden until requested. Check the recorded CLI position and anonymized arguments. For a verified suggestion, cancel once, then confirm, observe a clean recheck and undo once. Verify manual priority, Stop and disabling with work pending. Require matching screenshot hashes for the applicable branches. Keep missing or unsupported tools explicit.
@@ -33,7 +141,7 @@ python3 -B tools/ci/check_go_platform.py \
 
 ## golangci-lint L1
 
-- Run product checks and both Host jobs. Require exactly one pure lint result from the shared suite and one disabled and unavailable result from cliGoLintChecks. The CLI comparison uses GO_CHECK_GOLANGCI_LINT or an executable on PATH. Distinguish unavailable and unsupported CLI skips from a successful comparison. Never install a version for this check.
+- Run product checks and both Host jobs. Require exactly one pure lint result from the shared suite and one disabled and unavailable result from cliGoLintChecks. The CLI comparison uses GO_CHECK_GOLANGCI_LINT or an executable on PATH. Distinguish unavailable and unsupported CLI skips from a successful comparison. Local checks use the installed CLI. GitHub jobs provision the current release for B5.2.
 - Compare the plugin result to a separate CLI run in a disposable module. Check Auto in nested directories and the home directory, explicit and ignored configs, malformed config, clean and failing packages, //nolint, tags, tests, go.work, executable replacement, limits and cancellation. Verify the source, config and existing text and JSON files remain unchanged with fixes configured.
 - Native checks that an unverified path disables opt-in and Reset discards the draft. U45 opens the registered page, checks a missing executable, Cancel, config mode changes, Apply and reopen. When available, verify the executable, change its path, check it again, opt in, run, stop, rerun, filter an errcheck finding, navigate and disable. Require the live result screenshot only for this branch. A skipped comparison is recorded separately.
 - Recalculate totals after each registry change.
@@ -44,21 +152,20 @@ python3 -B tools/ci/check_go_platform.py \
 - Validate the combined Host log from `gradle -p tools/go-checks --rerun-tasks check` with `python tools/ci/check_build.py host host-gradle.log` using the [Build workflow](../.github/workflows/build.yml) fixtures. Expect three gopls results from `:run` and one from `:cliGoGoplsSchemaChecks`. Reject missing and duplicate results.
 - U44 opens the gopls page and edits diagnostic trigger and delay, analysis progress and an annotation. Add a semantic token override. Check that export excludes the environment. Reset, reject a mixed import containing a vulnerability setting without partial writes, reimport the exported settings and cancel a completion change. Merge project JSON and verify the effective draft retains unrelated options and disabled vulnerability actions.
 - Require assign and unreachable warnings in the initial session. After saving the project override, require a new configured descriptor reporting unreachable without assign. Confirm restoration of the application and project settings. Validate the run-bound trace and three screenshots. Use synthetic fixtures only.
-- Keep U02, U03, U14, U20, U21, U29, U32, U34, U36, U42 and U43. Project Structure now has nine pages and application settings have eight tabs. Check compact navigation, the last SDKs page, Advanced ownership and cancellation. Run the [full collector](#full-candidate-checks) on one candidate SHA.
+- Keep U02, U03, U14, U20, U21, U29, U32, U34, U36, U42 and U43. Project Structure has nine pages. The main Go settings page has eight tabs. Check compact navigation, the last SDKs page, Advanced ownership and cancellation. Run the [full collector](#full-candidate-checks) on one candidate SHA.
 
 ## gopls G2
 
 - Require the analyzer inheritance, sources and state filters marker in Go product checks. Retain the Host schema checks and both Native layout and settings tests.
 - U43 filters all four families in the CI fixture and checks Enabled, Disabled and Overridden. Save Staticcheck Off with S1002 On globally. Verify inheritance, switch the project group, save project S1002 Off and SA4000 On, then check the merged configuration and unchanged application settings.
 - Trigger SA4000 on an integer self-comparison in the editor. Reopen the project table, require the observed Warning and remove the override. Cancel and verify both layers. Restore the fixture. Require the three dialog screenshots and the run-bound layers trace with source counts, row transitions, severity and restoration.
-- Retain U02, U03, U14, U20, U29 and U36 for navigation and settings. The project dialog has eight pages, with Analyzers between Environment and SDKs.
+- Check that Analyzers, gopls and SDKs can each be reached after resizing. Use the current page list in [G3](#gopls-g3).
 
 ## gopls G1
 
 - On both Hosts run cliGoGoplsSchemaChecks with GO_CHECK_GOPLS pointing to the existing CI gopls fixture. Compare analyzer names and defaults against the independently emitted analyses enum keys. Check executable replacement, cancellation, missing binary, malformed metadata, new analyzer IDs and JSON round trips. GoProductChecks includes the pure tests.
 - U42 opens Settings → Go → Analyzers with the real local gopls. Require the catalog and filtered override screenshots, a smaller nonempty filtered set and the observed Off → On → Inherit → On → Reset → Off sequence. Save, reopen, change to On, cancel and confirm restoration of the fixture. The validator checks the run ID, counts, states and publication results.
 - Retain U03, U21, U32, U34 and U36. Verify in Native that an undisplayed settings panel does not load the catalog and that Undo restores the previous JSON in one operation. Check a missing executable, invalid Advanced draft, changed path, Refresh and disposal during a probe. No raw JSON, user paths or tool logs in analyzer evidence.
-- Run targeted checks during G1 and G2. Full acceptance is scheduled at the end of G3.
 
 ## Opt O3
 
@@ -83,7 +190,6 @@ python3 -B tools/ci/check_go_platform.py \
 - Run Host GoTraceChecks for four SDK profiles, empty network data, stderr isolation, output limits, nonzero exit, cancellation, private copy removal, comparison and history. A second JVM reads the persisted trace and profile origins. The fixture checks full, concurrent and damaged history.
 - I77 uses native test, benchmark, failing test and application configurations. Require observed trace arguments, event counts, test exit 1, Stop, child exit, staging removal and unchanged tab and record counts after Stop. I78 imports a CLI trace, selects a region and channel wait, checks line 9 and a stale source, opens history, reopens the same record, compares all four profiles with independent CLI output and checks byte export and deletion through storage. Inspect the screenshots and verify the evidence against the same run ID. I41 and U28 check the recording listeners on actual trust revocation and project close.
 - During final review, exercise the Save and Export choosers, both answers to Delete, a full history and an unreadable copy. Restart the IDE, compare two profiles of one kind and try a different kind. Check that selecting a range does not change totals. Revoke trust or close the project while deriving a large profile and confirm cleanup and no new result.
-- Once the candidate is on dev, run `bash tools/acceptance/r29-final-6-ci.sh run` from that checkout. Retain the Build and both Host results and validate all six GUI profiles and Native on one SHA. Keep I51, I52 and I76. See the collector instructions below.
 
 ## Go Trace T2
 
@@ -101,13 +207,13 @@ python3 -B tools/ci/check_go_platform.py \
 
 - Run GoPprofChecks for parallel saves, reopen, digest failure, cancellation, input and history limits, explicit application flags, duplicate rejection, signed costs, missing functions, incompatible units and overflow.
 - I76 runs a Go Build app implementing -snapshot. Verify a native BUILD trace, unmodified arguments and private output. In history compare its goroutine profile against the recursive test snapshot. Require takeSnapshot cumulative costs 1 then 0, delta −1, and both history and comparison screenshots. Reopen through the panel, export through the store and remove the IDE copy. Compare exported and imported bytes after deletion.
-- At Final, restart the project, reopen Run → Go Profile History, export to a new file and check overwrite refusal. Confirm and cancel deletion separately. Check incompatible comparisons, changed metric, concurrent runs, stopped apps, an app that ignores the flag, limits and a read-only history location. Retain the P1 and P2 checks.
+- Restart the project, reopen Run → Go Profile History, export to a new file and check overwrite refusal. Confirm and cancel deletion separately. Check incompatible comparisons, changed metric, concurrent runs, stopped apps, an app that ignores the flag, limits and a read-only history location. Retain the P1 and P2 checks.
 
 ## Go profiling P2
 
 - GoPprofChecks exercises recursion, inline order, signed samples, empty and missing frames, overflow, depth, cancellation, source resolution and zoom geometry. Compare real function totals against go tool pprof and check all metric totals across CPU, memory, block and mutex samples.
 - I76 also imports a real goroutine snapshot with four recursive frames. Require Hot Spots flat 0 and cumulative 1 for takeSnapshot, four distinct tree levels with cost 1, visible flame bars and navigation to the exact TestProfileStack source line. Check the viewport includes the selected table row and recursive tree frame and has room for two flame levels. Retain the hot, tree, flame and source screenshots. Close this temporary result before the Stop check.
-- At Final, inspect sorting, metric switches, keyboard navigation, zoom and reset, zero samples, stale and unsaved sources, missing SDK files, theme changes and closing a tab during computation.
+- Inspect sorting, metric switches, keyboard navigation, zoom and reset, zero samples, stale and unsaved sources, missing SDK files, theme changes and closing a tab during computation.
 
 ## Go profiling P1
 
@@ -115,13 +221,153 @@ python3 -B tools/ci/check_go_platform.py \
 - I76 runs CPU on BenchmarkChoose, memory on TestFirst and imports a block profile produced by the CLI. Require two successful native execution traces, three observed metric tables and matching screenshots. Stop TestWait and verify the child exits, private staging disappears and no fourth tab opens.
 - In the full run inspect Modify options, the selected type after reopening the configuration, Run menu import and Save pprof. Compare saved bytes after import. Exercise Files, empty samples, malformed input, conflicting GOFLAGS, rejection of multiple packages, concurrent runs, trust revocation and project close.
 
+## B6.4 project context
+
+- On both Host lanes inspect cliGoWorkspaceChecks. Require a GOPATH project below src, a sibling outside the graph, test files and the b64 tag transition. Record the native cgo build separately. A host reporting CGO_ENABLED other than 1 supplies no positive compiler evidence.
+- I19 retains the original parameter lifecycle and signature checks. Require eight label and position matches, the same eight in the alternate and restored schemes, one parameter hint after disabling seven categories and zero after removing the last call. Review the three scheme captures for readability.
+- In I20 the common call remains in use.go. Require normal.go, bytag.go, byos_windows.go, byarch_386.go, native.go and normal.go in order. The middle three incompatible results must produce string, bool and int64 diagnostics at the call. Require their removal in the valid cases. Each switch must reconcile a new client. Each navigation must retain that client and land on the selected declaration. Check the effective SDK root, version and policy throughout.
+- Keep [both B6.4 traces](../tools/acceptance/README.md#b64-project-context) alongside the prior I19 and I20 evidence. Recheck I45, I48, I59 and I60 on the same candidate.
+
+## B6.3 editing and templates
+
+1. Run Host and Native. Require the three bundled resources, the Go-only context and the rendered Go Empty, Go Test and Go Application texts in testDocumentLexicalInvalidation. Check that a test filename gets exactly one suffix.
+2. Keep the I11 cross-file field lookup. Also require Go Scratch File to create a new editor outside project content, expand gofn, goif and goerr, traverse the function variable, keep the same client, reject scratch routing and remove the test scratch.
+3. Verify indented line comment and removal, a block comment, paired parentheses, brackets and braces, the caret between split braces and a raw string split without added indentation. In I58 verify that an explicit JSON association for a .go file excludes Go comments and editing rules.
+4. Verify a fold spanning b63Probe and selection expansion to values followed by shrink. On the scope screenshot check that breadcrumbs identify b63Probe and the function header remains pinned above its scrolled body. Record a missing or unreadable indicator as an open finding even if the automated observations pass.
+5. With experimentalPostfixCompletions off, require B63Control and no postfix labels. With it on, require B63Control, last! and len!. Accept len! in the lookup and verify the entire resulting document and restoration of project settings. Retain the [I11 evidence](../tools/acceptance/README.md#b63-editing-and-templates).
+
+## B6.2 native hierarchies
+
+Run partial Integration with I20 on the same candidate as B6.1. Keep the B6.1 observations. Require all six hierarchy requests on the same client, exact declaration and call-site offsets, and the following visible results.
+
+1. Invoke Call Hierarchy at B62Root. Check B62Caller above it in the call graph and B62Branch as its sole static callee. Close the view during expansion and check that the caret stays put.
+2. Reopen and expand B62Branch on demand. Require B62Leaf and bounded depth. The protocol must include the self-call and an empty outgoing list for B62Leaf. A folded cycle is acceptable in the tree.
+3. Invoke Type Hierarchy at B61Contract and B61Worker. Check the subtype and supertype directions across the two packages.
+4. Change only the callee in B62Root. Reopen the view and require B62Target without the stale B62Branch edge. Check a new preparation, increasing revisions and exact source restoration.
+
+Keep the [hierarchy evidence](../tools/acceptance/README.md#b62-native-hierarchies). A successful protocol probe alone cannot pass I20. Do not infer dynamic dispatch targets from this graph.
+
+## B6.1 native navigation
+
+Run partial Integration from the same Build ZIP. Keep the original I20 Code Vision and gutter observations. The additional project contains main, api and a sibling module resolved by a local replace directive.
+
+1. From current in main.go use Go to Type Declaration and require B61Contract in api/contract.go. Open File Structure and enter B61Structure. In Search Everywhere’s Symbols tab find B61LookupBeacon, cancel once and then navigate to it.
+2. Follow B61Value into the dependency’s value.go. Use installed gutter actions from B61Contract to B61Worker and back. Verify one choice per direction.
+3. On B61Once open the two usages, dismiss with Escape and then choose both rows separately. The two calls in main.go have distinct UTF-16 columns after a supplementary character. Check exact positions and unchanged documents.
+4. Switch files while declaration navigation is pending. Require cancellation, the intended destination and no revived request on return. Inspect [I20 evidence](../tools/acceptance/README.md#b61-native-navigation) and check that the project closes cleanly.
+
+Keep I10, I15, I17, I27, I48 and I58. In both I17 and I27, the first declaration must show one usage and the second must show two before hover. Host distinguishes unanswered, empty and incomplete lists.
+
+## B5.4 lint controls
+
+1. On Linux and Windows Host, inspect the detected capabilities. With No config, select only govet and limit concurrency to 2. The errcheck finding must be absent. Auto and Explicit file must restore it and omit both flags. Compare source and configuration bytes. When supported, require an actual diff from fmt on the disposable source.
+2. In Native, check the disabled and empty state, filtering, editing a saved selection, invalid CPU values and Reset. In Settings → Go → golangci-lint verify an installed executable, enable the tool and use Load linters. Confirm that the form remains available without a tool.
+3. In both U45 profiles, choose No config, filter for errcheck, select it and enter 2 CPUs. Explicit file must disable these controls. Switch back, apply, reopen and cancel clearing the values. Check the arguments, findings and Results caption. Under Auto, require different rules from two configured modules despite the stored selection.
+4. Keep U46 and I12–I14 with U03 in the partial run. Verify the saved document, single native formatter and Undo. No editor file may be passed to fmt. Inspect the [report](../tools/acceptance/README.md#b54-lint-controls).
+
+## B5.3 editor diagnostics
+
+Use the standard Linux partial UI profile with Problems enabled and the candidate from Build. Inspect U42–U44 together. Keep golangci-lint disabled.
+
+1. Verify `assign` in Go Analysis, default On, in all three cases. U42 checks the application override cycle. U43 checks Inherit, effective On from Server. U44 must show the project override On, effective On from Project and an observed Warning. Cancel a draft change to Off and check the saved project settings.
+2. In U44 select the self-assignment in Problems. F4 must move from the start of `r28_format.go` to the first `x` in `x, y = x, x + 1`. Dismiss Alt+Enter with Escape. Check the document modification stamp, text and both warnings.
+3. Reopen Alt+Enter and choose `Remove self-assignment`. Require exactly `y = x + 1`. Only the self-assignment warning may disappear. Check that the unreachable return still appears in Problems and editor markup. Use native Undo once and verify the original text and both warnings in the same session.
+4. Apply the project override disabling `assign`. Check the replacement descriptor and the updated file with the unreachable warning alone. Verify application and project restoration and fixture cleanup. Inspect the [trace and screenshots](../tools/acceptance/README.md#b53-editor-diagnostics).
+
+## B5.2 live lint
+
+Run Build, both Host lanes and a Linux UI profile from the same candidate at the planned CI checkpoint. The Host logs must include the actual lint release and capability counts, B5.2 local replace and independent JSON PASS, workspace equivalence and one structured suggestion outcome. A missing or incompatible executable cannot satisfy the live Host gate.
+
+Inspect [U45 and U46](#golangci-lint-l3) in the main profile and again in without-problems. Require distinct run IDs, matching candidate and CLI evidence, editor navigation, a stale row with both source and fix actions disabled, a clean rerun and cleanup. The first run must publish to Problems. The second must have no lint Problems service.
+
+U46 checks a dirty sibling before saving a burst. Reformat code is on and Optimize imports is off. Require a single check of the formatted source and a jump to misspell at line 3, column 4. Cancel must preserve file and document stamps. Apply replaces only teh with the, produces one clean recheck and permits one Undo. Manual Rerun must supersede pending work. Stop and disabling the feature must clear pending work. Require restoration of lint and native save settings.
+
+Local skips record NOT_RUN for the fix cycle. A diagnostic without a safe replacement records PARTIAL. The dedicated CI comparison remains incomplete unless both profiles exercise preview-cancel-apply-recheck-undo. Do not add the three repeated cases to the registry totals.
+
+## B5.1 native save
+
+Use the packaged candidate and companion on the pinned IDE. Inspect Integration I12–I14 and UI U03. Keep the accepted I12 Redo outcomes and the original I13 import-only Undo. The additional I13 exercise uses a temporary Go 1.23 module and an unborn Git branch with no remote.
+
+| Reformat | Optimize imports | Action | Required observation |
+|---|---|---|---|
+| Off | Off | Save | Keep the irregular spacing, missing fmt and unused os exactly as entered. |
+| On | On | Save All | Save both dirty files. Add fmt, remove os, place the local lib import after peer in its own group and preserve 0755 under gofmt. Check the first Undo against the observed edit boundaries. |
+| Off | On | Save | With an empty local prefix, lib and peer share a group. |
+| On | Off | Save | Under gofumpt require 0o755 and canonical spacing. |
+
+After each action require a clean document and byte-identical UTF-8 file. Repeat the same save and reject any changed text, document stamp, edit count or content write count. Check the two server capability flags in each configuration. Do not infer range or on-type behavior from whole-file results.
+
+Disable both options before the directory and VCS stages. Require a single root Reformat Code action to change mode.go and lib/value.go. Save a deliberately broken import list and verify it on disk before running the native Commit Checks with both options enabled. Require the corrected file on disk without a commit, push or lint hook. Verify restoration of the initial options. Treat an unavailable native path as an unresolved result. Keep the progress trace and screenshot for diagnosis.
+
+## B4.4 chart keyboard navigation
+
+Require `B4.4 flame occurrence and zoom bounds PASS` and `B4.4 trace lane, range and dense event selection PASS` once in Build and each Host log. Run Integration I76–I78 on the candidate ZIP. Keep U20–U22 in the B4 UI pass.
+
+| Key | Flame Graph | Trace |
+|---|---|---|
+| Left / Right | Previous or next occurrence at the same depth inside the zoomed subtree | Previous or next event in SDK order, including events sharing a pixel |
+| Up / Down | First child / caller | Previous / next lane at the retained time |
+| Shift+Left / Shift+Right | Standard platform behavior | Measure the span from the anchor through the current event. A plain arrow clears the range. |
+| + or = / − / 0 | Zoom to selection / parent / reset | Zoom to range or in / out / fit |
+| Enter | Open the selected call site when known | Open the selected stack frame when available |
+| Tab / Shift+Tab | Leave the chart | Leave the chart |
+
+- I76 follows a path from Call Tree in Flame Graph. Check the zoom boundary, four distinct recursive frames, weight 1, focus, Tab and Enter on TestProfileStack. Compare the Hot Spots action with the same line.
+- I77 retains recording, failure and Stop checks. I78 checks lane changes, a filter with no results, selection of the blocked region, its exact bounds and duration, zoom, Enter on line 9 and rejection of a newer file. Retain the CLI totals for all four whole-trace profiles.
+- Inspect the focus outline and selected item after scrolling. Compare small and large views. Check single and double clicks on flame bars, drag selection, zoom buttons and the stack chooser. Check empty metrics and a dense trace. Wait for covering notifications to clear before judging screenshots. Keep notifications enabled.
+
+## B4.3 compact settings
+
+Require `B4.3 selected observation values, masking and reasons PASS` once in Build and each Host log. Use the same ZIP in Dark 100% and Light 200%. Review the 540 × 420 captures alongside 690 × 520 and 900 × 640 where available.
+
+| Case | Required observation |
+|---|---|
+| U02 | Select GOOS in Build and GOPATH in Environment. Read the full context and input source in the selected entry. Check the allowed GOOS token and masked GOPATH. Use Tab to reach the details and scroll long text. |
+| U03 | Visit Tools → Editor → Analyzers with a single ordered row of tabs. The selected tab stays visible. Inspect the Staticcheck label after the catalog loads in U02 and U03. |
+| U23 | Show details opens Dependencies. Read the complete reason at the start of the selected diagnostic. Check it against the warning and verify that navigation preserves the snapshot. |
+| U42 | Staticcheck stays disabled during loading. With the pinned schema loaded, reach search, source, state and group. Check the selected assign rule, Off override, Off effective state, application origin and family at compact width. Verify edits, Reset and Cancel. |
+| U43 | Match the selected rule summary with the resolved layer and group. Recheck individual rule precedence and the observed SA4000 severity. |
+
+Compare the seven historical label advisories against loaded captures. An unsupported schema must leave Staticcheck disabled. Retain U20–U22 keyboard coverage and reserve the full matrix for B10.
+
+## B4.2 wizard validation
+
+Require `B4.2 wizard field errors and destination recheck PASS` once in Build and once in each Host log. Run U11 with the same ZIP in Dark 100% and Light 200%. Inspect both screenshots for each case. Read the keyboard owner before any corrective action.
+
+| Rejected plan | Focus and correction |
+|---|---|
+| invalid-module | Clear Module path to use the project name. |
+| invalid-directive | Clear Go directive to use the SDK default. |
+| relative-member, missing-member | Remove the selected first workspace line. |
+| duplicate-member | Delete the selected third line. Keep the first member and the intervening blank line. |
+| lower-directive | Clear Go directive. Keep the existing workspace member. |
+| collision | Read the shared Name and Location conflict, leave it with Tab and change Name. |
+| sample-collision | Press Space on Add sample main.go to preserve the existing file. |
+
+Require the complete inline message and matching accessible description. Check the last line, visible bounds, Git and target hit tests. After correction the message and its description must clear and Create must be enabled. Do not submit the corrected draft in U11. Check the destination tree, SDK registry, open projects and settings before correction, after correction and after Cancel. Compare successful creation with U12–U14 and U26–U28.
+
+## B4.1 wizard SDK controls
+
+Run Build and both Host jobs. Require one B4.1 wizard SDK controls marker per log. Use partial UI Dark 100% first and Light 200% second with the same ZIP. Keep the full six-profile review for B10.
+
+Compare each U09 screenshot with its matching geometry file. Inspect the first view before scrolling or resizing. The remaining views use the smaller of the original dimensions and scaled 800 × 657 on each axis. The check must never enlarge the wizard to expose a command.
+
+| U09 capture | Required observation |
+|---|---|
+| initial | Original Module page with sample selected and inherited SDK. Both buttons retain their native width and height. |
+| module, module-no-sample | The same explicit SDK and long Unicode location survive switching Git and the sample on and off. |
+| workspace, empty | The sample is hidden. Check workspace inputs in Workspace and their removal in Empty. Confirm the selected SDK remains unchanged. |
+| advanced-main-top and tabs | Retain the existing Advanced geometry, hit tests, invalid JSON rejection and cancellation. The parent keeps its selection. |
+
+Require the full selector, Add SDK… and Detect… inside the visible area with working hit targets. Inspect the final policy line and compare the two button sizes with their preferred dimensions. A clipped button fails even if a scrollbar could reach it. Compare U11–U14, U26–U28 and U31 for actual creation and cancellation. SDK discovery and disk selection retain their own checks.
+
 ## W1–W2 wizard and import
 
 - I02 requires exactly one native module. The SDK task checks exercise the default, new and reused frame policies with both file-open flag values and both outcomes of the first check. Require the caller's hooks in order, one initializer on success and none after a veto.
 - I03 verifies workspace resolution. I51/I52 verify saved Go registration and reopening across JVMs. Check fresh folder, go.mod and go.work entry points.
 - U09, U11–U14, U26–U28 and U31 cover cancellation, invalid plans, empty projects, modules, workspaces, samples, SDK and Git choices. Verify the resulting single native module, root and SDK.
 
-## dev.51 startup regression
+## Startup and service creation
 
 In the heavy native mixed-project fixture the project service must be absent at first. While the test holds a write action, a pooled worker must obtain GoLibrarySynchronizer within five seconds. Verify the same instance is registered and continue the existing mixed-module checks. The bounded wait releases the write action on failure. Never wait for a worker inside a production write action.
 
@@ -129,7 +375,7 @@ Run I51 and I52 on Light 100% and Dark 200% using the cold phases below. Retain 
 
 ## R30 cold start
 
-Run I51 and I52 on Dark 200% with the matching companion. Each case must pass `seed`, `tabs` and `empty` in three fresh JVMs. Check these files under each phase in `cold-starts/` before diagnosing a failure.
+Use the matching companion in each profile. Each case must pass `seed`, `tabs` and `empty` in three fresh JVMs. Check these files under each phase in `cold-starts/` before diagnosing a failure.
 
 - `cold-model.json` records the native module list immediately before waiting and after synchronization. Require exactly one `go-tools` module of type `OPENIDE_GO_MODULE` after JPS, including the two-context fixture.
 - `cold-storage.json` records the registry and module file state after each exit and before each reopen. A missing registration, extra entry or wrong type fails the case.
@@ -139,7 +385,7 @@ The final gate uses one SHA for Build, both hosts, Native and the six GUI profil
 
 ## Go Coverage C5
 
-To reproduce the earlier Final.1 diagnostic run, use Native plus all Integration/UI cases at Dark 100%. Require 10/10 and 116/116. Check the real I72 first suite at 2/5 before combining, I74 user cancellation plus process and staging cleanup, U25 Package/Directory/Files and Coverage versus Debug eligibility, and both U41 chooser selections plus cancel/confirm deletion. A partial run never replaces the full matrix.
+Check the real I72 first suite at 2/5 before combining, I74 user cancellation plus process and staging cleanup, U25 Package/Directory/Files and Coverage versus Debug eligibility, and both U41 chooser selections plus cancel/confirm deletion.
 
 Build and both Host jobs require bounded-profile/cancellation and real race test/build atomic markers (the latter Host only, with a working C compiler on PATH). Comparison must accept compatible large counts without addition; merging still rejects overflow.
 
@@ -156,15 +402,13 @@ Build and both Host jobs require bounded-profile/cancellation and real race test
 | Native | Suite factory, registry, persisted metadata, portable/private coverage configuration round trip. |
 | Cold single module | Actual saved result in seed JVM; identical archive digest/name/counts across both restarts; explicit selection in tabs phase, no activation or editor demand in empty phase. |
 
-Historical Coverage gate on dev.47 used 706 = 696 GUI + 10 Native, all on the same SHA. Each GUI profile has 75 Integration and 41 UI. All 650 D5 executions remain mandatory. Inspect the raw coverage traces and screenshots, not only the totals.
+Inspect the raw coverage traces and screenshots alongside the totals.
 
 The automated cases above do not replace the remaining operator observations below: physical Coverage launch entry points, marker click/popover detail, colors and both navigation actions, every toolbar/context-menu affordance, all scope and policy permutations, trust/close/abnormal exit, live large-project responsiveness and every export/error path. Include these observations during Final; do not mark them as already demonstrated by host or compilation evidence.
 
 ## Go Coverage C4
 
 Build and Host require the history, settings, filters, export and comparison marker. Host also checks original and combined profiles through Go cover -func and -html in all three modes. The named-file regression exercises current package, module and workspace with command-line-arguments.
-
-At Final check each workflow separately on the same revision.
 
 1. Run two compatible coverage configurations. Reopen the project and check both reports under Run → Manage Coverage Reports and Ctrl+Alt+F6. Show individually and together, then use No Coverage. Inspect all three views and saved files. Check Remove, cancel deletion, confirm deletion and verify that only the chosen IDE copy disappears.
 2. Exercise Ask, Ignore (including an empty selection), Replace, Add and activation on/off. Verify mode override persistence, removing the override, private and shared configurations, -race conflicts and every package scope. Change masks, generated-file exclusion and thresholds and check that original bytes and test exits are unchanged.
@@ -175,7 +419,7 @@ At Final check each workflow separately on the same revision.
 
 Require the visualization marker in Host and Build. The plugin build also runs goCoverageProjectionTest against the pinned SDK data classes. Compare lines 1, 2, 3 and 4 with Partial, Full, no marker and Uncovered and verify gutter keys 0, 1 and 3. Check statement totals independently of line status.
 
-At Final use Dark 100% and Light 200% in the joint matrix.
+Inspect both Dark 100% and Light 200% in the joint matrix.
 
 - Launch both Go Test and Go Build, compare CLI totals, project content, module manifest, nested package and file decorations. Use a Unicode source with CRLF, multiple blocks on one line, duplicate filenames and an uncovered package. Check absence of test-file stripes.
 - Click each marker type. Inspect block detail with set and atomic profiles, the scheme color editor and Hide Coverage. Navigate two missed blocks on the same line and across files in both directions.
@@ -186,8 +430,6 @@ At Final use Dark 100% and Light 200% in the joint matrix.
 
 During development require the execution marker in cliGoCoverageChecks. Verify selected files, a nested subtest, benchmark, corpus replay, a failed test, package selection, two modules with identical basenames, private cleanup and stdin with exit 7. Check the descriptor and command policy in both host and plugin builds.
 
-At Final run these IDE checks together with C3–C5 on one revision.
-
 - Check executor eligibility and the gutter, Run menu, widget, editor and Project View. Exercise Before Launch, configuration reuse, selected SDK, environment, cwd and arguments.
 - Run a Go Test package, recursive multi-module Directory, one and several test files, subtests, failed and selected reruns, benchmark, corpus, race, tags and -coverpkg. Compare fresh profile statements with Go. Preserve the SM tree.
 - Run main, Package and Files with Go Build. Verify input, output, nonzero exit, -coverpkg excluding main, concurrent runs and no change to configured output. Check conflicting GOFLAGS and arguments.
@@ -195,19 +437,18 @@ At Final run these IDE checks together with C3–C5 on one revision.
 
 ## Go Coverage C1
 
-Coverage has one acceptance run after C5. During C1–C5 keep targeted tests and automatic Build and Host jobs. At Final, verify Build, both Host jobs, Native and all six Linux GUI profiles on one revision. Require the profile and source checks in both plugin and host logs. Host additionally requires cliGoCoverageChecks and the replace and workspace vendor checks. For each of set, count and atomic verify Go Test JSON and Go Build with GOCOVERDIR, covdata percent, filtered textfmt and cover -func. Packages must contribute 2/3 and 0/1, total 2/4 (50.0%). Check a single partial Unicode line in a CRLF source, a disabled build tag, duplicate basenames, paths with spaces and exact host path mapping. Preserve all D5 host checks. C1 has no new IDE action or GUI case.
+Require the profile and source checks in both plugin and host logs. Host additionally requires cliGoCoverageChecks and the replace and workspace vendor checks. For each of set, count and atomic verify Go Test JSON and Go Build with GOCOVERDIR, covdata percent, filtered textfmt and cover -func. Packages must contribute 2/3 and 0/1, total 2/4 (50.0%). Check a single partial Unicode line in a CRLF source, a disabled build tag, duplicate basenames, paths with spaces and exact host path mapping. Preserve all D5 host checks.
 
-## D5 baseline for Coverage Final
+## Run and debugger regressions
 
-Within the full matrix, retain the D5 Dark 1.0 checks (107 executions) and 8 Native checks alongside the new Coverage scenarios. Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go module context` in the console. Inspect the I61/I62 breakpoint and step images for the actual debug source. Require U02 to show current modules and toolchains without a manual refresh.
-
-Target OpenIDE IC-263.7307.200.5 / Java 25. The current baseline and evidence are in [STATUS](STATUS.md); the R29 changes and acceptance criteria are in [R29](R29_CORRECTION_PLAN.md). Old per-candidate recipes are historical: [history](history/README.md).
+Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go module context` in the console. Inspect the I61/I62 breakpoint and step images for the actual debug source. Require U02 to show current modules and toolchains without a manual refresh.
 
 ## CI lanes
 
 | Workflow | Trigger | Evidence |
 |---|---|---|
 | `build.yml` | push, PR, manual | Product/plugin ZIPs, compiler/verification reports, independent Linux/Windows host checks |
+| `go-platform.yml` | manual | [Two-product static check](#b21-manual-workflow) of a successful Build ZIP |
 | `native-tests.yml` | manual | `go-native-report`: native fixture JUnit and Gradle logs |
 | `integration-tests.yml` | manual | `go-integration-report-<suite>-scale-<scale>-<theme>` with case results, traces, geometry, screenshots, logs and JUnit; `go-matrix-report` for full matrix |
 | `native-desktop-acceptance.yml` | manual, experimental | Windows desktop observations; not required for Linux matrix or a substitute for it |
@@ -217,10 +458,119 @@ Target OpenIDE IC-263.7307.200.5 / Java 25. The current baseline and evidence ar
 ## Targeted runs
 
 ```sh
-gh workflow run integration-tests.yml --ref dev -f profile=partial -f suite=all -f scale=2.0 -f theme=both
+gh workflow run integration-tests.yml --ref dev -f profile=partial -f suite=all -f scale=2.0 -f theme=both \
+  -f build_run_id="$BUILD_RUN_ID" -f artifact_id="$BUILD_ARTIFACT_ID" -f plugin_sha256="$PLUGIN_SHA256"
 ```
 
 `suite=all|integration|ui`, `scale=1.0|1.5|2.0|all`, `theme=dark|light|both`. Partial selects the Cartesian product; defaults are all/dark/1.0. UI-only Light 200% is `-f suite=ui -f scale=2.0 -f theme=light`. There is no single-case workflow selection. A partial run never certifies the final matrix, even with six profiles.
+
+### B3.5 paths and manifests
+
+Use Build and both Host logs, followed by partial Linux Integration and UI on the same ZIP. Retain the run ID, screenshots and execution traces. Review I24, I27, I29, I30, I32, I38–39, I46, I53–55, U10, U15, U23 and U33. Compare graph status, Project view, library roots and the reconciled gopls session separately.
+
+| Scope | Required observation |
+|---|---|
+| P16-13, D25-03, CP01–02 | Check B3.5 host, case sensitivity and symlink capability per filesystem. Check normalized aliases, distinct descriptors, Unicode, spaces, percent and hash, ZIP provider rejection, POSIX literal backslash, Windows drive and UNC authority. Only test a live UNC path when a real share is available. Keep the lexical result separate. |
+| CP03–04, CP06 | Require all CP03-T cases including empty GOENV, off and authoritative lookup, installed launcher validation and native empty/unset argument evidence. Compare I22 and U15 for the project environment and manual SDK. |
+| CP05, CP07 | Record actual native OS and architecture for each Host. Require native execution, cross-library output and a build-only executable for the opposite OS with the expected PE or ELF signature. Check the incompatible launch preflight in I30. |
+| U33 | Check the temporary descriptor SDK, normalized alias, VFS symlink binding and empty local selection for distinct case, copy and move. Select the second case-distinct file via its escaped chooser label. Verify the actual document and column 8. Inspect both exact manifest paths and cancel Tidy and Sync. Require unchanged files, no one-shot launch and restoration of the existing workspace and settings. |
+| I39 | Before Sync, A requires v1.0.0 and B requires v1.1.0. Both use v1.1.0. Inspect each confirmation, Run Go Get for v1.2.0, the resulting go.mod and the selected-version-a navigation into the v1.2.0 cache. Verify the later workspace sync, vendor roots and unchanged primary module. |
+| I39 Stop | Match module-actions.json and stop-download.json for the same run. After the private proxy receives the download request, Stop must close the socket without a response. Require nonzero exit, increased package revision, resolved independent versions, current projection and reconciled editor session. |
+
+### B3.4 module and SDK isolation
+
+Run partial Linux Integration and UI with the same Build ZIP. Keep I27 and U15 on 1.26.0 and the original I24 release-candidate diagnostic. Review I24 and I29 `*-b34.json` alongside each run-bound phase trace, execution console and any failure trace. Compare one live gopls serve PID before and after each transition, exit of the previous process, native client events, changed descriptor categories and the reconciled graph.
+
+| Case | Evidence |
+|---|---|
+| I29 | With GOPROXY and GOSUMDB off, A uses a local replacement, then vendor. Empty vendor/modules.txt and require inconsistent vendoring in both the graph and a failed A execution. Restore the metadata, then remove vendor. Require the correct A marker at every successful phase. All five B declaration jumps must retain the original editor. All five B runs must print B34_HEALTHY_B and exit zero. |
+| I24, equivalent | Switch 1.27.5 → 1.26.12 → 1.27.5 under the original manifest. Compare members, main modules, dependencies, package locations, vendor and build list completeness. Require one removal and one addition per switch, changed Go launcher and successful declaration navigation. |
+| I24, incompatible | Repeat with a Go 1.27.0 floor under local policy. Require a failed query with a TOOLCHAIN fact naming 1.26.12 and 1.27.0. Any additional replacement must show a changed context. Verify the graph and navigation on 1.27.5 and restore the original manifest and project settings. |
+
+If the exact SDK cannot be acquired, the acceptance job can still collect the other results. The report marks I24 NOT_RUN with L19-06 and the missing version. The suite remains incomplete. A missing proof, wrong version or inconsistent PID trail fails validation.
+
+### B3.3 workspace projection
+
+Require `B3.3 first-match workspace projection 100 500 2000 PASS` once in Build and each Host log. Check duplicate and invalid module directories, equivalent lexical paths, missing modules, two contexts sharing a root, cancellation and provisional versus effective SDK roots. Each module list should be read once during preparation and stay untouched on SDK reprojection.
+
+Use the same Build ZIP for partial Linux Integration and UI. In I32 compare `I32-above-root-workspace-projection.json` with the same run's aggregate. The 100, 500 and 2,000 rows must have 5,050, 125,250 and 2,001,000 baseline comparisons respectively. Each row must have one module read and one binding per member and equal native libraries. Renaming a still-valid root after preparation must invalidate the candidate.
+
+Compare beforeEdtNs and afterEdtNs, their nested beforeWriteNs and afterWriteNs, and workerNs. Review outliers against the logs. Do not use a fixed speed ratio as a pass criterion. Timing starts inside the dispatched callback. The comparison uses a constructed graph and warmed local VFS directories. It includes matching and final validation, excluding installation, notifications and indexing. Check actual refresh and stale behavior in I32, physical vendor navigation and labels in I39, and SDK publication and recovery in U15.
+
+### B3.2 external workspace inputs
+
+Require exactly one `B3.2 external editable directories and bounded active workspace probes PASS` in Build and each Host log. Check directory moves across the editable boundary, ignored paths, restored timestamps, custom workspace names and both sides of the 1 MiB limit.
+
+Use the same Build ZIP for partial Linux Integration, suite=all. Keep the eight existing I32 workspace and restoration observations. Compare the ten inputs in `I32-above-root-workspace-r28-h.json` with their per-phase observed files and the same run's `I32-above-root-workspace-probe.json`. Keep the failure trace if present.
+
+| Operation | Required evidence |
+|---|---|
+| Neighbor rename | Paired VFS paths. Revision and package set unchanged, no refresh pending. |
+| External package rename | Automatic sync off. Revision advances, old packages and projection are stale. Explicit refresh finds renamed. |
+| Move out, move in, delete | Automatic sync on. Observe the old and new paths and an advancing revision for each operation. Require removal, nested/renamed and removal again without a child manifest. |
+| Activation check | Rewrite use ./a to use ./b in place and restore mtime. Require equal attributes and no VFS event. The same method used on IDE activation must mark the package list for `a` stale with automatic sync off. Explicit refresh must select `b`. This does not exercise OS focus delivery. |
+| Execution and manual refresh | Switch from `b` to `a` with equal attributes. Run native `go version` and verify the current packages for `a` with automatic sync on. Then switch back to `b` with automatic sync off and explicitly refresh. Verify the packages for `b` and restore the original workspace and settings. |
+
+### B3.1 toolchain diagnostics
+
+Require `B3.1 complete Go versions and workspace diagnostic grouping PASS` once in Build and each Host log. Check that identical facts from two workspace members keep both occurrences, reversal leaves the report unchanged and changing rc1 to rc2 produces a new warning. Include an unsupported suffix, a split version at the sample limit and a private-input canary.
+
+Both Host jobs must also emit `B3.1 real Go toolchain diagnostics and recovery PASS` once. In the isolated fixture, GoWorkspaceChecks uses the installed Go executable with GOTOOLCHAIN=local. It checks failures for 1.99rc2, 1.99beta1 and 1.99.0 against the observed running version, then restores the compatible manifest and requires a successful module query.
+
+Use a partial Linux `suite=all` run with [the same Build ZIP](#b23-one-build-zip). Preserve failed traces and screenshots.
+
+| Case | Required evidence |
+|---|---|
+| I24 | In `I24-incompatible-manifest-recovery-r28-f.json`, compare the full reason to required 1.99rc2, running 1.27.5 and GOTOOLCHAIN=local. Require a nonzero exit and the original manifest, current projection, packages and semantic markup after restoration. |
+| U23 | In `U23-resolution-notifications-r28-f2.json`, compare warningReason and detailReason. Both must show 1.99beta1, running 1.27.5 and GOTOOLCHAIN=local. Show details opens Dependencies and Go settings opens SDKs without refreshing. Explicit refresh must produce a distinct warning with the same reason. Restoring the manifest expires it. |
+
+### B1.1 rapid trust changes
+
+Run the manual Integration workflow on the patched revision with `profile=partial`, `suite=all`, `theme=dark`, `scale=1.0`. Include UI for U28. Retain the first report, companion build log, case JSON, screenshots, IDE log and `execution-traces/*-b11-*.json`. Build and both Host jobs remain separate. The workflow has no ID filter.
+
+| Case | Required Linux observations |
+|---|---|
+| I40 | Keep compiler Stop, contention and rerun. For Run, Test and Go Tool hold successful link completion, revoke and restore trust on one EDT dispatch, then release. Require a dead helper PID, one nonzero completion, no marker, no staging residue and identical SHA-256 for each retained Run and Test output. |
+| I41 | Keep the original slow restoration. On rapid restoration require removal of the original client before one replacement. A real definition held by the companion must fail navigation with the old client and work with the current client. After explicit Stop, request a new start and hold the first serve launcher before initialization. The held PID must exit. If the manager already exposed that client, require its removal before the final registration. Check the restored executable selection. |
+| I57 | Keep physical Cancel. In a separate run hold the preparation link across the trust change. Require a single nonzero tool completion, a dead helper, one parent rejection and no tool or parent launch marker. |
+| U28 | Close the wizard project with the original project's Go Tool held at the same boundary. The other process must survive close, write its marker and finish once with exit zero. Preserve the existing reopen checks. |
+
+Compare phase traces with the same run's native records. A missing barrier, an undispatched trust event or a failed control needs fixture diagnosis. A stale output, accepted stale navigation or parent start after a verified transition needs product investigation. Keep existing I35, Debug, Coverage and profiling checks. No Attach target should be killed to clean up a probe.
+
+### B1.2 SDK attachment recovery
+
+Use Build and both Host lanes for GoLifecycleChecks. For U15 use the same partial Dark 100% run as B1.1, or `suite=ui` when validating B1.2 alone. Preserve the nine physical selection traces, both installed SDKs and the original removal checks. Match `execution-traces/U15-sdk-registry-switch-b12.json` to the same run's `-sdk.json` recovery rows.
+
+| Phase | Expected observation |
+|---|---|
+| write | A controlled exception in the write action leaves the primary SDK selected in the native project model. No library or refresh call follows. |
+| libraries | The secondary SDK is attached before publication fails. The failure leaves that native write intact and queues no refresh. |
+| manual | Repeat the publication failure with automatic synchronization off. Verify the next SDK attachment and one reconciled client before re-enabling synchronization. |
+| retrust | Wait for actual client removal, restore trust and inject a write failure before the posted recovery. The trust barrier must clear before the queued SDK reconciliation starts. |
+
+No old callback can write, publish or release a newer attachment. Require one stage-specific warning without the fixture exception text and its expiry on recovery. Each phase must finish with inherited primary SDK, current effective toolchain, current library projection and one reconciled gopls client. The companion supplies the two exceptions. A failure in the native recovery itself requires separate investigation.
+
+### B1.3 service process deadlines
+
+Check `Go bounded process deadline regression PASS` and the final `Go SDK home checks PASS` in Build and Linux/Windows Host logs. The controlled clock crosses the signed nanosecond boundary. After a 50 ms wait and 4 ns of observation, only 3 ns of the original 50 ms + 7 ns may be requested.
+
+- Accept exit 7 one nanosecond before expiry. Reject even exit 0 at expiry. A late wakeup or an unfinished process at expiry must return TIME without another wait.
+- Propagate cancellation unchanged. Report OUTPUT before TIME when both apply. Do not wait with an exhausted budget or known overflow.
+- Keep the real subprocess checks for stdin EOF, nonzero exit, descendant cleanup, output overflow, timeout and cancellation. These complement the clock checks. No new IDE case or suite is required.
+
+### B1.4 Before Launch startup
+
+Check `Go Before Launch startup decision checks PASS` in Build and both Host logs. Use the B1.1 partial Linux run with `suite=all`, Dark 100%. Inspect six same-run `execution-traces/*-b14-*.json` files. The execution subscription must be released exactly once per phase.
+
+| Case and phase | Required observation |
+|---|---|
+| I09 running | A fresh child reaches the real Go linker barrier. Startup has released its subscription while the worker still waits. Release the tool and check one completion, exit zero and the preparation marker. Clear the marker before the ordinary I09 parent run. |
+| I09 refused, throw | Deliver refusal followed by a start to the same listener, then test a separate synchronous runner exception. Both provider decisions block the parent and cancel the profile. |
+| I09 missing | Withhold dispatch, deliver only an unrelated refusal, cancel on the second check and send a late local callback. The canceled profile cannot prepare or supply another state. |
+| I09 native | Submit a deliberately pre-canceled profile through the installed runner. Record `not-started`, `exception` or `no-event-by-guard`. The last means no matching callback by the 10 s test guard after return. Preserve this observation for review even on a passing report. It cannot close A2-08. |
+| U28 close | Close the wizard project while its startup waits without dispatch. Verify disposal and refusal. Preserve the independent project's running tool and the original reopen checks. |
+
+Only the companion controls dispatch and the observation guard. The negative probes check the provider decision directly. I36 and I57 separately require a real blocked parent and no parent marker. I47 checks task ordering. Investigate a missing fresh startup event on the pinned host before introducing any startup deadline. Do not time-limit an accepted command.
 
 ## Delve acceptance
 
@@ -228,11 +578,11 @@ Build/host installs Delve 1.27.2 only on the CI hosts. Require the real main and
 
 For a focused run use `profile=partial`, `suite=all`, Dark 100%. Check the Debug items in I44/I50, the eligibility and unchanged configuration in U25, and both I61/I62. Each of the latter must stop on line 5 with x=41, step to line 6 with x=42, expose at least one execution stack, resume and write 42 with exit 0. I62 includes a failing unselected test. Inspect `execution-traces/I6*-delve.json` and the breakpoint, step and completed screenshots.
 
-D2 adds I63. Require a conditional stop on line 5, modification through the Locals child modifier, a step to line 6 with x=61, a function stop in main.finish on line 9, a marker containing 61 and exit 0. Check the function screenshot and trace. The previous scenarios still require 42.
+For I63 require a conditional stop on line 5, modification through the Locals child modifier, a step to line 6 with x=61, a function stop in main.finish on line 9, a marker containing 61 and exit 0. Check the function screenshot and trace. The previous scenarios still require 42.
 
-D3 extends I63 on Linux amd64. Before assignment require a read-only RIP and a read-only Memory row for the five fixture bytes `47 6f 20 44 33`. The real Run action must open Go Disassembly with a marked instruction at RIP, nonempty machine bytes and instruction text. Check the disassembly screenshot, `pcMatchesRegister`, `memoryHex` and `readOnly`. Missing D3 evidence fails I63. The test records only synthetic bytes and a comparison result.
+On Linux amd64, inspect I63. Before assignment require a read-only RIP and a read-only Memory row for the five fixture bytes `47 6f 20 44 33`. The real Run action must open Go Disassembly with a marked instruction at RIP, nonempty machine bytes and instruction text. Check the disassembly screenshot, `pcMatchesRegister`, `memoryHex` and `readOnly`. Missing D3 evidence fails I63. The test records only synthetic bytes and a comparison result.
 
-D4 keeps the same case count. U25 must accept a single Fuzz seed, preserve the configuration, reject a broad fuzz regex and reject directory Debug. The host checks run the selected seed with a real Go test binary. Real Delve main requires console input after Continue to exit successfully. Preserve the existing live test, assignment and exit checks. A noDebug pipe check cannot satisfy the live gate.
+U25 must accept a single Fuzz seed, preserve the configuration, reject a broad fuzz regex and reject directory Debug. The host checks run the selected seed with a real Go test binary. Real Delve main requires console input after Continue to exit successfully. Preserve the existing live test, assignment and exit checks. A noDebug pipe check cannot satisfy the live gate.
 
 ### D5 automated checks
 
@@ -301,37 +651,41 @@ Other runtime checks in a disposable project:
 
 ## Full candidate checks
 
-[Final.6.1 passed on `2755517`](STATUS.md). The commands below are for a new candidate or an independent review of its evidence. Use the actual extracted directory name. The standalone Final.6.1 collector produced `r29-final-6-1-2755517`, while the repository collector uses the `r29-final-6-` prefix.
+Use the [B9 matrix](B9_MATRIX.md) as the evidence checklist. For each product record individual outcomes, missing prerequisites and artifact paths against the exact build and ZIP. Reconcile the [bytecode review](API_AUDIT.md#b9-bytecode) with the new reports. Account for all ten historically unlinked rows separately, including Windows Host. Keep historical Windows GUI observations distinct from required Linux GUI runs.
+
+Use the extracted directory name from the collector. The release check also requires the [two-product procedure](#jetbrains-platform-check). The collector compares [one Build ZIP](#b23-one-build-zip) with all 18 Linux installation records and both Verifier targets.
 
 Check the U10 remove entry and preview traces for a physical press, release and action. The diff must precede the manifest change. Verify Undo/Redo and the final workspace state. Inspect startup logs for JreHiDpiUtil and I31 for truncated LSP responses during shutdown.
 
 The Linux GUI build retries once after 60 seconds only for Maven Central HTTP 429 resolving the Go plugin compile classpath. Review `gradle-429.log` if present and the final `gradle.log`. No scenario is retried.
 
-From the exact candidate checkout, push the commit to `dev` and run the [collector](../tools/acceptance/r29-final-6-ci.sh) once. It requires Bash, git, authenticated gh and zip. Python 3 enables local reconciliation. Use `DEST` to override the default Termux directory `~/home/Download`.
+From the exact candidate checkout, push the commit to `dev` and run the [collector](../tools/acceptance/r29-final-6-ci.sh) once. It requires Bash, git, authenticated gh, zip and Python 3.11 or newer. Set `BUILD_RUN_ID` to select a specific Build if multiple runs exist for the same commit. Use `DEST` to override the default Termux directory `~/home/Download`.
 
 ```bash
 bash tools/acceptance/r29-final-6-ci.sh run
 ```
 
-Build runs on push. The script starts Native and one `integration-tests.yml` run with `profile=matrix`. It waits for the full six-profile job and collects the Build, Native and GUI runs matching the commit. The matrix runs Linux amd64 Dark/Light at 100%, 150% and 200% with at most two GUI jobs in parallel.
+Build runs on push. Check that the repository default branch is dev and the new platform workflow is present there. The collector reads the platform run attempt through the GitHub API so it can select the exact artifact even if the local gh lacks that JSON field. If the attempt is unavailable, the archive retains the other results and validation fails.
 
-- Use `wait` to resume after interruption without dispatching anything.
+The script waits for Build and verifies the published ZIP. It then starts Native, the platform check and one `integration-tests.yml` run with `profile=matrix`. The last two receive the same three inputs. The matrix runs Linux amd64 Dark/Light at 100%, 150% and 200% with at most two GUI jobs in parallel.
+
+- Use `wait` to resume after interruption once all three manual workflows have been dispatched. It never dispatches. If interrupted before dispatch, confirm the workflow list first. Start only missing runs on the same revision.
 - Use `download` for completed runs only. Both modes accept an optional commit after the mode. An incomplete archive can be useful for diagnosing failures.
 - If the automatic Build is missing, dispatch `gh workflow run build.yml --ref dev` while the branch still points to the candidate.
-- To dispatch manually, use `gh workflow run native-tests.yml --ref dev` and `gh workflow run integration-tests.yml --ref dev -f profile=matrix`, then use `wait`.
+- To dispatch manually, run Native, Go Tools platform check and Integration with `profile=matrix` on the candidate. Pass the same three inputs to the latter two. Then use `wait`.
 
 ## Verify evidence
 
-The archive has one `<workflow>/run-<id>/` per selected workflow. Each contains `run.json`, the workflow log when available and named artifact directories. Build includes the installable distribution under `go-tools/`. Preserve failed archives. For an infrastructure retry prefer a rerun of the failed jobs on the same SHA.
+The archive has one `<workflow>/run-<id>/` per selected workflow. Each contains `run.json`, the workflow log when available and named artifact directories. Build includes the two installable distributions under `go-tools/` and `remote-tools/`. Preserve failed archives. For an infrastructure retry prefer a rerun of the failed jobs on the same SHA.
 
-If local reconciliation was skipped, extract the ZIP and run the existing validator from the matching checkout. Set REPORTS to the directory containing build, native-tests and integration-tests.
+If local reconciliation was skipped, extract the ZIP and run the existing validator from the matching checkout. Set REPORTS to the directory containing build, native-tests, go-platform and integration-tests.
 
 ```bash
 REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-Require `success=true` and `validatedPass=766`. The current registry has 136 unique scenarios. Each profile runs 80 integration and 46 UI cases. Six profiles produce 756 executions, plus 10 Native. The validator checks workflow identity, build logs, raw JUnit, case evidence and matrix totals. A skipped gate or mixed SHA cannot pass.
+For the unchanged dev.86 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
 
 ## Visual review
 

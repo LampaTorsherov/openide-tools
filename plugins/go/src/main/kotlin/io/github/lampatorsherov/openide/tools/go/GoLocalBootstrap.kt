@@ -74,7 +74,7 @@ internal fun goLocalWorkspaceUses(file: Path): Set<Path>? = try {
 
 internal fun goLocalSessionSeed(directories: Set<Path>, environment: Map<String, String>, sdk: Path?,
                                 excluded: Set<Path> = emptySet(), checkCanceled: () -> Unit = {}): GoLocalSessionSeed? {
-    if (directories.size > 4096) return null
+    if (directories.size > 4096 || environment["GO111MODULE"] == "off") return null
     val contexts = linkedSetOf<GoFolderContext>()
     val observed = linkedSetOf<Path>()
     val uses = linkedMapOf<Path, Set<Path>>()
@@ -148,7 +148,7 @@ internal fun goInitialObservationConfirms(before: GoLocalSessionSeed?, after: Go
  * arbitrary flags are not eligible. No directory walks or extra Go commands. */
 private const val GO_ROUTING_HINT_LIMIT = 262144
 private const val GO_ROUTING_ROOT_LIMIT = 2048
-private val GO_ROUTING_ENV = listOf("GOENV", "GOROOT", "GOWORK", "GOPATH", "GOMODCACHE", "GOTOOLCHAIN",
+private val GO_ROUTING_ENV = listOf("GOENV", "GOROOT", "GOWORK", "GO111MODULE", "GOPATH", "GOMODCACHE", "GOTOOLCHAIN",
     "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOAMD64", "GOARM", "GOARM64", "GO386", "GOMIPS",
     "GOMIPS64", "GOPPC64", "GORISCV64", "GOWASM", "HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME")
 

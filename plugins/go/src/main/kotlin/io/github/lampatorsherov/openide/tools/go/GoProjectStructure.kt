@@ -181,8 +181,8 @@ private class GoProjectStructureView(private val project: Project, private val i
     private val modules = GoObservationTable("Module", "Go", "Context", "Status", details = true)
     private val workspace = GoObservationTable("Kind", "Entry", "Location / replacement", details = true)
     private val dependencies = GoObservationTable("Kind", "Module / item", "Version", "Context", details = true)
-    private val effectiveBuild = GoObservationTable("Context", "Variable", "Effective", "Input")
-    private val effectiveEnv = GoObservationTable("Context", "Variable", "Effective", "Input")
+    private val effectiveBuild = GoObservationTable("Context", "Variable", "Effective", "Input", details = true)
+    private val effectiveEnv = GoObservationTable("Context", "Variable", "Effective", "Input", details = true)
     private val sdks = GoObservationTable("Context", "Version", "GOROOT", "Status")
     private val status = GoComment(" ")
     private var lastRenderedObservation: GoProjectSnapshot? = null
@@ -278,6 +278,13 @@ private class GoProjectStructureView(private val project: Project, private val i
             }
         } }
         navigation.setSelectedValue(initialPage.takeIf(pages::containsKey) ?: "Project", true)
+        if (initialPage == "Dependencies") {
+            var initial = true
+            dependencies.onPublished {
+                if (initial && navigation.selectedValue == "Dependencies") dependencies.showFirstDiagnostic()
+                initial = false
+            }
+        }
         workspace.onSelection(workspaceEditor::selectEntry)
         workspace.onPublished(workspaceEditor::observationsPublished)
         revealError = { error ->
@@ -475,9 +482,8 @@ private class GoProjectStructureView(private val project: Project, private val i
                     val keys = if (build) GO_BUILD_ENV else (c.effectiveEnvironment.keys + c.environmentInputs.keys).filterNot { it in GO_BUILD_ENV }.toSet()
                     keys.sorted().map { key ->
                         val value = c.effectiveEnvironment[key]
-                        val safe = key in setOf("GOOS", "GOARCH", "CGO_ENABLED") && value?.matches(Regex("[A-Za-z0-9_]+")) == true
                         val input = c.environmentInputs[key]
-                        row(path(c.key), key, if (value == null) "Unknown" else if (safe) value else "Observed (masked)",
+                        row(path(c.key), key, goObservedEnvironmentValue(key, value),
                             (input?.origin?.label ?: GoEnvironmentOrigin.UNKNOWN.label) + if (input?.unset == true) " (unset)" else "", context = c.key, identity = GoObservationKey("environment", c.key, listOf(key)))
                     }
                 }

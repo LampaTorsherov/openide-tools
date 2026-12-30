@@ -9,6 +9,7 @@ import java.util.zip.GZIPOutputStream
 object GoPprofChecks {
     @JvmStatic fun main(args: Array<String>) {
         analysis()
+        if (args.isEmpty()) println("B4.4 flame occurrence and zoom bounds PASS")
         fun field(id: Int, bytes: ByteArray) = byteArrayOf((id * 8 + 2).toByte(), bytes.size.toByte()) + bytes
         val head = field(1, byteArrayOf(8, 1, 16, 2)) + field(6, byteArrayOf()) +
             field(6, "cpu".toByteArray()) + field(6, "nanoseconds".toByteArray())
@@ -153,6 +154,24 @@ object GoPprofChecks {
         val flame = goFlameRows(result.root)
         check(flame.size == 5 && flame[1].first().right == 0.9 && flame.last().single().right == 0.6)
         check(goFlameRows(inner).last().single().right == 1.0)
+        val base = flame.first().single()
+        val entry = requireNotNull(base.firstChild)
+        val recursive = requireNotNull(entry.firstChild)
+        val deeper = requireNotNull(recursive.firstChild)
+        check(recursive.cost === outer && deeper.cost === inner && deeper.parent === recursive)
+        check(deeper.level == 3 && deeper.firstChild?.cost?.flat == 6L)
+        val adjacent = requireNotNull(entry.neighbor(flame, base, 1))
+        check(adjacent.neighbor(flame, base, -1) === entry && adjacent.neighbor(flame, base, 1) == null)
+        check(entry.neighbor(flame, entry, 1) == null && recursive.neighbor(flame, entry, -1) == null)
+        check(goFlameRows(GoProfileCost("empty")).isEmpty())
+        val crowded = GoProfileCost("crowded")
+        repeat(2000) { i ->
+            crowded.add(i, 1L, false, null)
+            crowded.children[i.toString()] = GoProfileCost(i.toString(), crowded).apply { add(i, 1L, true, null) }
+        }
+        val bars = goFlameRows(crowded)
+        check(bars[1][0].neighbor(bars, bars[0].single(), 1) === bars[1][1])
+
         val signed = GoProfileAnalysis.build(profile, 1)
         check(signed.signed && signed.root.mass == 7.0 && signed.root.cumulative == -1L)
         check(GoProfileAnalysis.build(fixture(), 0).hot.isEmpty())

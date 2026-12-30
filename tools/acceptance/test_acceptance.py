@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 import platform
@@ -12,19 +13,25 @@ from io import BytesIO
 import xml.etree.ElementTree as ET
 
 import report
+import isolation
 import run_ide
 import matrix
 import final_r28
 import editor_fixtures as ef
+import save_fixtures as saves
+import navigation_fixtures as nav
+import refactoring_fixtures as b7
 import project_fixtures as pf
 import run_fixtures as rf
 import focus_fixtures as ff
 import native_sdk
+import native_ci
 import r28_coverage as rc
 import r28_fixtures as rff
 import f2_fixtures as f2
 import h_fixtures as hf
 import batch_fixtures as batch
+import trust_fixtures as trust
 import h13_fixtures as h13
 import h14_fixtures as h14
 import h15_fixtures as h15
@@ -68,7 +75,186 @@ class ReportTests(unittest.TestCase):
                                   controlTypedRedo=typed, controlFormat=formatted,
                                   controlFormatUndo=undone, controlFormatRedo=restored, controlFinal=formatted))
 
+    @staticmethod
+    def trust_trace(phase):
+        data = dict(runId='fixture-run', trust=[False, True])
+        if phase == 'active':
+            return dict(data, clients=1, events=['removed:old', 'added:current'],
+                        oldCurrent=False, rejected=True, navigated=True)
+        data.update(pid=1234, alive=False)
+        if phase == 'startup':
+            return dict(data, registeredBefore=True, clients=1,
+                        events=['removed:stopped', 'added:pending', 'removed:pending', 'added:current'])
+        data.update(completions=1)
+        if phase == 'before':
+            return dict(data, scheduled=1, blocked=1, started=0, toolDescriptors=1,
+                        toolHandler=batch.HANDLER, toolTerminated=True, toolExit=1, toolMarker='', parentMarker=False)
+        sha = 'a'*64 if phase in ('build', 'test') else ''
+        control = phase == 'other'
+        if control:
+            data['trust'] = []
+        return dict(data, phase=phase, before=sha, after=sha, staging=0,
+                    marker=control, exit=0 if control else 1, stoppingOnReturn=not control)
+
+    def test_rapid_trust_evidence(self):
+        for phase, invalid in {
+            'active': dict(oldCurrent=True, rejected=False, navigated=False, clients=2, events=['added:current', 'removed:old']),
+            'startup': dict(registeredBefore=False, clients=True, alive=True, events=['added:current']),
+            'build': dict(after='b'*64, staging=1, completions=True, exit=0, marker=True),
+            'test': dict(marker=True, pid=True, exit=False),
+            'tool': dict(completions=2, alive=True, trust=[True, False]),
+            'before': dict(toolExit=0, started=1, blocked=0, parentMarker=True, toolMarker='started'),
+            'other': dict(exit=1, marker=False, stoppingOnReturn=True)
+        }.items():
+            row = self.trust_trace(phase)
+            self.assertTrue(trust.valid(phase, row, 'fixture-run'))
+            for key, value in dict(invalid, runId='old').items():
+                with self.subTest(phase=phase, key=key):
+                    self.assertFalse(trust.valid(phase, {**row, key: value}, 'fixture-run'))
+        unregistered = dict(self.trust_trace('startup'), registeredBefore=False, events=['removed:stopped', 'added:current'])
+        self.assertTrue(trust.valid('startup', unregistered, 'fixture-run'))
+
+    def test_rapid_trust_missing_proof_fails_linux_report(self):
+        self.fill_ide('all')
+        self.assertFalse(report.read_ide(self.root, 'all')[1])
+        path = self.root / 'execution-traces' / f'{batch.COMPILE}-b11-test.json'
+        self.write(path, dict(report.json_file(path), exitCode=0))
+        self.assertTrue(any('execution disagrees' in e for e in report.read_ide(self.root, 'all')[1]))
+        for case, phases in trust.PHASES.items():
+            (self.root / 'execution-traces' / trust.trace_name(case, phases[0])).unlink()
+        errors = report.read_ide(self.root, 'all')[1]
+        for case in trust.PHASES:
+            self.assertTrue(any(case in error and '-b11-' in error for error in errors), case)
+
+    @staticmethod
+    def startup_trace(phase):
+        if phase == 'running':
+            return dict(runId='fixture-run', held=True, released=1, completions=1, exit=0,
+                        prepared=True, handler=batch.HANDLER)
+        return dict(runId='fixture-run', outcome='not-started' if phase == 'native' else phase,
+                    allowParent=False, released=1, reusable=False, prepared=0, closed=phase == 'close',
+                    starts=0, refusals=int(phase == 'native'), checks=2 if phase == 'missing' else 1, guardMillis=0)
+
+    def test_before_launch_startup_evidence(self):
+        for phase, changes in {
+            'running': dict(held=False, completions=2, exit=False, prepared=False, handler='foreign'),
+            'missing': dict(checks=1, reusable=True, allowParent=True, prepared=1),
+            'refused': dict(checks=True, starts=1, outcome='missing'),
+            'throw': dict(allowParent=True, reusable=True, checks=0),
+            'close': dict(closed=False, allowParent=True, released=0),
+            'native': dict(refusals=0, starts=1, checks=True, outcome='missing')
+        }.items():
+            row = self.startup_trace(phase)
+            self.assertTrue(report.valid_before_start(phase, row, 'fixture-run'))
+            for key, value in dict(changes, runId='old', released=True).items():
+                with self.subTest(phase=phase, key=key):
+                    self.assertFalse(report.valid_before_start(phase, {**row, key: value}, 'fixture-run'))
+        for outcome in ('exception', 'no-event-by-guard'):
+            row = dict(self.startup_trace('native'), refusals=0, outcome=outcome, checks=100,
+                       guardMillis=10001 if outcome == 'no-event-by-guard' else 0)
+            self.assertFalse(report.valid_before_start('native', dict(row, guardMillis=9999), 'fixture-run'))
+            self.assertTrue(report.valid_before_start('native', row, 'fixture-run'))
+
+    def test_before_launch_missing_traces_fail_linux_report(self):
+        self.fill_ide('all')
+        self.assertFalse(report.read_ide(self.root, 'all')[1])
+        for case, phases in report.BEFORE_START.items():
+            for phase in phases:
+                (self.root / 'execution-traces' / f'{case}-b14-{phase}.json').unlink()
+        errors = report.read_ide(self.root, 'all')[1]
+        for case, phases in report.BEFORE_START.items():
+            for phase in phases:
+                self.assertTrue(any(f'{case}-b14-{phase}.json' in error for error in errors))
+
+    def isolation_fixture(self, case):
+        (self.root / "execution-traces").mkdir(exist_ok=True)
+        rows = []
+        sdk = case == isolation.SDK
+        for i, phase in enumerate(isolation.SDK_STEPS if sdk else isolation.MODULE_STEPS):
+            row = dict(phase=phase, previousPid=900 + i, pid=901 + i, alive=True, previousAlive=False,
+                       events=['removed', 'added'], changes=[['go', 'contexts'] if sdk else ['contexts']],
+                       status='RESOLVED', projection='CURRENT', reconciled=True)
+            if sdk:
+                failed = phase == 'incompatible-down'
+                version = 'go1.26.12' if phase.endswith('-down') else 'go1.27.5'
+                row.update(version=version, home='/opt/' + version, navigation=not failed, equivalent=not failed,
+                           required='1.27.0' if failed else '', exitCodes=[1] if failed else [],
+                           status='FAILED' if failed else 'RESOLVED', cause='TOOLCHAIN' if failed else '')
+            else:
+                broken = phase == 'broken'
+                local = phase in ('off', 'off-again')
+                row.update(a='STALE' if broken else 'RESOLVED', b='RESOLVED', version='go1.27.5', proxy='off',
+                           source='VENDOR_INCONSISTENT' if broken else 'LOCAL' if local else 'VENDOR',
+                           status='PARTIAL' if broken else 'RESOLVED', caret=isolation.DECLARATION, sameEditor=True,
+                           exitA=1 if broken else 0, exitB=0)
+                token = 'inconsistent vendoring' if broken else 'B34_LOCAL_A' if local else 'B34_VENDOR_A'
+                for side, text in (('a', token), ('b', 'B34_HEALTHY_B')):
+                    self.write(f'execution-traces/{case}-b34-{phase}-{side}.json',
+                        dict(runId='fixture-run', kind='BUILD', buildOnly=False, beforeLaunchRequested=False,
+                             handler='io.github.lampatorsherov.openide.tools.go.GoNativeExecution',
+                             exitCode=row['exit' + side.upper()], consolePrefix=text))
+            self.write(f'execution-traces/{case}-b34-{phase}.json', dict(runId='fixture-run', observation=row))
+            rows.append(row)
+        proof = dict(runId='fixture-run', status='PASS', phases=rows, restored=True)
+        self.write(f'execution-traces/{case}-b34.json', proof)
+        return proof
+
+    def test_b34_acquire_exact_home(self):
+        home = self.root.resolve()
+        for version in ('go1.26.0', 'go1.26.12'):
+            with patch('sys.argv', ['native_ci.py', 'exact', '--report', str(home)]), \
+                    patch.object(native_ci, 'go_output', side_effect=[str(home), version]) as go, \
+                    patch.object(native_ci, 'append_env') as export:
+                if version == 'go1.26.12':
+                    native_ci.main()
+                    export.assert_called_once_with('GITHUB_ENV', 'GO_ACCEPTANCE_EXACT_HOME=' + str(home))
+                else:
+                    with self.assertRaisesRegex(ValueError, 'L19-06'):
+                        native_ci.main()
+                    export.assert_not_called()
+                executable = home / 'bin' / ('go.exe' if os.name == 'nt' else 'go')
+                go.assert_called_with('env', 'GOVERSION', executable=str(executable))
+
+    def test_b34_exact_missing_does_not_promote_secondary(self):
+        self.fill_ide('integration')
+        self.write(f'execution-traces/{isolation.SDK}-b34.json', dict(runId='fixture-run', status='NOT_RUN', missing='go1.26.12'))
+        summary = self.evaluate('integration')
+        self.assertFalse(summary['success'])
+        row = next(r for r in summary['cases'] if r['id'] == isolation.SDK)
+        self.assertEqual('NOT_RUN', row['status'])
+        self.assertIn('1.26.12', row['error'])
+
+    def test_b34_transitions(self):
+        directory = self.root / 'execution-traces'
+        for case in (isolation.SDK, hf.MODULES):
+            self.isolation_fixture(case)
+            self.assertEqual('PASS', isolation.outcome(case, directory, 'fixture-run'))
+            self.assertEqual('FAIL', isolation.outcome(case, directory, 'other-run'))
+        for case, index, changes in (
+                (isolation.SDK, 0, dict(version='go1.26.0')), (isolation.SDK, 0, dict(changes=[['contexts']])),
+                (isolation.SDK, 0, dict(events=['removed', 'added'] * 2, changes=[['go'], ['contexts']])),
+                (isolation.SDK, 1, dict(previousPid=789)), (isolation.SDK, 1, dict(home='/opt/go1.26.12')),
+                (isolation.SDK, 2, dict(exitCodes=[False])), (isolation.SDK, 2, dict(required='1.99rc2')),
+                (isolation.SDK, 3, dict(equivalent=False)), (hf.MODULES, 1, dict(source='LOCAL')),
+                (hf.MODULES, 2, dict(b='FAILED')), (hf.MODULES, 2, dict(caret=0)),
+                (hf.MODULES, 2, dict(sameEditor=False)), (hf.MODULES, 2, dict(exitB=1)),
+                (hf.MODULES, 2, dict(previousAlive=True)), (hf.MODULES, 3, dict(pid=903)),
+                (hf.MODULES, 4, dict(proxy='direct'))):
+            with self.subTest(case=case, index=index, changes=changes):
+                proof = self.isolation_fixture(case)
+                row = proof['phases'][index]
+                row.update(changes)
+                self.write(f'execution-traces/{case}-b34.json', proof)
+                self.write(f"execution-traces/{case}-b34-{row['phase']}.json", dict(runId='fixture-run', observation=row))
+                self.assertEqual('FAIL', isolation.outcome(case, directory, 'fixture-run'))
+        self.isolation_fixture(hf.MODULES)
+        (directory / f'{hf.MODULES}-b34-broken-b.json').unlink()
+        self.assertEqual('FAIL', isolation.outcome(hf.MODULES, directory, 'fixture-run'))
+
     def fill_ide(self, suite='integration'):
+        if suite in ('integration', 'all'):
+            for case in (isolation.SDK, hf.MODULES):
+                self.isolation_fixture(case)
         for id in report.expected_cases(suite, include_cold=False):
             self.write(f'cases/{id}.json', {'runId': 'fixture-run', 'id': id, 'status': 'PASS', 'seconds': 1})
         self.write('runner.json', {'runId': 'fixture-run', 'suite': suite, 'startupSeen': True, 'error': None, 'theme': 'dark', 'scale': '1.0', 'platform': 'Linux', 'arch': 'x86_64'})
@@ -80,16 +266,77 @@ class ReportTests(unittest.TestCase):
             (self.root / 'geometry').mkdir(exist_ok=True)
             (self.root / 'screenshots').mkdir(exist_ok=True)
             for id, count in report.MINIMUM_GEOMETRY.items():
+                if id == report.WIZARD:
+                    continue
                 for i in range(count):
                     self.write(f'geometry/{id}-{i}.json', {'fixture': True})
                     (self.root / f'screenshots/{id}-{i}.png').write_bytes(b'test-only')
         (self.root / 'execution-traces').mkdir(exist_ok=True)
         (self.root / 'screenshots').mkdir(exist_ok=True)
+        if report.WIZARD in report.expected_cases(suite):
+            self.wizard_pages()
+        for case, phases in report.BEFORE_START.items():
+            if case in report.expected_cases(suite):
+                for phase in phases:
+                    self.write(f'execution-traces/{case}-b14-{phase}.json', self.startup_trace(phase))
+        for case, phases in trust.PHASES.items():
+            if case in report.expected_cases(suite):
+                for phase in phases:
+                    row = self.trust_trace(phase)
+                    self.write('execution-traces/' + trust.trace_name(case, phase), row)
+                    if phase in ('build', 'test', 'tool', 'other'):
+                        self.write(f'execution-traces/{case}-b11-{phase}.json', dict(runId='fixture-run',
+                                   kind='TOOL' if phase == 'other' else phase.upper(), handler=batch.HANDLER,
+                                   exitCode=row['exit'], buildOnly=False, beforeLaunchRequested=False,
+                                   executionMarkerPresent=False, preparationMarkerPresent=phase == 'other'))
         for id, paths in report.REQUIRED_EVIDENCE.items():
             if id in report.expected_cases(suite):
                 for path in paths:
                     if path.endswith('navigation.json'):
                         self.write(path, {'runId': 'fixture-run', 'declarationOffset': 10, 'actualOffset': 12})
+                    elif id == report.COMPACT_PROJECT and path.endswith('.json'):
+                        page = Path(path).stem.rsplit('-', 1)[-1]
+                        key, value = ('GOOS', 'allowed') if page == 'Build' else ('GOPATH', 'masked')
+                        self.write(path, dict(runId='fixture-run', page=page, key=key, value=value,
+                                              fullContext=True, inputMatched=True, readable=True))
+                    elif id == report.COMPACT_SETTINGS and path.endswith('.json'):
+                        self.write(path, dict(runId='fixture-run', visits=['Tools', 'Editor', 'Analyzers'],
+                                              singleRow=True, ordered=True, selectedVisible=True))
+                    elif path == ef.EDIT_TRACE:
+                        hashes = {key: hashlib.sha256(b'test-only').hexdigest() for key in ef.EDIT_SHOTS}
+                        self.write(path, dict(runId='fixture-run', shots=hashes, **ef.editing_expected()))
+                    elif path == ef.HINT_TRACE:
+                        hashes = {k: hashlib.sha256(b'test-only').hexdigest() for k in ef.HINT_SHOTS}
+                        self.write(path, dict(runId='fixture-run', source=ef.HINT_SOURCE, phases=ef.categories_expected(),
+                                              shots=hashes, restored=True, sameClientAcrossSchemes=True))
+                    elif path == report.SOURCE_ACTIONS:
+                        self.write(path, dict(runId='fixture-run', source='main.go', test='context_test.go', exits=[0], line='4'))
+                    elif path == b7.TRACE:
+                        offer = dict(route='RESOLVE', resolved='DIRECT', title='Move parameter right', command='')
+                        rows = [dict(query=q, offers=[offer] if q['id'] in ('right', 'quote') else [], invalid=[])
+                                for q in b7.positions()]
+                        self.write(path, dict(runId='fixture-run', actions=rows, preview=hashlib.sha256(b'test-only').hexdigest(),
+                                              action='OpenIDETools.GoPreviewRefactoring', files=b7.expected(),
+                                              renames={'symbol': dict(result='EDIT', source=True, caller=True, resources=[],
+                                                                      documents=2, unversioned=0),
+                                                       'package': dict(result='NO_RESULT')},
+                                              menus=[dict(id=i, state='NOT_OBSERVED', rows=0, matches=[]) for i in b7.MENUS],
+                                              canceled=True, undo=True, sameClient=True, goTest=True, staleRejected=True))
+                    elif path == nav.CONTEXT:
+                        hashes = {k: hashlib.sha256(b'test-only').hexdigest() for k in nav.CONTEXT_SHOTS}
+                        self.write(path, dict(runId='fixture-run', steps=nav.context_expected(), shots=hashes, restored=True))
+                    elif path == nav.HIERARCHY:
+                        hashes = {key: hashlib.sha256(b'test-only').hexdigest() for key in nav.HIERARCHY_SHOTS}
+                        self.write(path, dict(runId='fixture-run', protocol=nav.hierarchy_expected(), shots=hashes,
+                                              revisions=[0, 2, 4], canceled=True, restored=True, sameClient=True))
+                    elif path == nav.TRACE:
+                        hashes = {key: hashlib.sha256(b'test-only').hexdigest() for key in nav.SHOTS}
+                        self.write(path, dict(runId='fixture-run', steps=nav.expected(), shots=hashes,
+                                              switchedRequestCanceled=True, sameClient=True, closed=True))
+                    elif path == saves.TRACE:
+                        self.write(path, self.save_proof())
+                    elif path == saves.REPO:
+                        self.write(path, dict(runId='fixture-run', files=saves.EXPECTED, refs=[], remotes=[], index=saves.BASE))
                     elif path.endswith('-editor.json'):
                         if id == 'I11-editor-completion':
                             proof = dict(action='CodeCompletion', items=['R28Alpha', 'R28Alpine'], before=ef.COMPLETION_BEFORE, after=ef.COMPLETION_AFTER)
@@ -106,7 +353,7 @@ class ReportTests(unittest.TestCase):
                         elif id == 'I17-editor-hover':
                             start = ef.EDITOR_FIXTURES['r28_hover.go'].rindex('r28HoverTarget')
                             proof = dict(start=start, end=start + len('r28HoverTarget'), keys=[17],
-                                         signature='func r28HoverTarget() int', usageLensesBeforeHover=['1 usage', '0 usages'],
+                                         signature='func r28HoverTarget() int', usageLensesBeforeHover=['1 usage', '2 usages'],
                                          remainingHyperlinks=0, remainingDefinitions=0)
                         elif id == 'I18-editor-import-completion':
                             proof = dict(action='CodeCompletion', items=['StatusTeapot', 'StatusTemporaryRedirect'],
@@ -131,9 +378,16 @@ class ReportTests(unittest.TestCase):
                             proof = pf.multi_apply_fixture()
                         elif id == pf.INVALID:
                             tree = pf.expected_tree()
-                            proof = dict(baselineTree=tree, afterCancel=tree, baselineProjects=1, baselineSdks=0,
-                                         plans={name: dict(message=message, tree=tree, projects=1, sdks=0)
-                                                for name, message in pf.REJECTIONS.items()})
+                            plans = {}
+                            for name, (focus, line, message) in pf.REJECTIONS.items():
+                                layout = dict(focus=focus, line=line, description=message, dialog=[800, 657],
+                                    bounds=[250, 320, 490, 45], visibleBounds=[250, 320, 490, 45],
+                                    git=[250, 100, 170, 24], lastLineBottom=40, gitHit=True, targetHit=True, focusable=True)
+                                self.write(f'geometry/{id}-{name}.json', dict(runId='fixture-run', case=name, layout=layout))
+                                correction = {'sample': 'space', 'destination': 'tab-and-rename'}.get(focus, 'backspace')
+                                plans[name] = dict(message=message, tree=tree, projects=1, sdks=0, layout=layout,
+                                                   correction=correction, cleared=True)
+                            proof = dict(baselineTree=tree, afterCancel=tree, baselineProjects=1, baselineSdks=0, plans=plans)
                         else:
                             kind = pf.CREATION_CASES[id]
                             name, files, members, resolution = pf.creation_expected(id)
@@ -155,7 +409,10 @@ class ReportTests(unittest.TestCase):
                                 proof['reopen'] = pf.reopen_fixture()
                         self.write(path, dict(proof, runId='fixture-run'))
                     elif id in rf.SUFFIX and path.endswith('-' + rf.SUFFIX[id] + '.json'):
-                        self.write(path, dict(self.run_fixture_evidence(id), runId='fixture-run'))
+                        proof = self.run_fixture_evidence(id)
+                        self.write(path, dict(proof, runId='fixture-run'))
+                        if id == rf.SDK:
+                            self.write(f'execution-traces/{id}-b12.json', dict(runId='fixture-run', phases=proof['recovery']))
                     elif path.endswith('-keyboard.json'):
                         proof = self.focus_fixture_evidence(id)
                         self.write(path, dict(proof, runId='fixture-run'))
@@ -183,6 +440,13 @@ class ReportTests(unittest.TestCase):
                         if id == hf.LIFECYCLE:
                             self.write(f'execution-traces/{id}-startup-file.json', dict(runId='fixture-run',
                                 phaseBeforeCreation=[], file='/tmp/project/r29_restart_test.go'))
+                        if id == hf.WORK:
+                            self.write(f'execution-traces/{id}-projection.json', dict(runId='fixture-run', measurements=proof['measurements']))
+                            for row in proof['inputs']:
+                                self.write(f"execution-traces/{id}-{row['phase']}-observed.json", dict(runId='fixture-run', observation=row))
+                            self.write(f'execution-traces/{id}-probe.json', dict(runId='fixture-run', exitCode=0, kind='TOOL',
+                                beforeLaunchRequested=False, handler='io.github.lampatorsherov.openide.tools.go.GoNativeExecution',
+                                consolePrefix='go version go1.26.1 linux/amd64'))
                         if id in (hf.PROXY, hf.MVS):
                             for row in proof['phases']:
                                 self.write(f"execution-traces/{id}-{row['phase']}-observed.json", dict(runId='fixture-run', observation=row))
@@ -193,6 +457,9 @@ class ReportTests(unittest.TestCase):
                                     beforeLaunchRequested=False, executionMarkerPresent=False,
                                     handler='io.github.lampatorsherov.openide.tools.go.GoNativeExecution', consolePrefix='go: inconsistent vendoring'))
                             if id == hf.MVS:
+                                self.write(f'execution-traces/{id}-module-actions.json', hf.maintenance_fixture('fixture-run'))
+                                self.write(f'execution-traces/{id}-stop-download.json', dict(runId='fixture-run', exitCode=143,
+                                    handler=hf.NATIVE, kind='TOOL', beforeLaunchRequested=False))
                                 for row in proof['navigations']:
                                     self.write(f"execution-traces/{id}-{row['phase']}-navigation.json", dict(runId='fixture-run', observation=row))
                             for row in proof['executions']:
@@ -211,19 +478,32 @@ class ReportTests(unittest.TestCase):
                         self.write(path, dict(runId='fixture-run', missingDisabled=True, cancelPreserved=True,
                                               reopened='NONE', restored=True, live='skipped-unavailable'))
                     elif id == report.GOPLS_SETTINGS and path.endswith('-options.json'):
-                        self.write(path, dict(runId='fixture-run', cancelPreserved=True, restored=True,
+                        source = ef.FORMAT_BEFORE + '\nfunc G3Before(x, y int) int {\n\tx, y = x, x + 1\n\treturn y\n\treturn 3\n}\n'
+                        diag = dict(catalog=['assign', 'On', 'Go Analysis'], project=['On', 'On', 'Project'],
+                                    severity='Warning', action='Remove self-assignment', draftCanceled=True,
+                                    caret=source.index('x, y ='), before=source, cancel=source, undo=source,
+                                    applied=source.replace('x, y = x, x + 1', 'y = x + 1'),
+                                    disabled=source.replace('G3Before', 'G3After'), problemCounts=[1, 1, 0, 1])
+                        for label in ('rule', 'problem', 'fix', 'applied', 'undo'):
+                            diag[label + 'Shot'] = hashlib.sha256(b'test-only').hexdigest()
+                        self.write(path, dict(runId='fixture-run', cancelPreserved=True, restored=True, diagnostic=diag,
                             edits=['diagnosticsTrigger=Save', 'diagnosticsDelay=250ms', 'analysisProgressReporting=Off',
                                    'annotations.escape=Off', 'usePlaceholders=On'],
                             before=dict(assign='Warning', unreachable='Warning'), after=dict(unreachable='Warning')))
                     elif id == report.PROJECT_ANALYZERS and path.endswith('-layers.json'):
                         self.write(path, dict(runId='fixture-run', severity='Warning', cancelPreserved=True, restored=True,
+                            catalog=['assign', 'On', 'Go Analysis'],
                             families={'Go Analysis': 46, 'Modernize': 30, 'gopls': 17, 'Staticcheck': 155},
-                            rows=['S1002/On/On/Application', 'S1002/Inherit/On/Application',
+                            rows=['S1002/On/On/Application', 'assign/Inherit/On/Server', 'S1002/Inherit/On/Application',
                                   'SA4000/Inherit/Off/Application · Staticcheck', 'SA4000/Inherit/On/Project · Staticcheck',
                                   'S1002/Inherit/On/Application', 'S1002/Off/Off/Project', 'SA4000/On/On/Project',
                                   'SA4000/On/On/Project', 'SA4000/Inherit/Off/Application · Staticcheck']))
                     elif id == report.ANALYZERS and path.endswith('-analyzers.json'):
-                        self.write(path, dict(runId='fixture-run', count=248, filtered=5, applied=True,
+                        self.write(path, dict(runId='fixture-run', count=248, filtered=5,
+                            catalog=['assign', 'On', 'Go Analysis'], applied=True,
+                                              compact={'rule': 'assign', 'override': 'Off', 'effective': 'Off', 'from': 'Application',
+                                                       'filtersReached': 4, 'summaryVisible': True, 'overrideVisible': True,
+                                                       'staticcheckEnabled': [False, True]},
                                               states=['Off', 'On', 'Inherit', 'On', 'Off', 'On'], cancelPreserved=True, restored=True))
                     elif id in opt.SHOTS and path.endswith('-opt.json'):
                         self.write(path, self.opt_fixture(id))
@@ -231,7 +511,9 @@ class ReportTests(unittest.TestCase):
                         self.write(path, self.trace_fixture(id))
                     elif path.endswith('-pprof.json'):
                         self.write(path, dict(runId='fixture-run', metrics=report.PROFILE_METRICS, childExited=True,
-                                              views=dict(costs=[0, 1], recursiveFrames=4, expectedLine=24, actualLine=24),
+                                              views=dict(costs=[0, 1], recursiveFrames=4, expectedLine=24, actualLine=24,
+                                                         keyboard=dict(recursiveFrames=4, metric=1, zoomContained=True,
+                                                                       tabExit=True, source='Enter')),
                                               management=dict(delta=[1, 0, -1], sourcePreserved=True, exportMatches=True,
                                                               privateOutput=True, remaining=4),
                                               stagingRemoved=True, tabCountAfterStop=3))
@@ -335,27 +617,53 @@ class ReportTests(unittest.TestCase):
                 shot=self.root/path/'screenshots'/f'cold-{topology}-{phase}-observed.png'
                 shot.parent.mkdir(exist_ok=True); shot.write_bytes(b'test-only')
 
+    def lint_live(self, root, run='fixture-run', problems=True, full=True):
+        def shot(name):
+            path = root / 'screenshots' / name
+            path.write_bytes(name.encode())
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+        common = dict(runId=run, version='2.18.1', outputOverrides=6, restored=True)
+        source = report.LINT_SOURCE
+        save = dict(**common, disabled=True, live='diagnostic-only', arguments=['run', '--config=<path>',
+                    '--output.json.path=<path>', '--path-mode=abs', '--fix=false', '.'], runs=1, dirtySkipped=True,
+                    manualPriority=True, pendingCanceled=True, stop='Canceled', originalFlags=[False, True],
+                    formatFlags=[True, False], restoredFlags=[False, True], beforeFormat=source.replace(' = ', '=  '),
+                    checked=source, saved=source, caret=source.index('teh'), expected=[3, 4], observed=[3, 4],
+                    results=shot(f'{report.LINT_SAVE}-results-observed.png'))
+        if full:
+            save.update(live=report.LINT_FULL, rechecked=2, cancel=source, applied=source.replace('teh', 'the'),
+                        undo=source, preview=shot(f'{report.LINT_SAVE}-preview-observed.png'))
+        settings = dict(**common, missingDisabled=True, cancelPreserved=True, reopened='NONE',
+                        live='errcheck-editor-reopen-stale-clean', problems=problems,
+                        defaults=['--enable-only=errcheck', '--concurrency=2'], filePriority=True, ruleCount=126,
+                        selection=shot(f'{report.LINT_SETTINGS}-selection-observed.png'),
+                        workspace=shot(f'{report.LINT_SETTINGS}-workspace-observed.png'))
+        shot(f'{report.LINT_SETTINGS}-results.png')
+        self.write(root / 'execution-traces' / f'{report.LINT_SAVE}-save.json', save)
+        self.write(root / 'execution-traces' / f'{report.LINT_SETTINGS}-lint.json', settings)
+        return save, settings
+
     def test_lint_save_evidence(self):
-        import hashlib
         self.fill_ide('ui')
         path = self.root / 'execution-traces' / f'{report.LINT_SAVE}-save.json'
         skipped = report.json_file(path)
-        self.assertTrue(report.valid_lint_save(skipped, self.root))
         self.assertFalse(report.valid_lint_save(dict(skipped, runs=1), self.root))
-        live = dict(skipped, live='diagnostic-only', arguments=['run', '--config=<path>', '--output.json.path=<path>',
-                    '--path-mode=abs', '--fix=false', '.'], version='2.0', runs=1, dirtySkipped=True, manualPriority=True, pendingCanceled=True,
-                    expected=[2, 4], observed=[2, 4])
-        for key in ('results', 'preview'):
-            if key == 'preview':
-                live.update(live='preview-cancel-apply-recheck-undo', rechecked=2)
-            live[key] = hashlib.sha256(key.encode()).hexdigest()
-            self.assertFalse(report.valid_lint_save(live, self.root))
-            (self.root / 'screenshots' / f'{report.LINT_SAVE}-{key}-observed.png').write_bytes(key.encode())
-            self.write(path, live)
-            self.assertFalse(report.read_ide(self.root, 'ui')[1])
+        self.assertTrue(report.valid_lint_save(dict(skipped, live='skipped-unsupported'), self.root))
+        self.assertEqual('NOT_RUN', self.evaluate('ui')['coverage'][report.LINT_FEATURE]['status'])
+        self.lint_live(self.root, full=False)
+        self.assertEqual('PARTIAL', self.evaluate('ui')['coverage'][report.LINT_FEATURE]['status'])
+        live, _ = self.lint_live(self.root)
+        self.assertEqual('PASS', self.evaluate('ui')['coverage'][report.LINT_FEATURE]['status'])
         for bad in (dict(runs=True), dict(observed=[2, 5]), dict(arguments=['run', '--fix']), dict(version='/tmp'),
-                    dict(manualPriority=False), dict(pendingCanceled=False), dict(rechecked=3), dict(results=live['preview']), dict(dirtySkipped=1)):
+                    dict(manualPriority=False), dict(pendingCanceled=False), dict(rechecked=3), dict(results=live['preview']),
+                    dict(dirtySkipped=1), dict(stop='running'), dict(caret=0), dict(checked=live['beforeFormat']),
+                    dict(saved=''), dict(beforeFormat=live['saved']), dict(originalFlags=[True, False]),
+                    dict(cancel=live['applied']), dict(undo=''), dict(applied=live['saved']), dict(outputOverrides=True)):
             self.assertFalse(report.valid_lint_save(dict(live, **bad), self.root))
+        for key in ('preview', 'results'):
+            (self.root / 'screenshots' / f'{report.LINT_SAVE}-{key}-observed.png').unlink()
+            self.assertFalse(report.valid_lint_save(live, self.root))
+            self.lint_live(self.root)
 
     def test_lint_settings_report(self):
         self.fill_ide('ui')
@@ -365,11 +673,58 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(report.valid_lint_settings(dict(proof, live='skipped-unsupported')))
         for bad in (dict(missingDisabled=False), dict(live='pass'), dict(restored=1), dict(reopened='FILE')):
             self.assertFalse(report.valid_lint_settings(dict(proof, **bad)))
-        self.write(path, dict(proof, live='errcheck-editor-problems-reopen-stale-clean'))
-        for view in ('results', 'workspace'):
+        _, live = self.lint_live(self.root)
+        self.assertFalse(report.valid_lint_settings(live, True))
+        for bad in (dict(defaults=[]), dict(defaults=['--enable-only=errcheck', '--fix']),
+                    dict(filePriority=1), dict(ruleCount=True), dict(ruleCount=1025), dict(selection='x')):
+            self.assertFalse(report.valid_lint_settings(dict(live, **bad)))
+        for view in ('results', 'workspace-observed', 'selection-observed'):
+            (self.root / 'screenshots' / f'{report.LINT_SETTINGS}-{view}.png').unlink()
             self.assertTrue(any(report.LINT_SETTINGS in err for err in report.read_ide(self.root, 'ui')[1]))
-            (self.root / 'screenshots' / f'{report.LINT_SETTINGS}-{view}.png').write_bytes(b'fixture')
+            self.lint_live(self.root)
         self.assertFalse(report.read_ide(self.root, 'ui')[1])
+
+    def lint_extra(self, candidate, runner, run):
+        import shutil
+        other = self.root / 'without-problems'
+        other.mkdir()
+        for folder in ('screenshots', 'execution-traces', 'cases'):
+            (other / folder).mkdir()
+        for path in (self.root / 'screenshots').glob('U4[56]-*.png'):
+            shutil.copy(path, other / 'screenshots' / path.name)
+        self.write(other / 'go-candidate.json', candidate)
+        for name in ['runner', 'started', 'finished', 'ide-environment', 'cases/U01-environment',
+                     'cases/' + report.LINT_SETTINGS, 'cases/' + report.LINT_SAVE]:
+            data = report.json_file(self.root / (name + '.json'))
+            self.write(other / (name + '.json'), dict(data, runId=run, suite='ui'))
+        self.write(other / 'runner.json', dict(runner, runId=run, suite='ui', withoutProblems=True))
+        self.lint_live(other, run, False)
+        return other
+
+    def test_lint_pair_revalidates_separate_install_and_raw_evidence(self):
+        self.fill_ide('ui')
+        self.lint_live(self.root)
+        candidate = dict(commit='a' * 40, runId='23', artifactId=42, pluginSha256='b' * 64)
+        self.write('go-candidate.json', candidate)
+        runner = dict(report.json_file(self.root / 'runner.json'), lintRelease='2.18.1', withoutProblems=False)
+        self.write('runner.json', runner)
+        self.assertFalse(self.evaluate('ui')['success'])
+        other = self.lint_extra(candidate, runner, 'second')
+        result = self.evaluate('ui')
+        self.assertTrue(result['success'], result['infrastructureErrors'])
+        path = other / 'execution-traces' / f'{report.LINT_SETTINGS}-lint.json'
+        proof = report.json_file(path)
+        self.write(path, dict(proof, ruleCount=proof['ruleCount'] + 1))
+        self.assertFalse(self.evaluate('ui')['success'])
+        for args in [('second', True, True), ('second', False, False), ('fixture-run', False, True)]:
+            self.lint_live(other, *args)
+            self.assertFalse(self.evaluate('ui')['success'])
+        self.lint_live(other, 'second', False)
+        self.write(other / 'go-candidate.json', dict(candidate, artifactId=99))
+        self.assertFalse(self.evaluate('ui')['success'])
+        self.write(other / 'go-candidate.json', candidate)
+        self.write('runner.json', dict(runner, lintRelease='2.9.0'))
+        self.assertFalse(self.evaluate('ui')['success'])
 
     def test_gopls_settings_report(self):
         self.fill_ide('ui')
@@ -382,24 +737,233 @@ class ReportTests(unittest.TestCase):
         self.write(path, dict(proof, after=proof['before']))
         self.assertTrue(any(report.GOPLS_SETTINGS in err for err in report.read_ide(self.root, 'ui')[1]))
 
+    def test_editing_rejects_missing_or_stale_controls(self):
+        self.fill_ide('integration')
+        proof = report.json_file(self.root / ef.EDIT_TRACE)
+
+        def valid(**changes):
+            return ef.valid_editing(dict(proof, **changes), self.root, 'fixture-run')
+
+        self.assertTrue(valid())
+        self.assertTrue(valid(line='\t//return 63', wrapped='\t/* return 63 */'))
+        self.assertFalse(valid(wrapped='/*return 63*/'))
+        self.assertFalse(valid(pairs=['()', '(']))
+        self.assertFalse(valid(expansions=dict(goif='goif', goerr='goerr')))
+        off, on = proof['postfix']
+        for samples in ([], [on, off], [dict(off, items=[]), on], [off, dict(on, items=off['items'])],
+                        [dict(off, enabled=0), on], [dict(off, items=on['items']), on]):
+            self.assertFalse(valid(postfix=samples))
+        for key in ef.editing_expected():
+            self.assertFalse(valid(**{key: None}))
+        for key, value in [('scratchRouted', True), ('scratchRemoved', False), ('settingsRestored', 1),
+                           ('raw', 'var s = `a{\n\tb`'), ('line', '// return 63'), ('block', 'func b63() {}'),
+                           ('insertion', 'return values.len()'), ('selection', 'return values'), ('runId', 'old')]:
+            self.assertFalse(valid(**{key: value}))
+        self.assertFalse(report.read_ide(self.root, 'integration')[1])
+        (self.root / ef.edit_shot('scope')).write_bytes(b'other')
+        self.assertTrue(any(ef.EDIT_CASE in error for error in report.read_ide(self.root, 'integration')[1]))
+
+    def test_source_actions_require_only_confirmed_directive(self):
+        self.fill_ide('integration')
+        proof = report.json_file(self.root / report.SOURCE_ACTIONS)
+        self.assertFalse(report.read_ide(self.root, 'integration')[1])
+        for change in (dict(runId='old'), dict(exits=[]), dict(exits=[0, 0]), dict(exits=[False]),
+                       dict(line='5'), dict(test='main.go')):
+            self.write(report.SOURCE_ACTIONS, dict(proof, **change))
+            self.assertTrue(any(h13.CONTEXT in e for e in report.read_ide(self.root, 'integration')[1]))
+
+    def test_refactoring_contract(self):
+        self.fill_ide('integration')
+        proof = report.json_file(self.root / b7.TRACE)
+        def valid(**kwargs):
+            return b7.valid(dict(proof, **kwargs), self.root, 'fixture-run')
+        self.assertTrue(valid())
+        for key in ('undo', 'canceled', 'goTest', 'sameClient', 'staleRejected'):
+            self.assertFalse(valid(**{key: 1}))
+        self.assertFalse(valid(runId='old'))
+        self.assertFalse(valid(menus=[]))
+        self.assertFalse(valid(renames={**proof['renames'], 'symbol': dict(result='NO_RESULT')}))
+        self.assertFalse(valid(renames={**proof['renames'], 'package': proof['renames']['symbol']}))
+        self.assertFalse(valid(files={b7.CODE: b7.expected()[b7.CODE]}))
+        self.assertFalse(valid(files={**b7.expected(), b7.USE: b7.FILES[b7.USE]}))
+        rows = proof['actions']
+        self.assertFalse(valid(actions=rows[::-1]))
+        index = list(b7.CASES).index('right')
+        row = rows[index]
+        for change in [dict(invalid=['bad']), dict(offers=[]), dict(offers=[dict(row['offers'][0], resolved='FAILED')]),
+                       dict(offers=[dict(row['offers'][0], command='gopls.change_signature')])]:
+            self.assertFalse(valid(actions=rows[:index] + [dict(row, **change)] + rows[index+1:]))
+        (self.root / b7.SHOT).write_bytes(b'other')
+        self.assertTrue(any(nav.CASE in e for e in report.read_ide(self.root, 'integration')[1]))
+
+    def test_context_rejects_wrong_environment_files_or_declaration(self):
+        self.fill_ide('integration')
+        proof = report.json_file(self.root / nav.CONTEXT)
+        rows = proof['steps']
+        self.assertTrue(nav.valid_context(proof, self.root, 'fixture-run'))
+        self.assertFalse(nav.valid_context(proof, self.root, 'other'))
+        self.assertEqual(5, len({r['target'] for r in rows}))
+        for row in rows:
+            text = nav.FILES[nav.CONTEXT_DIR + row['target']]
+            self.assertTrue(text.startswith('B64Pick()', row['offset']))
+            for key in row:
+                bad = [dict(item, **{key: None}) if item is row else item for item in rows]
+                self.assertFalse(nav.valid_context(dict(proof, steps=bad), self.root, 'fixture-run'))
+        for key in ('diagnostic', 'files', 'target', 'offset', 'flags'):
+            bad = [rows[0], dict(rows[1], **{key: rows[0][key]}), *rows[2:]]
+            self.assertFalse(nav.valid_context(dict(proof, steps=bad), self.root, 'fixture-run'))
+        self.assertFalse(report.read_ide(self.root, 'integration')[1])
+        (self.root / nav.context_shot('cgo')).write_bytes(b'other')
+        self.assertTrue(any(nav.CASE in e for e in report.read_ide(self.root, 'integration')[1]))
+
+    def test_categories_reject_missing_label_position_stale_or_duplicate(self):
+        self.fill_ide('integration')
+        proof = report.json_file(self.root / ef.HINT_TRACE)
+        phases = proof['phases']
+        self.assertTrue(ef.valid_categories(proof, self.root, 'fixture-run'))
+        self.assertEqual([8, 8, 8, 1, 0], [len(p['rendered']) for p in phases])
+        self.assertEqual(8, len(set(phases[0]['rendered'])))
+        for index, phase in enumerate(phases):
+            for key in phase:
+                bad = list(phases)
+                bad[index] = dict(phase, **{key: None})
+                self.assertFalse(ef.valid_categories(dict(proof, phases=bad), self.root, 'fixture-run'))
+        first = phases[0]
+        for field in ('label', 'offset'):
+            for i in range(8):
+                hints = list(first['protocol'])
+                hints[i] = dict(hints[i], **{field: 'wrong'})
+                bad = [dict(first, protocol=hints), *phases[1:]]
+                self.assertFalse(ef.valid_categories(dict(proof, phases=bad), self.root, 'fixture-run'))
+        for offsets in ([0], first['rendered'] * 2):
+            bad = [*phases[:-1], dict(phases[-1], rendered=offsets)]
+            self.assertFalse(ef.valid_categories(dict(proof, phases=bad), self.root, 'fixture-run'))
+        self.assertFalse(report.read_ide(self.root, 'integration')[1])
+        (self.root / ef.hint_shot('scheme')).unlink()
+        self.assertTrue(any(ef.HINT_CASE in e for e in report.read_ide(self.root, 'integration')[1]))
+
+    def test_hierarchy_evidence_requires_exact_edges_and_revision(self):
+        self.fill_ide('integration')
+        proof = report.json_file(self.root / nav.HIERARCHY)
+
+        def valid(**changes):
+            return nav.valid_hierarchy(dict(proof, **changes), self.root, 'fixture-run')
+
+        self.assertTrue(valid())
+        graph = proof['protocol']
+        for key in graph:
+            self.assertFalse(valid(protocol=dict(graph, **{key: None})))
+        for key, value in [('callers', graph['callees']), ('expanded', graph['expanded'][1:]),
+                           ('leaf', graph['callees']), ('subtypes', graph['supertypes']),
+                           ('callees', [dict(graph['callees'][0], site=0)]),
+                           ('root', dict(graph['root'], file=nav.API)), ('revised', graph['callees'])]:
+            self.assertFalse(valid(protocol=dict(graph, **{key: value})))
+        for rev in ([0, 0, 1], [1, 2, 1], [False, 1, 2], [1, 2], None):
+            self.assertFalse(valid(revisions=rev))
+        for key in ('canceled', 'restored', 'sameClient'):
+            self.assertFalse(valid(**{key: 1}))
+        self.assertFalse(valid(runId='old'))
+        self.assertFalse(valid(shots={}))
+        self.assertFalse(report.read_ide(self.root, 'integration')[1])
+        (self.root / nav.hierarchy_shot('expanded')).write_bytes(b'replaced')
+        self.assertTrue(any(nav.CASE in error for error in report.read_ide(self.root, 'integration')[1]))
+
+    def test_navigation_project_and_offsets(self):
+        nav.prepare(self.root)
+        nav.verify(self.root)
+        rows = nav.expected()
+        calls = [r for r in rows if r['kind'] in ('first', 'second')]
+        self.assertEqual(2, len(calls))
+        self.assertLess(calls[0]['offset'], calls[1]['offset'])
+        for call in calls:
+            prefix = nav.FILES[nav.MAIN].encode('utf-16-le')[:2 * call['offset']].decode('utf-16-le')
+            self.assertEqual('B61Once()', nav.FILES[nav.MAIN][len(prefix):][:9])
+            self.assertIn('🚀', prefix.splitlines()[-1])
+        self.assertEqual(nav.DEP, next(r['target'] for r in rows if r['kind'] == 'dependency'))
+        (self.root / nav.API).write_text('package api\n')
+        with self.assertRaises(ValueError):
+            nav.verify(self.root)
+
+    def test_navigation_project_rejects_stale_or_ambiguous_evidence(self):
+        self.fill_ide('integration')
+        proof = report.json_file(self.root / nav.TRACE)
+        self.assertTrue(nav.valid(proof, self.root, 'fixture-run'))
+        for key in ('switchedRequestCanceled', 'sameClient', 'closed'):
+            self.assertFalse(nav.valid(dict(proof, **{key: 1}), self.root, 'fixture-run'))
+        for row in proof['steps']:
+            for key, value in [('origin', 'foreign.go'), ('target', 'foreign.go'), ('start', row['start'] + 1),
+                               ('offset', row['offset'] + 1), ('rows', False)]:
+                bad = [dict(item, **{key: value}) if item is row else item for item in proof['steps']]
+                self.assertFalse(nav.valid(dict(proof, steps=bad), self.root, 'fixture-run'))
+        for bad in (dict(runId='stale'), dict(steps=proof['steps'][:-1]), dict(shots={}), dict(extra=True)):
+            self.assertFalse(nav.valid(dict(proof, **bad), self.root, 'fixture-run'))
+        self.assertFalse(report.read_ide(self.root, 'integration')[1])
+        (self.root / nav.shot('second')).write_bytes(b'replaced')
+        self.assertTrue(any(nav.CASE in e for e in report.read_ide(self.root, 'integration')[1]))
+
+    def test_assign_warning_proof(self):
+        self.fill_ide('ui')
+        case = report.GOPLS_SETTINGS
+        path = self.root / 'execution-traces' / f'{case}-options.json'
+        proof = report.json_file(path)
+        diag = proof['diagnostic']
+        self.assertFalse(report.read_ide(self.root, 'ui')[1])
+        for bad in (dict(catalog=['assign', 'On', 'golangci-lint']), dict(project=['On', 'On', 'Server']),
+                    dict(severity='Hint'), dict(caret=0), dict(action='Apply all'), dict(draftCanceled=1),
+                    dict(before=''), dict(cancel=diag['applied']), dict(applied=diag['applied'].replace(' + 1', '')),
+                    dict(undo=diag['applied']), dict(disabled=diag['before']), dict(problemCounts=[1, 1, 0, 0]),
+                    dict(problemCounts=[True, 1, 0, 1]), dict(fixShot=''), dict(extra=True)):
+            with self.subTest(bad=bad):
+                self.assertFalse(report.valid_gopls_settings(dict(proof, diagnostic=dict(diag, **bad))))
+        for label in ('rule', 'problem', 'fix', 'applied', 'undo'):
+            shot = self.root / 'screenshots' / f'{case}-{label}-observed.png'
+            shot.write_bytes(b'replaced')
+            self.assertTrue(any(case in err for err in report.read_ide(self.root, 'ui')[1]))
+            shot.write_bytes(b'test-only')
+        shot.unlink()
+        self.assertTrue(any(case in err for err in report.read_ide(self.root, 'ui')[1]))
+        shot.write_bytes(b'test-only')
+        self.write(path, dict(proof, runId='foreign'))
+        self.assertTrue(any(case in err for err in report.read_ide(self.root, 'ui')[1]))
+
     def test_project_analyzer_report(self):
         self.fill_ide('ui')
         path = self.root / 'execution-traces' / f'{report.PROJECT_ANALYZERS}-layers.json'
         proof = report.json_file(path)
         self.assertTrue(report.valid_analyzer_layers(proof))
-        for bad in (dict(families={}), dict(families=dict(proof['families'], gopls=True)),
+        for bad in (dict(catalog=['assign', 'On', 'golangci-lint']), dict(families={}), dict(families=dict(proof['families'], gopls=True)),
                     dict(families=dict(proof['families'], Staticcheck=4096)), dict(severity='Error'),
                     dict(rows=proof['rows'][:-1]), dict(restored=False), dict(cancelPreserved=1), dict(extra=1)):
             self.assertFalse(report.valid_analyzer_layers(dict(proof, **bad)))
         self.write(path, dict(proof, severity='Hint'))
         self.assertTrue(any(report.PROJECT_ANALYZERS in err for err in report.read_ide(self.root, 'ui')[1]))
 
+    def test_compact_settings_report(self):
+        self.fill_ide('ui')
+        for case, suffix, bad in (
+                (report.COMPACT_PROJECT, 'compact-Build', dict(fullContext=False)),
+                (report.COMPACT_PROJECT, 'compact-Environment', dict(value='allowed')),
+                (report.COMPACT_PROJECT, 'compact-Environment', dict(inputMatched=1)),
+                (report.COMPACT_SETTINGS, 'compact', dict(ordered=False)),
+                (report.COMPACT_SETTINGS, 'compact', dict(visits=['Tools', 'Analyzers', 'Editor'])),
+                ('U23-resolution-notifications', 'r28-f2', dict(selectedReasonVisible=False))):
+            path = self.root / 'execution-traces' / f'{case}-{suffix}.json'
+            proof = report.json_file(path)
+            self.write(path, dict(proof, **bad))
+            self.assertTrue(any(case in err for err in report.read_ide(self.root, 'ui')[1]))
+            self.write(path, proof)
+        self.assertFalse(report.read_ide(self.root, 'ui')[1])
+
     def test_analyzer_report(self):
         self.fill_ide('ui')
         path = self.root / 'execution-traces' / f'{report.ANALYZERS}-analyzers.json'
         proof = report.json_file(path)
         self.assertTrue(report.valid_analyzers(proof))
-        for bad in (dict(filtered=True), dict(count=5), dict(states=[]), dict(applied=False),
+        for bad in (dict(staticcheckEnabled=[True, True]), dict(staticcheckEnabled=[False, False]),
+                    dict(filtersReached=3), dict(summaryVisible=False), dict(overrideVisible=False),
+                    dict(effective='On'), {'from': 'Server'}):
+            self.assertFalse(report.valid_analyzers(dict(proof, compact=dict(proof['compact'], **bad))))
+        for bad in (dict(catalog=['assign', 'Off', 'Go Analysis']), dict(filtered=True), dict(count=5), dict(states=[]), dict(applied=False),
                     dict(restored=False), dict(cancelPreserved=1), dict(extra='unexpected')):
             self.assertFalse(report.valid_analyzers(dict(proof, **bad)))
         self.write(path, dict(proof, runId='foreign'))
@@ -459,6 +1023,7 @@ class ReportTests(unittest.TestCase):
             profiles[kind] = dict(command=['tool', 'trace', '-pprof=' + kind, 'control.trace'],
                                   totals=totals, cli=totals, traceId=identity, samples=n)
         return dict(proof, command=tf.RECORD, traceId=identity, profiles=profiles, duration=100, line=9, stale=True,
+                    keyboard=dict(lanes=[0, 1, 0], tabExit=True, empty=True, source='Enter', range=[50, 200, 150], zoomed=True),
                     region='blocked', wait='Waiting · chan receive', reopened=True, incompatible=True,
                     exportMatches=True, deletedCopy=True)
 
@@ -486,6 +1051,10 @@ class ReportTests(unittest.TestCase):
                 for wrong in (dict(events={}), dict(events=dict(Sync=2, StateTransition=True)), dict(command=[])):
                     self.assertFalse(valid(runs=dict(data['runs'], test=dict(data['runs']['test'], **wrong))))
             else:
+                for bad in (dict(lanes=[0, 0, 0]), dict(lanes=[0, True, 0]), dict(range=[50, 200, 10]),
+                            dict(range=[10, 10, 0]), dict(range=[0, 1, True]), dict(zoomed=False),
+                            dict(tabExit=False), dict(empty=False), dict(source='button')):
+                    self.assertFalse(valid(keyboard=dict(data['keyboard'], **bad)))
                 for wrong in (dict(profiles={}), dict(duration=True), dict(line=10), dict(stale=False), dict(wait=''),
                               dict(incompatible=False), dict(exportMatches=False), dict(deletedCopy=False), dict(reopened=False)):
                     self.assertFalse(valid(**wrong))
@@ -505,6 +1074,9 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(report.valid_profile_evidence(data, traces, 'fixture-run'))
         for wrong in (dict(metrics={}), dict(childExited=False), dict(stagingRemoved=False), dict(tabCountAfterStop=4)):
             self.assertFalse(report.valid_profile_evidence(dict(data, **wrong), traces, 'fixture-run'))
+        for bad in (dict(recursiveFrames=3), dict(metric=True), dict(zoomContained=False), dict(tabExit=False), dict(source='button')):
+            changed = dict(data, views=dict(data['views'], keyboard=dict(data['views']['keyboard'], **bad)))
+            self.assertFalse(report.valid_profile_evidence(changed, traces, 'fixture-run'))
         for wrong in (dict(costs=[0, 4]), dict(costs=[False, True]), dict(recursiveFrames=1), dict(actualLine=25)):
             changed = dict(data, views=dict(data['views'], **wrong))
             self.assertFalse(report.valid_profile_evidence(changed, traces, 'fixture-run'))
@@ -826,6 +1398,10 @@ class ReportTests(unittest.TestCase):
                 (h13.CONFIGURE, lambda p: p.update(events=['removed','added'])),
                 (h13.CONFIGURE, lambda p: p['sections'].remove('gopls')),
                 (h13.MANIFEST, lambda p: p['phases'][0].update(exists=True)),
+                (h13.MANIFEST, lambda p: p['phases'][1].update(selected='elsewhere/go.mod')),
+                (h13.MANIFEST, lambda p: p['paths'].update(copyEmpty=False)),
+                (h13.MANIFEST, lambda p: p['paths'].update(chosen=p['paths']['chosen'].replace('case', 'Case'))),
+                (h13.MANIFEST, lambda p: p['cancelledWithoutLaunch'].pop()),
                 (h13.ADVANCED, lambda p: p['rejected'].pop())):
             proof=h13.fixture(case); mutate(proof)
             self.assertFalse(h13.valid_evidence(case,proof),case)
@@ -1041,6 +1617,13 @@ class ReportTests(unittest.TestCase):
                                      nativeVersion=rf.VERSIONS[index], effectiveHome=homes[index],
                                      effectiveVersion=rf.VERSIONS[index], clients=1, modules=1)
                                 for phase, index in (('primary', 0), ('secondary', 1), ('restored-primary', 0))],
+                        recovery=[dict(phase=phase, automatic=auto, restoring=restore, failure=failure,
+                                       calls=['write', 'libraries'] if native else ['write'], nativeAfterFailure=native,
+                                       waiting=False, pending=False, lateCalls=0, waitingForNext=not restore,
+                                       warningExpired=True, recoveredHome=homes[0], clients=1)
+                                  for phase, auto, restore, failure, native in (
+                                      ('write', True, False, 'WRITE', 0), ('libraries', True, False, 'LIBRARIES', 1),
+                                      ('manual', False, False, 'LIBRARIES', 1), ('retrust', True, True, 'WRITE', 0))],
                         guards=dict.fromkeys(rf.GUARDS, True), removedFilesPreserved=True, registryRestored=True)
         sdk, delve = launchers[0], '/tmp/acceptance/r28-missing-dlv'
         local_id, revision = str(uuid.uuid4()), str(uuid.uuid4())
@@ -1157,6 +1740,30 @@ class ReportTests(unittest.TestCase):
         (self.root / f'execution-traces/{case}-workspace-observed.json').unlink()
         self.assertFalse(self.evaluate('integration')['success'])
 
+    def test_i39_maintenance_and_stop(self):
+        self.fill_ide('integration')
+        directory = self.root / 'execution-traces'
+        case = hf.MVS
+        path = f'execution-traces/{case}-module-actions.json'
+        self.assertTrue(hf.valid_maintenance(directory, 'fixture-run'))
+        for mutate in (
+                lambda d: d.update(runId='other'), lambda d: d.update(selectedVersion='v1.1.0'),
+                lambda d: d.update(mvs='v1.0.0'), lambda d: d['requirements'].reverse(),
+                lambda d: d['actions'][0].update(confirmed=False),
+                lambda d: d['actions'][1].update(exit=False),
+                lambda d: d['actions'][2].update(roots=['other']),
+                lambda d: d['actions'][-1].update(manifest='other/go.work'),
+                lambda d: d['actions'].pop(), lambda d: d['stopped'].update(disconnected=False),
+                lambda d: d['stopped'].update(after=1), lambda d: d['stopped'].update(exit=0),
+                lambda d: d['stopped'].update(projection='STALE')):
+            data = hf.maintenance_fixture('fixture-run')
+            mutate(data)
+            self.write(path, data)
+            self.assertFalse(hf.valid_maintenance(directory, 'fixture-run'))
+        self.write(path, hf.maintenance_fixture('fixture-run'))
+        (directory / f'{case}-stop-download.json').unlink()
+        self.assertFalse(self.evaluate('integration')['success'])
+
     def test_i39_requires_zoom_and_search_captures_for_both_manifests(self):
         self.fill_ide('integration')
         for action in ('GoModGraph', 'GoWorkGraph'):
@@ -1200,7 +1807,8 @@ class ReportTests(unittest.TestCase):
         case = hf.MVS
         path = f'execution-traces/{case}-r28-h.json'
         for mutate in (
-                lambda d: d['navigations'][0].update(target=d['navigations'][1]['target']),
+                lambda d: d['navigations'][0].update(target=d['navigations'][-1]['target']),
+                lambda d: d['navigations'][-1].update(target=d['navigations'][0]['target']),
                 lambda d: d['navigations'][2].update(caret=0),
                 lambda d: d['navigations'][4].update(action='OpenFileDescriptor'),
                 lambda d: d['navigations'][5].update(marker='R28_MEMBER_B'),
@@ -1215,6 +1823,41 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(self.evaluate('integration')['success'])
         trace.unlink()
         self.assertFalse(self.evaluate('integration')['success'])
+
+    def test_workspace_projection_measurements(self):
+        proof = hf.fixture(hf.WORK)
+        proof['measurements'][-1].update(afterEdtNs=200, afterWriteNs=150)
+        self.assertTrue(hf.valid_evidence(hf.WORK, proof, 'Linux'))  # Timing is evidence, not a speed gate.
+        for changes in (dict(comparisons=1), dict(moduleReads=2001000), dict(equal=False),
+                        dict(bindings=1999), dict(beforeEdtNs=True), dict(workerNs=0), dict(afterWriteNs=31)):
+            with self.subTest(changes=changes):
+                proof = hf.fixture(hf.WORK)
+                proof['measurements'][-1].update(changes)
+                self.assertFalse(hf.valid_evidence(hf.WORK, proof, 'Linux'))
+        proof = hf.fixture(hf.WORK)
+        proof['measurements'].pop()
+        self.assertFalse(hf.valid_evidence(hf.WORK, proof, 'Linux'))
+
+    def test_external_workspace_inputs(self):
+        proof = hf.fixture(hf.WORK)
+        proof['inputs'][3].update(before=28, after=34)
+        self.assertTrue(hf.valid_evidence(hf.WORK, proof, 'Linux'))
+        for index, changes in ((0, dict(after=1)), (1, dict(current=True)), (3, dict(after=30)),
+                               (4, dict(events=[])), (5, dict(before=True)), (6, dict(sameStamp=False)),
+                               (6, dict(pending=True)), (8, dict(events=['after/VFileContentChangeEvent/go.work'])),
+                               (9, dict(packages=['example.invalid/b32-a=a']))):
+            with self.subTest(index=index, changes=changes):
+                proof = hf.fixture(hf.WORK)
+                proof['inputs'][index].update(changes)
+                self.assertFalse(hf.valid_evidence(hf.WORK, proof, 'Linux'))
+        self.fill_ide('integration')
+        directory = self.root / 'execution-traces'
+        for suffix in ('activation-observed', 'probe', 'projection'):
+            trace = directory / f'{hf.WORK}-{suffix}.json'
+            original = trace.read_bytes()
+            trace.write_text('{"runId":"other-run"}', encoding='utf-8')
+            self.assertFalse(self.evaluate('integration')['success'])
+            trace.write_bytes(original)
 
     def test_r28_h_integration_contract_rejects_missing_or_wrong_phase(self):
         self.fill_ide('integration')
@@ -1296,6 +1939,48 @@ class ReportTests(unittest.TestCase):
             self.write(path, proof)
         self.assertTrue(self.evaluate('ui')['success'])
 
+    def test_b9_matrix_matches_original_links_and_current_registry(self):
+        # Check references only. Product verdicts still require the real reports.
+        text = (rc.SOURCE.parent / 'B9_MATRIX.md').read_text(encoding='utf-8')
+        gui = report.expected_cases('all')
+        native = report.expected_cases('native')
+        aliases = {name: f'N{idx:02}' for idx, name in enumerate(native, 1)}
+        for name, short in aliases.items():
+            self.assertIn(f'{short} `{name}`', text)
+        known = {case[:3] for case in gui}
+        self.assertEqual(len(known), len(gui))
+        known.update(aliases.values())
+        original = rc.load_plan(gui)['cases']
+        later = [f'F{i:02}' for i in range(1, 18)]
+        later += [f'{group}{i}' for group in 'DC' for i in range(1, 6)]
+        later += ['R30'] + [f'{group}{i}' for group in 'PTOGL' for i in range(1, 4)]
+        table = text.split('## Сверка 135 позиций\n', 1)[1].split('\n## ', 1)[0]
+        rows = [[c.strip() for c in line.strip('|').split('|')]
+                for line in table.splitlines() if line.startswith('|')][2:]
+        self.assertEqual([r['id'] for r in original] + later, [row[0] for row in rows])
+        product = rc.SOURCE.parents[1] / 'plugins/go/src/productChecks/kotlin'
+        checks = {p.stem[2:-6] for p in product.rglob('Go*Checks.kt')}
+        checks.update({'Build', 'Desktop', 'Replay', '—'})
+        seen = set()
+        for cells in rows:
+            self.assertEqual(9, len(cells), cells)
+            self.assertTrue(all(cells), cells[0])
+            self.assertFalse(set(cells[4].split(', ')) - checks, cells[0])
+            links = set(cells[3].split()) - {'→', '—'}
+            self.assertFalse(links - known, cells[0])
+            seen.update(links)
+        self.assertEqual(known, seen)
+        missing = set()
+        for source, cells in zip(original, rows):
+            self.assertEqual(source['mode'], cells[1])
+            direct = [case[:3] for case in source['ideCases']]
+            direct.extend(aliases[s] for s in source['otherChecks'] if s in aliases)
+            self.assertEqual(' '.join(direct) or '—', cells[3].partition(' → ')[0], source['id'])
+            if not direct:
+                missing.add(source['id'])
+        self.assertEqual({'P16-13', 'D25-03', 'D26-03', 'CP01-T', 'CP02-T', 'CP03-T',
+                          'CP07-T', 'I21-01', 'I21-02', 'I21-03'}, missing)
+
     def test_r28_original_plan_is_exact_and_partial_pass_never_upgrades_original(self):
         self.fill_ide('all')
         outcome = self.evaluate('all')
@@ -1349,6 +2034,9 @@ class ReportTests(unittest.TestCase):
                                                           ('restart', f2.restart_fixture(f2.DECLARATION)),
                                                           ('restart', dict(f2.restart_fixture(f2.DECLARATION, widget=True), outsideContent=False))]),
                 ('U23-resolution-notifications', [('distinctManualWarning', False), ('recoveryExpired', False),
+                    ('warningReason', f2.NOTIFICATION_REASON.replace('beta1', '')),
+                    ('detailReason', f2.NOTIFICATION_REASON.replace('1.27.5', '1.27')),
+                    ('detailReason', None),
                     ('actions', [dict(f2.NOTIFICATION_ACTIONS[0]), dict(f2.NOTIFICATION_ACTIONS[1], page='Environment')]),
                     ('actions', [dict(f2.NOTIFICATION_ACTIONS[0], sameSnapshot=False), f2.NOTIFICATION_ACTIONS[1]])])):
             path = f'execution-traces/{case}-r28-f2.json'
@@ -1419,7 +2107,7 @@ class ReportTests(unittest.TestCase):
         self.write(path, dict(f2.fixture(case), runId='fixture-run'))
         case = 'U25-run-capability-boundary'; path = f'execution-traces/{case}-r28-f2.json'
         for key, wrong in [('targets', ['PACKAGE', 'DIRECTORY']), ('targets', ['PACKAGE', 'DIRECTORY', 'FILES', 'BINARY']),
-                           ('fileCoverage', False), ('rejectsFileDebug', False), ('unsupportedControls', ['PTY']),
+                           ('fileCoverage', False), ('fileDebug', False), ('rejectsMixedFiles', False), ('unsupportedControls', ['PTY']),
                            ('delveVisible', False), ('debugRunner', False), ('rejectsFuzzPattern', False), ('debugCorpus', False), ('rejectsDirectory', False), ('originalUnchanged', False)]:
             proof = f2.fixture(case); proof[key] = wrong; self.write(path, dict(proof, runId='fixture-run'))
             self.assertFalse(self.evaluate('ui')['success'])
@@ -1496,7 +2184,8 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(self.evaluate('all')['success'])
         self.write(path, dict(runId='fixture-run', phases=rff.module_fixture()))
         path = 'execution-traces/I24-incompatible-manifest-recovery-r28-f.json'
-        for key, wrong in [('required', '1.27.5'), ('exitCodes', [0]), ('local', False)]:
+        for key, wrong in [('required', '1.99'), ('required', '1.99rc1'), ('running', '1.27'),
+                           ('description', rff.INCOMPATIBLE_REASON.replace('rc2', '')), ('exitCodes', [0]), ('local', False)]:
             proof = rff.incompatible_fixture(); proof['failure'][key] = wrong
             self.write(path, dict(runId='fixture-run', **proof))
             self.assertFalse(self.evaluate('all')['success'])
@@ -1591,6 +2280,55 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(1, outcome['notRun'])
         self.assertTrue(any('incomplete geometry' in error for error in outcome['infrastructureErrors']))
 
+    def wizard_pages(self, scale='1.0'):
+        def row(x, y, w, h, text=''):
+            return dict(bounds=[x, y, w, h], visibleBounds=[x, y, w, h], preferred=[w, h], hit=True, text=text)
+
+        case = report.WIZARD
+        for phase in report.WIZARD_PAGES:
+            kind = {'workspace': 'WORKSPACE', 'empty': 'EMPTY'}.get(phase, 'MODULE')
+            controls = dict(kind=row(310, 90, 300, 24), git=row(310, 50, 200, 24),
+                            selector=row(310, 200, 300, 24), add=row(310, 230, 100, 24, 'Add SDK…'),
+                            detect=row(420, 230, 100, 24, 'Detect…'), policy=row(310, 260, 300, 24),
+                            help=row(310, 290, 300, 60))
+            if kind == 'MODULE':
+                controls['sample'] = row(310, 150, 210, 24)
+            self.write(f'geometry/{case}-{phase}.json', dict(runId='fixture-run', phase=phase, kind=kind, controls=controls,
+                width=int(800*float(scale)+0.5), height=int(657*float(scale)+0.5), locationLength=0 if phase == 'initial' else 130,
+                explicitSdk=phase != 'initial', git=phase == 'module', sample=phase in ('initial', 'module'),
+                needsWrap=True, wrapped=True, lastLineBottom=55, violations=[]))
+        self.write(f'geometry/{case}-advanced-main-top.json', dict(violations=[], nodes=[dict(id='c0')]))
+        self.write(f'execution-traces/{case}-advanced-main-reachability.json', dict(runId='fixture-run', targets=3, reached=3))
+
+    def test_wizard_requires_unclipped_initial_and_compact_pages(self):
+        self.fill_ide('ui')
+        folder = self.root / 'geometry'
+        def valid():
+            return report.valid_wizard_pages(folder, 'fixture-run', '1.0')
+        self.assertTrue(valid())
+        for phase, change in (
+                ('initial', lambda p: p.update(runId='stale')),
+                ('initial', lambda p: p['controls']['add'].update(visibleBounds=[310, 230, 8, 24])),
+                ('module', lambda p: p['controls']['detect'].update(hit=False)),
+                ('module', lambda p: p['controls']['add'].update(preferred=[110, 24])),
+                ('module', lambda p: p.update(git=False)), ('module-no-sample', lambda p: p.update(sample=True)),
+                ('workspace', lambda p: p.update(width=1000)), ('workspace', lambda p: p.update(locationLength=8)),
+                ('workspace', lambda p: p['controls'].pop('selector')),
+                ('workspace', lambda p: p.update(explicitSdk=False)),
+                ('workspace', lambda p: p.update(wrapped=False)), ('empty', lambda p: p.update(lastLineBottom=61)),
+                ('empty', lambda p: p['controls']['detect'].update(bounds=[770, 230, 100, 24], visibleBounds=[770, 230, 100, 24])),
+                ('empty', lambda p: p['controls']['detect'].update(bounds=[320, 230, 100, 24], visibleBounds=[320, 230, 100, 24])),
+                ('advanced-main-top', lambda p: p.update(nodes=[]))):
+            path = f'geometry/{report.WIZARD}-{phase}.json'
+            original = (self.root / path).read_text()
+            data = json.loads(original)
+            change(data)
+            self.write(path, data)
+            self.assertFalse(valid(), phase)
+            (self.root / path).write_text(original)
+        (folder / f'{report.WIZARD}-initial.json').unlink()
+        self.assertFalse(self.evaluate('ui')['success'])
+
     def test_new_feature_and_theme_gates(self):
         self.fill_ide('all')
         result = self.evaluate('all')
@@ -1624,6 +2362,78 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(any('invalid scenario evidence' in error for error in outcome['infrastructureErrors']))
         self.assertTrue(any('scale metadata' in error for error in outcome['infrastructureErrors']))
 
+    @staticmethod
+    def save_proof():
+        def snapshot(name, text, n):
+            return dict(name=name, document=text, disk=text, stamp=12 + n, writes=n, changes=n)
+        steps = []
+        for i, (action, flags, files) in enumerate(saves.STEPS):
+            after = [snapshot(name, expected, i + 1) for name, _, expected in files]
+            steps.append(dict(action=action, flags=flags[:], before=[src for _, src, _ in files],
+                              initialWrites=[i] * len(files), after=after, repeat=[row.copy() for row in after]))
+        return dict(runId='fixture-run', initialFlags=[False, True], restoredFlags=[False, True],
+                    restored=True, disabled=[False, False], undo=saves.INPUT, steps=steps,
+                    standard=dict(gofumpt=False, local=saves.PREFIX, range=False, onType=False),
+                    strict=dict(gofumpt=True, local='', range=False, onType=False),
+                    project=dict(action='ReformatCode', before=[saves.MODE, 'package lib\n\nconst N=  4\n'],
+                                 after=[snapshot('mode.go', saves.STANDARD, 5), snapshot('lib/value.go', saves.NESTED, 1)]),
+                    commit=dict(action='Vcs.RunCommitChecks', flags=[True, True],
+                                before=snapshot('message.go', saves.RAW, 4), after=snapshot('message.go', saves.ORGANIZED, 5)))
+
+    def test_native_save_contract(self):
+        self.assertTrue(saves.valid(self.save_proof()))
+        for path, value in [
+                (('steps', 0, 'flags', 1), True), (('steps', 1, 'action'), 'SaveDocument'),
+                (('steps', 1, 'initialWrites', 0), -1), (('steps', 1, 'after', 0, 'disk'), saves.INPUT),
+                (('steps', 1, 'repeat', 0, 'stamp'), 99), (('steps', 1, 'repeat', 1, 'writes'), 3),
+                (('steps', 3, 'after', 0, 'document'), saves.STANDARD), (('standard', 'local'), ''),
+                (('strict', 'range'), 1), (('strict', 'onType'), None), (('strict', 'gofumpt'), False),
+                (('restoredFlags', 0), True), (('disabled', 1), True), (('undo',), saves.ORGANIZED),
+                (('project', 'after', 1, 'disk'), 'wrong'), (('commit', 'flags', 0), False),
+                (('commit', 'action'), 'SaveAll'), (('commit', 'after', 'document'), saves.RAW)]:
+            with self.subTest(path=path):
+                proof = part = self.save_proof()
+                for key in path[:-1]:
+                    part = part[key]
+                part[path[-1]] = value
+                self.assertFalse(saves.valid(proof))
+        for index, counter in [(0, 2), (1, 4)]:
+            proof = self.save_proof()
+            step = proof['steps'][index]
+            for phase in ('after', 'repeat'):
+                step[phase][0]['writes'] = counter
+            self.assertFalse(saves.valid(proof))
+        self.fill_ide('integration')
+        self.assertTrue(self.evaluate('integration')['success'])
+        for name, key, value in [(saves.TRACE, 'runId', 'old'), (saves.TRACE, 'steps', []),
+                                 (saves.REPO, 'remotes', ['origin']), (saves.REPO, 'refs', ['HEAD'])]:
+            original = json.loads((self.root / name).read_text())
+            self.write(name, {**original, key: value})
+            self.assertFalse(self.evaluate('integration')['success'])
+            self.write(name, original)
+
+    def test_native_save_disposable_git(self):
+        repo = saves.prepare(self.root)
+        for name, text in saves.EXPECTED.items():
+            (repo / name).write_bytes(text.encode())
+        self.assertEqual(saves.repository(self.root)['files'], saves.EXPECTED)
+        (repo / 'mode.go').write_bytes(saves.STRICT.encode())
+        with self.assertRaises(ValueError):
+            saves.repository(self.root)
+        saves.git(repo, 'add', 'mode.go')
+        with self.assertRaises(ValueError):
+            saves.verify(repo)
+        (repo / 'mode.go').write_bytes(saves.BASE['mode.go'].encode())
+        saves.git(repo, 'add', 'mode.go')
+        saves.verify(repo)
+        saves.git(repo, 'symbolic-ref', 'HEAD', 'refs/heads/unexpected')
+        with self.assertRaises(ValueError):
+            saves.verify(repo)
+        saves.git(repo, 'symbolic-ref', 'HEAD', 'refs/heads/save-probe')
+        saves.git(repo, 'remote', 'add', 'origin', '.')
+        with self.assertRaises(ValueError):
+            saves.verify(repo)
+
     def test_editor_evidence_rejects_missing_stale_and_wrong_results(self):
         self.fill_ide('all')
         for case, key, wrong in (
@@ -1636,6 +2446,7 @@ class ReportTests(unittest.TestCase):
                 ('I17-editor-hover', 'remainingHyperlinks', 1),
                 ('I17-editor-hover', 'usageLensesBeforeHover', ['1 usage']),
                 ('I17-editor-hover', 'usageLensesBeforeHover', None),
+                ('I17-editor-hover', 'usageLensesBeforeHover', ['1 usage', '0 usages']),
                 ('I18-editor-import-completion', 'after', ef.IMPORT_COMPLETION_BEFORE),
                 ('I19-editor-inlay-lifecycle', 'phases', ef.hint_expected()[:-1]),
                 ('I20-editor-relation-navigation', 'observations', [])):
@@ -1782,6 +2593,35 @@ class ReportTests(unittest.TestCase):
         self.write(path, original)
         self.assertTrue(self.evaluate('all')['success'])
 
+    def test_u11_focus_visibility_and_correction(self):
+        self.fill_ide('ui')
+        case = pf.INVALID
+        path = f'execution-traces/{case}-project.json'
+        original = json.loads((self.root / path).read_text())
+        self.assertTrue(pf.valid_project_evidence(case, original))
+        for name, changes in (
+                ('invalid-module', dict(focus='kind')), ('invalid-directive', dict(description='')),
+                ('duplicate-member', dict(line=2)), ('relative-member', dict(line=True)),
+                ('lower-directive', dict(focus='members')), ('collision', dict(focusable=False)),
+                ('missing-member', dict(lastLineBottom=46)), ('collision', dict(gitHit=False)),
+                ('sample-collision', dict(targetHit=False)), ('duplicate-member', dict(git=[250, 314, 170, 24])),
+                ('missing-member', dict(visibleBounds=[250, 320, 490, 22]))):
+            proof = json.loads(json.dumps(original))
+            proof['plans'][name]['layout'].update(changes)
+            self.assertFalse(pf.valid_project_evidence(case, proof), name)
+        for change in (dict(cleared=False), dict(correction='backspace')):
+            proof = json.loads(json.dumps(original))
+            proof['plans']['sample-collision'].update(change)
+            self.assertFalse(pf.valid_project_evidence(case, proof))
+        trace = f'geometry/{case}-collision.json'
+        data = json.loads((self.root / trace).read_text())
+        self.write(trace, dict(data, runId='other-run'))
+        self.assertFalse(self.evaluate('ui')['success'])
+        self.write(trace, data)
+        self.assertTrue(self.evaluate('ui')['success'])
+        (self.root / f'screenshots/{case}-duplicate-member-corrected.png').unlink()
+        self.assertFalse(self.evaluate('ui')['success'])
+
     def test_r28_c_successful_wizard_requires_native_project_and_exact_files(self):
         self.fill_ide('all')
         case = 'U13-wizard-create-workspace'
@@ -1840,6 +2680,32 @@ class ReportTests(unittest.TestCase):
         (self.root / 'screenshots/U14-wizard-create-empty-created.png').unlink()
         self.assertFalse(self.evaluate('all')['success'])
 
+    def test_u15_sdk_attachment_failures_and_recovery(self):
+        original = self.run_fixture_evidence(rf.SDK)
+        self.assertTrue(rf.valid_sdk_evidence(original))
+        for rows in (None, [], original['recovery'][1:], original['recovery'][::-1]):
+            self.assertFalse(rf.valid_sdk_evidence(dict(original, recovery=rows)))
+        for index, mutations in enumerate((
+                dict(failure='LIBRARIES', calls=['write', 'libraries'], nativeAfterFailure=False, waiting=True),
+                dict(pending=True, nativeAfterFailure=0, lateCalls=1, waitingForNext=False, warningExpired=False),
+                dict(automatic=True, recoveredHome=original['homes'][1], clients=True),
+                dict(restoring=False, waiting=True, lateCalls=False, clients=2))):
+            for key, value in mutations.items():
+                data = self.run_fixture_evidence(rf.SDK)
+                data['recovery'][index][key] = value
+                self.assertFalse(rf.valid_sdk_evidence(data), (index, key))
+
+    def test_u15_sdk_recovery_trace_must_match_run_and_results(self):
+        self.fill_ide('ui')
+        path = self.root / 'execution-traces' / f'{rf.SDK}-b12.json'
+        original = report.json_file(path)
+        self.assertFalse(report.read_ide(self.root, 'ui')[1])
+        for update in (dict(runId='other'), dict(phases=original['phases'][:-1])):
+            self.write(path, dict(original, **update))
+            self.assertTrue(any(rf.SDK in e for e in report.read_ide(self.root, 'ui')[1]))
+        path.unlink()
+        self.assertTrue(any(rf.SDK in e for e in report.read_ide(self.root, 'ui')[1]))
+
     def test_r28_d_requires_distinct_real_sdk_projection_and_guards(self):
         self.fill_ide('all')
         path = f'execution-traces/{rf.SDK}-sdk.json'
@@ -1850,6 +2716,7 @@ class ReportTests(unittest.TestCase):
                 lambda d: d['phases'][1].update(nativeVersion=rf.VERSIONS[0]),
                 lambda d: d['phases'][1].update(clients=0),
                 lambda d: d['guards'].update(stillReferencedPrimary=False),
+                lambda d: d['recovery'][2].update(waitingForNext=False),
                 lambda d: d.update(removedFilesPreserved=False),
                 lambda d: d.update(registryRestored=False)):
             data = json.loads(json.dumps(original)); mutate(data)
@@ -1936,13 +2803,23 @@ class ReportTests(unittest.TestCase):
 
     def fill_matrix(self):
         root = self.root
+        from test_build import plugin
         revision = 'a' * 40
+        self.candidate = dict(commit=revision, runId='1', artifactId=55, pluginSha256=hashlib.sha256(plugin()).hexdigest())
         for theme, scale in matrix.PROFILES:
             lane = root / f'{theme}-{scale}'
             try:
                 self.root = lane
                 (lane / 'cases').mkdir(parents=True)
                 self.fill_ide('all')
+                self.wizard_pages(scale)
+                self.write('go-candidate.json', self.candidate)
+                runner = dict(report.json_file(lane / 'runner.json'), lintRelease='2.18.1', withoutProblems=False)
+                self.write('runner.json', runner)
+                self.lint_live(lane)
+                self.lint_extra(self.candidate, runner, f'extra-{theme}-{scale}')
+                for case in cold.TOPOLOGIES:
+                    self.write(f'cold-starts/{case}/go-candidate.json', self.candidate)
                 for path in lane.rglob('*.json'):
                     data = json.loads(path.read_text())
                     if data.get('runId') == 'fixture-run':
@@ -1960,16 +2837,26 @@ class ReportTests(unittest.TestCase):
                 self.root = root
         return revision
 
+    def test_profile_requires_the_selected_build_for_each_install(self):
+        candidate = dict(commit='a' * 40, runId='1', artifactId=55, pluginSha256='b' * 64)
+        self.write('go-candidate.json', candidate)
+        report.check_installations(self.root, candidate, False, 'dark 2.0')
+        for key, value in [('artifactId', 9), ('runId', '2'), ('commit', 'c'*40), ('pluginSha256', 'd'*64)]:
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'dark 2.0 GUI'):
+                report.check_installations(self.root, dict(candidate, **{key: value}), False, 'dark 2.0')
+        with self.assertRaisesRegex(ValueError, 'dark 2.0 I51'):
+            report.check_installations(self.root, candidate, True, 'dark 2.0')
+
     def test_complete_matrix_validates_raw_evidence(self):
         revision = self.fill_matrix()
-        result = matrix.aggregate(self.root, revision)
+        result = matrix.aggregate(self.root, revision, candidate=self.candidate)
         self.assertTrue(result['success'])
         self.assertEqual(6 * len(report.expected_cases('all')), result['pass'])
         self.assertFalse(result['r28ReleaseAccepted'])
         self.assertEqual(0, result['r28OriginalPass'])
         self.assertEqual(92, sum(result['r28PlanCounts'].values()))
         (self.root / 'dark-2.0' / 'screenshots/I11-editor-completion-lookup.png').unlink()
-        result = matrix.aggregate(self.root, revision)
+        result = matrix.aggregate(self.root, revision, candidate=self.candidate)
         self.assertFalse(result['success'])
         self.assertTrue(result['infrastructureErrors'])
 
@@ -1986,13 +2873,38 @@ class ReportTests(unittest.TestCase):
                 conclusion='success') for name in sorted(names)]))
             return directory
 
+        from test_build import plugin
         build = run('build', 1, final_r28.BUILD_JOBS)
+        for module in ('go', 'remote'):
+            folder = build / f'{module}-tools'
+            folder.mkdir()
+            (folder / 'distribution.zip').write_bytes(plugin(module))
         for name in ('plugin-build-reports/build-gradle.log',
                      'host-reports-ubuntu-latest-go1.27.5/host-gradle.log',
                      'host-reports-windows-latest-go1.27.5/host-gradle.log'):
             path = build / name
             path.parent.mkdir()
             path.write_text('fixture build log')
+        self.write(build / 'plugin-build-reports/go-candidate.json', self.candidate)
+        self.write(build / 'go-tools/go-source.json', self.candidate)
+        platform = run('go-platform', 4, {'verify'}) / 'go-platform'
+        platform.mkdir()
+        from test_go_platform import info
+        from go_contract import candidate_version
+        self.write(platform / 'probe.json', dict(revision=revision, staticPassed=True,
+                   inputs=dict(build=dict(self.candidate, available=True))))
+        targets = {}
+        for role, meta in [('openide', info('IC', 'OpenIDE', '263.7307.200.5')), ('idea', info())]:
+            (platform / role).mkdir()
+            self.write(platform / role / 'product-info.json', meta)
+            target = 'IC-' + meta['buildNumber']
+            targets[role] = dict(final_r28.platform_check.inspect(role, meta), pluginSha256=self.candidate['pluginSha256'],
+                                 stage='compatible', verifierStatus='PASS', verdict='Compatible')
+            raw = platform / 'verification' / role / target / 'plugins' / run_ide.PLUGIN / candidate_version()
+            raw.mkdir(parents=True)
+            (raw / 'verification-verdict.txt').write_text('Compatible')
+        verifiers = platform / 'verification/summary.json'
+        self.write(verifiers, dict(targets=targets, version=candidate_version(), sha256=self.candidate['pluginSha256'], staticPassed=True))
         native = run('native-tests', 2, {'native'}) / 'go-native-report'
         (native / 'native-xml').mkdir(parents=True)
         suite = ET.Element('testsuite')
@@ -2006,9 +2918,9 @@ class ReportTests(unittest.TestCase):
         gui = run('integration-tests', 3, final_r28.PROFILE_JOBS | {final_r28.MATRIX_JOB})
         for theme, scale in matrix.PROFILES:
             shutil.move(root / f'{theme}-{scale}', gui / f'go-integration-report-all-scale-{scale}-{theme}')
-        result = matrix.aggregate(gui, revision, jobs_result='success')
+        result = matrix.aggregate(gui, revision, candidate=self.candidate, jobs_result='success')
         self.assertTrue(result['success'])
-        self.assertFalse(matrix.aggregate(gui, revision, jobs_result='failure')['success'])
+        self.assertFalse(matrix.aggregate(gui, revision, candidate=self.candidate, jobs_result='failure')['success'])
         (gui / 'go-matrix-report').mkdir()
         summary = gui / 'go-matrix-report/matrix-summary.json'
         self.write(summary, result)
@@ -2017,6 +2929,52 @@ class ReportTests(unittest.TestCase):
             self.assertTrue(final['success'], final['errors'])
             self.assertEqual(766, final['validatedPass'])
             self.assertEqual(3, checked.call_count)
+            self.assertEqual(final['candidate'], self.candidate)
+            other = plugin() + b'other packaging of the same version'
+            other_hash = hashlib.sha256(other).hexdigest()
+            lane = gui / 'go-integration-report-all-scale-1.5-light'
+            evidence = lane / 'cold-starts/I52-cold-independent-modules/go-candidate.json'
+            self.write(evidence, dict(self.candidate, pluginSha256=other_hash))
+            rejected = final_r28.reconcile(root, revision)
+            self.assertEqual(0, rejected['validatedPass'])
+            self.assertIn('light 1.5 I52-cold-independent-modules: Build pluginSha256 mismatch', ' '.join(rejected['errors']))
+            self.write(evidence, self.candidate)
+            product = build / 'go-tools/distribution.zip'
+            product.write_bytes(other)
+            self.assertIn('differs from Build', ' '.join(final_r28.reconcile(root, revision)['errors']))
+            product.write_bytes(plugin())
+            original = report.json_file(verifiers)
+            wrong = report.json_file(verifiers)
+            wrong['targets']['idea']['pluginSha256'] = other_hash
+            self.write(verifiers, wrong)
+            self.assertIn('idea: incorrect ZIP', ' '.join(final_r28.reconcile(root, revision)['errors']))
+            self.write(verifiers, original)
+            inventory = platform / 'idea/product-info.json'
+            raw_info = report.json_file(inventory)
+            for key, missing in [('modules', 'com.intellij.modules.coverage'),
+                                 ('bundledPlugins', 'com.intellij.java'),
+                                 ('bundledPlugins', 'org.jetbrains.plugins.textmate')]:
+                changed = report.json_file(inventory)
+                changed[key].remove(missing)
+                self.write(inventory, changed)
+                with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, missing):
+                    final_r28.platform_evidence(platform, self.candidate, candidate_version())
+                self.write(inventory, raw_info)
+            for field, value in [('loadPrerequisites', 'FAIL'), ('runtime', 'PASS'),
+                                 ('featurePrerequisites', {}), ('verifierStatus', 'NOT_RUN')]:
+                wrong = report.json_file(verifiers)
+                wrong['targets']['openide'][field] = value
+                self.write(verifiers, wrong)
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'openide'):
+                    final_r28.platform_evidence(platform, self.candidate, candidate_version())
+                self.write(verifiers, original)
+            for module in ('go', 'remote'):
+                path = build / f'{module}-tools/distribution.zip'
+                path.unlink()
+                missing = final_r28.reconcile(root, revision)
+                self.assertFalse(missing['success'])
+                self.assertTrue(any(f'{module}-tools' in error for error in missing['errors']))
+                path.write_bytes(plugin(module))
             self.assertFalse(final['r28ReleaseAccepted'])
             self.assertEqual(0, final['r28OriginalPass'])
             self.assertEqual(92, len(final['r28']['cases']))
@@ -2042,13 +3000,13 @@ class ReportTests(unittest.TestCase):
         data = report.json_file(path)
         data['coverage']['live-native-theme-switch']['status'] = 'FAIL'
         self.write(path, data)
-        result = matrix.aggregate(self.root, revision)
+        result = matrix.aggregate(self.root, revision, candidate=self.candidate)
         self.assertFalse(result['success'])
         self.assertTrue(any('summary disagrees' in error for error in result['infrastructureErrors']))
 
     def test_matrix_rejects_mixed_native_os(self):
         revision = self.fill_matrix()
-        result = matrix.aggregate(self.root, revision, 'Windows')
+        result = matrix.aggregate(self.root, revision, 'Windows', candidate=self.candidate)
         self.assertFalse(result['success'])
         self.assertTrue(any('wrong native OS' in error for error in result['infrastructureErrors']))
 
@@ -2057,16 +3015,16 @@ class ReportTests(unittest.TestCase):
         revision = self.fill_matrix()
         lane = self.root / 'light-2.0'
         shutil.rmtree(lane)
-        result = matrix.aggregate(self.root, revision)
+        result = matrix.aggregate(self.root, revision, candidate=self.candidate)
         self.assertFalse(result['success'])
         self.assertEqual('NOT_RUN', result['status'])
         shutil.copytree(self.root / 'dark-2.0', lane)
-        result = matrix.aggregate(self.root, revision)
+        result = matrix.aggregate(self.root, revision, candidate=self.candidate)
         self.assertTrue(any('duplicate profile' in error for error in result['infrastructureErrors']))
         path = lane / 'summary.json'
         summary = json.loads(path.read_text())
         path.write_text(json.dumps(dict(summary, revision='b' * 40)))
-        result = matrix.aggregate(self.root, revision)
+        result = matrix.aggregate(self.root, revision, candidate=self.candidate)
         self.assertFalse(result['success'])
         self.assertTrue(any('wrong revision' in error for error in result['infrastructureErrors']))
 
@@ -2092,6 +3050,20 @@ class ReportTests(unittest.TestCase):
 
 
 class LauncherTests(unittest.TestCase):
+    def test_lint_ci_isolates_the_additional_launch(self):
+        for suite in ('all', 'integration', 'ui'):
+            argv = ['run_ide.py', '--lint-ci', '--sdk', 'sdk', '--plugin', 'product', '--companion', 'companion',
+                    '--report', 'report', '--suite', suite]
+            with patch('sys.argv', argv), patch('platform.system', return_value='Linux'), \
+                    patch.object(run_ide, 'run', side_effect=[0, 1]) as run:
+                self.assertEqual(int(suite != 'integration'), run_ide.main())
+                self.assertEqual(1 if suite == 'integration' else 2, run.call_count)
+                if suite != 'integration':
+                    extra = run.call_args.args[0]
+                    self.assertTrue(extra.without_problems)
+                    self.assertEqual('ui', extra.suite)
+                    self.assertEqual(Path('report/without-problems'), extra.report)
+
     def test_linux_workflow_timeout_is_accepted_by_runner(self):
         workflow = Path(__file__).resolve().parents[2] / '.github/workflows/integration-tests.yml'
         args = workflow.read_text(encoding='utf-8').split()
@@ -2202,6 +3174,17 @@ class LauncherTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 native_sdk.download(url, sha, self.root / 'download.zip')
 
+    def test_changed_zip_rejected_before_installation(self):
+        product = self.root / 'product.zip'
+        self.fake_plugin(run_ide.PLUGIN, product, folder='product')
+        expected = hashlib.sha256(product.read_bytes()).hexdigest()
+        product.write_bytes(product.read_bytes() + b'new bytes')
+        with patch.dict(os.environ, GITHUB_SHA='a'*40, BUILD_RUN_ID='123', BUILD_ARTIFACT_ID='42', PLUGIN_SHA256=expected):
+            with self.assertRaisesRegex(ValueError, 'pluginSha256 mismatch'):
+                run_ide.go_candidate.installation(product, self.root)
+        self.assertEqual(report.json_file(self.root / 'go-candidate.json')['pluginSha256'],
+                         hashlib.sha256(product.read_bytes()).hexdigest())
+
     def test_noninteractive_properties_are_isolated(self):
         sdk = self.root / 'sdk'
         sdk.mkdir()
@@ -2214,8 +3197,12 @@ class LauncherTests(unittest.TestCase):
         self.fake_plugin(run_ide.PLUGIN, product, folder='product')
         self.fake_plugin(run_ide.COMPANION, companion, folder='companion')
         with patch.object(run_ide, 'select_launcher', return_value=(sdk / 'launcher', vendor_vm, sdk / 'jbr/bin/java')), \
-                patch.dict(os.environ, {'DISPLAY': ':99', 'GITHUB_TOKEN': 'not-for-IDE', 'GO_ACCEPTANCE_SECONDARY_HOME': '/ci/go/1.26.0'}):
-            _, env, project = run_ide.prepare(profile, sdk, product, companion, 'all', '1.0')
+                patch.dict(os.environ, {'DISPLAY': ':99', 'GITHUB_TOKEN': 'not-for-IDE', 'GO_ACCEPTANCE_SECONDARY_HOME': '/ci/go/1.26.0',
+                                      'GO_ACCEPTANCE_EXACT_HOME': '/ci/go/1.26.12'}):
+            os.environ.update(GITHUB_SHA='a'*40, BUILD_RUN_ID='123', BUILD_ARTIFACT_ID='42',
+                              PLUGIN_SHA256=hashlib.sha256(product.read_bytes()).hexdigest())
+            _, env, project = run_ide.prepare(profile, sdk, product, companion, 'all', '1.0', profile)
+            self.assertEqual(report.json_file(profile / 'go-candidate.json'), run_ide.go_candidate.requested())
         policy = 'jb.consents.confirmation.enabled=false'
         self.assertIn(policy, (profile / 'idea.properties').read_text())
         self.assertIn('-D' + policy, (profile / 'acceptance.vmoptions').read_text().splitlines())
@@ -2229,11 +3216,13 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(0o700, stat.S_IMODE((profile / 'xdg-runtime').stat().st_mode))
         self.assertNotIn('GITHUB_TOKEN', env)
         self.assertEqual('/ci/go/1.26.0', env['GO_ACCEPTANCE_SECONDARY_HOME'])
+        self.assertEqual('/ci/go/1.26.12', env['GO_ACCEPTANCE_EXACT_HOME'])
         self.assertNotIn('idea.trust.all.projects', env['JAVA_TOOL_OPTIONS'])
         self.assertEqual(profile / 'project', project)
         import xml.etree.ElementTree as ET
         trust = ET.parse(profile / 'config/options/trusted-paths.xml')
-        expected = {str(project), str(profile / 'r28-external-demand'), str(profile / 'r28-external-extra')}
+        expected = {str(project), str(profile / 'r28-external-demand'), str(profile / 'r28-external-extra'), str(profile / 'save-probe'),
+                    str(profile / 'navigation-probe')}
         self.assertEqual(expected, {e.attrib['key'] for e in trust.findall('.//map/entry')})
         self.assertEqual(expected, {e.attrib['value'] for e in trust.findall('.//list/option')})
 

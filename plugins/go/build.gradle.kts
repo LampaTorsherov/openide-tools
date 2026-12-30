@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.lampatorsherov.openide.tools"
-version = "0.2.0-dev.63"
+version = "0.2.0-dev.86"
 
 val sdkHome = providers.gradleProperty("openideHome")
     .orElse(providers.environmentVariable("OPENIDE_HOME"))
@@ -86,7 +86,13 @@ val goCoverageProjectionTest = tasks.register<JavaExec>("goCoverageProjectionTes
         sourceSets.main.get().output, productChecks.runtimeDependencyFiles)
     mainClass.set("io.github.lampatorsherov.openide.tools.go.GoCoverageProjectionTest")
 }
-tasks.check { dependsOn(goProductChecks, goCoverageProjectionTest) }
+// Keep the resolved compile dependency outside the plugin staging directory.
+// Build compares it with the packaged library, even if class names still match.
+val goGraphReference = tasks.register<Sync>("goGraphReference") {
+    from(sourceSets.main.get().compileClasspath) { include("jgraphx-4.2.2.jar") }
+    into(layout.buildDirectory.dir("packaging-reference"))
+}
+tasks.check { dependsOn(goProductChecks, goCoverageProjectionTest, goGraphReference) }
 
 // A separate, opt-in IDE-side test plugin. The production plugin ZIP is untouched.
 // Friend paths let the harness assert actual Go services without adding test APIs

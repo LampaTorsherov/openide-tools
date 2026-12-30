@@ -4,9 +4,9 @@ Go Tools adds Go project support, editing, builds, tests and debugging to open-s
 
 **[Source-available license](LICENSE.md) · © 2026 Roman Bakaldin.** Noncommercial use and forks are allowed under the same terms at every generation. Selling a fork requires a paid license from Roman Bakaldin for his code and the necessary rights to all retained changes. Anyone may train AI models subject to the Anthropic and Claude exclusion in Section 4. Commercial training remains subject to Section 3.
 
-**Development build** `0.2.0-dev.63` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. [R29.Final.6.1](docs/STATUS.md) passed 595/595 checks on `2755517`. The owner confirmed full [Coverage acceptance](docs/COVERAGE_PLAN.md#final) on dev.47. The owner confirmed the green [pprof P1–P3 matrix](docs/STATUS.md#pprof-final) on dev.51. [Go Trace T1–T3](docs/STATUS.md#trace-final) closed on dev.54. [Opt O1–O3](docs/STATUS.md#opt-final) closed on dev.57 with [escape analysis](#inspect-escape-analysis), [inlining](#inspect-inlining) and [compiler assembly](#inspect-compiler-assembly). Release approval is separate.
+**Development build** `0.2.0-dev.86` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. See [acceptance results and limits](docs/STATUS.md) for the tested revision and the [B9 matrix](docs/B9_MATRIX.md) for remaining checks on both products.
 
-**IntelliJ IDEA OSS** is the only additional [compatibility target](docs/API_AUDIT.md#jetbrains-platform-263). The dev.63 ZIP passed the dependency and symbol inventory on IC-263.8311.190. Plugin Verifier and runtime acceptance on IDEA OSS are pending. OpenIDE remains the supported build.
+**IntelliJ IDEA OSS 263** is the only additional [compatibility target](docs/API_AUDIT.md#jetbrains-platform-263). Verification on a complete distribution and runtime acceptance are still open. Remote projects are outside this build.
 
 ## Install
 
@@ -18,6 +18,7 @@ Go Tools adds Go project support, editing, builds, tests and debugging to open-s
 
 - Open a Go project and inspect its SDK, modules, workspace, dependencies and build environment in **Go Project Structure**. Automatic dependency synchronization follows changes in trusted projects and can be disabled. Go uses its configured proxy, checksum, VCS and toolchain policies.
 - Use the existing gopls session for completion, diagnostics, references, documentation, parameter hints and formatting. Go hint categories are in Go settings. Code Vision and Actions on Save use the platform settings.
+- Open the affected Go files and choose **Refactor → Preview Go Refactoring…**. Select a range for an extraction or place the caret on a symbol for Rename. Choose an operation returned by gopls, compare each file and apply once. Undo reverses the command. A changed document requires a new preview. The preview handles versioned text edits only. Check native intentions separately for commands. **New → Go Test File** creates a template.
 - Use **Settings → Go → Analyzers** for application defaults and **Go Project Structure → Analyzers** for project overrides. Search names and descriptions or filter by **Source** and **State**. Enabled and Disabled use the effective value. Overridden lists individual rules set at the current level.
 - Use **Staticcheck** to control the group. Default keeps the server's selection. Inherit uses the application setting. Click **Override** on a row to choose On, Off or Inherit. Individual choices take priority over the group, even when a project inherits an application rule. **From** shows which setting wins. Apply or OK saves your changes.
 - Select a row for its description. In a project, reopen the page or click **Refresh** to see severity levels reported for that analyzer during the current gopls session. A rule can report more than one level.
@@ -28,6 +29,21 @@ Go Tools adds Go project support, editing, builds, tests and debugging to open-s
 - Use the gutter beside a runnable main, test or benchmark. The Run menu creates or reuses a matching configuration. The test tree supports declaration navigation, selected subtests and failed-test reruns. Test settings include a function chooser for observed packages, patterns, count and timeout.
 - Open the **Go Modules** context menu on an applicable manifest for explicit maintenance or dependency version changes. Review the selected context before modifying dependencies.
 - For `go.mod`, choose **Diagrams → Show Diagram** (default Ctrl+Alt+Shift+U). For `go.work`, choose **Diagrams → Show Workspace Diagram**. Search, zoom, fit, show direct requirements or refresh the diagram. Nodes retain distinct versions. Double-click navigation requires a current matching observation. In workspace mode a member diagram can show the active workspace.
+
+## Check the active Go context
+
+Use **Go Project Structure → Build** for build tags and **Environment** for GOOS, GOARCH and CGO_ENABLED. After Apply, wait for project synchronization. Go determines which files belong to the package. A file outside the active build may remain open in the editor.
+
+For a GOPATH project, open the package directory below a GOPATH src directory. With GO111MODULE set to off, Go Tools lists packages from that project and retains Go's effective toolchain. The GOPATH directory and its src directory are outside the package scan. Module and workspace projects keep their normal resolution path.
+
+Choose individual gopls categories in **Settings → Go → Inlay hints**. Usage and implementation counts have separate Code Vision settings.
+
+## Edit Go code
+
+- Choose **File → New → Go File** for an empty file or a simple application. **Go Test File** adds the test suffix once.
+- Choose **File → New → Go Scratch File** for a temporary Go editor under Scratches. It uses the TextMate Go association and stays outside the gopls workspace.
+- At the start of a line, after any indentation, type **gofn**, **goif** or **goerr** and press Tab with the default Live Templates keymap. These insert a function, a conditional or an error return. Use **Settings → Editor → Live Templates → Go Tools** to customize them. The snippets do not infer a function's return type.
+- To try server postfix completion, turn on **experimentalPostfixCompletions** under Go → gopls if available. Invoke completion after a slice variable followed by a dot. Choose **len!** to wrap it in len or **last!** to access its last element. Check that the slice is nonempty before indexing it.
 
 ## Check a package with golangci-lint
 
@@ -83,9 +99,9 @@ Switching back to a completed listing reuses the result. **Stop** cancels a pend
 ### Explore a trace
 
 - Read time from the first SDK sync. P rows show logical processor states. G rows show goroutines. GC, stop-the-world pauses, tasks and regions have separate rows. A question mark marks an unknown boundary. These intervals have no reported duration.
-- Click a span for its start, duration and any wait reason. Left and Right step through the same row, including events too short to distinguish at the current scale. Drag across time to measure a range. Choose **+** to zoom to it, **−** to zoom out and **Fit** to restore the full view.
+- Click a span for its start, duration and any wait reason. Left and Right step through the same row, including events too short to distinguish at the current scale. Up and Down switch lanes at the same time or the nearest interval. Drag across time or use **Shift+Left** and **Shift+Right** to measure a range. A plain arrow clears the measurement. Press **+** to zoom to the range, **−** to zoom out and **0** to fit the recording. Tab leaves the chart.
 - Enter the goroutine number in **G** and press Enter. Clear the field and press Enter for all rows. Select a state such as **Waiting** to isolate waits. For a wakeup, the row identifies the target goroutine and the details identify the initiator when known.
-- Choose a frame in the bottom selector and click **Go to Source**. When the target and event stacks match, the selector lists them once. Source paths must resolve uniquely in the current Go model. Unsaved edits and known newer files block navigation. Trace files contain no source digest, so an exact revision cannot be guaranteed.
+- Choose a frame in the bottom selector and click **Go to Source**, or press Enter with the timeline focused. When the target and event stacks match, the selector lists them once. Source paths must resolve uniquely in the current Go model. Unsaved edits and known newer files block navigation. Trace files contain no source digest, so an exact revision cannot be guaranteed.
 
 ### Profile a trace
 
@@ -119,7 +135,7 @@ Go Tools stages the binary and profile separately from configured output. Remove
 
 - **Hot Spots** lists functions. Click a heading to sort. Flat is the weight attributed directly to a function. Cum includes callees, counting each sample once for that function even during recursion.
 - **Call Tree** follows callers down to their callees. Expand a row to distinguish recursive calls, inline frames and different paths to the same function.
-- **Flame Graph** shows callers below callees. Wider rectangles represent heavier stacks. Select a frame, then choose **Zoom to selection**, **Zoom out** or **Reset**. Hover to see values. Signed profiles use absolute sample weights for widths and percentage denominators.
+- **Flame Graph** shows callers below callees. Wider rectangles represent heavier stacks. Select a frame, then choose **Zoom to selection**, **Zoom out** or **Reset**. With the graph focused, use Up for the first callee, Down for the caller and Left or Right for adjacent frames at the same depth. Read the selected costs in the footer. Press **+** to zoom to the selection, **−** for its parent or **0** to reset. Tab leaves the graph. Signed profiles use absolute sample weights for widths and percentage denominators.
 - For memory profiles choose alloc_space or alloc_objects for allocations, inuse_space or inuse_objects for live heap. Block and mutex profiles distinguish delay from event count. CPU and goroutine profiles retain their native units.
 
 Select a function or frame and use **Go to Source** or Enter. Double-click also works in Hot Spots and Flame Graph. The preferred line comes from the heaviest direct sample, with a caller line or function start as fallback. Go Tools checks current project and dependency paths and absolute paths in the active Go SDK. Missing, ambiguous, unsaved or detectably newer files cannot be opened through a profile. A matching path and timestamp cannot establish that the source is identical to the profiled build.
@@ -138,10 +154,16 @@ Choose a row, **Set baseline**, select a second row and choose **Compare**. Sele
 
 Each completed profile is copied under the IDE system directory, including paths, labels and any sensitive data in the original profile. History holds up to 32 entries and 128 MiB of profile data per project. If full or unavailable, the new result stays in its tab with a warning. Save it before closing. Delete unwanted entries explicitly. Clearing the IDE system directory can remove history.
 
+## Go source and test actions
+
+- Choose **Switch Go Test / Source** in the editor to open the only active counterpart or choose among files in the current Go package. The matching stem appears first.
+- Use the gutter for tests, benchmarks and executable examples identified by gopls. If no Example marker appears, use **Go Test → Package** with the exact pattern, such as `^Example_b8$`.
+- In a trusted local project place the caret on a standalone `//go:generate` line and choose **Run Go Generate Directive…**. Check the file and command before confirming. Go can execute arbitrary project code. Duplicated lines, aliases, computed executable names and symlinks need a separate review in Go Tool. Opening the file never starts this action.
+
 ## Run Go with Coverage
 
 - Select a Go Test or runnable Go Build configuration and choose **Run with Coverage** in Run or the Run widget. The gutter, editor and Project View also offer coverage actions. The console reports covered statements and the total for this execution. The active report is available in the editor, Project View and Coverage window. Each run with a usable profile adds a report to the project history.
-- **Go Test** accepts Package, Directory or Files. Directory runs recursive tests and separates known member modules. Files includes active Go package sources and only the selected `_test.go` files in one directory. Select helper test files too, or use Package for the complete package. Normal Run also supports this selection. The SM tree retains subtests and failed-test reruns.
+- **Go Test** accepts Package, Directory or Files. Directory runs recursive tests and separates known member modules. Files includes active Go package sources and only the selected `_test.go` files in one directory. Select helper test files too, or use Package for the complete package. Run and Debug use the same file selection. The SM tree retains subtests and failed-test reruns.
 - For **Fuzz**, choose a function name or one case such as `FuzzRead/seed#0`. Coverage replays corpus inputs. Use Run for mutation. For **Benchmark**, the usual pattern and Include tests setting apply.
 - Set build tags and Race Detector in project settings. Auto uses `atomic` with race and `set` otherwise. Specify `-coverpkg=./a,./b` once in Go flags or GOFLAGS. Remove conflicting coverage flags, `-outputdir`, `-overlay` and `-n`. Go Build requires Go 1.20+ and a runnable host target.
 - Coverage leaves configured output files untouched. An interrupted or failed run may produce partial or missing data. Only compatible, complete profiles contribute to a combined result.
@@ -166,13 +188,13 @@ Each completed profile is copied under the IDE system directory, including paths
 ## Debug Go with Delve
 
 - In a trusted local project choose **Debug** beside main, a test or a benchmark, or use the standard Debug executor on a runnable Go Build or single-package Go Test configuration. Check **Settings → Go → Optional tools — Delve**. The local run override takes precedence over project and application settings. A missing or invalid tool fails Debug without blocking Run, tests or gopls.
-- Debug uses a fresh temporary binary with optimizations and inlining disabled. It leaves the configured output untouched. Choose Package for tests. Recursive directory tests, multi-package patterns, failed-test shards, fuzz mutation, build-only and Go Tool configurations use Run. Remove conflicting `-gcflags` and symbol stripping flags before debugging.
+- Debug uses a fresh temporary binary with optimizations and inlining disabled. It leaves the configured output untouched. Choose Package for all test files or Files for an explicit selection including any test helpers. Recursive directory tests, multi-package patterns, failed-test shards, fuzz mutation, build-only and Go Tool configurations use Run. Remove conflicting `-gcflags` and symbol stripping flags before debugging.
 - Set Go line breakpoints and conditions in the editor. Use the Debug window for goroutines, frames, scopes, watches, expression evaluation, stepping, Run to Cursor, Pause, Resume and Stop. Test Debug uses the debugger console. Use ordinary Run for the SM test tree.
 - **Run → Debug Go Binary or Attach…** opens a session-only form for a precompiled executable, core dump, local PID or an existing headless Delve server reached through a trusted loopback port. Use **Add mapping** for each local source root and its corresponding build or remote prefix. Create a secure tunnel separately for remote hosts. Use a multi-client server if the target must survive disconnection. A single-client server can terminate the program it launched. A paused multi-client target can remain paused.
-- [gopls settings G1–G3](docs/STATUS.md#gopls-final) closed on dev.60. [golangci-lint L1–L3](docs/STATUS.md#golangci-lint-final) closed on dev.63 with [package, module and workspace checks](#check-a-package-with-golangci-lint) and optional checks on save. The [pre-release audit](docs/HANDOFF.md#go-tools-pre-release-audit) is next. Remote projects remain outside this build. See [requirements](docs/REQUIREMENTS.md) and [architecture](docs/ARCHITECTURE.md).
 
 ### Debugger controls
 
+- **pprof labels** in the debugger settings accepts comma-separated keys, or * alone for every key. Leave it blank to keep labels off. Delve may expose sensitive values in goroutine names. Changes apply on the next launch or attach.
 - In **Settings → Go → Tools → Debugger**, choose Stop on entry, package globals, system goroutine filtering, registers, stack depth and the string byte limit. Changes take effect in the next session. Globals can make expanding scopes slower.
 - For local executable and test launches, type a line in the Debug console and press Enter. This uses a pipe. Programs that require a terminal may behave differently. Attach leaves the process's existing input alone.
 - When paused, hover over a Go name or a selector such as `request.ID` in the selected frame's source. Automatic selection excludes calls and indexing. Use Evaluate for longer expressions. With inline values enabled in the IDE, expand **Locals** to show matching locals on the paused line of a saved file. Source edits can invalidate the positions.
@@ -203,10 +225,9 @@ Choose **Run → Debug Go Binary or Attach… → Core dump**. Select the matchi
 
 ## Development
 
-- [Go Coverage plan · C1–C5 and Final](docs/COVERAGE_PLAN.md)
-- [Build and acceptance](docs/SMOKE_TEST.md) and [runner](tools/acceptance/README.md)
-- [Status](docs/STATUS.md), [R29 checklist](docs/R29_CORRECTION_PLAN.md) and [handoff](docs/HANDOFF.md)
-- [API contracts](docs/API.md), [audit](docs/API_AUDIT.md), [changelog](CHANGELOG.md) and [history](docs/history/README.md)
-- [Repository rules](AGENTS.md)
+- [Handoff](docs/HANDOFF.md), [current plan](docs/PLAN.md) and [status](docs/STATUS.md)
+- [Requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [API contracts](docs/API.md) and [platform audit](docs/API_AUDIT.md)
+- [Build and acceptance](docs/SMOKE_TEST.md), [runner](tools/acceptance/README.md) and [repository rules](AGENTS.md)
+- [Changelog](CHANGELOG.md) and [historical records](docs/history/README.md)
 
-Build and host checks run on push and PR. Native and GUI workflows are manual. Release and merge require owner approval.
+Build and Host run on push and PR. Native and GUI workflows are manual. Release and merge require owner approval.

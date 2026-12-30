@@ -2,6 +2,18 @@ name: Go integration and UI acceptance
 on:
   workflow_dispatch:
     inputs:
+      build_run_id:
+        description: Successful Build run ID for this exact revision
+        required: true
+        type: string
+      artifact_id:
+        description: go-tools artifact ID from the Build summary
+        required: true
+        type: string
+      plugin_sha256:
+        description: Inner Go Tools ZIP SHA-256 from the same Build summary
+        required: true
+        type: string
       profile:
         description: Full R28 matrix or selected profiles (suite/scale/theme apply only to partial)
         type: choice
@@ -24,6 +36,11 @@ on:
         default: dark
 permissions:
   contents: read
+  actions: read
+env:
+  BUILD_RUN_ID: ${{ inputs.build_run_id }}
+  BUILD_ARTIFACT_ID: ${{ inputs.artifact_id }}
+  PLUGIN_SHA256: ${{ inputs.plugin_sha256 }}
 jobs:
   acceptance:
     name: acceptance (${{ matrix.theme }}, ${{ matrix.scale }})
@@ -45,6 +62,21 @@ jobs:
         with:
           gradle-version: '9.7.0'
           cache-read-only: ${{ github.event_name == 'pull_request' || (github.ref_name != 'dev' && github.ref_name != github.event.repository.default_branch) }}
+      - name: Fetch the selected Go Tools ZIP from Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/ci/go_candidate.py fetch build/candidate
+      # Keep the existing pair usable when the separate L19-06 SDK is unavailable.
+      - name: Acquire exact L19-06 SDK
+        if: (inputs.profile == 'matrix' || inputs.suite != 'ui')
+        id: exact_sdk
+        continue-on-error: true
+        uses: ./.github/actions/go-sdk
+        with:
+          version: '1.26.12'
+      - name: Record verified L19-06 SDK before switching PATH
+        if: steps.exact_sdk.outcome == 'success'
+        run: python3 -B tools/acceptance/native_ci.py exact
       # The secondary SDK is a CI fixture only, not a plugin downloader.
       - name: Install secondary real Go SDK
         uses: ./.github/actions/go-sdk
@@ -89,6 +121,11 @@ jobs:
           key: ${{ steps.toolchain-fixture-cache.outputs.cache-primary-key }}
       - name: Validate launcher and report contracts
         run: python3 -B -m unittest discover -s tools/acceptance -p 'test_*.py' -v
+      - name: Acquire current golangci-lint release
+        if: inputs.profile == 'matrix' || inputs.suite != 'integration'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -B tools/ci/install_lint.py
       - uses: ./.github/actions/delve-fixture
         if: inputs.profile == 'matrix' || inputs.suite != 'ui'
       - name: Install pinned gopls for CI fixtures only
@@ -158,7 +195,7 @@ jobs:
               "-Dgo.acceptance.root=$fixture" "-Dgo.acceptance.agreement.build=$approval" \
               -cp "$classes" GoAcceptanceAgreementChecks "$mode" 2>&1 | tee -a build/acceptance-report/agreement-checks.log
           done
-      - name: Build unchanged product distribution and separate CI companion
+      - name: Build the CI companion and check its geometry
         timeout-minutes: 12
         shell: bash
         run: bash tools/acceptance/build-linux.sh
@@ -172,17 +209,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          products=(plugins/go/build/distributions/*.zip)
-          test "${#products[@]}" = 1
-          export ACCEPTANCE_PLUGIN="${products[0]}"
+          export ACCEPTANCE_PLUGIN=build/candidate/go-tools.zip
           # Separate X server + real window manager. No headless UI substitution.
           xvfb-run -a -s '-screen 0 1920x1200x24 -nolisten tcp' bash -c '
             set -euo pipefail
             openbox --sm-disable > build/acceptance-report/window-manager.log 2>&1 &
             wm=$!
             trap "kill $wm 2>/dev/null || true" EXIT
-            python3 tools/acceptance/run_ide.py --sdk "$OPENIDE_HOME" \
+            python3 tools/acceptance/run_ide.py --lint-ci --sdk "$OPENIDE_HOME" \
               --plugin "$ACCEPTANCE_PLUGIN" --companion plugins/go/build/acceptance/go-acceptance.zip \
               --suite "$ACCEPTANCE_SUITE" --scale "$ACCEPTANCE_SCALE" --theme "$ACCEPTANCE_THEME" --report build/acceptance-report --timeout 2100 \
               --agreement-agent "$RUNNER_TEMP/go-acceptance-agreement.jar" --agreement-build "$ACCEPTANCE_AGREEMENT_BUILD"
@@ -198,10 +232,7 @@ jobs:
         run: |
           set -euo pipefail
           test -f build/acceptance-report/runner.json
-          shopt -s nullglob
-          products=(plugins/go/build/distributions/*.zip)
-          test "${#products[@]}" = 1
-          export ACCEPTANCE_PLUGIN="${products[0]}"
+          export ACCEPTANCE_PLUGIN=build/candidate/go-tools.zip
           xvfb-run -a -s '-screen 0 1920x1200x24 -nolisten tcp' bash -c '
             set -euo pipefail
             openbox --sm-disable > build/acceptance-report/cold-window-manager.log 2>&1 &
@@ -220,7 +251,7 @@ jobs:
         run: |
           mkdir -p build/acceptance-report
           if [ -d build/reports/problems ]; then cp -a build/reports/problems build/acceptance-report/gradle-problems; fi
-          python3 tools/acceptance/report.py --suite "$ACCEPTANCE_SUITE" --report build/acceptance-report \
+          python3 tools/acceptance/report.py --lint-ci --suite "$ACCEPTANCE_SUITE" --report build/acceptance-report \
             --revision "$GITHUB_SHA" --github-summary "$GITHUB_STEP_SUMMARY"
       - name: Upload one diagnostic report (including incomplete startup)
         if: always()

@@ -5,6 +5,63 @@ import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 
 object GoVisualChecks {
+    private fun checkToolchainDiagnostics(work: Path, first: Path, second: Path) {
+        fun extract(member: Path, message: String, complete: Boolean = true) =
+            goExtractQueryDiagnostics(member, GoQueryOperation.MODULE_LIST, message, 1, complete).single()
+        fun requirement(required: String, running: String, local: Boolean = true): String {
+            val suffix = if (local) "; GOTOOLCHAIN=local" else ""
+            return "go: go.mod requires go >= $required (running go $running$suffix)"
+        }
+        val versions = listOf("1.27rc1", "1.27rc2", "1.27beta1", "1.27", "1.27.0", "1.27.5")
+        val reasons = versions.map { GoCauseParameters(it, "1.26.0", true) } + listOf(
+            GoCauseParameters("1.27rc2", "1.27rc1", true),
+            GoCauseParameters("1.27rc2", "1.27beta1", true),
+            GoCauseParameters("1.27rc2", "1.27rc1", false))
+        val facts = reasons.flatMap { reason ->
+            val text = requirement(requireNotNull(reason.requiredGo), requireNotNull(reason.runningGo), reason.localToolchain)
+            listOf(first, second).map { member ->
+                extract(member, text).also { check(it.cause == GoQueryCause.TOOLCHAIN && it.parameters == reason) }
+            }
+        }
+        fun report(items: List<GoQueryDiagnostic>) = GoDiagnosticCollector().apply {
+            items.forEach { record(work, it) }
+        }.report()
+        val grouped = report(facts)
+        check(grouped == report(facts.reversed()))
+        check(grouped.groups.size == reasons.size && grouped.groups.map { it.key.parameters }.toSet() == reasons.toSet())
+        check(grouped.groups.all { group -> group.key.context == work &&
+            group.occurrences.map { it.directory } == listOf(first, second).sortedBy { it.toString() } })
+        val warning = report(facts.take(2)).summary
+        check(warning == "toolchain version or availability (requires Go 1.27rc1, running Go 1.26.0, GOTOOLCHAIN=local)")
+        val policy = GoResolutionNoticePolicy()
+        fun notice(items: List<GoQueryDiagnostic>) = policy.update(
+            GoResolutionNoticeKey("FAILED", report(items), emptyMap()), successful = false, explicit = false)
+        check(notice(facts.take(2)) == GoNoticeDecision.WARN)
+        check(notice(facts.take(2).reversed()) == GoNoticeDecision.KEEP)
+        check(notice(facts.drop(2).take(2)) == GoNoticeDecision.WARN)
+
+        val secret = "secret-user:secret-password@proxy.invalid/?token=secret-token"
+        val workspace = "go: module $secret listed in go.work file requires go >= 1.27beta1, but go.work lists go 1.26"
+        val member = extract(first, workspace)
+        check(member.parameters == GoCauseParameters(requiredGo = "1.27beta1"))
+        check("secret" !in report(listOf(member)).toString() && "proxy.invalid" !in report(listOf(member)).summary)
+        check(extract(first, "go.work requires go >= 1.27rc2").parameters == GoCauseParameters(requiredGo = "1.27rc2"))
+        check(extract(first, "module requires go >= 1.27.5").parameters == GoCauseParameters(requiredGo = "1.27.5"))
+        for (invalid in listOf("1.27rc", "1.27rc1x", "1.27rc0", "1.27rc1234567", "1.27beta1-$secret",
+                "1.27preview1", "1.27.0.1", "1.27.1234567", "1.27+private", "1.27.1rc1")) {
+            for (line in listOf(requirement(invalid, "1.26.0"), requirement("1.27rc2", invalid))) {
+                val fact = extract(first, line)
+                check(fact.parameters == GoCauseParameters() && "secret" !in fact.toString())
+            }
+        }
+        val partial = "go.mod requires go >= 1.27"
+        check(extract(first, partial, complete = false).parameters == GoCauseParameters())
+        check(extract(first, " ".repeat(65536 - partial.length) + partial + "rc2").parameters == GoCauseParameters())
+        val previous = requirement("1.27rc1", "1.26.0")
+        check(extract(first, "$previous\r\n$partial", complete = false).parameters == reasons.first())
+        println("B3.1 complete Go versions and workspace diagnostic grouping PASS")
+    }
+
     @JvmStatic fun main(args: Array<String>) {
         check(goLexicalLiteralKind(listOf("constant.numeric.integer.go", "source.go")) == GoSemanticKind.NUMBER)
         check(goLexicalLiteralKind(listOf("constant.language.boolean.go", "source.go")) == GoSemanticKind.PREDECLARED_CONSTANT)
@@ -116,6 +173,7 @@ object GoVisualChecks {
         check(distinctReport.groups.count { it.key.cause == GoQueryCause.TOOLCHAIN } == 3)
         check(distinctReport.groups.count { it.key.cause == GoQueryCause.TLS } == 3)
         println("R28 D26-03 diagnostic grouping and deterministic ordering PASS")
+        checkToolchainDiagnostics(work, root, ext)
         val bounded = GoDiagnosticCollector()
         repeat(300) { i -> bounded.record(root, GoQueryDiagnostic(root.resolve("$i"), GoQueryOperation.OTHER, GoQueryCause.UNKNOWN)) }
         check(bounded.report().groups.size == 256 && bounded.report().omitted == 44)

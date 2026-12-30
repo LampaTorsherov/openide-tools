@@ -195,19 +195,20 @@ internal object GoVisionQueries {
                 if (!current() || editor.isDisposed || document.modificationStamp != view.stamp) return@goVisionBatch false
                 val declaration = declarations[index]
                 val pos = declaration.position
+                // Preserve a missing response. A completed, empty list alone proves zero usages.
                 val targets = if (kind == GoLensKind.USAGES) {
-                    client.sendRequestSync(timeout) { server -> server.textDocumentService.references(ReferenceParams(identifier, pos, ReferenceContext(false)))
-                        .thenApply { locations -> locations.orEmpty().map { Target(it.uri, it.range.start.line, it.range.start.character) }.distinct() } }
+                    client.sendRequestSync(timeout) { server ->
+                        server.textDocumentService.references(ReferenceParams(identifier, pos, ReferenceContext(false)))
+                    }?.map { Target(it.uri, it.range.start.line, it.range.start.character) }
                 } else {
-                    client.sendRequestSync(timeout) { server -> server.textDocumentService.implementation(ImplementationParams(identifier, pos)).thenApply { impls ->
-                        if (impls == null) emptyList() else {
-                            val locations = if (impls.isLeft) impls.left.map { Target(it.uri, it.range.start.line, it.range.start.character) }
-                            else impls.right.map { Target(it.targetUri, it.targetSelectionRange.start.line, it.targetSelectionRange.start.character) }
-                            locations.distinct()
-                        }
-                    } }
+                    client.sendRequestSync(timeout) { server ->
+                        server.textDocumentService.implementation(ImplementationParams(identifier, pos))
+                    }?.let { impls ->
+                        if (impls.isLeft) impls.left.map { Target(it.uri, it.range.start.line, it.range.start.character) }
+                        else impls.right.map { Target(it.targetUri, it.targetSelectionRange.start.line, it.targetSelectionRange.start.character) }
+                    }
                 }
-                val resolved = targets?.let(resolver::resolve)
+                val resolved = resolver.resolve(targets?.distinct())
                 // A stale/incomplete result is not zero; omit this declaration until a real event.
                 if (resolved != null && current() && (kind == GoLensKind.USAGES || resolved.isNotEmpty())) {
                     val offset = com.intellij.openapi.application.ReadAction.computeBlocking<Int?, RuntimeException> {

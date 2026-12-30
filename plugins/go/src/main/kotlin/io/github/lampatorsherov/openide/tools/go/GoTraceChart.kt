@@ -7,7 +7,6 @@ import java.awt.Color
 import java.awt.Dimension
 import java.awt.Graphics
 import java.awt.Rectangle
-import java.awt.event.ActionEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.*
@@ -25,17 +24,30 @@ private val selection = JBColor(0x3064CE, 0x8AB4FF)
 
 internal fun traceText(raw: String) = raw.take(300).replace('<', '‹').replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
 
+internal fun traceRangeText(range: LongRange) =
+    "Range  +" + range.first + " … +" + range.last + " ns  ·  " + (range.last - range.first) + " ns"
+
+internal fun traceSpanText(label: String, span: GoTraceSpan): String {
+    val event = span.event
+    val duration = span.duration?.let { "$it ns" } ?: "Duration unknown"
+    val actor = if (event.goroutine >= 0 && event.goroutine != span.goroutine) " · by G" + event.goroutine else ""
+    val start = if (span.knownStart) "+" + span.start + " ns" else "Start unknown"
+    return "$label · $duration · " + traceText(span.title) + " · $start$actor"
+}
+
 internal class GoTraceChart(
     private val length: Long,
     private val rows: List<GoTraceRow>,
     private val select: (String, GoTraceSpan) -> Unit,
+    private val openSource: () -> Unit,
     private val range: (LongRange?) -> Unit
 ) : JPanel() {
     private val rowHeight get() = maxOf(JBUI.scale(24), getFontMetrics(font).height + JBUI.scale(6))
     private val tick get() = JBUI.scale(122)
     private var chartWidth = 0
-    private var selectedRow = -1
-    private var selectedIndex = -1
+    private val eventCursor = GoTraceCursor(rows)
+    private val selectedRow get() = eventCursor.row
+    private val selectedIndex get() = eventCursor.index
     private var anchor = -1
     private var interval: LongRange? = null
     private val labels = object : JPanel() {
@@ -80,16 +92,15 @@ internal class GoTraceChart(
                 if (!SwingUtilities.isLeftMouseButton(e)) return
                 requestFocusInWindow()
                 anchor = e.x
-                interval = null
-                range(null)
+                eventCursor.clearRange()
+                setRange(null)
                 repaint()
             }
             override fun mouseDragged(e: MouseEvent) {
                 if (anchor < 0 || kotlin.math.abs(e.x - anchor) < JBUI.scale(3)) return
                 val left = time(minOf(e.x, anchor))
                 val right = time(maxOf(e.x, anchor))
-                interval = (left..right).takeIf { right > left }
-                range(interval)
+                setRange((left..right).takeIf { right > left })
                 scrollRectToVisible(Rectangle(e.x, e.y, 1, 1))
                 repaint()
             }
@@ -99,23 +110,22 @@ internal class GoTraceChart(
                 if (interval != null) return
                 val row = e.y / rowHeight
                 val index = hit(row, e.x) ?: return
-                choose(row, index)
+                eventCursor.pick(row, index)
+                publish(null, false)
             }
         }
         addMouseListener(mouse)
         addMouseMotionListener(mouse)
         for ((key, step) in listOf("LEFT" to -1, "RIGHT" to 1)) {
-            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key), key)
-            actionMap.put(key, object : AbstractAction() {
-                override fun actionPerformed(e: ActionEvent) {
-                    if (rows.isEmpty()) return
-                    val row = maxOf(0, selectedRow)
-                    val index = (selectedIndex + step).coerceIn(0, rows[row].spans.lastIndex)
-                    choose(row, index)
-                    scrollRectToVisible(Rectangle(pixel(rows[row].spans[index].start), row * rowHeight, 1, rowHeight))
-                }
-            })
+            goChartKey(key) { publish(eventCursor.horizontal(step, false), true) }
+            goChartKey("shift $key") { publish(eventCursor.horizontal(step, true), true) }
         }
+        for ((key, step) in listOf("UP" to -1, "DOWN" to 1)) {
+            goChartKey(key) { eventCursor.vertical(step); publish(null, true) }
+        }
+        goChartKey("ENTER") { if (eventCursor.span != null) openSource() }
+        goChartControls({ zoom(2.0) }, { zoom(0.5) }, { zoom(0.0) })
+        getAccessibleContext().accessibleDescription = "Arrows select intervals. Shift+Left or Right measures a range."
     }
 
     override fun getPreferredSize() = Dimension(maxOf(chartWidth, parent?.width ?: 1), rowHeight * rows.size)
@@ -127,18 +137,20 @@ internal class GoTraceChart(
         val viewport = pane.viewport
         val visible = viewport.extentSize.width.coerceAtLeast(1)
         val focus = interval
-        val center = if (focus != null && factor > 1) focus.first + (focus.last - focus.first) / 2
-            else time(viewport.viewPosition.x + visible / 2)
+        val selected = eventCursor.span
+        val center = when {
+            focus != null && factor > 1 -> focus.first + (focus.last - focus.first) / 2
+            isFocusOwner && selected != null -> selected.start
+            else -> time(viewport.viewPosition.x + visible / 2)
+        }
         val size = when {
             factor == 0.0 -> 0
             focus != null && factor > 1 -> (length.toDouble() / (focus.last - focus.first) * visible).toInt()
             else -> (width * factor).toInt()
         }
         chartWidth = if (size <= visible) 0 else size.coerceAtMost(16_000_000)
-        if (focus != null) {
-            interval = null
-            range(null)
-        }
+        eventCursor.clearRange()
+        if (focus != null) setRange(null)
         revalidate()
         ruler.revalidate()
         SwingUtilities.invokeLater {
@@ -152,10 +164,25 @@ internal class GoTraceChart(
         }
     }
 
-    private fun choose(row: Int, index: Int) {
-        selectedRow = row
-        selectedIndex = index
-        select(rows[row].label, rows[row].spans[index])
+    private fun setRange(value: LongRange?) {
+        interval = value
+        range(value)
+        val span = eventCursor.span
+        getAccessibleContext().accessibleDescription = when {
+            value != null -> traceRangeText(value)
+            span != null -> traceSpanText(rows[selectedRow].label, span)
+            else -> "Arrows select intervals. Shift+Left or Right measures a range."
+        }
+    }
+
+    private fun publish(value: LongRange?, reveal: Boolean) {
+        val span = eventCursor.span ?: return
+        select(rows[selectedRow].label, span)
+        setRange(value)
+        if (reveal) {
+            val x = pixel(span.start).coerceAtMost(maxOf(0, width - 3))
+            scrollRectToVisible(Rectangle(x, selectedRow * rowHeight, 3, rowHeight))
+        }
         labels.repaint()
         repaint()
     }
@@ -219,7 +246,7 @@ internal class GoTraceChart(
             }
             if (row == selectedRow) {
                 val span = lane.spans[selectedIndex]
-                val x = pixel(span.start)
+                val x = pixel(span.start).coerceAtMost(maxOf(0, width - 3))
                 g.color = selection
                 g.drawRect(x, y, maxOf(2, pixel(span.end ?: length) - x), rowHeight - 2)
             }
@@ -233,6 +260,7 @@ internal class GoTraceChart(
             g.drawLine(left, clip.y, left, clip.y + clip.height)
             g.drawLine(left + w, clip.y, left + w, clip.y + clip.height)
         }
+        goChartFocus(g)
     }
 
     private fun drawSpan(g: Graphics, span: GoTraceSpan, x: Int, end: Int, y: Int) {
