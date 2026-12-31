@@ -205,6 +205,11 @@ def prepare(root, sdk, plugin, companion, suite, scale, evidence, theme="dark", 
              'jb.consents.confirmation.enabled': 'false', 'user.language': 'en', 'user.country': 'US',
              'user.home': str(root / 'home'), 'java.io.tmpdir': str(root / 'tmp'),
              'idea.auto.reload.plugins': 'false', 'ide.ui.scale': scale}
+    if suite in ('integration', 'all') and with_toolchain_fixture:
+        # Keep raw LSP traffic out of the report. Trace native formatting and VCS checks only.
+        props['idea.log.debug.categories'] = ('#com.intellij.codeInsight.actions.ReformatCodeProcessor,'
+                                              '#com.intellij.platform.lsp.impl.features.formatter,'
+                                              '#com.intellij.openapi.vcs.checkin,#com.intellij.vcs.commit')
     if without_problems:
         (root / 'config/disabled_plugins.txt').write_text('com.intellij.problemsView\n', encoding='utf-8')
         props['go.acceptance.lint.withoutProblems'] = 'true'
@@ -350,6 +355,26 @@ def startup_received(root, suite):
     return True
 
 
+def describe_commit_failure(root):
+    # The IDE publishes this diagnostic before the case record. Never copy raw
+    # exception messages, document text or user-controlled strings into Actions.
+    path = root / 'report' / saves.TRACE.replace('-save.json', '-save-progress.json')
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return
+    if not isinstance(data, dict) or data.get('runId') != root.name:
+        return
+    stage = data.get('commitStage')
+    if stage not in ('commitFormat', 'commitImports'):
+        return
+    step = data.get(stage)
+    result = 'preparation'
+    if isinstance(step, dict):
+        result = 'post-check' if 'after' in step else 'dispatch or result'
+    print(f'GO ACCEPTANCE I13 {stage} ({result})', flush=True)
+
+
 class ProgressMonitor:
     """Only a new validated companion checkpoint resets the idle budget.
 
@@ -404,6 +429,8 @@ class ProgressMonitor:
                 raise ValueError('Malformed or stale IDE case record during progress monitoring')
             self.completed.add(path.stem)
             print(f"GO ACCEPTANCE {value['status']} {path.stem} ({value.get('seconds')}s)", flush=True)
+            if path.stem == saves.CASE and value['status'] == 'FAIL':
+                describe_commit_failure(self.root)
             self.last, self.dumped = now, False
         elapsed = now - self.last
         if elapsed >= PROGRESS_TIMEOUT:

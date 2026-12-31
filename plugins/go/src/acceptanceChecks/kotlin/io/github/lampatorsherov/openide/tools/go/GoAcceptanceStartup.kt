@@ -2110,51 +2110,52 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
 
         private fun commitChecks(source: Source) {
-            val editor = select(source)
-            edt { source.edit(raw) }
-            native.dispatch("SaveDocument", editor.contentComponent)
-            native.drain()
-            val before = source.snapshot()
-            check(before["disk"] == raw)
-            val windows = edt { com.intellij.openapi.wm.ToolWindowManager.getInstance(owner) }
-            await("Git commit tool window", 45) { edt { windows.getToolWindow("Commit")?.isAvailable == true } }
-            val window = edt { requireNotNull(windows.getToolWindow("Commit")).also { it.show() } }
-            val component = edt { window.component }
-            fun changes() = find<JTree>(component) { it.rowCount > 0 }.singleOrNull()
-            await("Git changes in Commit", 30) { ui { changes() != null } }
-            val tree = ui { requireNotNull(changes()) }
-            // The checks action uses the inclusion checkboxes, not the selected row.
-            // Locate the fixture by its rendered filename and click its real tree cell.
-            fun inclusion(): Pair<Boolean, java.awt.Point>? {
-                for (row in 0 until tree.rowCount) {
-                    val path = tree.getPathForRow(row) ?: continue
-                    val node = path.lastPathComponent
-                    val renderer = tree.cellRenderer.getTreeCellRendererComponent(tree, node,
-                        tree.isRowSelected(row), tree.isExpanded(row), tree.model.isLeaf(node), row, false)
-                    val children = GoAcceptanceGeometry.descendants(renderer)
-                    val matches = children.any { child ->
-                        val label = when (child) {
-                            is com.intellij.ui.SimpleColoredComponent -> child.getCharSequence(false).toString()
-                            is JLabel -> child.text.orEmpty()
-                            else -> ""
+            fun runChecks(key: String, flags: List<Boolean>, inputText: String) {
+                evidence["commitStage"] = key
+                val editor = select(source)
+                edt { source.edit(inputText) }
+                native.dispatch("SaveDocument", editor.contentComponent)
+                native.drain()
+                val input = source.snapshot()
+                check(input["disk"] == inputText)
+                val windows = edt { com.intellij.openapi.wm.ToolWindowManager.getInstance(owner) }
+                await("Git commit tool window", 45) { edt { windows.getToolWindow("Commit")?.isAvailable == true } }
+                val window = edt { requireNotNull(windows.getToolWindow("Commit")).also { it.show() } }
+                val component = edt { window.component }
+                fun changes() = find<JTree>(component) { it.rowCount > 0 }.singleOrNull()
+                await("Git changes in Commit", 30) { ui { changes() != null } }
+                val tree = ui { requireNotNull(changes()) }
+                // The checks action uses the inclusion checkboxes, not the selected row.
+                // Locate the fixture by its rendered filename and click its real tree cell.
+                fun inclusion(): Pair<Boolean, java.awt.Point>? {
+                    for (row in 0 until tree.rowCount) {
+                        val path = tree.getPathForRow(row) ?: continue
+                        val node = path.lastPathComponent
+                        val renderer = tree.cellRenderer.getTreeCellRendererComponent(tree, node,
+                            tree.isRowSelected(row), tree.isExpanded(row), tree.model.isLeaf(node), row, false)
+                        val children = GoAcceptanceGeometry.descendants(renderer)
+                        val matches = children.any { child ->
+                            val label = when (child) {
+                                is com.intellij.ui.SimpleColoredComponent -> child.getCharSequence(false).toString()
+                                is JLabel -> child.text.orEmpty()
+                                else -> ""
+                            }
+                            label.trim().substringBefore(' ') == source.name
                         }
-                        label.trim().substringBefore(' ') == source.name
+                        if (!matches) continue
+                        val box = children.filterIsInstance<JCheckBox>().singleOrNull() ?: continue
+                        val bounds = tree.getRowBounds(row) ?: continue
+                        val point = java.awt.Point(bounds.x + box.preferredSize.width / 2, bounds.y + bounds.height / 2)
+                        if (!box.isEnabled || !tree.visibleRect.contains(point) || tree.getRowForLocation(point.x, point.y) != row) continue
+                        SwingUtilities.convertPointToScreen(point, tree)
+                        return box.isSelected to point
                     }
-                    if (!matches) continue
-                    val box = children.filterIsInstance<JCheckBox>().singleOrNull() ?: continue
-                    val bounds = tree.getRowBounds(row) ?: continue
-                    val point = java.awt.Point(bounds.x + box.preferredSize.width / 2, bounds.y + bounds.height / 2)
-                    if (!box.isEnabled || !tree.visibleRect.contains(point) || tree.getRowForLocation(point.x, point.y) != row) continue
-                    SwingUtilities.convertPointToScreen(point, tree)
-                    return box.isSelected to point
+                    return null
                 }
-                return null
-            }
-            fun message() = find<com.intellij.ui.EditorTextField>(component) { it.isEnabled }.singleOrNull()
-            await("commit file and message controls", 30) { edt { inclusion() != null && message() != null } }
-            val draft = "Check Go formatting in save-probe"
-            edt { requireNotNull(message()).text = draft }
-            fun runChecks(key: String, flags: List<Boolean>, input: Map<String, Any>, expected: String): Map<String, Any> {
+                fun message() = find<com.intellij.ui.EditorTextField>(component) { it.isEnabled }.singleOrNull()
+                await("commit file and message controls", 30) { edt { inclusion() != null && message() != null } }
+                val draft = "Check Go $key in save-probe"
+                edt { requireNotNull(message()).text = draft }
                 val (included, point) = edt { requireNotNull(inclusion()) }
                 if (!included) {
                     robot.mouseMove(point.x, point.y)
@@ -2191,20 +2192,25 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 check(source.snapshot() == input) { "message.go changed before $key" }
                 native.dispatch("Vcs.RunCommitChecks", tree)
                 await("Vcs.RunCommitChecks $key saved expected message.go", 60) { edt {
-                    source.doc.text == expected && !manager.isDocumentUnsaved(source.doc)
+                    source.doc.text == organized && !manager.isDocumentUnsaved(source.doc)
                 } }
                 native.drain()
                 val after = source.snapshot()
                 commit["after"] = after
-                check(after["disk"] == expected)
-                return after
+                check(after["disk"] == organized)
+                check(listOf("changes", "writes").all { (after[it] as Int) > (input[it] as Int) })
             }
 
-            // Keep the same document and Git inclusion. The first pass must repair
-            // only imports. The second must still change and save the return line.
-            val importsOnly = organized.replace("return ", "return   ")
-            val intermediate = runChecks("commitImports", listOf(false, true), before, importsOnly)
-            runChecks("commit", listOf(true, true), intermediate, organized)
+            // The first native check has no import work and no previous run.
+            // Verify the exact formatted result before introducing the next defect.
+            runChecks("commitFormat", listOf(true, false), organized.replace("return ", "return   "))
+            // Replace only the import block. Preserve the observed body verbatim.
+            val next = edt {
+                val text = source.doc.text
+                check(text == organized && !manager.isDocumentUnsaved(source.doc))
+                text.replaceRange(pkg.length, text.length - body.length, imports)
+            }
+            runChecks("commitImports", listOf(false, true), next)
         }
 
         fun run() {

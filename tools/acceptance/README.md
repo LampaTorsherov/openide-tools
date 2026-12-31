@@ -1,6 +1,6 @@
 # Go Tools automated acceptance
 
-For a single full-suite Dark 1.0 diagnosis see [dev.98](../../docs/SMOKE_TEST.md#dev98-dark-10). The collector modes `dark` and `dark-wait` require the matching Build and a single partial job. Only `dark` dispatches that job. Keep the final six-profile evidence separate.
+For a single full-suite Dark 1.0 diagnosis see [dev.99](../../docs/SMOKE_TEST.md#dev99-dark-10). The collector modes `dark` and `dark-wait` require the matching Build and a single partial job. Only `dark` dispatches that job. Keep the final six-profile evidence separate.
 
 The [B9 matrix](../../docs/B9_MATRIX.md) uses short scenario references. Run `python3 -B -m unittest discover -s tools/acceptance` from the repository root to check original R28 links, Native aliases and current registry coverage. A reference alone cannot establish a product result.
 
@@ -77,7 +77,7 @@ The second IDE launch uses another profile and the same Build ZIP. Only that pro
 
 The regular Integration and all-suite runner needs Git on PATH. It creates save-probe beside the original project, stages only the five offline fixture files and adds that path to disposable trust. UI-only and cold-start launches do not need this repository. See [I13](../../docs/SMOKE_TEST.md#b51-native-save).
 
-Keep I13-editor-imports-editor.json and the existing screenshots. The companion writes I13-editor-imports-save.json after restoring settings and closing the extra project. The runner independently verifies the five final files, original index, unborn branch and empty remote list before writing I13-editor-imports-repository.json. Both records must match the run ID. A partial -save-progress.json is diagnostic only. Do not upload the Git directory or IDE settings.
+Keep I13-editor-imports-editor.json and the existing screenshots. The companion writes I13-editor-imports-save.json after restoring settings and closing the extra project. The runner independently verifies the five final files, original index, unborn branch and empty remote list before writing I13-editor-imports-repository.json. Both records must match the run ID. A partial -save-progress.json is diagnostic only. The live runner prints a known commit stage from a matching failed run without echoing source text or exceptions. Do not upload the Git directory or IDE settings.
 
 ## B4.4 chart keyboard navigation
 

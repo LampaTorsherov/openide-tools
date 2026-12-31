@@ -64,7 +64,8 @@ BODY = 'func message() string {\n\treturn fmt.Sprint(peer.N, lib.N)\n}\n'
 RAW = PACKAGE + IMPORTS + BODY.replace('return ', 'return   ')
 INPUT = RAW.replace('return   ', 'return    ')
 ORGANIZED = (PACKAGE + f'import (\n\t"fmt"\n\n\t"example.invalid/saveprobe/peer"\n\n\t"{PREFIX}"\n)\n\n' + BODY)
-IMPORTS_ONLY = ORGANIZED.replace('return ', 'return   ')
+FORMAT_INPUT = ORGANIZED.replace('return ', 'return   ')
+IMPORT_INPUT = PACKAGE + IMPORTS + BODY
 MODE = PACKAGE + 'const mode=0755\n'
 STANDARD = PACKAGE + 'const mode = 0755\n'
 STRICT = PACKAGE + 'const mode = 0o755\n'
@@ -135,7 +136,7 @@ def valid(data):
                     and 1 <= end['writes'] - start <= (2 if any(toggles) else 1)):
                 return False
             last[name] = end['writes']
-    project, imports, commit = data.get('project'), data.get('commitImports'), data.get('commit')
+    project, fmt, imports = data.get('project'), data.get('commitFormat'), data.get('commitImports')
     return (isinstance(project, dict) and project.get('action') == 'ReformatCode'
             and project.get('before') == [MODE, NESTED_INPUT]
             and isinstance(project.get('prepared'), list) and len(project['prepared']) == 2
@@ -146,7 +147,8 @@ def valid(data):
             and snapshot(project['after'][0], 'mode.go', STANDARD) and snapshot(project['after'][1], 'lib/value.go', NESTED)
             and all(end[key] > start[key] for start, end in zip(project['prepared'], project['after'])
                     for key in ('changes', 'writes'))
-            and commit_step(imports, [False, True], RAW, IMPORTS_ONLY)
-            and imports['before']['writes'] >= last['message.go']
-            and commit_step(commit, [True, True], IMPORTS_ONLY, ORGANIZED)
-            and commit['before'] == imports['after'])
+            and commit_step(fmt, [True, False], FORMAT_INPUT, ORGANIZED)
+            and fmt['before']['writes'] > last['message.go']
+            and commit_step(imports, [False, True], IMPORT_INPUT, ORGANIZED)
+            and all(imports['before'][key] > fmt['after'][key] for key in ('changes', 'writes'))
+            and imports['before']['stamp'] != fmt['after']['stamp'])

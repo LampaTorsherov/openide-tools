@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.99 · B10 (2027-01-01)
+
+- Run the I13 native formatting check first with correct imports, then check import optimization on a fresh edit. Require two independently observed document and disk changes.
+- Report the failed I13 commit stage in the CI console and enable focused formatter and commit debug categories in the disposable integration profile.
+
 ## Go Tools — dev.98 · B10 (2027-01-01)
 
 - Record separate import and formatting writes in the I13 Commit Checks probe. Require the exact intermediate text and final bytes in the same file.

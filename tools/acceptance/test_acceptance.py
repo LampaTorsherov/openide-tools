@@ -2413,11 +2413,12 @@ class ReportTests(unittest.TestCase):
                     project=dict(action='ReformatCode', before=[saves.MODE, saves.NESTED_INPUT],
                                  prepared=[snapshot('mode.go', saves.MODE, 5), snapshot('lib/value.go', saves.NESTED_INPUT, 1)],
                                  after=[snapshot('mode.go', saves.STANDARD, 6), snapshot('lib/value.go', saves.NESTED, 2)]),
+                    commitFormat=dict(action='Vcs.RunCommitChecks', flags=[True, False], included='message.go',
+                                      messagePresent=True, before=snapshot('message.go', saves.FORMAT_INPUT, 4),
+                                      after=snapshot('message.go', saves.ORGANIZED, 5)),
                     commitImports=dict(action='Vcs.RunCommitChecks', flags=[False, True], included='message.go',
-                                       messagePresent=True, before=snapshot('message.go', saves.RAW, 4),
-                                       after=snapshot('message.go', saves.IMPORTS_ONLY, 5)),
-                    commit=dict(action='Vcs.RunCommitChecks', flags=[True, True], included='message.go', messagePresent=True,
-                                before=snapshot('message.go', saves.IMPORTS_ONLY, 5), after=snapshot('message.go', saves.ORGANIZED, 6)))
+                                       messagePresent=True, before=snapshot('message.go', saves.IMPORT_INPUT, 6),
+                                       after=snapshot('message.go', saves.ORGANIZED, 7)))
 
     def test_native_save_contract(self):
         self.assertTrue(saves.valid(self.save_proof()))
@@ -2431,9 +2432,9 @@ class ReportTests(unittest.TestCase):
                 (('project', 'prepared'), []), (('project', 'prepared', 1, 'disk'), saves.NESTED),
                 (('project', 'prepared', 0, 'document'), saves.STANDARD), (('project', 'prepared', 0, 'writes'), 4),
                 (('project', 'after', 1, 'writes'), 1), (('project', 'after', 0, 'changes'), 5),
-                (('project', 'after', 1, 'disk'), 'wrong'), (('commit', 'flags', 0), False),
-                (('commit', 'included'), 'mode.go'), (('commit', 'messagePresent'), False),
-                (('commit', 'action'), 'SaveAll'), (('commit', 'after', 'document'), saves.RAW)]:
+                (('project', 'after', 1, 'disk'), 'wrong'), (('commitFormat', 'flags', 0), False),
+                (('commitFormat', 'included'), 'mode.go'), (('commitFormat', 'messagePresent'), False),
+                (('commitFormat', 'action'), 'SaveAll'), (('commitFormat', 'after', 'document'), saves.RAW)]:
             with self.subTest(path=path):
                 proof = part = self.save_proof()
                 for key in path[:-1]:
@@ -2455,22 +2456,55 @@ class ReportTests(unittest.TestCase):
             self.assertFalse(self.evaluate('integration')['success'])
             self.write(name, original)
 
-    def test_commit_checks_need_two_consecutive_writes(self):
-        for path, value in [
-                (('commitImports',), None), (('commitImports', 'flags'), [True, True]),
-                (('commitImports', 'messagePresent'), False), (('commitImports', 'included'), 'mode.go'),
-                (('commitImports', 'after', 'disk'), saves.ORGANIZED), (('commitImports', 'after', 'changes'), 4),
-                (('commit', 'before', 'stamp'), 999), (('commit', 'after', 'writes'), 5),
-                (('commit', 'after', 'changes'), 5), (('commit', 'after', 'disk'), saves.IMPORTS_ONLY)]:
-            with self.subTest(path=path):
-                proof = part = self.save_proof()
-                for key in path[:-1]:
-                    part = part[key]
-                part[path[-1]] = value
+    def test_commit_checks_require_isolated_edits(self):
+        for stage in ('commitFormat', 'commitImports'):
+            for flags in ([True, True], [False, False]):
+                proof = self.save_proof()
+                proof[stage]['flags'] = flags
                 self.assertFalse(saves.valid(proof))
-        partial = self.save_proof()
-        partial['commit']['after'].update(document=saves.IMPORTS_ONLY, disk=saves.IMPORTS_ONLY)
-        self.assertFalse(saves.valid(partial))
+            for key in ('writes', 'changes'):
+                proof = self.save_proof()
+                proof[stage]['after'][key] = proof[stage]['before'][key]
+                self.assertFalse(saves.valid(proof))
+            proof = self.save_proof()
+            proof[stage]['after'] = proof[stage]['before'].copy()
+            self.assertFalse(saves.valid(proof))
+            proof = self.save_proof()
+            proof.pop(stage)
+            self.assertFalse(saves.valid(proof))
+        for key in ('writes', 'changes', 'stamp'):
+            proof = self.save_proof()
+            proof['commitImports']['before'][key] = proof['commitFormat']['after'][key]
+            self.assertFalse(saves.valid(proof))
+        for stage in ('commitFormat', 'commitImports'):
+            proof = self.save_proof()
+            proof[stage]['before'].update(disk=saves.RAW, document=saves.RAW)
+            self.assertFalse(saves.valid(proof))
+        proof = self.save_proof()
+        proof['commitFormat']['after'].update(document=saves.FORMAT_INPUT, disk=saves.FORMAT_INPUT)
+        self.assertFalse(saves.valid(proof))
+
+    def test_i13_failure_logs_only_known_stage_from_current_run(self):
+        path = self.root / 'report/execution-traces/I13-editor-imports-save-progress.json'
+        path.parent.mkdir(parents=True)
+        cases = self.root / 'report/cases'
+        cases.mkdir()
+        (cases / (saves.CASE + '.json')).write_text(json.dumps(dict(
+            runId=self.root.name, id=saves.CASE, status='FAIL', seconds=65, error='private')))
+        for stage in ('commitFormat', 'commitImports'):
+            data = dict(runId=self.root.name, commitStage=stage, **{stage: dict(before='private')})
+            path.write_text(json.dumps(data))
+            with patch('builtins.print') as output:
+                monitor = run_ide.ProgressMonitor(self.root, 'integration', 0)
+                monitor.poll(1)
+                monitor.poll(2)
+                self.assertEqual(2, output.call_count)
+                output.assert_called_with(f'GO ACCEPTANCE I13 {stage} (dispatch or result)', flush=True)
+            for invalid in (dict(data, runId='old'), dict(data, commitStage='private'), None):
+                path.write_text(json.dumps(invalid))
+                with patch('builtins.print') as output:
+                    run_ide.describe_commit_failure(self.root)
+                    output.assert_not_called()
 
     def test_native_save_local_identity(self):
         home = self.root / 'isolated-home'
@@ -3288,6 +3322,8 @@ class LauncherTests(unittest.TestCase):
                               PLUGIN_SHA256=hashlib.sha256(product.read_bytes()).hexdigest())
             _, env, project = run_ide.prepare(profile, sdk, product, companion, 'all', '1.0', profile)
             self.assertEqual(report.json_file(profile / 'go-candidate.json'), run_ide.go_candidate.requested())
+        self.assertIn('idea.log.debug.categories=#com.intellij.codeInsight.actions.ReformatCodeProcessor,',
+                      (profile / 'idea.properties').read_text())
         policy = 'jb.consents.confirmation.enabled=false'
         self.assertIn(policy, (profile / 'idea.properties').read_text())
         self.assertIn('-D' + policy, (profile / 'acceptance.vmoptions').read_text().splitlines())
