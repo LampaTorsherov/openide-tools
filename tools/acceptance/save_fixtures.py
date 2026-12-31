@@ -6,6 +6,7 @@ CASE = 'I13-editor-imports'
 TRACE = f'execution-traces/{CASE}-save.json'
 PREFIX = 'example.invalid/saveprobe/lib'
 PACKAGE = 'package saveprobe\n\n'
+GIT_IDENTITY = {'user.name': 'Go Tools I13', 'user.email': 'i13@example.invalid'}
 BASE = {
     'go.mod': 'module example.invalid/saveprobe\n\ngo 1.23.0\n',
     'message.go': PACKAGE + 'func message() string { return "" }\n',
@@ -30,7 +31,10 @@ def prepare(root):
         path.parent.mkdir(exist_ok=True)
         path.write_text(text, encoding='utf-8', newline='\n')
     git(directory, 'init', '-q', '--template=', '--initial-branch=save-probe')
-    git(directory, 'config', 'core.autocrlf', 'false')
+    git(directory, 'config', '--local', 'core.autocrlf', 'false')
+    # Run Commit Checks asks for an identity even though this repo never commits.
+    for key, value in GIT_IDENTITY.items():
+        git(directory, 'config', '--local', key, value)
     git(directory, 'add', '--', *BASE)
     verify(directory)
     return directory
@@ -39,6 +43,13 @@ def prepare(root):
 def verify(directory):
     if not (directory / '.git').is_dir() or (directory / '.git').is_symlink():
         raise ValueError('Missing private Git directory')
+    for key, value in GIT_IDENTITY.items():
+        try:
+            values = git(directory, 'config', '--local', '--get-all', key).splitlines()
+        except subprocess.CalledProcessError as error:
+            raise ValueError(f'Missing local save-probe {key}') from error
+        if values != [value]:
+            raise ValueError(f'Unexpected local save-probe {key}')
     if (git(directory, 'remote') or git(directory, 'for-each-ref')
             or git(directory, 'symbolic-ref', 'HEAD').strip() != 'refs/heads/save-probe'
             or sorted(git(directory, 'ls-files').splitlines()) != sorted(BASE)):

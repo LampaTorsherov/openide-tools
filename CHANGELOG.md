@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.97 · B10 (2026-12-31)
+
+- Set a fixture-only Git identity in the disposable I13 repository so Commit Checks can run without an interactive identity prompt.
+- Validate I20 package rename reports for both directory moves and two-file moves with optional removal of the old directory, matching the Host probe.
+
 ## Go Tools — dev.96 · B10 (2026-12-31)
 
 - Use the selected editor's own project when checking native history. Handle optional Undo confirmation in the two disposable acceptance projects.

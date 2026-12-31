@@ -785,6 +785,26 @@ class ReportTests(unittest.TestCase):
             self.write(report.SOURCE_ACTIONS, dict(proof, **change))
             self.assertTrue(any(h13.CONTEXT in e for e in report.read_ide(self.root, 'integration')[1]))
 
+    def test_refactoring_package_move_evidence(self):
+        self.fill_ide('integration')
+        proof = report.json_file(self.root / b7.TRACE)
+
+        def accepted(operations, **overrides):
+            package = dict(result='EDIT', source=True, caller=True, resources=operations, documents=3, unversioned=0)
+            package.update(overrides)
+            evidence = dict(proof, renames={**proof['renames'], 'package': package})
+            return b7.valid(evidence, self.root, 'fixture-run')
+
+        observed = ['rename', 'rename', 'delete']
+        for ops in (['rename'], ['rename', 'rename'], observed):
+            self.assertTrue(accepted(ops), ops)
+        for ops in ([], ['delete'], ['rename', 'delete'], ['rename', 'delete', 'rename'],
+                    ['rename', 'rename', 'create'], ['rename'] * 3, observed + ['delete']):
+            self.assertFalse(accepted(ops), ops)
+        for change in (dict(source=False), dict(caller=False), dict(documents=2), dict(documents=4),
+                       dict(unversioned=1), dict(unversioned=False), dict(extra=True)):
+            self.assertFalse(accepted(observed, **change), change)
+
     def test_refactoring_contract(self):
         self.fill_ide('integration')
         proof = report.json_file(self.root / b7.TRACE)
@@ -2429,6 +2449,29 @@ class ReportTests(unittest.TestCase):
             self.write(name, {**original, key: value})
             self.assertFalse(self.evaluate('integration')['success'])
             self.write(name, original)
+
+    def test_native_save_local_identity(self):
+        home = self.root / 'isolated-home'
+        home.mkdir()
+        config = home / '.gitconfig'
+        original = b'[user]\n    name = Outside fixture\n    email = outside@example.invalid\n'
+        config.write_bytes(original)
+        with patch.dict(os.environ, {'HOME': str(home), 'USERPROFILE': str(home)}):
+            repo = saves.prepare(self.root)
+            self.assertEqual(config.read_bytes(), original)
+            self.assertIn('Go Tools I13 <i13@example.invalid>', saves.git(repo, 'var', 'GIT_AUTHOR_IDENT'))
+            self.assertEqual(saves.git(repo, 'for-each-ref'), '')
+            self.assertEqual(saves.git(repo, 'remote'), '')
+            for key, value in saves.GIT_IDENTITY.items():
+                saves.git(repo, 'config', '--local', '--unset', key)
+                with self.assertRaises(ValueError):
+                    saves.verify(repo)
+                saves.git(repo, 'config', '--local', key, value)
+                saves.git(repo, 'config', '--local', '--add', key, 'extra')
+                with self.assertRaises(ValueError):
+                    saves.verify(repo)
+                saves.git(repo, 'config', '--local', '--replace-all', key, value)
+            saves.verify(repo)
 
     def test_native_save_disposable_git(self):
         repo = saves.prepare(self.root)

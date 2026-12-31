@@ -173,8 +173,12 @@ def valid(data, root, run_id):
                                         resources=[], documents=2, unversioned=0)):
         return False
     package = renames['package']
-    if not same(package, dict(result='NO_RESULT')) and not same(package, dict(
-            result='EDIT', source=True, caller=True, resources=['rename'], documents=3, unversioned=0)):
+    # As in the Host probe, gopls can move calc/ or move its two source files
+    # and optionally remove the old directory. The IDE only observes these kinds.
+    moves = (['rename'], ['rename', 'rename'], ['rename', 'rename', 'delete'])
+    if not same(package, dict(result='NO_RESULT')) and not any(
+            same(package, dict(result='EDIT', source=True, caller=True, resources=ops, documents=3, unversioned=0))
+            for ops in moves):
         return False
     menus = data.get('menus')
     if not isinstance(menus, list) or len(menus) != len(MENUS):
