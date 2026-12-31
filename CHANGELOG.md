@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.92 · B10 Dark (2026-12-31)
+
+- Resolve live template eligibility against the original Go file so a temporary PSI copy can use the native scratch language mapping. Add failure evidence before scratch cleanup.
+- Avoid an application dispatch behind the Reformat Code modal. Verify hierarchy closure using the old panel and the actual content manager after requesting removal once.
+
 ## Go Tools — dev.91 · B10 Dark (2026-12-31)
 
 - U46 accepts the original spelling with either native formatting outcome after Undo. The lint command and IDE history stay unchanged.

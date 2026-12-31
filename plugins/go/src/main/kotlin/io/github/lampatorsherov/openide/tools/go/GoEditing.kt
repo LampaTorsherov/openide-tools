@@ -26,9 +26,11 @@ internal fun isGoEditingSource(file: VirtualFile): Boolean {
 
 class GoLiveTemplateContext : TemplateContextType("Go") {
     override fun isInContext(context: TemplateActionContext): Boolean {
-        val psi = context.file
-        if (psi.virtualFile?.let(::isGoEditingSource) != true) return false
-        val document = psi.viewProvider.document ?: return false
+        // Template matching can supply a nonphysical PSI copy containing a
+        // dummy identifier. Only the original file owns the scratch mapping.
+        val source = context.file.originalFile
+        if (source.virtualFile?.let(::isGoEditingSource) != true) return false
+        val document = source.viewProvider.document ?: return false
         return goTemplatePosition(document.charsSequence, context.startOffset, goDocumentIndent(document))
     }
 }

@@ -36,6 +36,13 @@ object GoIndentChecks {
         check(!eligible("x.") && !eligible("// ") && !eligible("var s = \""))
         check(!eligible("/* open\n\t") && !eligible("var s = `raw\n  "))
         check(!eligible(" ".repeat(65537)) && !eligible("// header\n".repeat(30000)))
+        for (key in listOf("gofn", "goif", "goerr")) {
+            for (before in listOf("", "package p\n\t", "/* done */\n  ", "x.", "// ", "/* open\n", "var s = `raw\n")) {
+                val start = before.length
+                check(goTemplatePosition(before + key, start, GoIndentPrefix()) == eligible(before))
+                check(goTemplatePosition(before + key + "IntellijIdeaRulezzz", start, GoIndentPrefix()) == eligible(before))
+            }
+        }
         check(!goTemplatePosition("", -1, GoIndentPrefix()) && !goTemplatePosition("", 1, GoIndentPrefix()))
 
         val prefix = GoIndentPrefix()

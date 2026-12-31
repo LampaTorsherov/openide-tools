@@ -1,5 +1,9 @@
 # API audit and implementation evidence
 
+## B10 dev.92 runtime checks
+
+GoLiveTemplateContext uses PsiFile.originalFile to identify the native source and read its document at the template start offset. The scratch stays outside project routing. The companion observes the modal dialog on Swing and reads immutable snapshots on direct completion. It rechecks both documents through the application dispatcher after the modal closes. Keep the native ContentManager removal in the same EDT turn as expansion. Require an empty manager, no selection, a detached view and the same client. Runtime confirmation on the pinned SDK is pending.
+
 ## B10 dev.91 runtime checks
 
 Use the existing scratch mapping service for the new file and preserve explicit language overrides. Verify the TextMate template context and absence of scratch routing on IC-263.7307.200.5. In the directory Reformat Code dialog require the recursive option and the enabled Run action. On compact Settings confirm an enabled, visible and hittable ShowHiddenTabsButton before treating zero-sized Swing scroll delegates as inactive. Keep the actual tab order and selection checks. U46 uses the unchanged native undo stack and compares the resulting document with both exact source snapshots.

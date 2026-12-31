@@ -1297,8 +1297,18 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     check(!com.intellij.openapi.roots.ProjectFileIndex.getInstance(project).isInContent(scratch))
                     requireNotNull(manager.selectedTextEditor)
                 }
-                editFixture(target, "", "gofn", "gofn")
-                press(KeyEvent.VK_TAB)
+                fun expand(key: String) {
+                    editFixture(target, edt { target.document.text }, key, key)
+                    edt { com.intellij.psi.PsiDocumentManager.getInstance(project).commitDocument(target.document) }
+                    await("ready for native scratch template $key", 15) { edt {
+                        !com.intellij.openapi.project.DumbService.isDumb(project) &&
+                            manager.selectedTextEditor === target && target.contentComponent.isFocusOwner &&
+                            target.document.text == key && target.caretModel.offset == key.length
+                    } }
+                    press(KeyEvent.VK_TAB)
+                }
+                check(edt { target.document.textLength == 0 })
+                expand("gofn")
                 await("Go function live template", 15) { edt {
                     target.document.text == "func name() {\n\t\n}" && target.selectionModel.selectedText == "name"
                 } }
@@ -1311,8 +1321,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 }
                 val expansions = linkedMapOf<String, String>()
                 for ((key, expected) in listOf("goif" to "if true {\n\t\n}", "goerr" to "if err != nil {\n\treturn err\n}\n")) {
-                    editFixture(target, edt { target.document.text }, key, key)
-                    press(KeyEvent.VK_TAB)
+                    expand(key)
                     await("expand $key in Go scratch", 10) { edt { target.document.text == expected } }
                     expansions[key] = edt { target.document.text }
                     if (key == "goif") {
@@ -1321,6 +1330,25 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     }
                 }
                 result["expansions"] = expansions
+            } catch (failure: Throwable) {
+                // Capture before closing the scratch and returning to the fixture.
+                runCatching { screenshot("$activeCase-scratch-failure", null) }
+                runCatching {
+                    val state = edt {
+                        val doc = requireNotNull(documents.getDocument(scratch))
+                        val psi = com.intellij.psi.PsiDocumentManager.getInstance(project).getPsiFile(doc)
+                        val selected = manager.selectedTextEditor?.takeIf { it.document === doc }
+                        mapOf("runId" to runId, "text" to doc.text.take(256),
+                            "caret" to selected?.caretModel?.offset, "selection" to selected?.selectionModel?.selectedText,
+                            "focus" to selected?.contentComponent?.isFocusOwner,
+                            "lookup" to (selected != null && LookupManager.getActiveLookup(selected) != null),
+                            "fileType" to scratch.fileType.javaClass.name, "language" to psi?.language?.id,
+                            "original" to (psi?.originalFile?.virtualFile == scratch),
+                            "editing" to isGoEditingSource(scratch), "routed" to client.descriptor.isSupportedFile(scratch))
+                    }
+                    writeJson(traces.resolve("$activeCase-scratch-failure.json"), state)
+                }.onFailure { failure.addSuppressed(it) }
+                throw failure
             } finally {
                 edt {
                     manager.closeFile(scratch)
@@ -1973,7 +2001,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     it.isModal && it.title == "Reformat Code" && dialogButtonOnEdt(it, "Run")?.isEnabled == true &&
                         find<JCheckBox>(it) { box -> box.text.orEmpty().contains("subdirectories", true) }.size == 1
                 } }
-                dialog != null || edt { top.doc.text == standard && nested.doc.text == nestedOutput }
+                // An application task queued just before modal entry can wait
+                // behind this very dialog. Observe Swing and immutable snapshots
+                // here. Verify both documents again on the application EDT below.
+                dialog != null || (action.isDone && standard.contentEquals(top.doc.immutableCharSequence) &&
+                    nestedOutput.contentEquals(nested.doc.immutableCharSequence))
             }
             dialog?.let { popup ->
                 ui {
@@ -3028,9 +3060,11 @@ func b64Hints() {
             }
 
             fun close(expandFirst: Boolean = false) {
-                edt {
+                val panel = edt {
                     val tabs = requireNotNull(content())
                     val tab = tabs.contents.single()
+                    check(tabs.selectedContent === tab && tab.component.isShowing)
+                    val previous = tab.component
                     // Cancel the view in the same EDT turn in which children were requested.
                     if (expandFirst) {
                         val view = requireNotNull(tree())
@@ -3038,10 +3072,17 @@ func b64Hints() {
                         check(!view.isExpanded(branch))
                         view.expandPath(branch)
                     }
-                    check(tabs.removeContent(tab, true))
+                    // On removal of the last tab the selection callback need
+                    // not be done when removeContent returns. Issue one removal
+                    // and check the view and manager after the EDT unwinds.
+                    tabs.removeContent(tab, true)
+                    previous
                 }
-                robot.waitForIdle()
-                check(edt { content()?.contentCount == 0 && current() === client })
+                await("closed native hierarchy and empty content manager", 15) { edt {
+                    val tabs = requireNotNull(content())
+                    check(current() === client)
+                    tabs.contentCount == 0 && tabs.selectedContent == null && !panel.isShowing
+                } }
             }
 
             shortcut(editor, "CallHierarchy")
