@@ -1197,8 +1197,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val historyAction = id == IdeActions.ACTION_UNDO || id == IdeActions.ACTION_REDO
         if (physical || historyAction || id == "ReformatCode") {
             if (historyAction && requireHistoryAvailable) await("native $id available for the selected FileEditor", 10) { edt {
-                val selected = FileEditorManager.getInstance(project).selectedEditor as? com.intellij.openapi.fileEditor.TextEditor
-                val undo = com.intellij.openapi.command.undo.UndoManager.getInstance(project)
+                val owner = requireNotNull(editor.project)
+                val selected = FileEditorManager.getInstance(owner).selectedEditor as? com.intellij.openapi.fileEditor.TextEditor
+                val undo = com.intellij.openapi.command.undo.UndoManager.getInstance(owner)
                 selected?.editor === editor && editor.contentComponent.isFocusOwner &&
                     (if (id == IdeActions.ACTION_UNDO) undo.isUndoAvailable(selected) else undo.isRedoAvailable(selected))
             } }
@@ -1813,6 +1814,35 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         writeJson(traces.resolve("$activeCase-save.json"), evidence)
     }
 
+    /** A multi-file operation may ask for confirmation inside the Undo action.
+     * Dispatch one native shortcut and observe Swing without waiting behind the modal. */
+    private fun undoFixture(owner: Project, editor: Editor, command: String? = null) {
+        val frame = edt {
+            check(owner !== project && editor.project === owner)
+            requireNotNull(SwingUtilities.getWindowAncestor(editor.contentComponent))
+        }
+        val file = edt { requireNotNull(FileDocumentManager.getInstance().getFile(editor.document)) }
+        val before = visibleWindows()
+        val stamp = editor.document.modificationStamp
+        editorAction(IdeActions.ACTION_UNDO, file, editor, physical = true)
+        var prompt: Dialog? = null
+        await("fixture Undo edit or confirmation", 15) { ui {
+            val dialogs = GoAcceptanceModalGuard.newDialogs(before).filter { it.isModal }
+            if (dialogs.isEmpty()) return@ui editor.document.modificationStamp != stamp
+            prompt = dialogs.singleOrNull()?.takeIf { dialog ->
+                generateSequence(dialog.owner) { it.owner }.any { it === frame } &&
+                    GoAcceptanceModalGuard.matchesUndoPrompt(dialog.title, dialogMessages(dialog), command) &&
+                    dialogButtonOnEdt(dialog, "OK")?.isEnabled == true && dialogButtonOnEdt(dialog, "Cancel") != null
+            }
+            prompt != null
+        } }
+        prompt?.let { dialog ->
+            clickWorkspaceButton(dialog, dialogButton(dialog, "OK"), "OK", "undo", "confirmation")
+            await("fixture Undo confirmation closed", 15) { ui { !dialog.isShowing } }
+        }
+        awaitNonModal()
+    }
+
     private val saveActionLabels = listOf("Reformat code", "Optimize imports")
 
     private inner class NativeSaveActions(private val owner: Project) {
@@ -2184,7 +2214,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     select(perm)
                     val input = raw.replace("return   ", "return    ")
                     save("SaveAll", select(msg), both, Triple(msg, input, organized), Triple(perm, mode, standard))
-                    native.dispatch(IdeActions.ACTION_UNDO, select(msg).contentComponent)
+                    undoFixture(owner, select(msg))
                     await("Undo of save edits", 15) { edt { msg.doc.text != organized } }
                     evidence["undo"] = edt {
                         val text = msg.doc.text
@@ -3503,7 +3533,8 @@ func b64Hints() {
             check(contents() == old)
             val id = "OpenIDETools.GoPreviewRefactoring"
             val prior = visibleWindows()
-            fun preview(): Dialog {
+            fun preview(phase: String): Dialog {
+                awaitNonModal()
                 edt { editor.selectionModel.removeSelection(); editor.caretModel.moveToOffset(origin) }
                 await("B7 source ready", 15) { edt { selected(source, origin) === editor && current() === client } }
                 edt {
@@ -3513,14 +3544,18 @@ func b64Hints() {
                     val action = requireNotNull(ActionManager.getInstance().getAction(id))
                     action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
                 }
-                val picker = awaitDialog("Go Refactoring", prior)
+                val picker = awaitDialog("Go Refactoring", prior) {
+                    it.isActive && dialogButtonOnEdt(it, "Preview")?.isEnabled == true
+                }
                 ui {
                     val list = find<JList<*>>(picker) { it.name == "Go refactorings" }.single()
                     val index = (0 until list.model.size).single { list.model.getElementAt(it) == "Move parameter right" }
                     list.selectedIndex = index
                     list.ensureIndexIsVisible(index)
+                    check(list.selectedValue == "Move parameter right")
                 }
-                click(dialogButton(picker, "Preview"))
+                clickWorkspaceButton(picker, dialogButton(picker, "Preview"), "Preview", phase, "picker")
+                await("B7 $phase picker closed", 10) { ui { !picker.isShowing } }
                 val review = awaitDialog("Preview Go Changes", prior)
                 ui {
                     val list = find<JList<*>>(review) { it.name == "Go affected files" }.single()
@@ -3537,28 +3572,31 @@ func b64Hints() {
                 check(contents() == old)
                 return review
             }
-            fun close(review: Dialog, button: String) {
-                click(dialogButton(review, button))
+            fun close(review: Dialog, button: String, phase: String) {
+                clickWorkspaceButton(review, dialogButton(review, button), button, phase, "review")
                 await("B7 $button closed", 15) { ui { !review.isShowing && editor.contentComponent.isFocusOwner } }
+                awaitNonModal()
             }
             fun changeCaller(text: String) = edt {
                 WriteCommandAction.runWriteCommandAction(owner, "B7 fixture edit", null, Runnable { usage.document.setText(text) })
             }
             try {
-                close(preview(), "Cancel")
+                close(preview("b7-cancel"), "Cancel", "b7-cancel")
                 check(contents() == old)
-                val stale = preview()
+                val stale = preview("b7-stale")
                 val extra = caller.text + "// later\n"
                 changeCaller(extra)
-                close(stale, "Apply")
+                close(stale, "Apply", "b7-stale")
                 check(contents() == old + ("caller/use.go" to extra))
                 changeCaller(caller.text)
-                val review = preview()
+                edt { documents.saveDocument(usage.document) }
+                check(contents() == old && Files.readString(root.resolve(caller.name)) == caller.text)
+                val review = preview("b7-apply")
                 val shot = traceShot("b7-preview")
-                close(review, "Apply")
+                close(review, "Apply", "b7-apply")
                 val changed = contents()
                 check(changed.keys.all { changed[it] != old[it] })
-                shortcut(editor, IdeActions.ACTION_UNDO)
+                undoFixture(owner, editor, "Move parameter right")
                 await("B7 whole operation undone", 15) {
                     contents() == old
                 }
@@ -3580,6 +3618,17 @@ func b64Hints() {
                 writeJson(traces.resolve("$activeCase-b7.json"), mapOf("runId" to runId, "actions" to rows, "menus" to menus, "renames" to renames, "preview" to shot,
                     "files" to changed, "action" to id, "canceled" to true, "undo" to true, "sameClient" to true,
                     "staleRejected" to true, "goTest" to true))
+            } catch (failure: Throwable) {
+                runCatching { screenshot("$activeCase-b7-failure", null) }.onFailure { failure.addSuppressed(it) }
+                runCatching {
+                    val state = ui {
+                        mapOf("runId" to runId, "dialogs" to GoAcceptanceModalGuard.newDialogs(prior).map { it.title },
+                            "selection" to editor.selectionModel.selectedText, "focused" to editor.contentComponent.isFocusOwner,
+                            "sourceStamp" to editor.document.modificationStamp, "callerStamp" to usage.document.modificationStamp)
+                    }
+                    writeJson(traces.resolve("$activeCase-b7-failure.json"), state)
+                }.onFailure { failure.addSuppressed(it) }
+                throw failure
             } finally {
                 ui { GoAcceptanceModalGuard.closeNewDialogs(prior) }
                 edt { manager.closeFile(source.file); manager.closeFile(caller.file) }

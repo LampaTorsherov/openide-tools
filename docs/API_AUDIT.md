@@ -1,5 +1,9 @@
 # API audit and implementation evidence
 
+## B10 dev.96 companion
+
+Resolve FileEditorManager and UndoManager from the editor project. Physical Undo lets the companion observe a modal confirmation through Swing before waiting for a nonmodal dispatch. Require the fixture window in the owner chain and match the operation before clicking. Reuse the existing button input observer for the B7 picker and review. No production API, import policy, history grouping or refactoring logic changed.
+
 ## B10 dev.94 companion
 
 I13 locates the file in the JTree renderer and verifies the inclusion checkbox and the visible EditorTextField before invoking Vcs.RunCommitChecks. I20 uses ActionButton.click on the displayed hierarchy toolbar and verifies the selected content title and rendered tree. I23, I39 and I43 use VfsUtil.markDirtyAndRefresh synchronously outside the EDT on a directory inside the disposable project. The existing VFS listener must trigger automatic Go resolution. No production API or watch scope changed. Runtime verification on the pinned SDK is pending.

@@ -34,6 +34,15 @@ internal object GoAcceptanceModalGuard {
         return !dialog.isShowing && button.getClientProperty("go.acceptance.upgrade.declined") === dialog
     }
 
+    // Only for the new, owned modal from one fixture Undo shortcut.
+    fun matchesUndoPrompt(title: String?, messages: String, command: String?): Boolean {
+        if (title != "Undo") return false
+        val prompts = messages.split(" | ").map {
+            it.replace(Regex("<[^>]+>"), " ").replace(Regex("""\s+"""), " ").trim()
+        }
+        return prompts.any { it == "Undo last operation?" || (command != null && it == "Undo $command?") }
+    }
+
     fun disarm(button: AbstractButton) {
         check(SwingUtilities.isEventDispatchThread())
         // DefaultButtonModel fires an action when an armed press is released.

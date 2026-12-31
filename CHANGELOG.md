@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.96 · B10 (2026-12-31)
+
+- Use the selected editor's own project when checking native history. Handle optional Undo confirmation in the two disposable acceptance projects.
+- Verify delivery of each B7 picker and review click and capture failures before dialog cleanup. Keep the existing stale-edit, two-file Undo and Go test assertions.
+
 ## Go Tools — dev.95 · B10 (2026-12-31)
 
 - Restore the two missing local hierarchy helpers in the I20 acceptance companion. The dev.94 build stopped at compileAcceptanceChecksKotlin before the GUI run.

@@ -1,6 +1,10 @@
 # Go Tools status
 
-**31 December 2026 · dev.95 · CI verification pending.** [Build 53008614998](https://github.com/LampaTorsherov/openide-tools/actions/runs/53008614998) on dev.94 `fc1cb42cedab2f0d5c5b96c497c9c4c931351313` passed both Host jobs. The build job failed in `:go-tools:compileAcceptanceChecksKotlin` at GoAcceptanceStartup.kt 3148, column 49, with unresolved reference `title`. The edit removed the local definitions of both `title` and `selected` in I20. Neither a verified plugin ZIP nor a Dark run was produced.
+**31 December 2026 · dev.96 · CI verification pending.** On dev.95 `107a1e9fb38195eb3652e03c3373ccb47b210d12`, [Build 53010000752](https://github.com/LampaTorsherov/openide-tools/actions/runs/53010000752) and both Host jobs passed. The submitted plugin ZIP matches artifact 18348092690 and [Dark 1.0 run 53010689932](https://github.com/LampaTorsherov/openide-tools/actions/runs/53010689932) at SHA-256 `c8f7a123001406c8fbcb8a5588b7bcd0c0b9874820811df30346ab68c2a9f9bc`. Regeneration reproduced summary.json byte for byte. Integration passed 78/80 and UI passed 46/46, with no missing scenarios or infrastructure errors.
+
+I13 completed explicit Optimize Imports, its Undo and both initial save steps. The save-probe screenshot shows the native Undo confirmation while synchronous action dispatch was waiting. Commit checks had not run. I14 and I18 passed. I20 completed hierarchy checks and canceled the first B7 preview. It timed out waiting for the second review before the stale edit. The screenshot was taken after cleanup, so the exact cause of the second timeout remains open. I23, I39 and I43 passed.
+
+**31 December 2026 · dev.95 · previous correction.** [Build 53008614998](https://github.com/LampaTorsherov/openide-tools/actions/runs/53008614998) on dev.94 `fc1cb42cedab2f0d5c5b96c497c9c4c931351313` passed both Host jobs. The build job failed in `:go-tools:compileAcceptanceChecksKotlin` at GoAcceptanceStartup.kt 3148, column 49, with unresolved reference `title`. The edit removed the local definitions of both `title` and `selected` in I20. Neither a verified plugin ZIP nor a Dark run was produced.
 
 The dev.95 Kotlin change restores those two lines from dev.93 in the same scope. The previous five runtime failures remain open until the focused profile runs again.
 
