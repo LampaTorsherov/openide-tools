@@ -50,7 +50,7 @@ jobs:
       matrix:
         theme: ${{ fromJSON((inputs.profile == 'matrix' || inputs.theme == 'both') && '["dark","light"]' || format('["{0}"]', inputs.theme)) }}
         scale: ${{ fromJSON((inputs.profile == 'matrix' || inputs.scale == 'all') && '["1.0","1.5","2.0"]' || format('["{0}"]', inputs.scale)) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
@@ -267,7 +267,7 @@ jobs:
     name: R28 six-profile evidence gate
     needs: acceptance
     if: ${{ always() && inputs.profile == 'matrix' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5

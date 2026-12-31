@@ -1,6 +1,8 @@
 # Go Tools status
 
-**30 December 2026 · dev.86 · B10 candidate.** Ready for the [first complete run](SMOKE_TEST.md#full-candidate-checks) on dev. Build with both Host jobs, Native, six GUI profiles, platform verdicts and runtime acceptance on the two IDEs are pending. The candidate includes the earlier documentation changes and B1–B9. The collector uses the workflow run API for the platform attempt.
+**31 December 2026 · dev.87 · B10 retry pending.** In [Build 52840924989](https://github.com/LampaTorsherov/openide-tools/actions/runs/52840924989) on 77f7d22, plugin and Linux Host Gradle tasks succeeded. Both log checks rejected REDUNDANT_CALL_OF_CONVERSION_METHOD in GoFoundationChecks.kt line 45. No Windows log was present in the supplied archive. The Build stopped before publishing the candidate. The new source passes the existing String directly and keeps the warning policy. Repeat Build, both Host jobs and the [full checks](SMOKE_TEST.md#full-candidate-checks) on the new SHA.
+
+**30 December 2026 · dev.86 · first B10 candidate.** The candidate includes the earlier documentation changes and B1–B9. The collector uses the workflow run API for the platform attempt.
 
 **dev.85.** [B9](B9_MATRIX.md) maps 92 R28 rows and 43 reconstructed later items to separate product evidence. The original named A1 list remains unavailable. The [bytecode review](API_AUDIT.md#b9-bytecode) covers the archived dev.63 JAR. Local tests validate references and registry coverage. Both candidate verdicts and runtime results remain open for B10.
 

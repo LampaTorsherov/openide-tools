@@ -16,7 +16,8 @@ import go_candidate
 import check_go_platform as platform_check
 from check_build import PLUGIN_IDS, check_log, check_plugin
 
-BUILD_JOBS = {'build', 'go-host-checks (ubuntu-latest)', 'go-host-checks (windows-latest)'}
+HOST_RUNNERS = ('ubuntu-24.04', 'windows-2025')
+BUILD_JOBS = {'build'} | {f'go-host-checks ({runner})' for runner in HOST_RUNNERS}
 PROFILE_JOBS = {f'acceptance ({theme}, {scale})' for theme, scale in matrix.PROFILES}
 MATRIX_JOB = 'R28 six-profile evidence gate'
 
@@ -100,11 +101,11 @@ def reconcile(root, revision):
     candidate = platform = version = None
     try:
         directory, runs['build'] = read_run(root, 'build', revision, BUILD_JOBS)
-        for kind, name in [('plugins', 'plugin-build-reports/build-gradle.log'),
-                           ('host', 'host-reports-ubuntu-latest-go1.27.5/host-gradle.log'),
-                           ('host', 'host-reports-windows-latest-go1.27.5/host-gradle.log')]:
-            check_log(kind, (directory / name).read_text(encoding='utf-8-sig'), windows='windows-latest' in name,
-                      require_lint=kind == 'host')
+        check_log('plugins', (directory / 'plugin-build-reports/build-gradle.log').read_text(encoding='utf-8-sig'))
+        for runner in HOST_RUNNERS:
+            log = directory / f'host-reports-{runner}-go1.27.5/host-gradle.log'
+            check_log('host', log.read_text(encoding='utf-8-sig'), windows=runner.startswith('windows-'),
+                      require_lint=True)
         descriptor = check_plugin(directory / 'go-tools', PLUGIN_IDS['go'])
         version = descriptor.findtext('version', '')
         manifest = report.json_file(directory / 'plugin-build-reports/go-candidate.json')

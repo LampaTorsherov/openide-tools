@@ -42,7 +42,7 @@ object GoFoundationChecks {
         val defaults = mapOf("HOME" to dir.toString(), "APPDATA" to dir.toString())
         check(goEnvFileLocation(host, (defaults + ("GOENV" to ""))::get) == goEnvFileLocation(host, defaults::get))
         check(goEnvFileLocation(host, (defaults + ("GOENV" to "off"))::get) == null)
-        check(goHostPathEntries(host.pathSeparator.toString(), host).isEmpty())
+        check(goHostPathEntries(host.pathSeparator, host).isEmpty())
         println("B3.5 host=$host caseSensitive=$caseSensitive symlink=$linked UNC=lexical")
         println("B3.5 native paths, providers and environment PASS")
     }

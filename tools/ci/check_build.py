@@ -182,7 +182,8 @@ def check_log(kind, content, *, windows=False, lint_version=None, require_lint=F
     for style, number, location, message in compiler_warnings(lines):
         match = GO_SOURCE.search(location.replace(chr(92), '/'))
         if kind != 'plugins' or not match:
-            raise ValueError(f'Unexpected Kotlin warning on line {number}')
+            site = location.replace(chr(92), '/').rsplit('/', 1)[-1]
+            raise ValueError(f'Unexpected Kotlin warning on line {number} ({site}): {message}')
         name, row = match.groups()
         if message.startswith("Suppression of error 'INVISIBLE_REFERENCE'"):
             category = 'visibility'

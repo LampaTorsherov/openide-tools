@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.87 · B10 CI correction (2026-12-31)
+
+- Removed the redundant String conversion in the shared path separator check. Unexpected Kotlin warnings in test code now identify the source and message. The warning policy is unchanged.
+- Pinned Linux and Windows jobs to ubuntu-24.04 and windows-2025. Updated final reconciliation to require the corresponding job and artifact names.
+
 ## Go Tools — dev.86 · B10 candidate (2026-12-30)
 
 - Prepared B1–B9 for the first full candidate run. The collector now checks Python before dispatch and reads the platform run attempt from the GitHub API. Missing attempt data fails the check while preserving the other reports.

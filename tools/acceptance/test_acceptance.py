@@ -2874,14 +2874,14 @@ class ReportTests(unittest.TestCase):
             return directory
 
         from test_build import plugin
-        build = run('build', 1, final_r28.BUILD_JOBS)
+        build = run('build', 1, {'build', 'go-host-checks (ubuntu-24.04)', 'go-host-checks (windows-2025)'})
         for module in ('go', 'remote'):
             folder = build / f'{module}-tools'
             folder.mkdir()
             (folder / 'distribution.zip').write_bytes(plugin(module))
         for name in ('plugin-build-reports/build-gradle.log',
-                     'host-reports-ubuntu-latest-go1.27.5/host-gradle.log',
-                     'host-reports-windows-latest-go1.27.5/host-gradle.log'):
+                     'host-reports-ubuntu-24.04-go1.27.5/host-gradle.log',
+                     'host-reports-windows-2025-go1.27.5/host-gradle.log'):
             path = build / name
             path.parent.mkdir()
             path.write_text('fixture build log')
@@ -2929,6 +2929,8 @@ class ReportTests(unittest.TestCase):
             self.assertTrue(final['success'], final['errors'])
             self.assertEqual(766, final['validatedPass'])
             self.assertEqual(3, checked.call_count)
+            self.assertEqual([call.kwargs for call in checked.call_args_list[1:]],
+                             [dict(windows=False, require_lint=True), dict(windows=True, require_lint=True)])
             self.assertEqual(final['candidate'], self.candidate)
             other = plugin() + b'other packaging of the same version'
             other_hash = hashlib.sha256(other).hexdigest()

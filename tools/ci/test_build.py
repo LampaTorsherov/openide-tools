@@ -223,6 +223,22 @@ class BuildTests(unittest.TestCase):
             with self.subTest(rendered=rendered), self.assertRaises(ValueError):
                 check_log('plugins', self.output() + rendered)
 
+    def test_product_check_conversion_warning_fails_both_lanes_with_source(self):
+        warning = ("Problem found: Kotlin compiler: REDUNDANT_CALL_OF_CONVERSION_METHOD "
+                   "(id: kotlin:compiler:warning:REDUNDANT_CALL_OF_CONVERSION_METHOD)\n"
+                   "  Kotlin compiler warning\n"
+                   "    Redundant call of conversion method.\n"
+                   "    Location: /work/plugins/go/src/productChecks/kotlin/io/github/lampatorsherov/"
+                   "openide/tools/go/GoFoundationChecks.kt line 45\n")
+        for kind in ('plugins', 'host'):
+            log = self.output(kind)
+            if kind == 'host':
+                log += 'Go Delve native executable fixtures PASS (not real dlv)\n'
+            with self.subTest(kind=kind):
+                self.assertFalse(check_log(kind, log))
+                with self.assertRaisesRegex(ValueError, r'GoFoundationChecks\.kt line 45.*Redundant call'):
+                    check_log(kind, log + warning)
+
     def test_compiler_failure_is_not_an_allowed_warning(self):
         log = (self.output().replace('BUILD SUCCESSFUL in 1s', '') +
                'Problem found: Kotlin compiler: ARGUMENT_TYPE_MISMATCH (id: kotlin:compiler:error:ARGUMENT_TYPE_MISMATCH)\n'
