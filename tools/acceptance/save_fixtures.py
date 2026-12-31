@@ -64,6 +64,7 @@ BODY = 'func message() string {\n\treturn fmt.Sprint(peer.N, lib.N)\n}\n'
 RAW = PACKAGE + IMPORTS + BODY.replace('return ', 'return   ')
 INPUT = RAW.replace('return   ', 'return    ')
 ORGANIZED = (PACKAGE + f'import (\n\t"fmt"\n\n\t"example.invalid/saveprobe/peer"\n\n\t"{PREFIX}"\n)\n\n' + BODY)
+IMPORTS_ONLY = ORGANIZED.replace('return ', 'return   ')
 MODE = PACKAGE + 'const mode=0755\n'
 STANDARD = PACKAGE + 'const mode = 0755\n'
 STRICT = PACKAGE + 'const mode = 0o755\n'
@@ -98,6 +99,15 @@ def snapshot(row, name, text):
             and all(type(row.get(key)) is int and row[key] > 0 for key in ('stamp', 'writes', 'changes')))
 
 
+def commit_step(row, toggles, source, expected):
+    return (isinstance(row, dict) and row.get('action') == 'Vcs.RunCommitChecks'
+            and row.get('included') == 'message.go' and row.get('messagePresent') is True
+            and flags(row.get('flags')) and row['flags'] == toggles
+            and snapshot(row.get('before'), 'message.go', source)
+            and snapshot(row.get('after'), 'message.go', expected)
+            and all(row['after'][k] > row['before'][k] for k in ('writes', 'changes')))
+
+
 def valid(data):
     initial = data.get('initialFlags')
     if not (flags(initial) and flags(data.get('restoredFlags')) and data['restoredFlags'] == initial
@@ -125,7 +135,7 @@ def valid(data):
                     and 1 <= end['writes'] - start <= (2 if any(toggles) else 1)):
                 return False
             last[name] = end['writes']
-    project, commit = data.get('project'), data.get('commit')
+    project, imports, commit = data.get('project'), data.get('commitImports'), data.get('commit')
     return (isinstance(project, dict) and project.get('action') == 'ReformatCode'
             and project.get('before') == [MODE, NESTED_INPUT]
             and isinstance(project.get('prepared'), list) and len(project['prepared']) == 2
@@ -136,9 +146,7 @@ def valid(data):
             and snapshot(project['after'][0], 'mode.go', STANDARD) and snapshot(project['after'][1], 'lib/value.go', NESTED)
             and all(end[key] > start[key] for start, end in zip(project['prepared'], project['after'])
                     for key in ('changes', 'writes'))
-            and isinstance(commit, dict) and commit.get('action') == 'Vcs.RunCommitChecks'
-            and commit.get('included') == 'message.go' and commit.get('messagePresent') is True
-            and flags(commit.get('flags')) and all(commit['flags'])
-            and snapshot(commit.get('before'), 'message.go', RAW) and snapshot(commit.get('after'), 'message.go', ORGANIZED)
-            and commit['after']['writes'] > commit['before']['writes'] >= last['message.go']
-            and commit['after']['changes'] > commit['before']['changes'])
+            and commit_step(imports, [False, True], RAW, IMPORTS_ONLY)
+            and imports['before']['writes'] >= last['message.go']
+            and commit_step(commit, [True, True], IMPORTS_ONLY, ORGANIZED)
+            and commit['before'] == imports['after'])

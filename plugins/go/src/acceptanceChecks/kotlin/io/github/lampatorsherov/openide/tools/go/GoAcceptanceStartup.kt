@@ -2154,45 +2154,57 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             await("commit file and message controls", 30) { edt { inclusion() != null && message() != null } }
             val draft = "Check Go formatting in save-probe"
             edt { requireNotNull(message()).text = draft }
-            val (included, point) = edt { requireNotNull(inclusion()) }
-            if (!included) {
-                robot.mouseMove(point.x, point.y)
-                robot.mousePress(InputEvent.BUTTON1_DOWN_MASK)
-                robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
-                robot.waitForIdle()
-            }
-            fun prepared() = inclusion()?.first == true && message()?.text == draft
-            await("message.go included with commit message", 15) { edt { prepared() } }
-            native.dispatch("ChangesView.ShowCommitOptions", tree)
-            fun options(label: String) = Window.getWindows().filter { it.isShowing }.flatMap { w ->
-                find<JCheckBox>(w) { it.text?.replace("&", "")?.trim().equals(label, true) }
-            }.distinct().singleOrNull()
-            await("native commit options", 20) { ui { saveActionLabels.all { options(it) != null } } }
-            val selected = ui {
-                saveActionLabels.map { label ->
-                    val box = requireNotNull(options(label))
-                    check(box.isEnabled)
-                    if (!box.isSelected) box.doClick(0)
-                    box.isSelected
+            fun runChecks(key: String, flags: List<Boolean>, input: Map<String, Any>, expected: String): Map<String, Any> {
+                val (included, point) = edt { requireNotNull(inclusion()) }
+                if (!included) {
+                    robot.mouseMove(point.x, point.y)
+                    robot.mousePress(InputEvent.BUTTON1_DOWN_MASK)
+                    robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+                    robot.waitForIdle()
                 }
+                fun prepared() = inclusion()?.first == true && message()?.text == draft
+                await("message.go included with commit message", 15) { edt { prepared() } }
+                native.dispatch("ChangesView.ShowCommitOptions", tree)
+                fun options(label: String) = Window.getWindows().filter { it.isShowing }.flatMap { w ->
+                    find<JCheckBox>(w) { it.text?.replace("&", "")?.trim().equals(label, true) }
+                }.distinct().singleOrNull()
+                await("native commit options", 20) { ui { saveActionLabels.all { options(it) != null } } }
+                val selected = ui {
+                    saveActionLabels.mapIndexed { index, label ->
+                        val box = requireNotNull(options(label))
+                        check(box.isEnabled)
+                        if (box.isSelected != flags[index]) box.doClick(0)
+                        box.isSelected
+                    }
+                }
+                check(selected == flags)
+                escapeEditorHint()
+                await("commit options closed", 10) { ui { saveActionLabels.none { options(it) != null } } }
+                // Deliberately no Commit/Push fallback. Missing or disabled checks fail the case.
+                val verifiedMessage = edt {
+                    check(prepared())
+                    requireNotNull(message()).text
+                }
+                val commit = linkedMapOf<String, Any>("action" to "Vcs.RunCommitChecks", "flags" to selected,
+                    "before" to input, "included" to source.name, "messagePresent" to verifiedMessage.isNotBlank())
+                evidence[key] = commit
+                check(source.snapshot() == input) { "message.go changed before $key" }
+                native.dispatch("Vcs.RunCommitChecks", tree)
+                await("Vcs.RunCommitChecks $key saved expected message.go", 60) { edt {
+                    source.doc.text == expected && !manager.isDocumentUnsaved(source.doc)
+                } }
+                native.drain()
+                val after = source.snapshot()
+                commit["after"] = after
+                check(after["disk"] == expected)
+                return after
             }
-            check(selected.all { it })
-            escapeEditorHint()
-            await("commit options closed", 10) { ui { saveActionLabels.none { options(it) != null } } }
-            // Deliberately no Commit/Push fallback. Missing or disabled checks fail the case.
-            val verifiedMessage = edt {
-                check(prepared())
-                requireNotNull(message()).text
-            }
-            val commit = linkedMapOf<String, Any>("action" to "Vcs.RunCommitChecks", "flags" to selected,
-                "before" to before, "included" to source.name, "messagePresent" to verifiedMessage.isNotBlank())
-            evidence["commit"] = commit
-            native.dispatch("Vcs.RunCommitChecks", tree)
-            await("commit checks changed imports and formatted body", 60) { edt {
-                source.doc.text == organized && !manager.isDocumentUnsaved(source.doc)
-            } }
-            native.drain()
-            commit["after"] = source.snapshot()
+
+            // Keep the same document and Git inclusion. The first pass must repair
+            // only imports. The second must still change and save the return line.
+            val importsOnly = organized.replace("return ", "return   ")
+            val intermediate = runChecks("commitImports", listOf(false, true), before, importsOnly)
+            runChecks("commit", listOf(true, true), intermediate, organized)
         }
 
         fun run() {
@@ -3353,6 +3365,18 @@ func b64Hints() {
                 val target = Source("navigation-probe/context/$name")
                 val destination = target.at("B64Pick")
                 val editor = start(use, offset)
+                // B6.1 and B7 leave unrelated tabs in this disposable project.
+                // Keep one live source across native LSP restarts, including restore.
+                if (phase == "base") edt {
+                    manager.openFiles.filter { it != use.file && isGoFile(it) }.forEach { file ->
+                        check(documents.getCachedDocument(file)?.let { documents.isDocumentUnsaved(it) } != true)
+                        manager.closeFile(file)
+                    }
+                }
+                await("B6.4 $phase single focused Go source before restart", 30) { edt {
+                    manager.openFiles.filter(::isGoFile).singleOrNull() == use.file && selected(use, offset) === editor &&
+                        current()?.let { goSessionCurrent(owner, it) && lifecycle.isReconciled(it) } == true
+                } }
                 val previous = edt { requireNotNull(current()) }
                 val environment = mapOf("GOOS" to if (phase == "os") "windows" else "linux",
                     "GOARCH" to if (phase == "arch") "386" else "amd64",
@@ -3361,7 +3385,12 @@ func b64Hints() {
                 val draft = original.copy(local = original.local.copy(
                     environment = original.local.environment + environment, resolutionFlags = flags))
                 val files = setOf("use.go", name)
-                edt { GoSettings.applyProjectCore(owner, draft, GoSettings.coreDraft(owner)) }
+                val openSources = edt {
+                    val open = manager.openFiles.filter(::isGoFile)
+                    check(open.singleOrNull() == use.file && current() === previous)
+                    GoSettings.applyProjectCore(owner, draft, GoSettings.coreDraft(owner))
+                    open.map { it.name }
+                }
                 await("B6.4 $phase selected sources and client", 150) { edt {
                     val context = sync.snapshot.contexts[base] ?: return@edt false
                     val next = current() ?: return@edt false
@@ -3405,6 +3434,7 @@ func b64Hints() {
                     val env = context.effectiveEnvironment
                     mapOf("phase" to phase, "goos" to env.getValue("GOOS"), "arch" to env.getValue("GOARCH"),
                         "cgo" to env.getValue("CGO_ENABLED"), "flags" to queryFlags,
+                        "openSources" to openSources,
                         "files" to context.mainSourceFiles.getValue(dir).sorted(), "diagnostic" to observed.second,
                         "action" to "GotoDeclaration", "origin" to observed.first,
                         "target" to requireNotNull(documents.getFile(selected.document)).name,

@@ -87,7 +87,7 @@ def context_expected():
         rows.append(dict(phase=phase, goos='windows' if phase == 'os' else 'linux',
                          arch='386' if phase == 'arch' else 'amd64', cgo='1' if phase == 'cgo' else '0',
                          flags=['-tags=b64'] if phase == 'tag' else [], files=sorted([name, 'use.go']),
-                         diagnostic='' if kind == 'int' else kind, action='GotoDeclaration',
+                         openSources=['use.go'], diagnostic='' if kind == 'int' else kind, action='GotoDeclaration',
                          origin=origin, target=name, offset=FILES[CONTEXT_DIR + name].index('B64Pick'),
                          version='go1.27.5', policy='local', sameRoot=True, replaced=True, sameClient=True))
     return rows

@@ -836,6 +836,8 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(nav.valid_context(proof, self.root, 'fixture-run'))
         self.assertFalse(nav.valid_context(proof, self.root, 'other'))
         self.assertEqual(5, len({r['target'] for r in rows}))
+        extra = dict(rows[0], openSources=['main.go', 'use.go'])
+        self.assertFalse(nav.valid_context(dict(proof, steps=[extra, *rows[1:]]), self.root, 'fixture-run'))
         for row in rows:
             text = nav.FILES[nav.CONTEXT_DIR + row['target']]
             self.assertTrue(text.startswith('B64Pick()', row['offset']))
@@ -2411,8 +2413,11 @@ class ReportTests(unittest.TestCase):
                     project=dict(action='ReformatCode', before=[saves.MODE, saves.NESTED_INPUT],
                                  prepared=[snapshot('mode.go', saves.MODE, 5), snapshot('lib/value.go', saves.NESTED_INPUT, 1)],
                                  after=[snapshot('mode.go', saves.STANDARD, 6), snapshot('lib/value.go', saves.NESTED, 2)]),
+                    commitImports=dict(action='Vcs.RunCommitChecks', flags=[False, True], included='message.go',
+                                       messagePresent=True, before=snapshot('message.go', saves.RAW, 4),
+                                       after=snapshot('message.go', saves.IMPORTS_ONLY, 5)),
                     commit=dict(action='Vcs.RunCommitChecks', flags=[True, True], included='message.go', messagePresent=True,
-                                before=snapshot('message.go', saves.RAW, 4), after=snapshot('message.go', saves.ORGANIZED, 5)))
+                                before=snapshot('message.go', saves.IMPORTS_ONLY, 5), after=snapshot('message.go', saves.ORGANIZED, 6)))
 
     def test_native_save_contract(self):
         self.assertTrue(saves.valid(self.save_proof()))
@@ -2449,6 +2454,23 @@ class ReportTests(unittest.TestCase):
             self.write(name, {**original, key: value})
             self.assertFalse(self.evaluate('integration')['success'])
             self.write(name, original)
+
+    def test_commit_checks_need_two_consecutive_writes(self):
+        for path, value in [
+                (('commitImports',), None), (('commitImports', 'flags'), [True, True]),
+                (('commitImports', 'messagePresent'), False), (('commitImports', 'included'), 'mode.go'),
+                (('commitImports', 'after', 'disk'), saves.ORGANIZED), (('commitImports', 'after', 'changes'), 4),
+                (('commit', 'before', 'stamp'), 999), (('commit', 'after', 'writes'), 5),
+                (('commit', 'after', 'changes'), 5), (('commit', 'after', 'disk'), saves.IMPORTS_ONLY)]:
+            with self.subTest(path=path):
+                proof = part = self.save_proof()
+                for key in path[:-1]:
+                    part = part[key]
+                part[path[-1]] = value
+                self.assertFalse(saves.valid(proof))
+        partial = self.save_proof()
+        partial['commit']['after'].update(document=saves.IMPORTS_ONLY, disk=saves.IMPORTS_ONLY)
+        self.assertFalse(saves.valid(partial))
 
     def test_native_save_local_identity(self):
         home = self.root / 'isolated-home'

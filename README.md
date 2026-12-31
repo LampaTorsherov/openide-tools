@@ -4,7 +4,7 @@ Go Tools adds Go project support, editing, builds, tests and debugging to open-s
 
 **[Source-available license](LICENSE.md) · © 2026 Roman Bakaldin.** Noncommercial use and forks are allowed under the same terms at every generation. Selling a fork requires a paid license from Roman Bakaldin for his code and the necessary rights to all retained changes. Anyone may train AI models subject to the Anthropic and Claude exclusion in Section 4. Commercial training remains subject to Section 3.
 
-**Development build** `0.2.0-dev.97` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. See [acceptance results and limits](docs/STATUS.md) for the tested revision and the [B9 matrix](docs/B9_MATRIX.md) for remaining checks on both products.
+**Development build** `0.2.0-dev.98` targets OpenIDE 2026.3 `IC-263.7307.200.5` and Java 25. See [acceptance results and limits](docs/STATUS.md) for the tested revision and the [B9 matrix](docs/B9_MATRIX.md) for remaining checks on both products.
 
 **IntelliJ IDEA OSS 263** is the only additional [compatibility target](docs/API_AUDIT.md#jetbrains-platform-263). Verification on a complete distribution and runtime acceptance are still open. Remote projects are outside this build.
 

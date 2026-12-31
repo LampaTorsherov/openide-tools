@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.98 · B10 (2027-01-01)
+
+- Record separate import and formatting writes in the I13 Commit Checks probe. Require the exact intermediate text and final bytes in the same file.
+- Close saved Go tabs from earlier I20 steps in the temporary navigation project before changing build settings. Check the open Go file on every transition.
+
 ## Go Tools — dev.97 · B10 (2026-12-31)
 
 - Set a fixture-only Git identity in the disposable I13 repository so Commit Checks can run without an interactive identity prompt.

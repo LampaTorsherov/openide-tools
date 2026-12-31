@@ -186,6 +186,8 @@ Host compares the raw local replacement diagnostic to the plugin result before c
 
 The [Go command](https://pkg.go.dev/cmd/go) supplies the effective environment and package files. With GO111MODULE=off and a content root strictly below a GOPATH src entry, use the existing bounded package query. Require a matched directory under the project, reject standard packages, dependency-only entries and synthetic test identities. Keep GoFiles, CgoFiles, TestGoFiles and XTestGoFiles. No module build list or vendor/modules.txt is required in this mode. The Host fixture checks a path list, an excluded root, a sibling and a real package with a test and a tagged file.
 
+In the disposable navigation project the companion uses FileEditorManager.openFiles and closeFile to leave one Go source open before B6.4. It refuses to close an unsaved Go document. Each phase records the Go tabs at the settings change. This observation covers the editor manager only. The platform owns its internal LSP document set.
+
 I20 compares the project snapshot with an independent go list of GoFiles and IgnoredGoFiles. Its cgo condition exercises build selection. The separate Host fixture compiles a package importing C when the selected toolchain enables cgo. The compiler remains responsible for C code.
 
 For [gopls inlay hints](https://go.dev/gopls/inlayHints), I19 reads both forms of the LSP label, trims edge padding and compares exact UTF-16 anchors with the IDE inline model. It excludes Code Vision. The scheme check observes an editor color change and the same client across the round trip. Review the screenshots for paint and readability. Successful empty replies retain the existing inlay normalization. A timeout fails the probe.
@@ -314,6 +316,8 @@ Linux amd64, Go 1.27.5. The following examples explain the compiler output used 
 Source audit for B5.1. GoLspDescriptor enables LspFormattingSupport and LspOptimizeImportsSupport. GoSettings supplies gofumpt and local. I12 and the first part of I13 call individual editor actions. U03 observes the registered settings page. None of these observations alone verifies the saved bytes.
 
 The companion uses the [ActionManager dispatch contract](https://github.com/JetBrains/intellij-community/blob/master/platform/editor-ui-api/src/com/intellij/openapi/actionSystem/ActionManager.java) for SaveDocument, SaveAll, Undo, ChangesView.ShowCommitOptions and Vcs.RunCommitChecks. It uses the existing ActionsOnSaveManager queue barrier and records document changes and VFS content writes. ReformatCode receives the disposable project root. [Commit options](https://www.jetbrains.com/help/idea/commit-and-push-changes.html) must be present in the actual IDE. The public references do not certify the pinned build. A missing control, rejected action or absent edit fails I13. No Commit or Push action is dispatched.
+
+The dev.98 companion observes two Vcs.RunCommitChecks invocations on the same saved message.go. The second requires the first snapshot including its modification stamp and write counters. Neither action can be replaced by an explicit editor action or a fixture edit between invocations.
 
 The initialized client supplies the range and on-type capability observations. The test sends no synthetic formatting requests. These flags alone do not establish selection or typing behavior. Verify the registered actions, rendered controls, provider dispatch, Undo boundary and completed writes on IC-263.7307.200.5.
 
