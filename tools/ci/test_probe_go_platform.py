@@ -260,6 +260,12 @@ class ProbeTest(unittest.TestCase):
             with patch.dict(self.build, change), self.assertRaisesRegex(ValueError, 'Build'):
                 probe.build_zip(self.work, {})
 
+    def test_failed_host_workflow_blocks_before_fetch(self):
+        with patch.dict(self.build, conclusion='failure'), patch.object(go_candidate, 'download_asset') as download:
+            with self.assertRaisesRegex(ValueError, 'completed/failure.*both Host jobs'):
+                probe.build_zip(self.work, {})
+            download.assert_not_called()
+
     def test_bad_archive_digest_or_expired_artifact(self):
         self.artifact['expired'] = True
         with self.assertRaisesRegex(ValueError, 'Expired'):

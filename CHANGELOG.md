@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.88 · B10 Host probes (2026-12-31)
+
+- Stage the B7 package rename using actual gopls workspace edits and check generated tests in an isolated copy before accepting changes. Record duplicate declarations and occupied destinations separately from successful operations.
+- Use canonical runner paths and keep bounded process diagnostics on both Hosts. Distinguish a failed Build workflow from a revision mismatch during collection. No plugin runtime changes.
+
 ## Go Tools — dev.87 · B10 CI correction (2026-12-31)
 
 - Removed the redundant String conversion in the shared path separator check. Unexpected Kotlin warnings in test code now identify the source and message. The warning policy is unchanged.

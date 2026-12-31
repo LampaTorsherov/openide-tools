@@ -139,6 +139,8 @@ Match each finding to its caller, method descriptor, instruction and owner, incl
 
 ## B7 refactoring and generation
 
+**dev.88 Host evidence.** The [server rename handler](https://go.googlesource.com/tools/+/master/gopls/internal/server/rename.go) returns a workspace edit. The [Go rename implementation](https://go.googlesource.com/tools/+/master/gopls/internal/golang/rename.go) can move a directory or individual files. Inspect the actual response on the pinned fixture. Apply only validated text and resource changes in a separate test module. The CLI write path produced a partial rename on e228900. This changes no IDE API, client or fallback.
+
 Review [GoRefactoring.kt](../plugins/go/src/main/kotlin/io/github/lampatorsherov/openide/tools/go/GoRefactoring.kt) against the exact SDK in Build and both Verifier runs. These are source references. They establish neither target runtime behavior nor the installed server's answers.
 
 - [Client capabilities](https://github.com/JetBrains/intellij-community/blob/master/platform/lsp/src/api/LspClientCapabilities.kt) and [TextDocumentService](https://github.com/eclipse-lsp4j/lsp4j/blob/main/org.eclipse.lsp4j/src/main/java/org/eclipse/lsp4j/services/TextDocumentService.java) distinguish action data, edit resolution and Rename. The plugin leaves initialization unchanged. A successful null code-action list becomes empty. A failed list request fails the observation. A null Rename result remains inconclusive.

@@ -103,9 +103,11 @@ def build_zip(work, row, selection=None):
     build = github(url)
     if (build['id'] != int(run_id) or build['path'] != '.github/workflows/build.yml'
             or build['head_sha'] != sha or build['head_repository']['full_name'] != repo
-            or build['event'] not in ('push', 'workflow_dispatch')
-            or build['status'] != 'completed' or build['conclusion'] != 'success'):
-        raise ValueError('Expected successful same-repository Build for the dispatched SHA')
+            or build['event'] not in ('push', 'workflow_dispatch')):
+        raise ValueError('Expected same-repository Build for the dispatched SHA')
+    if build['status'] != 'completed' or build['conclusion'] != 'success':
+        raise ValueError(f"Build workflow {run_id} is {build['status']}/{build['conclusion']}. "
+                         "The build job and both Host jobs must pass before ZIP verification.")
     matches = github(url + '/artifacts?name=go-tools')
     if matches['total_count'] != 1 or len(matches['artifacts']) != 1:
         raise ValueError('Expected exactly one go-tools artifact')

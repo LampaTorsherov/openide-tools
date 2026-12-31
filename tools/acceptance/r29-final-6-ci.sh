@@ -100,13 +100,22 @@ for wf in build native-tests go-platform integration-tests; do
         if ! selected=$(GITHUB_REPOSITORY="$repo" GITHUB_SHA="$sha" BUILD_RUN_ID="$id" \
                 python3 -B "$root/tools/ci/go_candidate.py" collect "$dir/go-tools" 2>"$dir/go-tools.err"); then
             echo "No verified Go Tools candidate for Build $id. See go-tools.err." >&2
+            python3 -c 'import json,sys
+run = json.load(open(sys.argv[1], encoding="utf-8"))
+for job in run.get("jobs", []):
+    if job.get("conclusion") != "success":
+        print(job["name"], job.get("conclusion"), flush=True)' "$dir/run.json" >&2 || true
             result=1
             # A failed Build may still have useful files. Never dispatch on this fallback.
             gh run download "$id" -R "$repo" -n go-tools -D "$dir/unverified" 2>>"$dir/go-tools.err" || true
         fi
         if [[ $mode == run ]]; then
-            if (( result != 0 )) || [[ $(gh api "repos/$repo/commits/dev" --jq .sha) != "$sha" ]]; then
-                echo 'Build evidence incomplete or dev moved. No workflows started.' >&2
+            if (( result != 0 )); then
+                echo 'Build or Host evidence incomplete. No workflows started.' >&2
+                break
+            fi
+            if [[ $(gh api "repos/$repo/commits/dev" --jq .sha) != "$sha" ]]; then
+                echo 'Remote dev moved. No workflows started.' >&2
                 result=1
                 break
             fi
