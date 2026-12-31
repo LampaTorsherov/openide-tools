@@ -1,5 +1,9 @@
 # API audit and implementation evidence
 
+## B10 dev.94 companion
+
+I13 locates the file in the JTree renderer and verifies the inclusion checkbox and the visible EditorTextField before invoking Vcs.RunCommitChecks. I20 uses ActionButton.click on the displayed hierarchy toolbar and verifies the selected content title and rendered tree. I23, I39 and I43 use VfsUtil.markDirtyAndRefresh synchronously outside the EDT on a directory inside the disposable project. The existing VFS listener must trigger automatic Go resolution. No production API or watch scope changed. Runtime verification on the pinned SDK is pending.
+
 ## B10 dev.93 companion
 
 I11 reads LookupElement.allLookupStrings, lookupString and the rendered LookupElementPresentation.itemText on the EDT. Match exact protocol labels or a unique edit payload from that response. Require two distinct rows and verify selection before Enter. I13 uses native SaveAll with Actions on Save disabled to establish the same bytes in documents and files before the directory action. I20 observes ContentManager.selectedContent.displayName and the visible root before switching directions. Only the rendered parent and child establish the edge. Production code is unchanged. Check the companion on the pinned SDK in CI.

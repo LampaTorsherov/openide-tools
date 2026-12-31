@@ -126,6 +126,7 @@ def valid(data):
             and all(end[key] > start[key] for start, end in zip(project['prepared'], project['after'])
                     for key in ('changes', 'writes'))
             and isinstance(commit, dict) and commit.get('action') == 'Vcs.RunCommitChecks'
+            and commit.get('included') == 'message.go' and commit.get('messagePresent') is True
             and flags(commit.get('flags')) and all(commit['flags'])
             and snapshot(commit.get('before'), 'message.go', RAW) and snapshot(commit.get('after'), 'message.go', ORGANIZED)
             and commit['after']['writes'] > commit['before']['writes'] >= last['message.go']

@@ -2093,6 +2093,46 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             fun changes() = find<JTree>(component) { it.rowCount > 0 }.singleOrNull()
             await("Git changes in Commit", 30) { ui { changes() != null } }
             val tree = ui { requireNotNull(changes()) }
+            // The checks action uses the inclusion checkboxes, not the selected row.
+            // Locate the fixture by its rendered filename and click its real tree cell.
+            fun inclusion(): Pair<Boolean, java.awt.Point>? {
+                for (row in 0 until tree.rowCount) {
+                    val path = tree.getPathForRow(row) ?: continue
+                    val node = path.lastPathComponent
+                    val renderer = tree.cellRenderer.getTreeCellRendererComponent(tree, node,
+                        tree.isRowSelected(row), tree.isExpanded(row), tree.model.isLeaf(node), row, false)
+                    val children = GoAcceptanceGeometry.descendants(renderer)
+                    val matches = children.any { child ->
+                        val label = when (child) {
+                            is com.intellij.ui.SimpleColoredComponent -> child.getCharSequence(false).toString()
+                            is JLabel -> child.text.orEmpty()
+                            else -> ""
+                        }
+                        label.trim().substringBefore(' ') == source.name
+                    }
+                    if (!matches) continue
+                    val box = children.filterIsInstance<JCheckBox>().singleOrNull() ?: continue
+                    val bounds = tree.getRowBounds(row) ?: continue
+                    val point = java.awt.Point(bounds.x + box.preferredSize.width / 2, bounds.y + bounds.height / 2)
+                    if (!box.isEnabled || !tree.visibleRect.contains(point) || tree.getRowForLocation(point.x, point.y) != row) continue
+                    SwingUtilities.convertPointToScreen(point, tree)
+                    return box.isSelected to point
+                }
+                return null
+            }
+            fun message() = find<com.intellij.ui.EditorTextField>(component) { it.isEnabled }.singleOrNull()
+            await("commit file and message controls", 30) { edt { inclusion() != null && message() != null } }
+            val draft = "Check Go formatting in save-probe"
+            edt { requireNotNull(message()).text = draft }
+            val (included, point) = edt { requireNotNull(inclusion()) }
+            if (!included) {
+                robot.mouseMove(point.x, point.y)
+                robot.mousePress(InputEvent.BUTTON1_DOWN_MASK)
+                robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+                robot.waitForIdle()
+            }
+            fun prepared() = inclusion()?.first == true && message()?.text == draft
+            await("message.go included with commit message", 15) { edt { prepared() } }
             native.dispatch("ChangesView.ShowCommitOptions", tree)
             fun options(label: String) = Window.getWindows().filter { it.isShowing }.flatMap { w ->
                 find<JCheckBox>(w) { it.text?.replace("&", "")?.trim().equals(label, true) }
@@ -2110,13 +2150,19 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             escapeEditorHint()
             await("commit options closed", 10) { ui { saveActionLabels.none { options(it) != null } } }
             // Deliberately no Commit/Push fallback. Missing or disabled checks fail the case.
+            val verifiedMessage = edt {
+                check(prepared())
+                requireNotNull(message()).text
+            }
+            val commit = linkedMapOf<String, Any>("action" to "Vcs.RunCommitChecks", "flags" to selected,
+                "before" to before, "included" to source.name, "messagePresent" to verifiedMessage.isNotBlank())
+            evidence["commit"] = commit
             native.dispatch("Vcs.RunCommitChecks", tree)
             await("commit checks changed imports and formatted body", 60) { edt {
                 source.doc.text == organized && !manager.isDocumentUnsaved(source.doc)
             } }
             native.drain()
-            evidence["commit"] = mapOf("action" to "Vcs.RunCommitChecks", "flags" to selected,
-                "before" to before, "after" to source.snapshot())
+            commit["after"] = source.snapshot()
         }
 
         fun run() {
@@ -2159,7 +2205,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     firstFailure = failure
                     runCatching { screenshot("$activeCase-save-action-failure", null) }
                     runCatching {
-                        evidence["filesAtFailure"] = listOf(perm, nested).map { source ->
+                        evidence["filesAtFailure"] = listOf(msg, perm, nested).map { source ->
                             mapOf("name" to source.name, "disk" to Files.readString(source.path),
                                 "document" to source.doc.immutableCharSequence.toString(),
                                 "writes" to source.writes.get(), "changes" to source.changes.get())
@@ -3093,18 +3139,14 @@ func b64Hints() {
                 fun toolbar() = com.intellij.openapi.wm.ToolWindowManager.getInstance(owner)
                     .getToolWindow("Hierarchy")?.component
                 fun button() = toolbar()?.let { view ->
-                    find<JComponent>(view) { control ->
+                    find<com.intellij.openapi.actionSystem.impl.ActionButton>(view) { control ->
                         control.isEnabled && control.width > 0 && control.height > 0 &&
-                            (control is AbstractButton || control.accessibleContext?.accessibleAction != null ||
-                                control.javaClass.simpleName.contains("Button")) &&
                             captions(control).any { directionWord.containsMatchIn(it) }
                     }.singleOrNull()
                 }
-                fun title() = content()?.selectedContent?.displayName.orEmpty()
-                fun selected() = directionWord.containsMatchIn(title())
                 fun initialized() = when (label) {
                     "Subtypes", "Supertypes" -> title().let { it.contains("Subtypes", true) || it.contains("Supertypes", true) }
-                    else -> true
+                    else -> title().let { it.contains("Caller", true) || it.contains("Callee", true) }
                 }
                 var initialTitle = ""
                 try {
@@ -3116,9 +3158,12 @@ func b64Hints() {
                     } }
                     edt {
                         initialTitle = title()
-                        if (ready() || selected()) null else requireNotNull(button())
-                    }?.let { clickComponent(it) }
-                    await("Hierarchy edge $parent to $child", 30) { edt { ready() } }
+                        // Invoke the live toolbar button in the selected tab's EDT turn.
+                        // A physical hit can land on a rebuilt toolbar after reopening.
+                        if (!ready() && !selected()) requireNotNull(button()).click()
+                    }
+                    await("Hierarchy direction $label for $parent", 15) { edt { selected() } }
+                    await("Hierarchy edge $parent to $child", 30) { edt { selected() && ready() } }
                 } catch (error: Throwable) {
                     runCatching {
                         val state = edt {
@@ -5979,6 +6024,46 @@ func b64Hints() {
         }
     }
 
+    /** NIO writes can precede the file watcher's dirty notification. Refresh the
+     * known fixture directory synchronously off the EDT, leaving the VFS listener
+     * solely responsible for requesting automatic Go resolution. */
+    private fun refreshFixtureDirectory(directory: Path) {
+        check(!SwingUtilities.isEventDispatchThread())
+        val folder = requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(directory))
+        com.intellij.openapi.vfs.VfsUtil.markDirtyAndRefresh(false, true, true, folder)
+    }
+
+    private fun awaitFixtureGraph(label: String, phase: String, sync: GoLibrarySynchronizer,
+                                  inputs: List<Path>, condition: () -> Boolean) {
+        val revision = sync.packageRevision
+        try {
+            await(label, 180, condition)
+        } catch (failure: Throwable) {
+            runCatching {
+                val files = inputs.map { path ->
+                    val file = LocalFileSystem.getInstance().findFileByNioFile(path)
+                    mapOf("name" to path.fileName.toString(), "disk" to Files.exists(path),
+                        "vfs" to (file?.isValid == true), "diskSize" to (if (Files.isRegularFile(path)) Files.size(path) else null),
+                        "vfsSize" to file?.takeIf { it.isValid && !it.isDirectory }?.length)
+                }
+                val state = edt {
+                    val graph = sync.snapshot
+                    mapOf("runId" to runId, "phase" to phase, "files" to files, "startRevision" to revision,
+                        "revision" to sync.packageRevision, "pending" to sync.packageRefreshPending(),
+                        "current" to sync.packagesCurrent(), "status" to graph.status.name,
+                        "projection" to graph.nativeProjection.name, "contexts" to graph.contexts.map { (key, value) ->
+                            mapOf("name" to key.fileName.toString(), "status" to value.status.name,
+                                "vendor" to value.vendorActive, "packages" to value.mainPackages.size)
+                        }, "diagnostics" to graph.diagnosticReport.groups.map {
+                            mapOf("cause" to it.key.cause.name, "http" to it.key.parameters.httpStatus)
+                        })
+                }
+                writeJson(traces.resolve("$activeCase-$phase-graph-failure.json"), state)
+            }.onFailure { failure.addSuppressed(it) }
+            throw failure
+        }
+    }
+
     /** G01/G02/G09: discover an empty nested module, add/delete its first
      * package and remove/restore the manifest using only actual VFS events. */
     private fun emptyModuleTransition() {
@@ -5997,7 +6082,7 @@ func b64Hints() {
             requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true)
         }
         fun observe(name: String, present: Boolean, packages: Set<String>) {
-            await("automatic empty module transition $name", 180) { edt {
+            awaitFixtureGraph("automatic empty module transition $name", name, sync, listOf(manifest, source)) { edt {
                 val graph = sync.snapshot
                 val nested = graph.contexts[directory]
                 !sync.packageRefreshPending() && sync.packagesCurrent() && graph.status == GoResolutionStatus.RESOLVED &&
@@ -6021,13 +6106,13 @@ func b64Hints() {
             Files.writeString(manifest, manifestText)
             refresh(); observe("empty", true, emptySet())
             Files.writeString(source, "package first\nfunc Value() int { return 7 }\n")
-            refresh(); observe("first-file", true, setOf(moduleName))
+            refreshFixtureDirectory(directory); observe("first-file", true, setOf(moduleName))
             Files.delete(source)
-            refresh(); observe("last-file-removed", true, emptySet())
+            refreshFixtureDirectory(directory); observe("last-file-removed", true, emptySet())
             Files.delete(manifest)
-            refresh(); observe("manifest-removed", false, emptySet())
+            refreshFixtureDirectory(directory); observe("manifest-removed", false, emptySet())
             Files.writeString(manifest, manifestText)
-            refresh(); observe("manifest-restored", true, emptySet())
+            refreshFixtureDirectory(directory); observe("manifest-restored", true, emptySet())
         } finally {
             Files.deleteIfExists(source); Files.deleteIfExists(manifest); Files.deleteIfExists(directory)
             refresh(); observe("cleanup", false, emptySet())
@@ -6838,7 +6923,7 @@ func b64Hints() {
         }
         fun observe(phase: String, active: Boolean, ia: Int, ib: Int, replacement: Boolean, prior: GoProjectSnapshot,
                     vendorScope: String = "NONE", retainMemberVendors: Boolean = false) {
-            await("MVS $phase", 180) { edt {
+            awaitFixtureGraph("MVS $phase", phase, sync, listOf(work, workspaceVendor.resolve("modules.txt"))) { edt {
                 val graph = sync.snapshot
                 graph !== prior && !sync.packageRefreshPending() && sync.packagesCurrent() && observation(graph, phase, active, ia, ib, replacement, vendorScope, retainMemberVendors) != null
             } }
@@ -7236,13 +7321,16 @@ func b64Hints() {
             observe("workspace-ignores-member-vendors", true, 1, 1, false, separateVendors, "NONE", true)
             val workspaceCache = sync.snapshot
             prepareVendor(base, true, heldWorkspaceVendor, "R28_WORK_VENDOR", "R28_MVS_1")
-            Files.move(heldWorkspaceVendor, workspaceVendor); refresh()
+            Files.move(heldWorkspaceVendor, workspaceVendor)
+            refreshFixtureDirectory(base)
             observe("workspace-vendor", true, 1, 1, false, workspaceCache, "WORKSPACE", true)
             val vendoredWorkspace = sync.snapshot
-            Files.move(workspaceVendor, heldWorkspaceVendor); refresh()
+            Files.move(workspaceVendor, heldWorkspaceVendor)
+            refreshFixtureDirectory(base)
             observe("workspace-vendor-removed", true, 1, 1, false, vendoredWorkspace, "NONE", true)
             val unvendoredWorkspace = sync.snapshot
-            Files.move(heldWorkspaceVendor, workspaceVendor); refresh()
+            Files.move(heldWorkspaceVendor, workspaceVendor)
+            refreshFixtureDirectory(base)
             observe("workspace-vendor-restored", true, 1, 1, false, unvendoredWorkspace, "WORKSPACE", true)
             val restoredWorkspace = sync.snapshot
             Files.move(workspaceVendor, heldWorkspaceVendor)
@@ -9711,7 +9799,7 @@ func b64Hints() {
         fun refresh() = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
         fun observe(phase: String, code: Int, prior: GoProjectSnapshot?, priorRequests: Int, sameNotice: com.intellij.notification.Notification? = null): com.intellij.notification.Notification {
             val cause = if (code == 401) GoQueryCause.ACCESS else GoQueryCause.HTTP
-            await("actual local HTTP $phase", 180) { edt {
+            awaitFixtureGraph("actual local HTTP $phase", phase, sync, dirs.map { it.resolve("go.mod") }) { edt {
                 serverFailure.get()?.let { throw IllegalStateException("Local proxy fixture failed", it) }
                 val graph = sync.snapshot
                 graph !== prior && !sync.packageRefreshPending() && sync.packagesCurrent() && graph.status == GoResolutionStatus.PARTIAL &&
@@ -9763,11 +9851,13 @@ func b64Hints() {
             val first = observe("automatic-401", 401, before, 0)
             val prior = sync.snapshot; val n = requests.size
             // Rewrite only a comment in the real manifest to request a new VFS resolution with unchanged failure.
-            Files.writeString(dirs.first().resolve("go.mod"), "\n// r28 repeat\n", java.nio.file.StandardOpenOption.APPEND); refresh()
+            Files.writeString(dirs.first().resolve("go.mod"), "\n// r28 repeat\n", java.nio.file.StandardOpenOption.APPEND)
+            refreshFixtureDirectory(dirs.first())
             observe("automatic-repeat", 401, prior, n, first)
             failureCode.set(503)
             val prior2 = sync.snapshot; val n2 = requests.size
-            Files.writeString(dirs.first().resolve("go.mod"), "\n// r28 changed failure\n", java.nio.file.StandardOpenOption.APPEND); refresh()
+            Files.writeString(dirs.first().resolve("go.mod"), "\n// r28 changed failure\n", java.nio.file.StandardOpenOption.APPEND)
+            refreshFixtureDirectory(dirs.first())
             val changed = observe("automatic-503", 503, prior2, n2)
             check(changed !== first && edt { first.isExpired })
             val prior3 = sync.snapshot; val n3 = requests.size

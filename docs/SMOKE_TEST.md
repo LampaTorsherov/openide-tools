@@ -1,6 +1,10 @@
 # Go Tools acceptance in GitHub Actions
 
-## dev.93 Dark 1.0
+## dev.94 Dark 1.0
+
+- In I13 require message.go included and a nonempty message before Vcs.RunCommitChecks. Require imports, formatted body and disk contents to match. Verify the private Git index, empty refs and lack of remotes after closing the fixture.
+- In I20 verify the selected hierarchy direction and B62Root to B62Target after the edit, with no B62Branch edge.
+- Repeat I23 manifest removal, I39 vendor restoration and I43 automatic HTTP 503. Keep the automatic path independent of manual refresh. On timeout inspect the phase-specific graph-failure JSON before comparing the IDE logs.
 
 - I11 requires both len! and last! in gopls and two distinct native choices. Select len! and press Enter once. Check the entire document. On failure inspect the postfix screenshot and JSON for server labels, native lookup keys and the selected row.
 - I13 requires clean unformatted mode.go and lib/value.go on disk with both Actions on Save disabled. Compare prepared and final snapshots in the project trace. Require fresh edits and writes for both. On failure inspect filesAtFailure in the save progress trace.
@@ -459,7 +463,7 @@ Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go mo
 
 Build must include `-PgoAcceptanceChecks=true :go-tools:compileAcceptanceChecksKotlin` in the clean Gradle run. A missing, skipped or failed compilation blocks the candidate before dispatch. This step does not launch an IDE. The GUI jobs still build the separate companion ZIP and run geometry checks. When the main IDE step is skipped, preserve the Gradle report and skip the dependent cold launches. A failed main IDE run still allows cold-start diagnosis with its runner record.
 
-For dev.93 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
+For dev.94 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
 
 | Workflow | Trigger | Evidence |
 |---|---|---|
@@ -701,7 +705,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-For the unchanged dev.93 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
+For the unchanged dev.94 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
 
 ## Visual review
 

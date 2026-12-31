@@ -1,5 +1,11 @@
 # Changelog
 
+## Go Tools — dev.94 · B10 Dark (2026-12-31)
+
+- Select the message.go checkbox and fill the native Commit message field before running checks in the disposable repository. Keep the Git index, refs and remote checks.
+- Invoke the displayed Hierarchy toolbar button on the EDT and verify both direction and rendered edge after reopening.
+- Mark fixture directories dirty after NIO changes to nested manifests, workspace vendor and proxy inputs. On a timeout record disk, VFS and resolution state before cleanup.
+
 ## Go Tools — dev.93 · B10 Dark (2026-12-31)
 
 - Match native postfix choices against the gopls response and capture the lookup before cleanup on failure.

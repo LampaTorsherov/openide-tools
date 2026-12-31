@@ -2391,7 +2391,7 @@ class ReportTests(unittest.TestCase):
                     project=dict(action='ReformatCode', before=[saves.MODE, saves.NESTED_INPUT],
                                  prepared=[snapshot('mode.go', saves.MODE, 5), snapshot('lib/value.go', saves.NESTED_INPUT, 1)],
                                  after=[snapshot('mode.go', saves.STANDARD, 6), snapshot('lib/value.go', saves.NESTED, 2)]),
-                    commit=dict(action='Vcs.RunCommitChecks', flags=[True, True],
+                    commit=dict(action='Vcs.RunCommitChecks', flags=[True, True], included='message.go', messagePresent=True,
                                 before=snapshot('message.go', saves.RAW, 4), after=snapshot('message.go', saves.ORGANIZED, 5)))
 
     def test_native_save_contract(self):
@@ -2407,6 +2407,7 @@ class ReportTests(unittest.TestCase):
                 (('project', 'prepared', 0, 'document'), saves.STANDARD), (('project', 'prepared', 0, 'writes'), 4),
                 (('project', 'after', 1, 'writes'), 1), (('project', 'after', 0, 'changes'), 5),
                 (('project', 'after', 1, 'disk'), 'wrong'), (('commit', 'flags', 0), False),
+                (('commit', 'included'), 'mode.go'), (('commit', 'messagePresent'), False),
                 (('commit', 'action'), 'SaveAll'), (('commit', 'after', 'document'), saves.RAW)]:
             with self.subTest(path=path):
                 proof = part = self.save_proof()
