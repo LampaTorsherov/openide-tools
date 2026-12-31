@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.lampatorsherov.openide.tools"
-version = "0.2.0-dev.88"
+version = "0.2.0-dev.89"
 
 val sdkHome = providers.gradleProperty("openideHome")
     .orElse(providers.environmentVariable("OPENIDE_HOME"))

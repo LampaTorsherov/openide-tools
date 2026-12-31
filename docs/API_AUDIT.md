@@ -100,6 +100,10 @@ The eight callers cover local launcher validation, Delve version probing, gopls 
 - External workspaces use module folders and exact-path probes at existing lifecycle boundaries. Keep comparisons of graph, package and presentation state separate. A content change can preserve ordinary file attributes. B3.2 covers that case without broadening watcher scope.
 - IDE capabilities and server capabilities are separate. For a transformation, record the advertised action, whether resolution or a dialog is required and the resulting edits. A command name alone does not establish interactive client support.
 
+## B10 dev.88 bytecode
+
+The [exact dev.88 artifact](STATUS.md) passed both static checks. Each target reported 2 scheduled removals, 18 deprecated, 80 experimental, 45 internal and 3 OverrideOnly usages. Both reports attribute the scheduled removals to the override and invocation of CodeVisionProvider.computeForEditor. The JAR still has the erased bridge calling the typed bridge at offset 6 and the typed bridge calling the interface at offset 3. Both OverrideOnly reports identify GoNewModuleGuard.update (82), GoNewModuleGuard.actionPerformed (48) and GoDeclarationOrUsages.native (2). The accepted LSP calls remain at offsets 25 and 99. Keep the warnings visible. Repeat static and runtime checks for the next ZIP.
+
 ## B9 bytecode
 
 **30 December 2026 · dev.85 review.** The [regression matrix](B9_MATRIX.md) separates historical observations from the candidate in B10. The available dev.63 plugin ZIP passed its archive integrity check and matches the SHA-256 above and the archived summary in `GoTools-dev.63-JB-Audit.zip` (audit SHA-256 `7fa967a4bfe26ac4ef05d2deae21bba1a575c997b7b7a966da5d241265690b57`). The OpenIDE summary counts 45 internal, 78 experimental, 18 deprecated, 2 scheduled for removal and 3 OverrideOnly findings. It lacks individual finding records. The following offsets and constant pool references were read from the main **dev.63** JAR. They locate calls for review, without assigning individual Verifier finding IDs.

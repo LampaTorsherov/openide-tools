@@ -13,7 +13,8 @@ import go_contract
 ROOT = Path(__file__).resolve().parents[2]
 PLUGIN_IDS = {'go': go_contract.GO_ID, 'remote': 'io.github.lampatorsherov.openide.tools.remote'}
 TASKS = {
-    'plugins': ('go-tools:compileKotlin', 'go-tools:compileProductChecksKotlin', 'go-tools:goProductChecks', 'go-tools:goGraphReference',
+    'plugins': ('go-tools:compileKotlin', 'go-tools:compileAcceptanceChecksKotlin',
+                'go-tools:compileProductChecksKotlin', 'go-tools:goProductChecks', 'go-tools:goGraphReference',
                 'remote-tools:compileKotlin', 'go-tools:buildPlugin', 'remote-tools:buildPlugin'),
     'host': ('compileKotlin', 'run', 'cliGoFoundationChecks', 'cliGoNewProjectChecks', 'cliGoWorkspaceChecks', 'cliGoCoverageChecks', 'cliGoPprofChecks', 'cliGoTraceChecks', 'cliGoOptimizationChecks', 'cliGoGoplsSchemaChecks', 'cliGoLintChecks'),
 }

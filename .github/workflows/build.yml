@@ -98,7 +98,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon --no-build-cache --rerun-tasks --console=plain --warning-mode=all :go-tools:check :remote-tools:check :go-tools:buildPlugin :remote-tools:buildPlugin 2>&1 | tee build-gradle.log
+          gradle --no-daemon --no-build-cache --rerun-tasks --console=plain --warning-mode=all \
+            -PgoAcceptanceChecks=true :go-tools:compileAcceptanceChecksKotlin \
+            :go-tools:check :remote-tools:check :go-tools:buildPlugin :remote-tools:buildPlugin 2>&1 | tee build-gradle.log
           python3 tools/ci/check_build.py plugins build-gradle.log
       - uses: actions/upload-artifact@v6
         id: product

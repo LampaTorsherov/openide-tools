@@ -1725,9 +1725,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         writeJson(traces.resolve("$activeCase-save.json"), evidence)
     }
 
-    private inner class NativeSaveActions(private val owner: Project) {
-        private val labels = listOf("Reformat code", "Optimize imports")
+    private val saveActionLabels = listOf("Reformat code", "Optimize imports")
 
+    private inner class NativeSaveActions(private val owner: Project) {
         fun dispatch(id: String, context: Component) {
             val callback = edt {
                 check(DataManager.getInstance().getDataContext(context).getData(CommonDataKeys.PROJECT) === owner)
@@ -1789,10 +1789,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         fun settings(desired: List<Boolean>? = null): List<Boolean> {
             var observed = emptyList<Boolean>()
             val page = "Actions on Save"
-            withRegisteredSettings(page, { dialog -> labels.all { control(dialog, it) != null } },
+            withRegisteredSettings(page, { dialog -> saveActionLabels.all { control(dialog, it) != null } },
                 open = { ShowSettingsUtil.getInstance().showSettingsDialog(owner, page) },
                 acceptChanges = desired != null) { dialog ->
-                if (desired != null) labels.forEachIndexed { index, label ->
+                if (desired != null) saveActionLabels.forEachIndexed { index, label ->
                     val point = ui {
                         val (selected, location) = requireNotNull(control(dialog, label))
                         if (selected == desired[index]) null else location()
@@ -1805,7 +1805,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         await("$label state changed", 10) { ui { control(dialog, label)?.first == desired[index] } }
                     }
                 }
-                observed = ui { labels.map { requireNotNull(control(dialog, it)).first } }
+                observed = ui { saveActionLabels.map { requireNotNull(control(dialog, it)).first } }
             }
             return observed
         }
@@ -1988,9 +1988,9 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             fun options(label: String) = Window.getWindows().filter { it.isShowing }.flatMap { w ->
                 find<JCheckBox>(w) { it.text?.replace("&", "")?.trim().equals(label, true) }
             }.distinct().singleOrNull()
-            await("native commit options", 20) { ui { labels.all { options(it) != null } } }
+            await("native commit options", 20) { ui { saveActionLabels.all { options(it) != null } } }
             val selected = ui {
-                labels.map { label ->
+                saveActionLabels.map { label ->
                     val box = requireNotNull(options(label))
                     check(box.isEnabled)
                     if (!box.isSelected) box.doClick(0)
@@ -1999,7 +1999,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             }
             check(selected.all { it })
             escapeEditorHint()
-            await("commit options closed", 10) { ui { labels.none { options(it) != null } } }
+            await("commit options closed", 10) { ui { saveActionLabels.none { options(it) != null } } }
             // Deliberately no Commit/Push fallback. Missing or disabled checks fail the case.
             native.dispatch("Vcs.RunCommitChecks", tree)
             await("commit checks changed imports and formatted body", 60) { edt {
@@ -14869,7 +14869,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             }
         }
         nativePage("Inlay Hints", listOf("Go usages", "Go implementations"), "native-code-vision", vision = true)
-        nativePage("Actions on Save", listOf("Reformat code", "Optimize imports"), "native-actions-on-save")
+        nativePage("Actions on Save", saveActionLabels, "native-actions-on-save")
     }
 
     /** Native declaration routing into the observed effective SDK, not a path

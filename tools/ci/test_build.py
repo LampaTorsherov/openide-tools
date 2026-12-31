@@ -189,6 +189,15 @@ class BuildTests(unittest.TestCase):
                             check_log(kind, invalid)
                         self.assertIn(marker, str(error.exception))
 
+    def test_build_requires_companion_compilation_before_dispatch(self):
+        task = '> Task :go-tools:compileAcceptanceChecksKotlin'
+        log = self.output('plugins')
+        self.assertIn(task + '\n', log)
+        for replacement in ('', task + ' SKIPPED', task + ' NO-SOURCE', task + ' FAILED'):
+            with self.subTest(replacement=replacement), self.assertRaisesRegex(ValueError, 'compileAcceptanceChecksKotlin'):
+                check_log('plugins', log.replace(task, replacement))
+        self.assertNotIn(task, self.output('host'))
+
     def test_allowed_sites(self):
         wizard = self.visibility.replace('GoLifecycleCoordinator.kt', 'GoNewProjectWizard.kt')
         self.assertEqual(sum(check_log('plugins', self.output() + self.visibility * 2 + wizard).values()), 3)

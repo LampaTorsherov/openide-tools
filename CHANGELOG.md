@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.89 · B10 GUI companion (2026-12-31)
+
+- Shared the two native save option labels between Actions on Save and the Commit Checks probe. Fixed the companion compilation failure that prevented all six profiles from starting on dev.88.
+- Compile the acceptance Kotlin sources in Build before uploading a candidate. Keep the companion separate from the product. Skip cold launches when the main IDE step never ran.
+
 ## Go Tools — dev.88 · B10 Host probes (2026-12-31)
 
 - Stage the B7 package rename using actual gopls workspace edits and check generated tests in an isolated copy before accepting changes. Record duplicate declarations and occupied destinations separately from successful operations.

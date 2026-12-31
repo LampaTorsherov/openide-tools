@@ -8,7 +8,7 @@ Use the [current procedure](../../docs/SMOKE_TEST.md) for GitHub Actions and [st
 
 | Layer | What to inspect |
 |---|---|
-| Build and Host | Automatic on push and PR. Pinned OpenIDE build plus independent Linux and Windows toolchain, filesystem, environment and process checks. |
+| Build and Host | Automatic on push and PR. Build compiles the test companion against the pinned OpenIDE SDK before upload. Independent Linux and Windows toolchain, filesystem, environment and process checks. |
 | Native | Manual `goNativeChecks` on the exact SDK and test framework. Check JUnit, fixture identity, exit status and [native validator](native_ci.py). |
 | GUI | Manual, isolated Linux Xvfb/Openbox. Fresh config, system, home, project, plugins and logs. The separate acceptance plugin uses friend paths. Keep test hooks and engineering actions out of Go Tools. |
 | Registry | [cases.json](cases.json) defines executable cases. At dev.63 each of six profiles has 80 Integration including I51/I52 and 46 UI. There are 10 Native cases, 136 unique cases and 766 executions. |
