@@ -1,5 +1,11 @@
 # Changelog
 
+## Go Tools — dev.93 · B10 Dark (2026-12-31)
+
+- Match native postfix choices against the gopls response and capture the lookup before cleanup on failure.
+- Verify both files on disk before and after the single directory Reformat Code action. Check for fresh document changes and writes to each file.
+- Wait for the selected hierarchy root and initial type direction before changing views. Capture the selected title and tree on failure.
+
 ## Go Tools — dev.92 · B10 Dark (2026-12-31)
 
 - Resolve live template eligibility against the original Go file so a temporary PSI copy can use the native scratch language mapping. Add failure evidence before scratch cleanup.

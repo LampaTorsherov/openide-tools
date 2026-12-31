@@ -2388,8 +2388,9 @@ class ReportTests(unittest.TestCase):
                     restored=True, disabled=[False, False], undo=saves.INPUT, steps=steps,
                     standard=dict(gofumpt=False, local=saves.PREFIX, range=False, onType=False),
                     strict=dict(gofumpt=True, local='', range=False, onType=False),
-                    project=dict(action='ReformatCode', before=[saves.MODE, 'package lib\n\nconst N=  4\n'],
-                                 after=[snapshot('mode.go', saves.STANDARD, 5), snapshot('lib/value.go', saves.NESTED, 1)]),
+                    project=dict(action='ReformatCode', before=[saves.MODE, saves.NESTED_INPUT],
+                                 prepared=[snapshot('mode.go', saves.MODE, 5), snapshot('lib/value.go', saves.NESTED_INPUT, 1)],
+                                 after=[snapshot('mode.go', saves.STANDARD, 6), snapshot('lib/value.go', saves.NESTED, 2)]),
                     commit=dict(action='Vcs.RunCommitChecks', flags=[True, True],
                                 before=snapshot('message.go', saves.RAW, 4), after=snapshot('message.go', saves.ORGANIZED, 5)))
 
@@ -2402,6 +2403,9 @@ class ReportTests(unittest.TestCase):
                 (('steps', 3, 'after', 0, 'document'), saves.STANDARD), (('standard', 'local'), ''),
                 (('strict', 'range'), 1), (('strict', 'onType'), None), (('strict', 'gofumpt'), False),
                 (('restoredFlags', 0), True), (('disabled', 1), True), (('undo',), saves.ORGANIZED),
+                (('project', 'prepared'), []), (('project', 'prepared', 1, 'disk'), saves.NESTED),
+                (('project', 'prepared', 0, 'document'), saves.STANDARD), (('project', 'prepared', 0, 'writes'), 4),
+                (('project', 'after', 1, 'writes'), 1), (('project', 'after', 0, 'changes'), 5),
                 (('project', 'after', 1, 'disk'), 'wrong'), (('commit', 'flags', 0), False),
                 (('commit', 'action'), 'SaveAll'), (('commit', 'after', 'document'), saves.RAW)]:
             with self.subTest(path=path):

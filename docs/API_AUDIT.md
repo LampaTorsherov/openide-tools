@@ -1,5 +1,9 @@
 # API audit and implementation evidence
 
+## B10 dev.93 companion
+
+I11 reads LookupElement.allLookupStrings, lookupString and the rendered LookupElementPresentation.itemText on the EDT. Match exact protocol labels or a unique edit payload from that response. Require two distinct rows and verify selection before Enter. I13 uses native SaveAll with Actions on Save disabled to establish the same bytes in documents and files before the directory action. I20 observes ContentManager.selectedContent.displayName and the visible root before switching directions. Only the rendered parent and child establish the edge. Production code is unchanged. Check the companion on the pinned SDK in CI.
+
 ## B10 dev.92 runtime checks
 
 GoLiveTemplateContext uses PsiFile.originalFile to identify the native source and read its document at the template start offset. The scratch stays outside project routing. The companion observes the modal dialog on Swing and reads immutable snapshots on direct completion. It rechecks both documents through the application dispatcher after the modal closes. Keep the native ContentManager removal in the same EDT turn as expansion. Require an empty manager, no selection, a detached view and the same client. Runtime confirmation on the pinned SDK is pending.

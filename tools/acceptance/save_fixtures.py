@@ -57,6 +57,7 @@ MODE = PACKAGE + 'const mode=0755\n'
 STANDARD = PACKAGE + 'const mode = 0755\n'
 STRICT = PACKAGE + 'const mode = 0o755\n'
 NESTED = 'package lib\n\nconst N = 4\n'
+NESTED_INPUT = NESTED.replace(' = ', '=  ')
 EXPECTED = {**BASE, 'message.go': ORGANIZED, 'mode.go': STANDARD, 'lib/value.go': NESTED}
 UNGROUPED_BODY = BODY.replace('peer.N, lib.N', 'lib.N, peer.N')
 UNGROUPED = PACKAGE + IMPORTS.replace('"os"', '"fmt"') + UNGROUPED_BODY
@@ -115,10 +116,15 @@ def valid(data):
             last[name] = end['writes']
     project, commit = data.get('project'), data.get('commit')
     return (isinstance(project, dict) and project.get('action') == 'ReformatCode'
-            and project.get('before') == [MODE, NESTED.replace(' = ', '=  ')]
+            and project.get('before') == [MODE, NESTED_INPUT]
+            and isinstance(project.get('prepared'), list) and len(project['prepared']) == 2
+            and snapshot(project['prepared'][0], 'mode.go', MODE)
+            and snapshot(project['prepared'][1], 'lib/value.go', NESTED_INPUT)
+            and project['prepared'][0]['writes'] > last['mode.go']
             and isinstance(project.get('after'), list) and len(project['after']) == 2
             and snapshot(project['after'][0], 'mode.go', STANDARD) and snapshot(project['after'][1], 'lib/value.go', NESTED)
-            and project['after'][0]['writes'] > last['mode.go']
+            and all(end[key] > start[key] for start, end in zip(project['prepared'], project['after'])
+                    for key in ('changes', 'writes'))
             and isinstance(commit, dict) and commit.get('action') == 'Vcs.RunCommitChecks'
             and flags(commit.get('flags')) and all(commit['flags'])
             and snapshot(commit.get('before'), 'message.go', RAW) and snapshot(commit.get('after'), 'message.go', ORGANIZED)

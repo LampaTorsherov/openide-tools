@@ -17,6 +17,8 @@ import com.intellij.xdebugger.frame.XValue
 import com.intellij.xdebugger.frame.XValueNode
 import com.intellij.xdebugger.frame.XValuePlace
 import com.intellij.xdebugger.frame.presentation.XValuePresentation
+import com.intellij.codeInsight.lookup.LookupElement
+import com.intellij.codeInsight.lookup.LookupElementPresentation
 import com.intellij.codeInsight.lookup.LookupEx
 import com.intellij.codeInsight.lookup.LookupManager
 import com.intellij.codeInsight.codeVision.ui.model.ClickableTextCodeVisionEntry
@@ -1449,6 +1451,12 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val original = edt { GoSettings.coreDraft(project) }
             val samples = mutableListOf<Map<String, Any>>()
             val input = source.replace("return values.B63Control()", "return values.")
+            val responses = mutableListOf<Map<String, Any>>()
+            fun names(item: LookupElement): Set<String> {
+                val presentation = LookupElementPresentation()
+                item.renderElement(presentation)
+                return item.allLookupStrings + listOfNotNull(item.lookupString, presentation.itemText)
+            }
             try {
                 for (enabled in listOf(false, true)) {
                     val advanced = goOptionsObject(original.advanced).apply { addProperty(option, enabled) }.toString()
@@ -1459,6 +1467,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     val client = edt { requireNotNull(active()) }
                     setup(input, "return values.")
                     val cursor = edt {
+                        com.intellij.psi.PsiDocumentManager.getInstance(project).commitDocument(editor.document)
                         val offset = editor.caretModel.offset
                         val line = editor.document.getLineNumber(offset)
                         org.eclipse.lsp4j.Position(line, offset - editor.document.getLineStartOffset(line))
@@ -1466,8 +1475,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     val response = requireNotNull(client.sendRequestSync(5000) {
                         it.textDocumentService.completion(org.eclipse.lsp4j.CompletionParams(client.getDocumentIdentifier(file), cursor))
                     })
-                    val items = (response.left ?: requireNotNull(response.right).items).map { it.label }
+                    val candidates = response.left ?: requireNotNull(response.right).items
+                    val items = candidates.map { it.label }
                     val observed = items.filter { it in setOf("B63Control", "last!", "len!") }.sorted()
+                    val responseTrace = linkedMapOf<String, Any>("enabled" to enabled, "labels" to items.take(80))
+                    responses.add(responseTrace)
                     check("B63Control" in observed && edt { active() === client && editor.document.text == input })
                     samples.add(mapOf("enabled" to enabled, "items" to observed))
                     if (!enabled) {
@@ -1475,15 +1487,34 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         setup(source, "return values.B63Control()")
                         continue
                     }
+                    check(observed == listOf("B63Control", "last!", "len!")) { "Unexpected gopls choices: $observed" }
+                    // A lookup key can be the edit text while the renderer shows the LSP label.
+                    // Accept an edit alias only if it identifies one server candidate.
+                    val edits = candidates.map { item ->
+                        item.textEdit?.let { it.left?.newText ?: it.right?.newText } ?: item.insertText
+                    }
+                    fun aliases(label: String) = setOfNotNull(label, edits[items.indexOf(label)]?.takeIf { text ->
+                        text.isNotBlank() && edits.count { it == text } == 1 && text !in items
+                    })
+                    val length = aliases("len!")
+                    val last = aliases("last!")
+                    responseTrace["aliases"] = mapOf("len!" to length, "last!" to last)
+                    fun choices(rows: List<LookupElement>): LookupElement? {
+                        val keys = rows.map(::names)
+                        val lenIndex = keys.indices.singleOrNull { keys[it].any(length::contains) } ?: return null
+                        val lastIndex = keys.indices.singleOrNull { keys[it].any(last::contains) } ?: return null
+                        return rows[lenIndex].takeUnless { lenIndex == lastIndex }
+                    }
                     editorAction("CodeCompletion", file, editor)
                     await("native gopls postfix choices", 30) { edt {
                         val lookup = LookupManager.getActiveLookup(editor) ?: return@edt false
-                        lookup.isCompletion && lookup.component.isShowing &&
-                            lookup.items.map { it.lookupString }.containsAll(listOf("len!", "last!"))
+                        lookup.isCompletion && lookup.component.isShowing && choices(lookup.items) != null
                     } }
                     edt {
                         val lookup = LookupManager.getActiveLookup(editor) as LookupEx
-                        lookup.setCurrentItem(lookup.items.single { it.lookupString == "len!" })
+                        val item = requireNotNull(choices(lookup.items))
+                        lookup.setCurrentItem(item)
+                        check(lookup.currentItem === item)
                     }
                     shot("postfix")
                     press(KeyEvent.VK_ENTER)
@@ -1494,6 +1525,20 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     result["insertion"] = edt { editor.document.text.lines().single { "return len(" in it }.trim() }
                     shot("inserted")
                 }
+            } catch (failure: Throwable) {
+                runCatching { screenshot("$activeCase-postfix-failure", null) }.onFailure { failure.addSuppressed(it) }
+                runCatching {
+                    val state = edt {
+                        val lookup = LookupManager.getActiveLookup(editor)
+                        mapOf("runId" to runId, "responses" to responses, "document" to editor.document.text.takeLast(250),
+                            "visible" to lookup?.component?.isShowing, "current" to lookup?.currentItem?.lookupString,
+                            "rows" to lookup?.items?.take(80)?.map { row ->
+                                mapOf("key" to row.lookupString, "names" to names(row))
+                            })
+                    }
+                    writeJson(traces.resolve("$activeCase-postfix-failure.json"), state)
+                }.onFailure { failure.addSuppressed(it) }
+                throw failure
             } finally {
                 edt {
                     LookupManager.getActiveLookup(editor)?.hideLookup(true)
@@ -1982,6 +2027,15 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             val nestedInput = "package lib\n\nconst N=  4\n"
             val nestedOutput = "package lib\n\nconst N = 4\n"
             edt { top.edit(mode); nested.edit(nestedInput) }
+            // The closed nested file may be read from disk. Establish the exact
+            // unformatted inputs with both Actions on Save disabled.
+            native.dispatch("SaveAll", select(top).contentComponent)
+            native.drain()
+            val prepared = listOf(top.snapshot(), nested.snapshot())
+            check(prepared.map { it["disk"] } == listOf(mode, nestedInput))
+            val projectStep = linkedMapOf<String, Any>("action" to "ReformatCode", "before" to listOf(mode, nestedInput),
+                "prepared" to prepared)
+            evidence["project"] = projectStep
             val existing = visibleWindows()
             val action = postModal {
                 // Match directory selection in Project View. A bare VirtualFile
@@ -2022,8 +2076,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             } }
             native.dispatch("SaveAll", select(top).contentComponent)
             native.drain()
-            evidence["project"] = mapOf("action" to "ReformatCode", "before" to listOf(mode, nestedInput),
-                "after" to listOf(top.snapshot(), nested.snapshot()))
+            projectStep["after"] = listOf(top.snapshot(), nested.snapshot())
         }
 
         private fun commitChecks(source: Source) {
@@ -2105,6 +2158,13 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 } catch (failure: Throwable) {
                     firstFailure = failure
                     runCatching { screenshot("$activeCase-save-action-failure", null) }
+                    runCatching {
+                        evidence["filesAtFailure"] = listOf(perm, nested).map { source ->
+                            mapOf("name" to source.name, "disk" to Files.readString(source.path),
+                                "document" to source.doc.immutableCharSequence.toString(),
+                                "writes" to source.writes.get(), "changes" to source.changes.get())
+                        }
+                    }.onFailure { failure.addSuppressed(it) }
                     // Dispose the fixture modal before restoring Actions on Save.
                     // Otherwise Settings queues behind it and masks this failure.
                     runCatching { recoverWindows(windows) }.onFailure { failure.addSuppressed(it) }
@@ -3040,17 +3100,41 @@ func b64Hints() {
                             captions(control).any { directionWord.containsMatchIn(it) }
                     }.singleOrNull()
                 }
+                fun title() = content()?.selectedContent?.displayName.orEmpty()
+                fun selected() = directionWord.containsMatchIn(title())
+                fun initialized() = when (label) {
+                    "Subtypes", "Supertypes" -> title().let { it.contains("Subtypes", true) || it.contains("Supertypes", true) }
+                    else -> true
+                }
+                var initialTitle = ""
                 try {
-                    await("Hierarchy view for $label", 20) { edt { ready() || button() != null } }
+                    // The toolbar is installed before the initial direction and root.
+                    // Give the native view ownership of its first selection.
+                    await("Hierarchy root $parent for $label", 20) { edt {
+                        tree()?.let { path(it, parent) } != null &&
+                            (ready() || (initialized() && (selected() || button() != null)))
+                    } }
+                    edt {
+                        initialTitle = title()
+                        if (ready() || selected()) null else requireNotNull(button())
+                    }?.let { clickComponent(it) }
+                    await("Hierarchy edge $parent to $child", 30) { edt { ready() } }
                 } catch (error: Throwable) {
-                    val controls = edt { toolbar()?.let { view -> find<JComponent>(view) { true }.map {
-                        mapOf("kind" to it.javaClass.name, "enabled" to it.isEnabled, "captions" to captions(it))
-                    } } }
-                    writeJson(traces.resolve("$activeCase-hierarchy-controls.json"), mapOf("direction" to label, "controls" to controls))
+                    runCatching {
+                        val state = edt {
+                            val controls = toolbar()?.let { view -> find<JComponent>(view) { true }.map {
+                                mapOf("kind" to it.javaClass.name, "enabled" to it.isEnabled, "captions" to captions(it))
+                            } }
+                            val rows = tree()?.let { view ->
+                                (0 until view.rowCount).map { view.getPathForRow(it)?.lastPathComponent.toString() }
+                            }
+                            mapOf("runId" to runId, "direction" to label, "initialTitle" to initialTitle,
+                                "title" to title(), "rows" to rows, "controls" to controls, "protocol" to protocol)
+                        }
+                        writeJson(traces.resolve("$activeCase-hierarchy-controls.json"), state)
+                    }.onFailure { error.addSuppressed(it) }
                     throw error
                 }
-                edt { if (ready()) null else button() }?.let { clickComponent(it) }
-                await("Hierarchy edge $parent to $child", 30) { edt { ready() } }
             }
 
             fun capture(key: String) {
