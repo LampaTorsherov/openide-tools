@@ -118,6 +118,19 @@ internal object GoAcceptanceGeometry {
         }
     }
 
+    // Darcula replaces the two Swing scroll arrows with a single overflow
+    // menu. A zero-sized delegate is dormant only while its actual replacement
+    // is enabled, fully visible and receives the hit on this same tab strip.
+    private fun replacedTabArrow(root: Component, c: Component): Boolean {
+        val tabs = c.parent as? JTabbedPane ?: return false
+        if (tabs.tabLayoutPolicy != JTabbedPane.SCROLL_TAB_LAYOUT || c.width != 0 || c.height != 0 ||
+            c.isFocusable || c.javaClass.name != "javax.swing.plaf.basic.BasicTabbedPaneUI\$ScrollableTabButton") return false
+        val menu = tabs.components.filterIsInstance<AbstractButton>().singleOrNull {
+            it.javaClass.simpleName == "ShowHiddenTabsButton" && it.isShowing && it.isEnabled
+        } ?: return false
+        return menu.visibleRect == Rectangle(0, 0, menu.width, menu.height) && hitTarget(root, menu)
+    }
+
     fun inspect(root: Component): Snapshot {
         check(SwingUtilities.isEventDispatchThread())
         val all = descendants(root).filter { it.isShowing }.toList()
@@ -137,7 +150,8 @@ internal object GoAcceptanceGeometry {
             val labelTarget = (c as? JLabel)?.labelFor
             val key = "$name ${c.javaClass.simpleName} ${text.orEmpty()}"
             if (control(c) && c.isEnabled) {
-                if (c.width <= 0 || c.height <= 0) violations.add("$key: no usable area")
+                if (replacedTabArrow(root, c)) advisories.add("$key: native tab overflow menu active")
+                else if (c.width <= 0 || c.height <= 0) violations.add("$key: no usable area")
                 else clipping(c, root)?.let { violations.add("$key: $it") }
                 if ((c is JTextField && c.isEditable || c is JComboBox<*>) && c.width < 40)
                     advisories.add("$key: input width ${c.width} < 40 logical px")

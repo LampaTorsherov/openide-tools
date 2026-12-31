@@ -2,6 +2,10 @@
 
 Read `docs/HANDOFF.md`, `docs/PLAN.md`, `docs/STATUS.md`, `docs/R29_CORRECTION_PLAN.md`, `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/API.md` and the relevant `docs/API_AUDIT.md` entries before editing. Use `docs/SMOKE_TEST.md` and `tools/acceptance/README.md` for current acceptance, and the R28-G lessons in the runner guide when changing CI. The R29 plan records completed corrective work on `2755517`. Historical logs are evidence, not current instructions. Requirements override historical design proposals. Keep documentation and CHANGELOG current with code; do not create redundant process documents.
 
+## Native Undo and Redo
+
+Accept both JetBrains outcomes for formatting throughout Go Tools, including lint fixes after Actions on Save. Formatting may disappear or survive Undo/Redo. Check the user edit independently. Never change command grouping, replay formatting, or fail acceptance solely to enforce either formatting outcome. Keep unrelated source changes detectable.
+
 ## Constraints
 
 - Target the exact open-source OpenIDE build IC-263.7307.200.5 / a827d8b3eb8f5, Java 25. Kotlin, Gradle Kotlin DSL, pinned toolchain, two independent plugin ZIPs in one repository. Do not claim another build works until verified. No closed GoLand/Pro dependency or license bypass. Verify dependency licenses before distribution.

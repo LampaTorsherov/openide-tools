@@ -662,11 +662,16 @@ class ReportTests(unittest.TestCase):
         self.assertEqual('PARTIAL', self.evaluate('ui')['coverage'][report.LINT_FEATURE]['status'])
         live, _ = self.lint_live(self.root)
         self.assertEqual('PASS', self.evaluate('ui')['coverage'][report.LINT_FEATURE]['status'])
+        for undo in (live['beforeFormat'], live['saved']):
+            with self.subTest(undo=undo):
+                self.assertTrue(report.valid_lint_save(dict(live, undo=undo), self.root))
         for bad in (dict(runs=True), dict(observed=[2, 5]), dict(arguments=['run', '--fix']), dict(version='/tmp'),
                     dict(manualPriority=False), dict(pendingCanceled=False), dict(rechecked=3), dict(results=live['preview']),
                     dict(dirtySkipped=1), dict(stop='running'), dict(caret=0), dict(checked=live['beforeFormat']),
                     dict(saved=''), dict(beforeFormat=live['saved']), dict(originalFlags=[True, False]),
-                    dict(cancel=live['applied']), dict(undo=''), dict(applied=live['saved']), dict(outputOverrides=True)):
+                    dict(undo=live['applied']), dict(undo=live['beforeFormat'].replace('teh', 'the')),
+                    dict(undo=live['beforeFormat'].replace('1', '2')), dict(cancel=live['applied']), dict(undo=''),
+                    dict(applied=live['saved']), dict(outputOverrides=True)):
             self.assertFalse(report.valid_lint_save(dict(live, **bad), self.root))
         for key in ('preview', 'results'):
             (self.root / 'screenshots' / f'{report.LINT_SAVE}-{key}-observed.png').unlink()

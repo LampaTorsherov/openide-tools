@@ -68,6 +68,7 @@ object GoAcceptanceGeometryChecks {
                 val empty = JPanel(null).apply { add(JButton("Empty").apply { setBounds(0, 0, 0, 20) }) }
                 window.contentPane = empty; window.validate()
                 check(GoAcceptanceGeometry.inspect(empty).violations.any { "Empty" in it && "no usable area" in it })
+                checkTabOverflow(window)
             } finally { window.dispose() }
         }
         checkNestedRowReveal()
@@ -78,6 +79,28 @@ object GoAcceptanceGeometryChecks {
         GoAcceptanceButtonInputChecks.run()
         GoAcceptanceFocusRevealChecks.run()
         println("Go acceptance geometry self-check PASS")
+    }
+
+    private fun checkTabOverflow(window: JFrame) {
+        val tabs = JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT)
+        tabs.setUI(javax.swing.plaf.basic.BasicTabbedPaneUI())
+        repeat(8) { tabs.addTab("Page $it", JPanel()) }
+        window.contentPane = tabs
+        window.validate()
+        val arrow = tabs.components.filterIsInstance<AbstractButton>().first { it.isShowing && it.isEnabled }
+        arrow.setBounds(0, 0, 0, 0)
+        fun missing() = GoAcceptanceGeometry.inspect(tabs).violations.any {
+            "ScrollableTabButton" in it && "no usable area" in it
+        }
+        check(missing())
+        class ShowHiddenTabsButton : JButton(), javax.swing.plaf.UIResource
+        val menu = ShowHiddenTabsButton()
+        tabs.add(menu)
+        menu.setBounds(tabs.width - 36, 0, 32, 24)
+        tabs.setComponentZOrder(menu, 0)
+        check(!missing())
+        menu.isEnabled = false
+        check(missing())
     }
 
     /** An SDK row can be in its own viewport but hidden by the page viewport. */

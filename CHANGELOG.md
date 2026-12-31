@@ -1,5 +1,11 @@
 # Changelog
 
+## Go Tools — dev.91 · B10 Dark (2026-12-31)
+
+- U46 accepts the original spelling with either native formatting outcome after Undo. The lint command and IDE history stay unchanged.
+- Set TextMate on a newly created Go scratch and respect the effective file type when the IDE stores no override.
+- Use the directory Reformat Code dialog's Run button and restore main project focus. Restore single-row Settings tabs and check the visible overflow menu when it replaces Swing arrows.
+
 ## Go Tools — dev.90 · B10 Dark (2026-12-31)
 
 - Stop ordinary Build, Test and Tool handlers on project trust loss. Invalidate registered and starting gopls sessions before reconciling restored trust.

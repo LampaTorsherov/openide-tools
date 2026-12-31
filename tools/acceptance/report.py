@@ -490,6 +490,7 @@ def valid_analyzers(data):
 
 
 LINT_SOURCE = 'package autosave\n\n// teh spelling\nconst spelling = 1\n'
+LINT_BEFORE_FORMAT = LINT_SOURCE.replace(' = ', '=  ')
 LINT_FULL = 'preview-cancel-apply-recheck-undo'
 LINT_FEATURE = 'lint-save-coalescing-preview-undo-and-recheck'
 
@@ -516,7 +517,8 @@ def valid_lint_save(data, root):
         fields |= {'preview', 'rechecked', 'cancel', 'applied', 'undo'}
         shots.append('preview')
         if (type(data.get('rechecked')) is not int or data['rechecked'] != 2
-                or data.get('cancel') != LINT_SOURCE or data.get('undo') != LINT_SOURCE
+                or data.get('cancel') != LINT_SOURCE
+                or data.get('undo') not in (LINT_BEFORE_FORMAT, LINT_SOURCE)
                 or data.get('applied') != LINT_SOURCE.replace('teh', 'the')):
             return False
     if (set(data) != fields or data['arguments'] != ['run', '--config=<path>', '--output.json.path=<path>',
@@ -524,7 +526,7 @@ def valid_lint_save(data, root):
             or not valid_lint_probe(data) or data['stop'] != 'Canceled'
             or not saves.flags(data['originalFlags']) or not same(data['originalFlags'], data['restoredFlags'])
             or not same(data['formatFlags'], [True, False])
-            or data['beforeFormat'] != LINT_SOURCE.replace(' = ', '=  ')
+            or data['beforeFormat'] != LINT_BEFORE_FORMAT
             or data['saved'] != LINT_SOURCE or data['checked'] != LINT_SOURCE
             or type(data['caret']) is not int or data['caret'] != LINT_SOURCE.index('teh')
             or type(data['runs']) is not int or data['runs'] != 1

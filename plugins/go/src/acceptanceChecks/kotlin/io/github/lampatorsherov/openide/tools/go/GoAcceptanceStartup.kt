@@ -1289,7 +1289,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     manager.selectedTextEditor?.let { documents.getFile(it.document) == scratch && it.contentComponent.isFocusOwner } == true
                 } }
                 val target = edt {
-                    check(isGoEditingSource(scratch) && !isGoFile(scratch))
+                    check(isGoEditingSource(scratch) && !isGoFile(scratch)) {
+                        val mapping = com.intellij.ide.scratch.ScratchFileService.getInstance().scratchesMapping
+                        "Go scratch context failed (language=${mapping.getMapping(scratch)?.id}, " +
+                            "type=${scratch.fileType.javaClass.name}, local=${scratch.isInLocalFileSystem}, routed=${isGoFile(scratch)})"
+                    }
                     check(!com.intellij.openapi.roots.ProjectFileIndex.getInstance(project).isInContent(scratch))
                     requireNotNull(manager.selectedTextEditor)
                 }
@@ -1717,10 +1721,21 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     project.getService(GoLifecycleCoordinator::class.java).request(GoLifecycleReason.CONFIGURATION)
                 }
             } finally {
-                edt { probe()?.let { check(manager.closeAndDispose(it)) }; check(probe() == null) }
+                edt {
+                    probe()?.let { check(manager.closeAndDispose(it)) }
+                    check(probe() == null)
+                    // Closing a separate project frame can leave the window
+                    // manager without a focused IDE window on X11.
+                    val frame = requireNotNull(com.intellij.openapi.wm.WindowManager.getInstance().getFrame(project))
+                    frame.toFront()
+                    frame.requestFocus()
+                }
             }
             editorFixtureRestorationFailed = false
         }
+        await("main project active after save fixture", 15) { edt {
+            com.intellij.openapi.wm.WindowManager.getInstance().getFrame(project)?.isActive == true
+        } }
         evidence["restored"] = true
         writeJson(traces.resolve("$activeCase-save.json"), evidence)
     }
@@ -1955,16 +1970,19 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             await("project Reformat Code confirmation or edits", 30) {
                 if (action.isDone) action.get()
                 dialog = ui { GoAcceptanceModalGuard.newDialogs(existing).singleOrNull {
-                    dialogButtonOnEdt(it, "Reformat") != null
+                    it.isModal && it.title == "Reformat Code" && dialogButtonOnEdt(it, "Run")?.isEnabled == true &&
+                        find<JCheckBox>(it) { box -> box.text.orEmpty().contains("subdirectories", true) }.size == 1
                 } }
                 dialog != null || edt { top.doc.text == standard && nested.doc.text == nestedOutput }
             }
             dialog?.let { popup ->
                 ui {
-                    find<JCheckBox>(popup) { it.text.orEmpty().contains("subdirectories", true) && !it.isSelected }
-                        .forEach { it.doClick(0) }
+                    val recursive = find<JCheckBox>(popup) { it.text.orEmpty().contains("subdirectories", true) }.single()
+                    if (!recursive.isSelected) recursive.doClick(0)
+                    check(recursive.isSelected)
                 }
-                click(dialogButton(popup, "Reformat"))
+                click(dialogButton(popup, "Run"))
+                await("directory Reformat Code closed", 15) { ui { !popup.isShowing } }
             }
             action.get(30, TimeUnit.SECONDS)
             await("root and nested files reformatted", 60) { edt {
@@ -2025,6 +2043,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 select(msg)
                 configure(false, prefix)
                 val original = native.settings()
+                val windows = visibleWindows()
+                var firstFailure: Throwable? = null
                 evidence["initialFlags"] = original
                 try {
                     val off = native.flags(false, false)
@@ -2050,8 +2070,19 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     configure(false, prefix)
                     reformatProject(perm, nested)
                     commitChecks(msg)
+                } catch (failure: Throwable) {
+                    firstFailure = failure
+                    runCatching { screenshot("$activeCase-save-action-failure", null) }
+                    // Dispose the fixture modal before restoring Actions on Save.
+                    // Otherwise Settings queues behind it and masks this failure.
+                    runCatching { recoverWindows(windows) }.onFailure { failure.addSuppressed(it) }
+                    throw failure
                 } finally {
-                    evidence["restoredFlags"] = native.flags(original[0], original[1])
+                    try {
+                        evidence["restoredFlags"] = native.flags(original[0], original[1])
+                    } catch (restore: Throwable) {
+                        firstFailure?.addSuppressed(restore) ?: throw restore
+                    }
                 }
             } finally {
                 edt { Disposer.dispose(scope) }
@@ -14220,7 +14251,12 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                     }
                     editorAction(IdeActions.ACTION_UNDO, vf, editor)
                     try {
-                        await("one undo restores spelling", 15) { edt { doc.text == source } }
+                        // Native Undo may also undo transparent Actions on Save
+                        // formatting. Both snapshots contain the original spelling.
+                        await("one undo restores spelling", 15) { edt {
+                            val text = doc.text
+                            text == input || text == source
+                        } }
                     } catch (error: Throwable) {
                         writeJson(traces.resolve("$activeCase-undo-failure.json"), edt {
                             mapOf("document" to doc.text, "caret" to editor.caretModel.offset,
@@ -14229,7 +14265,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                         throw error
                     }
                     evidence["live"] = "preview-cancel-apply-recheck-undo"
-                    evidence["undo"] = edt { doc.text }
+                    evidence["undo"] = edt { doc.text.also { check(it == input || it == source) } }
                 } else evidence["live"] = "diagnostic-only"
                 edt {
                     write(doc, source + "// superseded by manual\n")

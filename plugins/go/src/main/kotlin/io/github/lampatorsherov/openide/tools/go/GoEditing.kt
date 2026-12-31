@@ -16,7 +16,10 @@ import com.intellij.openapi.vfs.VirtualFile
 internal fun isGoEditingSource(file: VirtualFile): Boolean {
     if (!file.isValid || file.isDirectory || !file.isInLocalFileSystem || file.extension != "go") return false
     if (ScratchUtil.isScratch(file)) {
-        return ScratchFileService.getInstance().scratchesMapping.getMapping(file)?.id == "textmate"
+        // An explicit choice wins. The IDE may omit a redundant mapping
+        // when TextMate is already the effective file type for the scratch.
+        val language = ScratchFileService.getInstance().scratchesMapping.getMapping(file)
+        if (language != null) return language.id == "textmate"
     }
     return file.fileType.javaClass.name == "org.jetbrains.plugins.textmate.TextMateFileType"
 }
@@ -47,6 +50,9 @@ class GoNewScratchAction : DumbAwareAction() {
         val language = language() ?: return
         val file = ScratchRootType.getInstance().createScratchFile(project, "scratch.go", language, "",
             ScratchFileService.Option.create_new_always) ?: return
-        if (!project.isDisposed && file.isValid) OpenFileDescriptor(project, file).navigate(true)
+        if (project.isDisposed || !file.isValid) return
+        val mapping = ScratchFileService.getInstance().scratchesMapping
+        if (mapping.getMapping(file) != language) mapping.setMapping(file, language)
+        OpenFileDescriptor(project, file).navigate(true)
     }
 }

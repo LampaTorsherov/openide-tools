@@ -1,5 +1,9 @@
 # API audit and implementation evidence
 
+## B10 dev.91 runtime checks
+
+Use the existing scratch mapping service for the new file and preserve explicit language overrides. Verify the TextMate template context and absence of scratch routing on IC-263.7307.200.5. In the directory Reformat Code dialog require the recursive option and the enabled Run action. On compact Settings confirm an enabled, visible and hittable ShowHiddenTabsButton before treating zero-sized Swing scroll delegates as inactive. Keep the actual tab order and selection checks. U46 uses the unchanged native undo stack and compares the resulting document with both exact source snapshots.
+
 ## B10 dev.90 runtime checks
 
 The existing application trust listener stops owned handlers and invalidates the native descriptor on revocation. Keep the two accepted native registration adapter warnings unchanged. Check late native removal and start acknowledgement on the pinned SDK. Verify literal action text through Presentation.setText with mnemonic parsing disabled, ScratchRootType with the registered TextMate language, and directory ReformatCode through CommonDataKeys.PSI_ELEMENT. The hierarchy companion uses Swing accessibility and validates rendered parent and child nodes. Verification on both IDE distributions remains open.

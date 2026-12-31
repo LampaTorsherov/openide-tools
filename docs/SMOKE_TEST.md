@@ -1,6 +1,6 @@
 # Go Tools acceptance in GitHub Actions
 
-## dev.90 Dark 1.0
+## dev.91 Dark 1.0
 
 After push to dev use `bash tools/acceptance/r29-final-6-ci.sh dark` once. It verifies Build and dispatches only suite all at Dark 1.0. Use `dark-wait` after dispatch to resume collection without launching a run. Check the candidate manifest and all 126 cases, including I40 output hashes, I41 client identities and PID retirement, I57 blocked parent, U45 with an existing root workspace, and U46 with and without Problems. Require zero infrastructure errors, including I19. Confirm I11 scratch isolation, I13 root and nested edits, I20 rendered edges, I44 literal names, U03 tab reachability and U09 native selector size. For the final run use `run` from the unchanged checkout. The focused archive never contributes to the six-profile gate.
 
@@ -286,7 +286,7 @@ Run Build, both Host lanes and a Linux UI profile from the same candidate at the
 
 Inspect [U45 and U46](#golangci-lint-l3) in the main profile and again in without-problems. Require distinct run IDs, matching candidate and CLI evidence, editor navigation, a stale row with both source and fix actions disabled, a clean rerun and cleanup. The first run must publish to Problems. The second must have no lint Problems service.
 
-U46 checks a dirty sibling before saving a burst. Reformat code is on and Optimize imports is off. Require a single check of the formatted source and a jump to misspell at line 3, column 4. Cancel must preserve file and document stamps. Apply replaces only teh with the, produces one clean recheck and permits one Undo. Manual Rerun must supersede pending work. Stop and disabling the feature must clear pending work. Require restoration of lint and native save settings.
+U46 checks a dirty sibling before saving a burst. Reformat code is on and Optimize imports is off. Require a single check of the formatted source and a jump to misspell at line 3, column 4. Cancel must preserve file and document stamps. Apply replaces only teh with the, produces one clean recheck and permits one Undo. That Undo must restore the spelling and exactly match either the saved source or the original input before formatting. Both outcomes pass. Never force a formatting outcome or change native command grouping. Manual Rerun must supersede pending work. Stop and disabling the feature must clear pending work. Require restoration of lint and native save settings.
 
 Local skips record NOT_RUN for the fix cycle. A diagnostic without a safe replacement records PARTIAL. The dedicated CI comparison remains incomplete unless both profiles exercise preview-cancel-apply-recheck-undo. Do not add the three repeated cases to the registry totals.
 
@@ -453,7 +453,7 @@ Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go mo
 
 Build must include `-PgoAcceptanceChecks=true :go-tools:compileAcceptanceChecksKotlin` in the clean Gradle run. A missing, skipped or failed compilation blocks the candidate before dispatch. This step does not launch an IDE. The GUI jobs still build the separate companion ZIP and run geometry checks. When the main IDE step is skipped, preserve the Gradle report and skip the dependent cold launches. A failed main IDE run still allows cold-start diagnosis with its runner record.
 
-For dev.90 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
+For dev.91 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
 
 | Workflow | Trigger | Evidence |
 |---|---|---|
@@ -695,7 +695,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-For the unchanged dev.90 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
+For the unchanged dev.91 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
 
 ## Visual review
 
