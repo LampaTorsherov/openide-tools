@@ -3144,6 +3144,8 @@ func b64Hints() {
                             captions(control).any { directionWord.containsMatchIn(it) }
                     }.singleOrNull()
                 }
+                fun title() = content()?.selectedContent?.displayName.orEmpty()
+                fun selected() = directionWord.containsMatchIn(title())
                 fun initialized() = when (label) {
                     "Subtypes", "Supertypes" -> title().let { it.contains("Subtypes", true) || it.contains("Supertypes", true) }
                     else -> title().let { it.contains("Caller", true) || it.contains("Callee", true) }

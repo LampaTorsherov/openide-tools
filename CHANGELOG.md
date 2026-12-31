@@ -1,5 +1,9 @@
 # Changelog
 
+## Go Tools — dev.95 · B10 (2026-12-31)
+
+- Restore the two missing local hierarchy helpers in the I20 acceptance companion. The dev.94 build stopped at compileAcceptanceChecksKotlin before the GUI run.
+
 ## Go Tools — dev.94 · B10 Dark (2026-12-31)
 
 - Select the message.go checkbox and fill the native Commit message field before running checks in the disposable repository. Keep the Git index, refs and remote checks.
