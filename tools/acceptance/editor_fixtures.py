@@ -310,7 +310,7 @@ def categories_expected():
 
     phases = []
     for phase in HINT_SHOTS:
-        keys = ['parameterNames'] if phase == 'control' else sorted(HINT_MARKS)
+        keys = ['parameterNames'] if phase in ('control', 'cleared') else sorted(HINT_MARKS)
         hints = [] if phase == 'cleared' else sorted((entry(k) for k in keys), key=lambda item: item['offset'])
         phases.append(dict(phase=phase, enabled=keys, protocol=hints, rendered=[h['offset'] for h in hints],
                            custom=phase == 'scheme'))

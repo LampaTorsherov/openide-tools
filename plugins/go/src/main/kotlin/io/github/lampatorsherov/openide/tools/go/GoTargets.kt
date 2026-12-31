@@ -82,8 +82,12 @@ internal fun goUriNamesFile(client: LspClient, uri: String?, file: VirtualFile):
     }
 }
 
-internal fun goSessionCurrent(project: Project, client: LspClient): Boolean = !project.isDisposed &&
-    client.state.toString().equals("Running", true) &&
+internal fun goSessionRunning(project: Project, client: LspClient): Boolean = !project.isDisposed &&
+    com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project) &&
+    (client.descriptor as? GoLspDescriptor)?.trustRevoked == false &&
+    client.state.toString().equals("Running", true)
+
+internal fun goSessionCurrent(project: Project, client: LspClient): Boolean = goSessionRunning(project, client) &&
     LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java).any { it === client }
 
 internal fun goTargetsOutdated(project: Project, editor: Editor) {

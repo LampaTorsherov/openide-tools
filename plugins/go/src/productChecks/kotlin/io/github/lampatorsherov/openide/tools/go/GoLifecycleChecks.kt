@@ -113,6 +113,17 @@ object GoLifecycleChecks {
         check(!s.completed(stale))
         check(s.pending == null && s.desired == null && s.applied.isEmpty())
         check(s.decide(null, listOf("B"), false) == STOP)
+        // A restored project with identical intent still waits for removal.
+        val revokedSession = GoLifecycleState<String>()
+        val pending = revokedSession.submitted("A")
+        revokedSession.invalidate()
+        revokedSession.stopSubmitted(replace = false)
+        check(!revokedSession.completed(pending))
+        check(revokedSession.decide("A", listOf("A"), true) == WAIT)
+        check(!revokedSession.reconciled("A") && !revokedSession.stopCompleted(false))
+        check(revokedSession.stopCompleted(true))
+        check(revokedSession.decide("A", emptyList(), true) == START)
+
         // A registered client is not a readiness receipt while replacement or
         // native start acknowledgement is outstanding (I10 after Go Tool).
         val ready = GoLifecycleState<String>()

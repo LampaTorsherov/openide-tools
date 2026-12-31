@@ -1941,13 +1941,19 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
             edt { top.edit(mode); nested.edit(nestedInput) }
             val existing = visibleWindows()
             val action = postModal {
+                // Match directory selection in Project View. A bare VirtualFile
+                // array does not provide the PSI directory to ReformatCode.
+                com.intellij.psi.PsiDocumentManager.getInstance(owner).commitAllDocuments()
+                val directory = requireNotNull(com.intellij.psi.PsiManager.getInstance(owner).findDirectory(dir))
                 val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, owner)
+                    .add(CommonDataKeys.PSI_ELEMENT, directory)
                     .add(CommonDataKeys.VIRTUAL_FILE, dir).add(CommonDataKeys.VIRTUAL_FILE_ARRAY, arrayOf(dir)).build()
                 val format = requireNotNull(ActionManager.getInstance().getAction("ReformatCode"))
                 format.actionPerformed(AnActionEvent.createEvent(format, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
             }
             var dialog: Dialog? = null
             await("project Reformat Code confirmation or edits", 30) {
+                if (action.isDone) action.get()
                 dialog = ui { GoAcceptanceModalGuard.newDialogs(existing).singleOrNull {
                     dialogButtonOnEdt(it, "Reformat") != null
                 } }
@@ -2955,13 +2961,31 @@ func b64Hints() {
 
             fun direction(label: String, parent: String, child: String) {
                 fun ready() = tree()?.let { path(it, parent, child) } != null
-                fun button() = pane()?.let { view ->
+                // The native toolbar may sit outside the selected content.
+                // Match a whole direction word in either short or long captions.
+                val word = label.substringBefore(' ').removeSuffix("s")
+                val directionWord = Regex("""(?i)\b${Regex.escape(word)}s?\b""")
+                fun captions(control: JComponent) = listOfNotNull(control.accessibleContext?.accessibleName,
+                    control.accessibleContext?.accessibleDescription, control.toolTipText, (control as? AbstractButton)?.text)
+                fun toolbar() = com.intellij.openapi.wm.ToolWindowManager.getInstance(owner)
+                    .getToolWindow("Hierarchy")?.component
+                fun button() = toolbar()?.let { view ->
                     find<JComponent>(view) { control ->
-                        control.isEnabled && listOf(control.accessibleContext?.accessibleName, control.toolTipText)
-                            .any { it?.contains(label, ignoreCase = true) == true }
+                        control.isEnabled && control.width > 0 && control.height > 0 &&
+                            (control is AbstractButton || control.accessibleContext?.accessibleAction != null ||
+                                control.javaClass.simpleName.contains("Button")) &&
+                            captions(control).any { directionWord.containsMatchIn(it) }
                     }.singleOrNull()
                 }
-                await("Hierarchy view for $label", 20) { edt { ready() || button() != null } }
+                try {
+                    await("Hierarchy view for $label", 20) { edt { ready() || button() != null } }
+                } catch (error: Throwable) {
+                    val controls = edt { toolbar()?.let { view -> find<JComponent>(view) { true }.map {
+                        mapOf("kind" to it.javaClass.name, "enabled" to it.isEnabled, "captions" to captions(it))
+                    } } }
+                    writeJson(traces.resolve("$activeCase-hierarchy-controls.json"), mapOf("direction" to label, "controls" to controls))
+                    throw error
+                }
                 edt { if (ready()) null else button() }?.let { clickComponent(it) }
                 await("Hierarchy edge $parent to $child", 30) { edt { ready() } }
             }
@@ -10335,9 +10359,11 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             } else edt { ProgramRunnerUtil.executeConfiguration(settings, executor) }
             await("native parent start decision after preparation", 180) { blocked.get() > 0 || started.get() > 0 }
             awaitNonModal()
-            val toolContents = edt { content.allDescriptors.filter { it !in oldContents && it.displayName == "Go Command Before Launch" } }
-            val handler = requireNotNull(toolContents.single().processHandler)
-            check(toolStartCount.get() == 1 && toolStarted.get() === handler) { "Before Launch did not publish its child through the native execution lifecycle" }
+            val handler = requireNotNull(toolStarted.get())
+            val toolContents = edt { content.allDescriptors.filter {
+                it.processHandler === handler && it.displayName == "Go Command Before Launch"
+            } }
+            check(toolStartCount.get() == 1 && toolContents.size == 1) { "Before Launch did not publish its child through the native execution lifecycle" }
             if (cancel || trust != null) await("cancelled preparation and real child terminate", 30) { handler.isProcessTerminated && requireNotNull(toolChild).isAlive.not() }
             val observedExit = requireNotNull(handler.exitCode)
             if (trust != null) parentHandler.get()?.let { check(it.waitFor(90000)) }
@@ -13917,9 +13943,12 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
 
     private fun lintWorkspace(window: com.intellij.openapi.wm.ToolWindow): String {
         val rootDir = root.resolve("project").toRealPath()
-        val work = rootDir.resolve("go.work")
+        // U08 owns the root go.work and vendor tree in the all-suite JVM.
+        // Use an independent explicit GOWORK, also in the no-Problems JVM.
+        val workspace = rootDir.resolve("lint-workspace")
+        val work = workspace.resolve("go.work")
         val members = listOf("lintone", "linttwo", "lintempty").map { rootDir.resolve(it) }
-        check((members + listOf(work, rootDir.resolve("go.work.sum"))).none { Files.exists(it) })
+        check((members + listOf(workspace)).none { Files.exists(it) })
         val baseline = edt { GoSettings.coreDraft(project) }
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val fs = LocalFileSystem.getInstance()
@@ -13941,7 +13970,8 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                 "package one\r\nimport \"os\"\r\nfunc Bad(){\r\n\t/*Ж🚀*/ os.Chdir(\".\")\r\n}\r\n")
             val other = Files.writeString(members[1].resolve("two.go"),
                 "package two\nfunc Bad() int { x := 1; x = 2; return x }\n")
-            Files.writeString(work, "go 1.23.0\n\nuse (\n .\n ./lintone\n ./linttwo\n ./lintempty\n)\n")
+            Files.createDirectory(workspace)
+            Files.writeString(work, "go 1.23.0\n\nuse (\n ..\n ../lintone\n ../linttwo\n ../lintempty\n)\n")
             val manifest = requireNotNull(fs.refreshAndFindFileByNioFile(work))
             val first = requireNotNull(fs.refreshAndFindFileByNioFile(source))
             val second = requireNotNull(fs.refreshAndFindFileByNioFile(other))
@@ -14009,7 +14039,8 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                 GoSettings.applyProjectCore(project, baseline, GoSettings.coreDraft(project))
             }
             Files.deleteIfExists(work)
-            Files.deleteIfExists(rootDir.resolve("go.work.sum"))
+            Files.deleteIfExists(workspace.resolve("go.work.sum"))
+            Files.deleteIfExists(workspace)
             members.forEach { if (Files.exists(it)) check(it.toFile().deleteRecursively()) }
             fs.refreshAndFindFileByNioFile(rootDir)?.refresh(false, true)
             edt { sync.request(explicit = true) }
@@ -14181,17 +14212,22 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                         check(!session.pendingSave && view.started == 2)
                         view.completed
                     }
+                    // Return focus without navigating away from the edit. Moving
+                    // to offset zero can consume Undo restoring caret state only.
                     edt {
-                        com.intellij.openapi.fileEditor.OpenFileDescriptor(project, vf, 0).navigate(true)
+                        check(manager.selectedTextEditor === editor && editor.document === doc)
+                        editor.contentComponent.requestFocusInWindow()
                     }
-                    await("saved fix undo target", 15) { edt { manager.selectedTextEditor?.document === doc } }
-                    edt {
-                        val target = requireNotNull(manager.selectedEditor)
-                        val undo = com.intellij.openapi.command.undo.UndoManager.getInstance(project)
-                        check(undo.isUndoAvailable(target))
-                        undo.undo(target)
+                    editorAction(IdeActions.ACTION_UNDO, vf, editor)
+                    try {
+                        await("one undo restores spelling", 15) { edt { doc.text == source } }
+                    } catch (error: Throwable) {
+                        writeJson(traces.resolve("$activeCase-undo-failure.json"), edt {
+                            mapOf("document" to doc.text, "caret" to editor.caretModel.offset,
+                                "selected" to (manager.selectedTextEditor === editor), "dirty" to docs.isDocumentUnsaved(doc))
+                        })
+                        throw error
                     }
-                    await("one undo restores spelling", 15) { edt { doc.text == source } }
                     evidence["live"] = "preview-cancel-apply-recheck-undo"
                     evidence["undo"] = edt { doc.text }
                 } else evidence["live"] = "diagnostic-only"

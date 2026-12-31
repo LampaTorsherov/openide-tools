@@ -422,7 +422,7 @@ private class GoSettingsView : com.intellij.openapi.options.SearchableConfigurab
         val root = GoSettingsHost { com.intellij.util.ui.JBUI.size(760, 560) }.also { settingsRoot = it }
         reset()
         if (recovery.active) return root
-        val tabs = JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT).also { sections = it }
+        val tabs = JTabbedPane(JTabbedPane.TOP, JTabbedPane.WRAP_TAB_LAYOUT).also { sections = it }
         fun page(name: String, content: GoForm.() -> Unit) {
             tabs.addTab(name, goFormScroll(GoForm().apply { content(); finish() }))
         }

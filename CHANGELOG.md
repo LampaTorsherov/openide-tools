@@ -1,5 +1,11 @@
 # Changelog
 
+## Go Tools — dev.90 · B10 Dark (2026-12-31)
+
+- Stop ordinary Build, Test and Tool handlers on project trust loss. Invalidate registered and starting gopls sessions before reconciling restored trust.
+- Preserve underscores in gutter actions, use the native TextMate scratch mapping, wrap Settings tabs and stack SDK commands when the selector needs more space.
+- Correct the cleared hint expectation, directory formatting context, hierarchy search, Before Launch ownership, lint workspace isolation and Undo focus. Add a separate Dark 1.0 diagnostic run.
+
 ## Go Tools — dev.89 · B10 GUI companion (2026-12-31)
 
 - Shared the two native save option labels between Actions on Save and the Commit Checks probe. Fixed the companion compilation failure that prevented all six profiles from starting on dev.88.

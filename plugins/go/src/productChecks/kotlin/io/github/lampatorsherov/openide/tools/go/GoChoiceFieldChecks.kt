@@ -17,6 +17,8 @@ object GoChoiceFieldChecks {
         }
         val buttons = listOf(javax.swing.JButton("Add SDK…"), javax.swing.JButton("Detect…"))
         val actions = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 2)).apply { buttons.forEach { add(it) } }
+        // Native 263 can give the selector a smaller minimum than preferred.
+        selector.minimumSize = java.awt.Dimension(100, selector.preferredSize.height)
         val row = GoValueAction(selector, actions)
         val wizard = GoWizardCell(JPanel(java.awt.BorderLayout()).apply { add(row) })
         val compact = wizard.preferredSize
@@ -24,7 +26,7 @@ object GoChoiceFieldChecks {
         check(compact.width < inline.width && compact.height > inline.height)
         for (choice in 0..1) {
             selector.selectedIndex = choice
-            for (width in listOf(compact.width, inline.width + 50, compact.width)) {
+            for (width in listOf(compact.width, inline.width - 1, inline.width + 50, compact.width)) {
                 wizard.setSize(width, wizard.height)
                 wizard.setSize(width, wizard.preferredSize.height)
                 wizard.doLayout()
@@ -32,7 +34,8 @@ object GoChoiceFieldChecks {
                 row.doLayout()
                 actions.doLayout()
                 check(selector.selectedIndex == choice && selector.width >= selector.minimumSize.width)
-                check(if (width == compact.width) actions.y >= selector.y + selector.height
+                check(selector.width >= minOf(width, selector.preferredSize.width))
+                check(if (width < inline.width) actions.y >= selector.y + selector.height
                     else actions.x >= selector.x + selector.width)
                 for (button in buttons) {
                     val bounds = SwingUtilities.convertRectangle(actions, button.bounds, wizard)

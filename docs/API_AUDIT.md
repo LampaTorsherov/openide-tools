@@ -1,5 +1,9 @@
 # API audit and implementation evidence
 
+## B10 dev.90 runtime checks
+
+The existing application trust listener stops owned handlers and invalidates the native descriptor on revocation. Keep the two accepted native registration adapter warnings unchanged. Check late native removal and start acknowledgement on the pinned SDK. Verify literal action text through Presentation.setText with mnemonic parsing disabled, ScratchRootType with the registered TextMate language, and directory ReformatCode through CommonDataKeys.PSI_ELEMENT. The hierarchy companion uses Swing accessibility and validates rendered parent and child nodes. Verification on both IDE distributions remains open.
+
 ## JetBrains Platform 263
 
 **2026-12-25 · dev.63.** OpenIDE remains the build and acceptance baseline. IntelliJ IDEA OSS is the only additional target. No OpenIDE-exclusive binary symbol was identified in the checked set. Keep one ZIP and [verify it on both products](SMOKE_TEST.md#jetbrains-platform-check).

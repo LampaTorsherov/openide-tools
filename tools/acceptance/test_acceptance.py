@@ -96,6 +96,14 @@ class ReportTests(unittest.TestCase):
         return dict(data, phase=phase, before=sha, after=sha, staging=0,
                     marker=control, exit=0 if control else 1, stoppingOnReturn=not control)
 
+    def test_clear_keeps_hint_control_settings_until_restoration(self):
+        phases = {row['phase']: row for row in ef.categories_expected()}
+        self.assertEqual(['parameterNames'], phases['control']['enabled'])
+        self.assertEqual(['parameterNames'], phases['cleared']['enabled'])
+        self.assertTrue(phases['control']['rendered'])
+        self.assertEqual([], phases['cleared']['rendered'])
+        self.assertEqual([], phases['cleared']['protocol'])
+
     def test_rapid_trust_evidence(self):
         for phase, invalid in {
             'active': dict(oldCurrent=True, rejected=False, navigated=False, clients=2, events=['added:current', 'removed:old']),

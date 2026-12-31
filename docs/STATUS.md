@@ -1,6 +1,10 @@
 # Go Tools status
 
-**31 December 2026 · dev.89 · B10 GUI retry pending.** The candidate fixes an out-of-scope reference in the test companion and adds [compilation to Build](SMOKE_TEST.md#ci-lanes). No plugin behavior changed. Run all workflows on the new SHA.
+**31 December 2026 · dev.90 · runtime verification pending.** The dev.89 Dark 1.0 report on `6e8f7bea26eba2c4993f7f9f7318c6f64a62d895` identifies [Build 52950410937](https://github.com/LampaTorsherov/openide-tools/actions/runs/52950410937), artifact 18323442826, SHA-256 `54f33e6d370f8e4c2b4005ae21b71ce9246c983830ad8b2b4350b27f88d89c1c`. Of 126 regular cases, 115 passed and 11 failed. I40 recorded markers and changed output after rapid trust loss. I41 retained active and starting sessions. I57 passed Cancel but lost the preparation console in the trust probe. I11, I13, I20, I44, U03, U09, U45 and U46 also failed. I19 evidence validation and the separate no-Problems run (U46) failed. Dark 1.5 was reported failed without a second archive. Do not infer other profile outcomes.
+
+Local checks cover 86 CI tests, 162 acceptance harness tests and replay of the archived I19 evidence with a negative control. All Kotlin changes, including the new Host checks, require Build. Run [Dark 1.0](SMOKE_TEST.md#dev90-dark-10) first. Full acceptance and release remain open.
+
+**31 December 2026 · dev.89 · prior GUI compilation change.** The candidate fixes an out-of-scope reference in the test companion and adds [compilation to Build](SMOKE_TEST.md#ci-lanes). No plugin behavior changed. Run all workflows on the new SHA.
 
 **dev.88 results · 8424ab91f4fd2a430669be5737e6eabf3ff59f18.** Reconciliation of the archived reports reproduced the original summary. The Go Tools ZIP from [Build 52945931337](https://github.com/LampaTorsherov/openide-tools/actions/runs/52945931337), artifact 18322417140, has SHA-256 `b8aef6f7fe7d2b851d8410fe00bd0e412ab47027d6468a199400c90305bed172`.
 

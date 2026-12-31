@@ -1,5 +1,7 @@
 # Go Tools automated acceptance
 
+For a single full-suite Dark 1.0 diagnosis see [dev.90](../../docs/SMOKE_TEST.md#dev90-dark-10). The collector modes `dark` and `dark-wait` require the matching Build and a single partial job. Only `dark` dispatches that job. Keep the final six-profile evidence separate.
+
 The [B9 matrix](../../docs/B9_MATRIX.md) uses short scenario references. Run `python3 -B -m unittest discover -s tools/acceptance` from the repository root to check original R28 links, Native aliases and current registry coverage. A reference alone cannot establish a product result.
 
 Use the [current procedure](../../docs/SMOKE_TEST.md) for GitHub Actions and [status](../../docs/STATUS.md) for results. The [work plan](../../docs/PLAN.md) lists proposed changes to validation. Use the [three inputs from Build](../../docs/SMOKE_TEST.md#b23-one-build-zip) for every GUI and platform dispatch.

@@ -76,7 +76,15 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
                 }
             }
             override fun onProjectUntrusted(project: Project) {
-                if (project === this@GoLifecycleCoordinator.project) request(GoLifecycleReason.TRUST)
+                if (project !== this@GoLifecycleCoordinator.project) return
+                // A revoke and a restore can share one EDT turn. Retire this
+                // generation on the event, independent of later eligibility.
+                val revoke = Runnable {
+                    if (closed || project.isDisposed) return@Runnable
+                    generation++
+                    retireSession()
+                }
+                if (app.isDispatchThread) revoke.run() else app.invokeLater(revoke)
             }
         })
     }
@@ -182,21 +190,29 @@ internal class GoLifecycleCoordinator(private val project: Project) : Disposable
     private fun eligible() = !closed && !project.isDisposed && !project.isDefault &&
         isLocalProject(project) && TrustedProjects.isProjectTrusted(project) && isGoProject(project)
 
+    private fun retireSession() {
+        dirty = false
+        allowStart = false
+        sdkTransition.invalidate()
+        clearSdkNotice()
+        state.invalidate()
+        confirmedDescriptor = null; confirmedIntent = null
+        startJob?.cancel()
+        startJob = null
+        expireNotice()
+        // Cancellation plus the native stop stamp fences outstanding requests.
+        val clients = manager.getClients(provider)
+        clients.forEach { (it.descriptor as? GoLspDescriptor)?.revokeTrust() }
+        if (clients.isNotEmpty()) state.stopSubmitted(false)
+        manager.stopClients(provider)
+        state.stopCompleted(manager.getClients(provider).isEmpty())
+    }
+
     private fun drain() {
         if (closed || project.isDisposed || !dirty) return
         // Trust loss must stop existing clients even during descriptor discovery.
         if (!eligible()) {
-            dirty = false
-            allowStart = false
-            sdkTransition.invalidate()
-            clearSdkNotice()
-            state.invalidate()
-            confirmedDescriptor = null; confirmedIntent = null
-            startJob?.cancel()
-            startJob = null
-            expireNotice()
-            // Cancellation plus the native stop stamp fences outstanding requests.
-            manager.stopClients(provider)
+            retireSession()
             return
         }
         if (trustRestore.waiting || computing) return

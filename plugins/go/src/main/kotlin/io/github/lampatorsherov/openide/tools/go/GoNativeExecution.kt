@@ -123,11 +123,12 @@ internal class GoNativeExecution(private val project: Project, private val debug
 
     override fun startNotify() {
         if (!started.compareAndSet(false, true)) return
+        // Bind before start listeners can publish this handler. The stop gate
+        // stays closed even if trust returns before the worker resumes.
+        if (debug != null) debug.startLifecycle() else watchExecutionLifecycle()
         super.startNotify()
         worker {
             attempt {
-                debug?.startLifecycle()
-                if (coverage || profiling != null) watchCollectionLifecycle()
                 if (!allowed()) { finish(1); return@attempt }
                 if (debug?.direct != null) {
                     finish(debug.runDirect(::allowed))
@@ -174,7 +175,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
         }
     }
 
-    private fun watchCollectionLifecycle() {
+    private fun watchExecutionLifecycle() {
         lifecycle = watchGoRecording(project) {
             if (!isProcessTerminated && !isProcessTerminating) destroyProcess()
         }
@@ -665,7 +666,12 @@ internal class GoNativeExecution(private val project: Project, private val debug
                             project.getService(GoRunTestState::class.java).publish(packages, sources, results)
                     }
                 }
-            } finally { notifyProcessTerminated(coverageExit ?: code) }
+            } finally {
+                // A successfully exiting child can race Stop. A cancelled tool
+                // must never report success to its Before Launch parent.
+                val exit = coverageExit ?: code
+                notifyProcessTerminated(if (exit == 0 && userStopped.get()) 1 else exit)
+            }
         }
     }
     override fun destroyProcessImpl() {

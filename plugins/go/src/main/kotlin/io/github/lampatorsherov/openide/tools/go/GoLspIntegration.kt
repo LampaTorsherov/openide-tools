@@ -249,6 +249,10 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
     private val invocation: GoInvocation, internal val serverConfiguration: Map<String, Any>,
     internal val bootstrap: GoLocalSessionSeed? = null) :
     LspClientDescriptor(project, "gopls", *goRoots.routing.toTypedArray()), Lsp4jServerWrapperCreator {
+    @Volatile internal var trustRevoked = false
+        private set
+    internal fun revokeTrust() { trustRevoked = true }
+
     private val workingDirectory = requireNotNull(project.basePath)
     internal val intent = GoLspIntent(executable, workingDirectory, invocation.executable, invocation.environment, serverConfiguration,
         goRoots.workspace.toSet(), goRoots.routing.toSet(), goRoots.contexts, goRoots.manifests)
@@ -278,7 +282,7 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
         rootPath = goRoots.workspace.singleOrNull()?.path
     }
     @Suppress("UnstableApiUsage")
-    override fun isSupportedFile(file: VirtualFile): Boolean = isGoFile(file) && TrustedFiles.isTrusted(file, project) &&
+    override fun isSupportedFile(file: VirtualFile): Boolean = !trustRevoked && isGoFile(file) && TrustedFiles.isTrusted(file, project) &&
         (goRoots.routing.any { root -> root.isValid && com.intellij.openapi.vfs.VfsUtilCore.isAncestor(root, file, true) } ||
             goAbsoluteHostPath(file.path)?.normalize() in goRoots.manifests)
 

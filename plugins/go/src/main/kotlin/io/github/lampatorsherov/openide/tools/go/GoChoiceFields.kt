@@ -237,7 +237,8 @@ internal class GoValueAction(private val value: javax.swing.JComponent, private 
                              private val actionPreferred: () -> java.awt.Dimension = { action.preferredSize }) : JPanel(), GoWidthAware {
     private fun gap() = scale(6)
     private fun actionWidth() = actionPreferred().width
-    private fun stacked(width: Int) = value.isVisible && action.isVisible && width < maxOf(scale(120), value.minimumSize.width) + gap() + actionWidth()
+    private fun stacked(width: Int) = value.isVisible && action.isVisible && width < maxOf(scale(120), value.minimumSize.width,
+        if (value is JComboBox<*>) value.preferredSize.width else 0) + gap() + actionWidth()
     override fun preferredAtWidth(width: Int): java.awt.Dimension {
         val a = if (action.isVisible) goPreferredAtWidth(action, minOf(width, actionWidth())).height else 0
         val v = if (value.isVisible) goPreferredAtWidth(value, if (stacked(width) || !action.isVisible) width else (width - actionWidth() - gap()).coerceAtLeast(0)).height else 0

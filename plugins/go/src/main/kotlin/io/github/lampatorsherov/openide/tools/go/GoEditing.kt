@@ -9,7 +9,6 @@ import com.intellij.lang.Language
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
-import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.vfs.VirtualFile
 
@@ -34,11 +33,9 @@ class GoLiveTemplateContext : TemplateContextType("Go") {
 class GoNewScratchAction : DumbAwareAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.BGT
 
-    private fun language(): Language? {
-        val type = FileTypeManager.getInstance().getFileTypeByFileName("scratch.go")
-        if (type.javaClass.name != "org.jetbrains.plugins.textmate.TextMateFileType") return null
-        return Language.findLanguageByID("textmate")
-    }
+    // TextMate can recognize a VirtualFile without registering a name-only
+    // file type association. The scratch root owns the explicit language.
+    private fun language(): Language? = Language.findLanguageByID("textmate")
 
     override fun update(e: AnActionEvent) {
         e.presentation.isEnabledAndVisible = e.project?.let { !it.isDisposed && isLocalProject(it) } == true &&

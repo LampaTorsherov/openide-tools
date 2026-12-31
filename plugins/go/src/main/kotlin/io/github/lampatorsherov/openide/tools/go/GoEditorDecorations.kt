@@ -473,6 +473,7 @@ class GoEditorDecorations : EditorFactoryListener {
                 }
                 fun action(label: String, icon: javax.swing.Icon, executor: () -> com.intellij.execution.Executor?) =
                     object : DumbAwareAction(label, null, icon) {
+                    init { templatePresentation.setText(label, false) } // Go identifiers can contain literal underscores.
                     override fun getActionUpdateThread() = ActionUpdateThread.EDT
                     override fun update(e: AnActionEvent) { e.presentation.isEnabled = currentTarget() != null }
                     override fun actionPerformed(e: AnActionEvent) {

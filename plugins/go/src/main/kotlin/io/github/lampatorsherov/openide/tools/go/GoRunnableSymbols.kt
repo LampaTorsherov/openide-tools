@@ -25,7 +25,7 @@ internal data class GoRunMarkersSnapshot(val view: GoCodeVision.View, val client
 internal data class GoRunMarkersQuery(val snapshot: GoRunMarkersSnapshot? = null, val retryable: Boolean = false)
 
 internal fun goRunningClient(project: Project): LspClient? = LspClientManager.getInstance(project)
-    .getClients(GoLspIntegrationProvider::class.java).singleOrNull { it.state.toString().equals("Running", true) }
+    .getClients(GoLspIntegrationProvider::class.java).singleOrNull { goSessionRunning(project, it) }
 
 /** Top-level declaration anchors, independent of package metadata in gopls.
  * Flat SymbolInformation cannot supply the identifier selection range. */
