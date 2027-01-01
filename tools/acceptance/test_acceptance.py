@@ -2331,9 +2331,25 @@ class ReportTests(unittest.TestCase):
             self.write(f'geometry/{case}-{phase}.json', dict(runId='fixture-run', phase=phase, kind=kind, controls=controls,
                 width=int(800*float(scale)+0.5), height=int(657*float(scale)+0.5), locationLength=0 if phase == 'initial' else 130,
                 explicitSdk=phase != 'initial', git=phase == 'module', sample=phase in ('initial', 'module'),
-                needsWrap=True, wrapped=True, lastLineBottom=55, violations=[]))
+                needsWrap=True, wrapped=True, lastLineBottom=55, violations=[], rightClipBefore=0, scrollX=0))
         self.write(f'geometry/{case}-advanced-main-top.json', dict(violations=[], nodes=[dict(id='c0')]))
         self.write(f'execution-traces/{case}-advanced-main-reachability.json', dict(runId='fixture-run', targets=3, reached=3))
+
+    def test_wizard_native_horizontal_scroll(self):
+        self.fill_ide('ui')
+        self.wizard_pages('1.5')
+        folder = self.root / 'geometry'
+        path = folder / f'{report.WIZARD}-empty.json'
+        page = json.loads(path.read_text())
+        page.update(rightClipBefore=18, scrollX=18)
+        path.write_text(json.dumps(page))
+        self.assertTrue(report.valid_wizard_pages(folder, 'fixture-run', '1.5'))
+        for clip, delta in [(18, 17), (0, 18), (-1, 0), (18, None), (True, 1)]:
+            path.write_text(json.dumps(dict(page, rightClipBefore=clip, scrollX=delta)))
+            self.assertFalse(report.valid_wizard_pages(folder, 'fixture-run', '1.5'))
+        page['controls']['kind']['visibleBounds'][2] -= 1
+        path.write_text(json.dumps(page))
+        self.assertFalse(report.valid_wizard_pages(folder, 'fixture-run', '1.5'))
 
     def test_wizard_requires_unclipped_initial_and_compact_pages(self):
         self.fill_ide('ui')
@@ -2343,6 +2359,7 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(valid())
         for phase, change in (
                 ('initial', lambda p: p.update(runId='stale')),
+                ('initial', lambda p: p.update(rightClipBefore=18, scrollX=18)),
                 ('initial', lambda p: p['controls']['add'].update(visibleBounds=[310, 230, 8, 24])),
                 ('module', lambda p: p['controls']['detect'].update(hit=False)),
                 ('module', lambda p: p['controls']['add'].update(preferred=[110, 24])),
@@ -2689,8 +2706,14 @@ class ReportTests(unittest.TestCase):
         self.write(path, data)
         path = 'execution-traces/I20-editor-relation-navigation-editor.json'
         data = json.loads((self.root / path).read_text())
-        damaged = json.loads(json.dumps(data))
-        damaged['observations'][1]['actualOffset'] = damaged['observations'][1]['sourceOffset']
+        rows = data['observations']
+        self.assertEqual([(r['kind'], r['rows']) for r in rows], [('forward', 1), ('reverse', 1), ('usages', 2)])
+        for index, row in enumerate(rows):
+            for change in (dict(actualOffset=row['sourceOffset']), dict(rows=0)):
+                broken = rows.copy()
+                broken[index] = dict(row, **change)
+                self.assertFalse(ef.valid_navigation_evidence(dict(data, observations=broken)))
+        damaged = dict(data, observations=rows[:-1])
         self.write(path, damaged)
         self.assertFalse(self.evaluate('all')['success'])
         self.write(path, data)

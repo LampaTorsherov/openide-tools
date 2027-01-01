@@ -1,6 +1,12 @@
 # Go Tools acceptance in GitHub Actions
 
-## dev.100 Dark 1.0
+## dev.101 B10
+
+- For the full run after push use `bash tools/acceptance/r29-final-6-ci.sh run` once. Wait for all six profiles, Native and both platforms. Check I51 and I52 case records and the cold candidate identity in every profile.
+- I20 requires forward, reverse and usages in order. Verify native choosers with one, one and two rows respectively, Enter and the actual target offset each time. If a step fails, inspect the matching failure PNG and JSON for dispatch, editor focus, client, revisions and popup list sizes before cleanup.
+- U09 retains the unscrolled initial view. If a later page needs horizontal scrolling, compare its before-scroll image with the final capture and check rightClipBefore and scrollX. All controls must be fully visible together.
+
+### Focused checks
 
 - I13 starts commitFormat with correct imports and three spaces after return. Enable only Reformat code. Accept formatted with the exact corrected document and file and increased edit and write counters. Accept unchanged only when the entire snapshot including stamp and counters is identical and the run-scoped workflow log shows ReformatBeforeCheckinHandler followed by another native check.
 - Change only the import block, save and run commitImports with only Optimize imports. Require a new edit and disk write, removal of os, addition of fmt, exact import groups and the return line observed in commitFormat. Both Actions on Save stay disabled.
@@ -24,7 +30,7 @@ In I20 inspect the b7-cancel, b7-stale and b7-apply click traces. Require a real
 
 Check I11 gofn, goif and goerr with one Tab per expansion. If expansion fails, inspect the scratch screenshot and JSON before cleanup. I13 must verify root and nested text, save both to disk, then run commit checks without committing. In I20 require the old hierarchy component to disappear and the manager to have no open or selected content. Keep the same gopls client across cancellation and reopening.
 
-After push to dev use `bash tools/acceptance/r29-final-6-ci.sh dark` once. It verifies Build and dispatches only suite all at Dark 1.0. Use `dark-wait` after dispatch to resume collection without launching a run. Check the candidate manifest and all 126 cases, including I40 output hashes, I41 client identities and PID retirement, I57 blocked parent, U45 with an existing root workspace, and U46 with and without Problems. Require zero infrastructure errors, including I19. Confirm I11 scratch isolation, I13 root and nested edits, I20 rendered edges, I44 literal names, U03 tab reachability and U09 native selector size. For the final run use `run` from the unchanged checkout. The focused archive never contributes to the six-profile gate.
+For a separate diagnostic run after push to dev use `bash tools/acceptance/r29-final-6-ci.sh dark` once. It verifies Build and dispatches only suite all at Dark 1.0. Use `dark-wait` after dispatch to resume collection without launching a run. Check the candidate manifest and all 126 cases, including I40 output hashes, I41 client identities and PID retirement, I57 blocked parent, U45 with an existing root workspace, and U46 with and without Problems. Require zero infrastructure errors, including I19. Confirm I11 scratch isolation, I13 root and nested edits, I20 rendered edges, I44 literal names, U03 tab reachability and U09 native selector size. For the final run use `run` from the unchanged checkout. The focused archive never contributes to the six-profile gate.
 
 Use [CI lanes](#ci-lanes) and [targeted runs](#targeted-runs) for development. Reserve [full candidate checks](#full-candidate-checks) for B10. See [current evidence](STATUS.md), [the plan](PLAN.md) and [failure diagnosis](../tools/acceptance/README.md#r28-g-lessons). Sections named after features describe regression checks, independent of their original delivery order.
 
@@ -387,7 +393,7 @@ Compare each U09 screenshot with its matching geometry file. Inspect the first v
 | workspace, empty | The sample is hidden. Check workspace inputs in Workspace and their removal in Empty. Confirm the selected SDK remains unchanged. |
 | advanced-main-top and tabs | Retain the existing Advanced geometry, hit tests, invalid JSON rejection and cancellation. The parent keeps its selection. |
 
-Require the full selector, Add SDK… and Detect… inside the visible area with working hit targets. Inspect the final policy line and compare the two button sizes with their preferred dimensions. A clipped button fails even if a scrollbar could reach it. Compare U11–U14, U26–U28 and U31 for actual creation and cancellation. SDK discovery and disk selection retain their own checks.
+Require the full selector, Add SDK… and Detect… inside the visible area with working hit targets. Inspect the final policy line and compare the two button sizes with their preferred dimensions. A clipped button fails even if a scrollbar could reach it. Where a later page needs horizontal movement to reveal Project type, both SDK buttons must fit before and after the movement. Compare U11–U14, U26–U28 and U31 for actual creation and cancellation. SDK discovery and disk selection retain their own checks.
 
 ## W1–W2 wizard and import
 
@@ -475,7 +481,7 @@ Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go mo
 
 Build must include `-PgoAcceptanceChecks=true :go-tools:compileAcceptanceChecksKotlin` in the clean Gradle run. A missing, skipped or failed compilation blocks the candidate before dispatch. This step does not launch an IDE. The GUI jobs still build the separate companion ZIP and run geometry checks. When the main IDE step is skipped, preserve the Gradle report and skip the dependent cold launches. A failed main IDE run still allows cold-start diagnosis with its runner record.
 
-For dev.100 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
+For dev.101 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
 
 | Workflow | Trigger | Evidence |
 |---|---|---|
@@ -717,7 +723,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-For the unchanged dev.100 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
+For the unchanged dev.101 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
 
 ## Visual review
 

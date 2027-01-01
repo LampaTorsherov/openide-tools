@@ -376,7 +376,7 @@ def go_plugin_errors(report):
 
 
 def valid_wizard_pages(directory, run_id, scale):
-    """Require visible controls in the original viewport, independently of Advanced."""
+    """Require full simultaneous visibility after any native horizontal scroll on later pages."""
     def vector(value, count):
         return isinstance(value, list) and len(value) == count and all(type(x) is int for x in value)
 
@@ -396,6 +396,10 @@ def valid_wizard_pages(directory, run_id, scale):
                 or type(w) is not int or type(h) is not int or min(w, h) <= 0 or page.get('violations') != []
                 or page.get('explicitSdk') is not (phase != 'initial') or type(page.get('git')) is not bool
                 or page.get('sample') is not (phase in ('initial', 'module')) or type(page.get('locationLength')) is not int):
+            return False
+        clip, delta = page.get('rightClipBefore'), page.get('scrollX')
+        if (type(clip) is not int or type(delta) is not int or not 0 <= clip <= delta
+                or (clip == 0) != (delta == 0) or (phase == 'initial' and delta)):
             return False
         if phase == 'initial':
             compact = (min(w, int(800*float(scale)+0.5)), min(h, int(657*float(scale)+0.5)))

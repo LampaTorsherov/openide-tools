@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.101 · B10 (2027-01-01)
+
+- Check I20 navigation from both gutter markers before clicking Code Vision in a focused editor with a reconciled client. Save failure evidence before closing the editor.
+- Exercise the native horizontal scrollbar on later U09 pages when the project type extends past the viewport. Keep the first view untouched and verify all controls together at the same or smaller size.
+
 ## Go Tools — dev.100 · B10 (2027-01-01)
 
 - Document the project-wide policy for native JetBrains behavior and future platform fixes.

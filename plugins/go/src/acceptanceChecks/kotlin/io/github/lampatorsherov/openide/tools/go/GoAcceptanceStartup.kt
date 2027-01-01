@@ -2894,10 +2894,19 @@ func b64Hints() {
             }
             await("editor focus before $label", 10) { edt { editor.contentComponent.isFocusOwner } }
             val existing = edt { editorPopups(editor).toSet() }
+            val revision = project.getService(GoVisionRevision::class.java)
+            val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
+            var clickRevision: Long? = null
+            var clickClient: LspClient? = null
             var dispatched = false
             try {
                 await("installed navigation control $label", 60) { edt {
                     check(!dispatched)
+                    val client = LspClientManager.getInstance(project).getClients(GoLspIntegrationProvider::class.java)
+                        .singleOrNull() ?: return@edt false
+                    if (!lifecycle.isReconciled(client) ||
+                        FileEditorManager.getInstance(project).selectedTextEditor !== editor ||
+                        !editor.contentComponent.isFocusOwner) return@edt false
                     if (lens) {
                         val inlays = editor.inlayModel.getBlockElementsInRange(0, editor.document.textLength) +
                             editor.inlayModel.getAfterLineEndElementsInRange(0, editor.document.textLength)
@@ -2906,6 +2915,8 @@ func b64Hints() {
                             .mapNotNull { it.getUserData(CodeVisionListData.KEY) }.flatMap { it.visibleLens.asSequence() }
                             .filterIsInstance<ClickableTextCodeVisionEntry>().firstOrNull { it.providerId == "openide.go.usages" && it.text == title }
                             ?: return@edt false
+                        clickClient = client
+                        clickRevision = revision.value
                         dispatched = true
                         entry.onClick(editor)
                     } else {
@@ -2914,6 +2925,8 @@ func b64Hints() {
                         val action = marker.clickAction ?: return@edt false
                         val context = DataManager.getInstance().getDataContext(editor.contentComponent)
                         check(context.getData(CommonDataKeys.EDITOR) === editor && context.getData(CommonDataKeys.VIRTUAL_FILE) == file)
+                        clickClient = client
+                        clickRevision = revision.value
                         dispatched = true
                         action.actionPerformed(AnActionEvent.createEvent(action, context, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null))
                     }
@@ -2942,18 +2955,38 @@ func b64Hints() {
                 observed.add(mapOf("kind" to label, "sourceOffset" to offset, "rows" to rowCount,
                     "actualOffset" to edt { editor.caretModel.offset }, "file" to file.name))
                 screenshot("$activeCase-$label-target", null)
+            } catch (failure: Throwable) {
+                // Capture the active editor before popup cancellation and fixture restoration.
+                runCatching { screenshot("$activeCase-$label-failure", null) }.exceptionOrNull()?.let(failure::addSuppressed)
+                runCatching {
+                    val state = edt {
+                        val popups = editorPopups(editor).filter { it !in existing }
+                        mapOf("runId" to runId, "kind" to label, "dispatched" to dispatched,
+                            "clickRevision" to clickRevision, "currentRevision" to revision.value,
+                            "clientCurrent" to clickClient?.let { goSessionCurrent(project, it) },
+                            "disposed" to editor.isDisposed, "focused" to editor.contentComponent.isFocusOwner,
+                            "selected" to (FileEditorManager.getInstance(project).selectedTextEditor === editor),
+                            "popupCount" to popups.size, "listSizes" to popups.flatMap { popup ->
+                                find<JList<*>>(popup.content) { true }.map { it.model.size }
+                            })
+                    }
+                    writeJson(traces.resolve("$activeCase-$label-failure.json"), state)
+                }.exceptionOrNull()?.let(failure::addSuppressed)
+                throw failure
             } finally {
                 edt { editorPopups(editor).filter { it !in existing }.forEach { it.cancel() } }
                 await("target chooser closed $label", 10) { edt { editorPopups(editor).all { it in existing } } }
             }
         }
-        val call = text.indexOf("return r28Used()") + "return ".length
-        val otherCall = text.lastIndexOf("r28Used()")
-        navigate("usages", "func r28Used", "2 usages", listOf(call, otherCall), "r28Used".length, true)
+        // I19 replaces the client. Verify live editor-local navigation before
+        // using a Code Vision caption that the IDE may have restored on reopen.
         navigate("forward", "type R28Contract", "Go implementations (1)",
             listOf(text.indexOf("type R28Implementation") + "type ".length), "R28Implementation".length, false)
         navigate("reverse", "type R28Implementation", "Implemented Go interfaces (1)",
             listOf(text.indexOf("type R28Contract") + "type ".length), "R28Contract".length, false)
+        val call = text.indexOf("return r28Used()") + "return ".length
+        val otherCall = text.lastIndexOf("r28Used()")
+        navigate("usages", "func r28Used", "2 usages", listOf(call, otherCall), "r28Used".length, true)
         writeJson(traces.resolve("$activeCase-editor.json"), mapOf("runId" to runId, "observations" to observed))
     }
 
@@ -11573,13 +11606,40 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         }
     }
 
-    /** Measure the original viewport before any reveal/scroll operation. A
-     * reachable sliver is insufficient for either SDK command. */
+    /** First measure Module untouched. Later pages can overflow the IDE's horizontal
+     * viewport. All controls must still fit together at the original or smaller size. */
     private fun wizardPage(dialog: Dialog, kind: JComboBox<*>, phase: String, expected: GoProjectKind,
                            launcher: String, location: Path? = null) {
         robot.waitForIdle()
         awaitUnobstructed(dialog, phase)
         val label = "$activeCase-$phase"
+        val rightClip = ui { (kind.width - kind.visibleRect.maxX.toInt()).coerceAtLeast(0) }
+        val scrollX = if (phase != "initial" && rightClip > 0) {
+            screenshot("$label-before-scroll", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
+            val (viewport, before, size) = ui {
+                val sdk = find<GoSdkSelection>(dialog) { true }.single()
+                for (title in listOf("Add SDK…", "Detect…")) {
+                    val button = find<JButton>(sdk) { it.text == title }.single()
+                    check(button.visibleRect == Rectangle(button.size) && GoAcceptanceGeometry.hitTarget(dialog, button)) {
+                        "$title clipped or obscured before horizontal scroll"
+                    }
+                }
+                val view = generateSequence(kind.parent) { it.parent }.filterIsInstance<JViewport>().first {
+                    (it.parent as? JScrollPane)?.horizontalScrollBar?.isShowing == true
+                }
+                Triple(view, view.viewPosition, dialog.size)
+            }
+            ui {
+                val bar = (viewport.parent as JScrollPane).horizontalScrollBar
+                bar.value = bar.value + rightClip
+            }
+            robot.waitForIdle()
+            awaitUnobstructed(dialog, phase)
+            ui {
+                check(dialog.size == size && viewport.viewPosition.y == before.y)
+                (viewport.viewPosition.x - before.x).also { check(it >= rightClip) }
+            }
+        } else 0
         screenshot(label, ui { Rectangle(dialog.locationOnScreen, dialog.size) })
         val failures = mutableListOf<String>()
         val data = ui {
@@ -11620,6 +11680,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             check(location == null || textFieldForLabel(dialog, "Location").text == location.toString())
             mapOf("runId" to runId, "phase" to phase, "kind" to expected.name,
                 "width" to dialog.width, "height" to dialog.height, "controls" to rows,
+                "rightClipBefore" to rightClip, "scrollX" to scrollX,
                 "locationLength" to (location?.toString()?.length ?: 0), "explicitSdk" to launcher.isNotEmpty(),
                 "git" to git.isSelected, "sample" to (sample?.isSelected ?: false),
                 "needsWrap" to needsWrap, "wrapped" to wrapped, "lastLineBottom" to bottom, "violations" to failures)

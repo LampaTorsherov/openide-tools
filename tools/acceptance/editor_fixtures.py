@@ -109,10 +109,10 @@ def navigation_expected():
     text = EDITOR_FIXTURES['r28_relations.go']
     return [(kind, text.index(anchor) + anchor.index(' ') + 1, starts, length)
             for kind, anchor, starts, length in (
-                ('usages', 'func r28Used', (text.index('return r28Used()') + len('return '),
-                                           text.rindex('r28Used()')), len('r28Used')),
                 ('forward', 'type R28Contract', (text.index('type R28Implementation') + len('type '),), len('R28Implementation')),
-                ('reverse', 'type R28Implementation', (text.index('type R28Contract') + len('type '),), len('R28Contract')))]
+                ('reverse', 'type R28Implementation', (text.index('type R28Contract') + len('type '),), len('R28Contract')),
+                ('usages', 'func r28Used', (text.index('return r28Used()') + len('return '),
+                                           text.rindex('r28Used()')), len('r28Used')))]
 
 
 def valid_color_evidence(data):
