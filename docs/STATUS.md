@@ -1,6 +1,10 @@
 # Go Tools status
 
-**1 January 2027 · dev.105 · CI verification pending.** Four dev.104 reports for b006e9de8b7d8ea0aa974844997ebe2c22830286 identify Build 53129448229 and artifact 18396959291. Dark 1.0 passed 126/126. During shutdown the indexer called GoSyntheticLibrary.toString and the generated VirtualFile string read a closed VFS (idea.log:16266). The IDE attributed the error to Go Tools. The log check stays mandatory.
+**1 January 2027 · dev.106 · CI verification pending.** The dev.105 Dark 2.0 brief identifies commit 1653096284a86c73553c08b5f65f8fa122c1848d, Build 53140954203, artifact 18402496228 and SHA-256 `88edee5e8c0b22eeb3c12ce0bb5814d0a68b5fa8ccdb1644b15e6cefedbb9f1e`. 125 of 126 passed with zero infrastructure errors. I40, I41, I44, I76, I78, U09 and U28 passed.
+
+I57 physical Cancel passed. On the separate rapid trust transition the held launcher exited, the tool completed once with code 137 and the parent was rejected once with zero starts. The preparation executable still wrote its marker. The trace establishes the side effect but lacks a timestamp for the native Stop request. A controlled Linux helper reproduced the marker with late termination and the same final code. Dev.106 removes the plugin dispatch gap. Actual native process termination remains asynchronous and needs verification on the pinned IDE.
+
+**1 January 2027 · dev.105 · previous correction.** Four dev.104 reports for b006e9de8b7d8ea0aa974844997ebe2c22830286 identify Build 53129448229 and artifact 18396959291. Dark 1.0 passed 126/126. During shutdown the indexer called GoSyntheticLibrary.toString and the generated VirtualFile string read a closed VFS (idea.log:16266). The IDE attributed the error to Go Tools. The log check stays mandatory.
 
 Both 2.0 profiles passed the initial wizard page. U09 failed after SDK selection when the selector grew to 334 pixels with 325 visible. Detect extended three pixels past the viewport. Dark 2.0 passed 125/126. Light 2.0 passed 123/126 with I76 and I78 timing out at chart capture. Both screenshots show a gopls notification for r28-excluded-root, the temporary I42 module. The exact timing of the failed view load remains unverified.
 

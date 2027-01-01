@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.106 · B10 (2027-01-01)
+
+- On loss of trust, send Stop to an active Go Tool through its native child handler without a second plugin worker dispatch. This covers Go Command Before Launch.
+- Record the preparation handler state immediately after the trust transition in the I57 companion. Keep the existing no-marker and parent rejection requirements.
+
 ## Go Tools — dev.105 · B10 (2027-01-01)
 
 - Describe synthetic libraries from their projection paths without consulting the live VFS during indexing shutdown.

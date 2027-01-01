@@ -1,5 +1,11 @@
 # API audit and implementation evidence
 
+## B10 dev.106 native cancellation
+
+GoNativeExecution already registers its project listener before publishing start. A Go Tool can cross the link boundary inside an existing CLI invocation. On trust loss the handler closes its phase gate and calls the existing ProcessHandler.destroyProcess API on that active child during cancellation. No process wait, external PID lookup or additional kill implementation is used by the plugin. The native handler controls termination. Other execution kinds retain their worker dispatch. A child created concurrently still checks eligibility after startNotify.
+
+The test companion reads isProcessTerminating and isProcessTerminated on the outer preparation handler after both trust events. This observation does not establish when the OS delivered a signal. Actual markers, exit, launcher liveness, completion count and parent events remain authoritative.
+
 ## B10 dev.105
 
 The native indexer builds SyntheticLibraryDescriptor from a library string even during shutdown. GoSyntheticLibrary formats its stored dependency path. Its constructor, identity, equality, live root checks and publication are unchanged. No VFS access is required for the string. I46 compares a retained description across a real directory move.

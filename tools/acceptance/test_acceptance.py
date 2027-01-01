@@ -122,6 +122,11 @@ class ReportTests(unittest.TestCase):
         unregistered = dict(self.trust_trace('startup'), registeredBefore=False, events=['removed:stopped', 'added:current'])
         self.assertTrue(trust.valid('startup', unregistered, 'fixture-run'))
 
+    def test_before_launch_marker_fails_despite_killed_tool_and_blocked_parent(self):
+        row = dict(self.trust_trace('before'), toolExit=137, stoppingOnReturn=True)
+        self.assertTrue(trust.valid('before', row, 'fixture-run'))
+        self.assertFalse(trust.valid('before', dict(row, toolMarker='started'), 'fixture-run'))
+
     def test_rapid_trust_missing_proof_fails_linux_report(self):
         self.fill_ide('all')
         self.assertFalse(report.read_ide(self.root, 'all')[1])

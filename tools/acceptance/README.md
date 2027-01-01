@@ -1,6 +1,6 @@
 # Go Tools automated acceptance
 
-For [dev.105](../../docs/SMOKE_TEST.md#dev105-b10) use `integration` for 80 Integration scenarios or `dark` for all 126 scenarios on Dark 1.0. Use the corresponding `integration-wait` or `dark-wait` to collect the result without a new dispatch. Both require the matching Build and a single partial job. Keep the final six-profile evidence separate.
+For [dev.106](../../docs/SMOKE_TEST.md#dev106-b10) use `integration` for 80 Integration scenarios or `dark` for all 126 scenarios on Dark 1.0. Use the corresponding `integration-wait` or `dark-wait` to collect the result without a new dispatch. Both require the matching Build and a single partial job. Keep the final six-profile evidence separate.
 
 The [B9 matrix](../../docs/B9_MATRIX.md) uses short scenario references. Run `python3 -B -m unittest discover -s tools/acceptance` from the repository root to check original R28 links, Native aliases and current registry coverage. A reference alone cannot establish a product result.
 

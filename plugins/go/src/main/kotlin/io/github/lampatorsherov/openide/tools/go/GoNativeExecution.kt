@@ -87,6 +87,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
     private val userStopped = AtomicBoolean()
     @Volatile private var artifact: GoBuildArtifact? = null
     @Volatile private var inputAllowed = false
+    @Volatile private var toolCommand = false
     @Volatile private var consoleRelativeRoot: Path? = null
     @Volatile var testPackages: Map<String, GoPickedPackage> = emptyMap()
         private set
@@ -162,6 +163,7 @@ internal class GoNativeExecution(private val project: Project, private val debug
                     else -> null
                 }
                 if (plan.kind == GoExecutionKind.TOOL) {
+                    toolCommand = true
                     launch(plan.go(plan.targets), input = true) { exit ->
                         // A started command may have changed persistent Go inputs
                         // even if it exits nonzero or is stopped. Invalidation is
@@ -679,7 +681,14 @@ internal class GoNativeExecution(private val project: Project, private val debug
         gate.stop()
         debug?.cancel()
         coverageInput?.abort()
-        active.get()?.let { child -> worker { child.destroyProcess() } }
+        active.get()?.let { child ->
+            // A running Go Tool can launch its own binary without another
+            // plugin phase. On revocation, pass Stop to the native handler
+            // in this callback. The platform owns process-tree termination.
+            if (toolCommand && !project.isDisposed && !TrustedProjects.isProjectTrusted(project)) {
+                child.destroyProcess()
+            } else worker { child.destroyProcess() }
+        }
     }
     override fun detachProcessImpl() = destroyProcessImpl()
     override fun detachIsDefault() = false

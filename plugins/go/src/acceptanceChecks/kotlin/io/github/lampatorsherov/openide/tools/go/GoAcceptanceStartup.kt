@@ -10691,6 +10691,7 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         val base = root.resolve("project").toRealPath()
         val label = if (trust == null) activeCase else "$activeCase-b11-before"
         var changes = emptyList<Boolean>()
+        var stoppingOnReturn = false
         val fixture = base.resolve(if (trust != null) "b11-before" else if (cancel) "r28-before-cancel" else "r28-before-failure")
         val source = fixture.resolve("main.go")
         val marker = fixture.resolve("tool-marker.txt")
@@ -10785,9 +10786,11 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                 postModal { ProgramRunnerUtil.executeConfiguration(settings, executor) }
                 try {
                     await("Before Launch linked before tool execution", 120) { trust.ready && toolStarted.get() != null }
-                    toolChild = trust.observe(requireNotNull(toolStarted.get()))
+                    val preparation = requireNotNull(toolStarted.get())
+                    toolChild = trust.observe(preparation)
                     check(!Files.exists(marker) && !Files.exists(parentMarker) && started.get() == 0)
                     changes = pulseTrust()
+                    stoppingOnReturn = preparation.isProcessTerminating || preparation.isProcessTerminated
                 } finally { trust.release() }
             } else if (cancel) {
                 postModal { ProgramRunnerUtil.executeConfiguration(settings, executor) }
@@ -10825,9 +10828,10 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             if (trust != null) {
                 val child = requireNotNull(toolChild)
                 writeJson(traces.resolve("$label-observed.json"), evidence + mapOf("pid" to child.pid(),
-                    "trust" to changes, "alive" to child.isAlive, "completions" to trust.completions.get()))
+                    "trust" to changes, "stoppingOnReturn" to stoppingOnReturn,
+                    "alive" to child.isAlive, "completions" to trust.completions.get()))
                 check(scheduled.get() == 1 && blocked.get() == 1 && started.get() == 0 && trust.completions.get() == 1 &&
-                    observedExit != 0 && !Files.exists(marker) && !parentRan) { "Rapid trust allowed preparation or parent: $evidence" }
+                    observedExit != 0 && !Files.exists(marker) && !parentRan) { "Before Launch after trust change: stoppingOnReturn=$stoppingOnReturn, completions=${trust.completions.get()}, $evidence" }
             } else if (cancel) {
                 val child = requireNotNull(toolChild)
                 val cancelled = evidence + mapOf("childPid" to child.pid(), "childAliveBeforeCancel" to true,

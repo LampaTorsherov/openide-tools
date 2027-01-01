@@ -46,6 +46,15 @@ class GateTests(unittest.TestCase):
         self.lock.close()
         self.assertEqual(child.wait(timeout=5), 0)
 
+    def test_stop_requested_before_unlock_prevents_successful_link_return(self):
+        link = self.root / 'link'
+        link.symlink_to('/bin/true')
+        child = self.held(link, '-o', 'unused')
+        child.kill()
+        # Release immediately, before waiting for termination, as in I57.
+        self.lock.close()
+        self.assertLess(child.wait(timeout=5), 0)
+
     def test_replacement_can_start_while_first_serve_is_held(self):
         (self.root / 'server').symlink_to('/bin/echo')
         self.assertEqual(subprocess.check_output([self.gate, 'version'], timeout=5), b'version\n')
