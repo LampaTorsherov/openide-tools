@@ -1,6 +1,10 @@
 # Go Tools status
 
-**1 January 2027 · dev.106 · CI verification pending.** The dev.105 Dark 2.0 brief identifies commit 1653096284a86c73553c08b5f65f8fa122c1848d, Build 53140954203, artifact 18402496228 and SHA-256 `88edee5e8c0b22eeb3c12ce0bb5814d0a68b5fa8ccdb1644b15e6cefedbb9f1e`. 125 of 126 passed with zero infrastructure errors. I40, I41, I44, I76, I78, U09 and U28 passed.
+**1 January 2027 · dev.107 · CI verification pending.** The dev.106 Light 2.0 brief identifies commit 02eafdbab5768059cd2d9349ac046ee9f9630727, Build 53152824821, artifact 18406248763 and SHA-256 `66d66dc71e63eb3ba2887019dfdcb240f39afb27be2d3a14e842cbcdfe10ce95`. 125 of 126 passed including I20 and I57. No skips or infrastructure errors. The owner reports five other green profiles.
+
+I13 removed os and restored it exactly on Undo in the primary editor. In the separate Save All project both files matched the expected output on disk and in memory. Repeat save preserved both snapshots. The run recorded one OK action on the native Undo confirmation. At failure message.go still had seven edits and three writes, mode.go two edits and two writes. The companion timed out requiring message.go to change and the validator also excluded the unchanged output. The trace cannot identify which history entry the IDE consumed. Dev.107 accepts both formatting outcomes with evidence of a native action. The remaining project and Commit Checks steps still need a live run.
+
+**1 January 2027 · dev.106 · previous correction.** The dev.105 Dark 2.0 brief identifies commit 1653096284a86c73553c08b5f65f8fa122c1848d, Build 53140954203, artifact 18402496228 and SHA-256 `88edee5e8c0b22eeb3c12ce0bb5814d0a68b5fa8ccdb1644b15e6cefedbb9f1e`. 125 of 126 passed with zero infrastructure errors. I40, I41, I44, I76, I78, U09 and U28 passed.
 
 I57 physical Cancel passed. On the separate rapid trust transition the held launcher exited, the tool completed once with code 137 and the parent was rejected once with zero starts. The preparation executable still wrote its marker. The trace establishes the side effect but lacks a timestamp for the native Stop request. A controlled Linux helper reproduced the marker with late termination and the same final code. Dev.106 removes the plugin dispatch gap. Actual native process termination remains asynchronous and needs verification on the pinned IDE.
 

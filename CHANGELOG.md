@@ -1,5 +1,9 @@
 # Changelog
 
+## Go Tools — dev.107 · B10 (2027-01-01)
+
+- Fix I13 acceptance after Save All. Verify a single native Undo independently of whether formatting survives. Preserve the exact Optimize Imports reversal check and both saved file checks.
+
 ## Go Tools — dev.106 · B10 (2027-01-01)
 
 - On loss of trust, send Stop to an active Go Tool through its native child handler without a second plugin worker dispatch. This covers Go Command Before Launch.

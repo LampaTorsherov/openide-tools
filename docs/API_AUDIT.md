@@ -1,5 +1,9 @@
 # API audit and implementation evidence
 
+## B10 dev.107 Save All history
+
+The acceptance companion dispatches the selected editor's native Undo shortcut once. In the disposable Save All project a matching modal, observed OK action and dialog closure establish confirmation even when the documents stay unchanged. Without a dialog use document events from either file or a transition to available Redo on the selected TextEditor via the existing UndoManager API. Never invoke Redo to probe history. The primary Optimize Imports Undo and I20 refactoring still require their exact reversals. Production code and command grouping are unchanged.
+
 ## B10 dev.106 native cancellation
 
 GoNativeExecution already registers its project listener before publishing start. A Go Tool can cross the link boundary inside an existing CLI invocation. On trust loss the handler closes its phase gate and calls the existing ProcessHandler.destroyProcess API on that active child during cancellation. No process wait, external PID lookup or additional kill implementation is used by the plugin. The native handler controls termination. Other execution kinds retain their worker dispatch. A child created concurrently still checks eligibility after startNotify.

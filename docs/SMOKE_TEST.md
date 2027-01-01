@@ -1,6 +1,9 @@
 # Go Tools acceptance in GitHub Actions
 
-## dev.106 B10
+## dev.107 B10
+
+- For I13 require the exact import-only reversal in the primary project. After Save All verify both dirty files and their clean repeats before one Undo. If the IDE prompts, require the same run's OK click trace and closure. Without a prompt require a document event in either file or newly available Redo. Never repeat the shortcut.
+- Accept either fixture import block with one, three or four spaces after return. Accept mode.go at its initial, entered or formatted value. Reject unrelated changes. Continue through project formatting and both Commit Checks.
 
 - In I57 inspect physical Cancel and the rapid trust trace separately. Keep immediate link release after the two events. A nonzero tool exit, even 137, fails if the preparation or parent marker exists. Require one completion, a dead helper, one parent rejection and zero parent starts. The new stoppingOnReturn observation describes the outer handler only.
 - Check I40 Build, Test and Tool, I41, I47 and U28 alongside I57. Keep explicit Stop, project isolation, Attach and the existing native process policy. Verify all six profiles on one candidate.
@@ -31,7 +34,7 @@
 - In I13 verify that the disposable save-probe has its own user.name and user.email before opening the IDE. Leave global Git settings untouched. Require final disk bytes to match the observed formatting outcome and corrected imports. Keep the original index, no refs and no remotes.
 - In I20 verify package rename evidence on three documents. A single directory rename or two file renames with an optional final directory deletion are supported. The Host probe validates the exact paths, operations and resulting code. Require no infrastructure errors.
 
-In I13 and I20 check history in the secondary project. Send exactly one native Undo shortcut. If the IDE requests confirmation, require a new modal owned by that frame with the expected Undo message and OK and Cancel buttons. Verify the actual document changes with or without the dialog. Either formatting outcome remains valid.
+In I13 and I20 check history in the secondary project. Send exactly one native Undo shortcut. If the IDE requests confirmation, require a new modal owned by that frame with the expected Undo message and OK and Cancel buttons. Require the exact refactoring reversal in I20. In I13 verify delivery independently from the post-save formatting state. Either formatting outcome remains valid.
 
 In I20 inspect the b7-cancel, b7-stale and b7-apply click traces. Require a real press, release and action on each button, rejection after a caller edit, both files changed on fresh Apply, one Undo restoring both originals and a passing Go test on the changed copy. On failure check the B7 screenshot and JSON captured before cleanup.
 
@@ -344,7 +347,7 @@ Use the packaged candidate and companion on the pinned IDE. Inspect Integration 
 | Reformat | Optimize imports | Action | Required observation |
 |---|---|---|---|
 | Off | Off | Save | Keep the irregular spacing, missing fmt and unused os exactly as entered. |
-| On | On | Save All | Save both dirty files. Add fmt, remove os, place the local lib import after peer in its own group and preserve 0755 under gofmt. Check the first Undo against the observed edit boundaries. |
+| On | On | Save All | Save both dirty files. Add fmt, remove os, place the local lib import after peer in its own group and preserve 0755 under gofmt. Verify one native Undo with or without retained formatting. |
 | Off | On | Save | With an empty local prefix, lib and peer share a group. |
 | On | Off | Save | Under gofumpt require 0o755 and canonical spacing. |
 
@@ -500,7 +503,7 @@ Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go mo
 
 Build must include `-PgoAcceptanceChecks=true :go-tools:compileAcceptanceChecksKotlin` in the clean Gradle run. A missing, skipped or failed compilation blocks the candidate before dispatch. This step does not launch an IDE. The GUI jobs still build the separate companion ZIP and run geometry checks. When the main IDE step is skipped, preserve the Gradle report and skip the dependent cold launches. A failed main IDE run still allows cold-start diagnosis with its runner record.
 
-For dev.106 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
+For dev.107 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
 
 | Workflow | Trigger | Evidence |
 |---|---|---|
@@ -742,7 +745,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-For the unchanged dev.106 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
+For the unchanged dev.107 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
 
 ## Visual review
 

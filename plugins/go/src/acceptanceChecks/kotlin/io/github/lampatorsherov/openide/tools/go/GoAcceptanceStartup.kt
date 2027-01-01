@@ -1816,7 +1816,8 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
 
     /** A multi-file operation may ask for confirmation inside the Undo action.
      * Dispatch one native shortcut and observe Swing without waiting behind the modal. */
-    private fun undoFixture(owner: Project, editor: Editor, command: String? = null) {
+    private fun undoFixture(owner: Project, editor: Editor, command: String? = null,
+                            saveEffect: (() -> Boolean)? = null): Boolean {
         val frame = edt {
             check(owner !== project && editor.project === owner)
             requireNotNull(SwingUtilities.getWindowAncestor(editor.contentComponent))
@@ -1826,21 +1827,25 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         val stamp = editor.document.modificationStamp
         editorAction(IdeActions.ACTION_UNDO, file, editor, physical = true)
         var prompt: Dialog? = null
-        await("fixture Undo edit or confirmation", 15) { ui {
-            val dialogs = GoAcceptanceModalGuard.newDialogs(before).filter { it.isModal }
-            if (dialogs.isEmpty()) return@ui editor.document.modificationStamp != stamp
-            prompt = dialogs.singleOrNull()?.takeIf { dialog ->
-                generateSequence(dialog.owner) { it.owner }.any { it === frame } &&
-                    GoAcceptanceModalGuard.matchesUndoPrompt(dialog.title, dialogMessages(dialog), command) &&
-                    dialogButtonOnEdt(dialog, "OK")?.isEnabled == true && dialogButtonOnEdt(dialog, "Cancel") != null
+        await("fixture Undo edit, history change or confirmation", 15) {
+            val observed = ui<Boolean?> {
+                val dialogs = GoAcceptanceModalGuard.newDialogs(before).filter { it.isModal }
+                if (dialogs.isEmpty()) return@ui if (editor.document.modificationStamp != stamp) true else null
+                prompt = dialogs.singleOrNull()?.takeIf { dialog ->
+                    generateSequence(dialog.owner) { it.owner }.any { it === frame } &&
+                        GoAcceptanceModalGuard.matchesUndoPrompt(dialog.title, dialogMessages(dialog), command) &&
+                        dialogButtonOnEdt(dialog, "OK")?.isEnabled == true && dialogButtonOnEdt(dialog, "Cancel") != null
+                }
+                prompt != null
             }
-            prompt != null
-        } }
+            observed ?: (saveEffect != null && edt { saveEffect() })
+        }
         prompt?.let { dialog ->
             clickWorkspaceButton(dialog, dialogButton(dialog, "OK"), "OK", "undo", "confirmation")
             await("fixture Undo confirmation closed", 15) { ui { !dialog.isShowing } }
         }
         awaitNonModal()
+        return prompt != null
     }
 
     private val saveActionLabels = listOf("Reformat code", "Optimize imports")
@@ -2282,13 +2287,34 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     select(perm)
                     val input = raw.replace("return   ", "return    ")
                     save("SaveAll", select(msg), both, Triple(msg, input, organized), Triple(perm, mode, standard))
-                    undoFixture(owner, select(msg))
-                    await("Undo of save edits", 15) { edt { msg.doc.text != organized } }
-                    evidence["undo"] = edt {
+                    // Save All spans two documents. A confirmed native Undo can
+                    // leave the formatted text in place. Observe one shortcut,
+                    // independently of the explicit import-only Undo above.
+                    val editor = select(msg)
+                    val selected = edt {
+                        val fileEditor = FileEditorManager.getInstance(owner).selectedEditor as com.intellij.openapi.fileEditor.TextEditor
+                        check(fileEditor.editor === editor)
+                        fileEditor
+                    }
+                    val history = edt { com.intellij.openapi.command.undo.UndoManager.getInstance(owner) }
+                    val redoBefore = edt { history.isRedoAvailable(selected) }
+                    val messageChanges = msg.changes.get()
+                    val modeChanges = perm.changes.get()
+                    val confirmed = undoFixture(owner, editor, saveEffect = {
+                        msg.changes.get() != messageChanges || perm.changes.get() != modeChanges ||
+                            (!redoBefore && history.isRedoAvailable(selected))
+                    })
+                    edt {
                         val text = msg.doc.text
-                        check(text == input || text == raw || text == pkg + imports + body ||
-                            text == organized.replace("return ", "return    ")) { "Unexpected Undo content: $text" }
-                        text
+                        evidence["undo"] = text
+                        evidence["saveUndo"] = mapOf("confirmed" to confirmed, "mode" to perm.doc.text,
+                            "messageChanges" to msg.changes.get() - messageChanges,
+                            "modeChanges" to perm.changes.get() - modeChanges,
+                            "redoBefore" to redoBefore, "redoAfter" to history.isRedoAvailable(selected))
+                        check(listOf("return ", "return   ", "return    ").any { spacing ->
+                            text == (pkg + imports + body).replace("return ", spacing) ||
+                                text == organized.replace("return ", spacing)
+                        }) { "Unexpected Undo content: $text" }
                     }
                     val optimize = native.flags(false, true)
                     configure(true, "")

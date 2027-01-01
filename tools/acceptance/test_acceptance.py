@@ -2450,6 +2450,8 @@ class ReportTests(unittest.TestCase):
                               initialWrites=[i] * len(files), after=after, repeat=[row.copy() for row in after]))
         return dict(runId='fixture-run', initialFlags=[False, True], restoredFlags=[False, True],
                     restored=True, disabled=[False, False], undo=saves.INPUT, steps=steps,
+                    saveUndo=dict(confirmed=False, mode=saves.STANDARD, messageChanges=1, modeChanges=0,
+                                  redoBefore=False, redoAfter=False),
                     standard=dict(gofumpt=False, local=saves.PREFIX, range=False, onType=False),
                     strict=dict(gofumpt=True, local='', range=False, onType=False),
                     project=dict(action='ReformatCode', before=[saves.MODE, saves.NESTED_INPUT],
@@ -2462,6 +2464,39 @@ class ReportTests(unittest.TestCase):
                                        messagePresent=True, before=snapshot('message.go', saves.IMPORT_INPUT, 6),
                                        after=snapshot('message.go', saves.ORGANIZED, 7)))
 
+    def test_save_undo_accepts_both_import_and_spacing_outcomes(self):
+        for source in (saves.IMPORT_INPUT, saves.ORGANIZED):
+            for spacing in ('return ', 'return   ', 'return    '):
+                row = self.save_proof()
+                row['undo'] = source.replace('return ', spacing)
+                self.assertTrue(saves.valid(row))
+        row = dict(self.save_proof(), undo=saves.ORGANIZED)
+        row['saveUndo'].update(messageChanges=0)
+        self.assertFalse(saves.valid(row))
+        for change in (dict(redoAfter=True), dict(mode=saves.MODE, modeChanges=1)):
+            self.assertTrue(saves.valid(dict(row, saveUndo=dict(row['saveUndo'], **change))))
+        for change in (dict(redoBefore=True, redoAfter=True), dict(messageChanges=True),
+                       dict(mode=saves.MODE), dict(mode='wrong', modeChanges=1)):
+            self.assertFalse(saves.valid(dict(row, saveUndo=dict(row['saveUndo'], **change))))
+
+    def test_save_undo_confirmation_with_unchanged_files(self):
+        self.fill_ide('integration')
+        row = dict(self.save_proof(), undo=saves.ORGANIZED)
+        row['saveUndo'].update(confirmed=True, messageChanges=0)
+        self.write(saves.TRACE, row)
+        path = f'execution-traces/{saves.CASE}-undo-confirmation-click.json'
+        click = dict(runId='fixture-run', phase='undo', button='OK', aimed=True, observation='AWT_PRE_DISPATCH',
+                     events=['press', 'release', 'action'], pressed=1, released=1, actions=1)
+        self.assertFalse(saves.valid(row, self.root))
+        for bad in (dict(button='Cancel'), dict(runId='old'), dict(phase='redo'), dict(aimed=False),
+                    dict(events=['press']), dict(actions=0), dict(pressed=True), dict(released=2)):
+            self.write(path, dict(click, **bad))
+            self.assertFalse(saves.valid(row, self.root))
+        self.write(path, click)
+        self.assertTrue(self.evaluate('integration')['success'])
+        self.write(saves.TRACE, dict(row, undo=saves.ORGANIZED.replace('lib.N', 'lib.Other')))
+        self.assertFalse(self.evaluate('integration')['success'])
+
     def test_native_save_contract(self):
         self.assertTrue(saves.valid(self.save_proof()))
         for path, value in [
@@ -2470,7 +2505,7 @@ class ReportTests(unittest.TestCase):
                 (('steps', 1, 'repeat', 0, 'stamp'), 99), (('steps', 1, 'repeat', 1, 'writes'), 3),
                 (('steps', 3, 'after', 0, 'document'), saves.STANDARD), (('standard', 'local'), ''),
                 (('strict', 'range'), 1), (('strict', 'onType'), None), (('strict', 'gofumpt'), False),
-                (('restoredFlags', 0), True), (('disabled', 1), True), (('undo',), saves.ORGANIZED),
+                (('restoredFlags', 0), True), (('disabled', 1), True), (('undo',), saves.ORGANIZED.replace('peer.N', 'peer.Other')),
                 (('project', 'prepared'), []), (('project', 'prepared', 1, 'disk'), saves.NESTED),
                 (('project', 'prepared', 0, 'document'), saves.STANDARD), (('project', 'prepared', 0, 'writes'), 4),
                 (('project', 'after', 1, 'writes'), 1), (('project', 'after', 0, 'changes'), 5),

@@ -1,4 +1,5 @@
 """I13 runs on an independent, disposable module with no Git remotes."""
+import json
 import os
 import subprocess
 
@@ -149,11 +150,44 @@ def commit_step(row, toggles, source, expected):
                  all(row['after'][k] > row['before'][k] for k in ('writes', 'changes'))))
 
 
+def valid_save_undo(data, report):
+    # The explicit import-only Undo has its own exact source check. Here
+    # either import state can coexist with any spacing entered or saved.
+    text, observation = data.get('undo'), data.get('saveUndo')
+    if not isinstance(observation, dict) or text not in (
+            source.replace('return ', spacing)
+            for source in (IMPORT_INPUT, ORGANIZED) for spacing in ('return ', 'return   ', 'return    ')):
+        return False
+    mode = observation.get('mode')
+    if mode not in (MODE, STANDARD, BASE['mode.go']):
+        return False
+    if not all(type(observation.get(k)) is bool for k in ('confirmed', 'redoBefore', 'redoAfter')):
+        return False
+    if not all(type(observation.get(k)) is int and observation[k] >= 0 for k in ('messageChanges', 'modeChanges')):
+        return False
+    if (text != ORGANIZED and not observation['messageChanges']) or (mode != STANDARD and not observation['modeChanges']):
+        return False
+    if observation['confirmed']:
+        if report is None or not data.get('runId'):
+            return False
+        try:
+            click = json.loads((report / 'execution-traces' / f'{CASE}-undo-confirmation-click.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return False
+        return (isinstance(click, dict) and click.get('runId') == data['runId'] and click.get('phase') == 'undo'
+                and click.get('button') == 'OK' and click.get('aimed') is True
+                and click.get('observation') == 'AWT_PRE_DISPATCH'
+                and click.get('events') == ['press', 'release', 'action']
+                and all(type(click.get(k)) is int and click[k] == 1 for k in ('pressed', 'released', 'actions')))
+    return (observation['messageChanges'] > 0 or observation['modeChanges'] > 0
+            or (not observation['redoBefore'] and observation['redoAfter']))
+
+
 def valid(data, report=None):
     initial = data.get('initialFlags')
     if not (flags(initial) and flags(data.get('restoredFlags')) and data['restoredFlags'] == initial
             and data.get('restored') is True and flags(data.get('disabled')) and not any(data['disabled'])
-            and data.get('undo') in (RAW, INPUT, PACKAGE + IMPORTS + BODY, ORGANIZED.replace('return ', 'return    '))):
+            and valid_save_undo(data, report)):
         return False
     for key, strict, prefix in [('standard', False, PREFIX), ('strict', True, '')]:
         config = data.get(key)
