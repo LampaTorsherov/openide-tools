@@ -23,6 +23,26 @@ object GoAcceptanceGeometryChecks {
                 pane.horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
                 window.validate()
                 check(GoAcceptanceGeometry.inspect(pane).violations.any { "Reachable" in it && "horizontal" in it }) { "Disabled horizontal scrolling was missed" }
+                val saveBox = JCheckBox("Reformat code").apply { preferredSize = Dimension(148, 48) }
+                val renderer = JPanel(java.awt.BorderLayout()).apply {
+                    add(JPanel(java.awt.BorderLayout()).apply { add(saveBox) }, java.awt.BorderLayout.WEST)
+                }
+                val saveCell = java.awt.Rectangle(395, 166, 1184, 108)
+                for (inset in listOf(8, 16, 8)) {
+                    renderer.border = BorderFactory.createEmptyBorder(10, inset, 50, 0)
+                    val target = GoAcceptanceGeometry.checkboxPoint(renderer, saveCell)
+                    check(java.awt.Rectangle(saveCell.x + inset, saveCell.y + 10, 148, 48).contains(target))
+                    check(!saveBox.isSelected)
+                }
+                val files = JTree(arrayOf("message.go", "mode.go"))
+                window.contentPane = files; window.validate()
+                files.setSelectionRow(0)
+                check(GoAcceptanceGeometry.soleSelectedRow(files, 0))
+                check(!GoAcceptanceGeometry.soleSelectedRow(files, 1))
+                files.addSelectionRow(1)
+                check(!GoAcceptanceGeometry.soleSelectedRow(files, 1))
+                files.clearSelection()
+                check(!GoAcceptanceGeometry.soleSelectedRow(files, 0))
                 val actions = JPanel(null).apply {
                     add(JButton("+").apply { setBounds(5, 5, 78, 30) })
                     add(JButton("Choose…").apply { setBounds(5, 45, 280, 30) })

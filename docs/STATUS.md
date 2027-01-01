@@ -1,6 +1,14 @@
 # Go Tools status
 
-**1 January 2027 · dev.102 · CI verification pending.** The Dark 1.0 Integration report for dev.101 `298046f2f974e79c63d2487e36dea68d263ed30e` identifies Build 53097656274, artifact 18384308591 and SHA-256 `eb28ef24efd3fbe0bb8f8a5eb21d8ada1c4ad4b7cce90d261c18f48c431d165a`. Local regeneration matched summary.json byte for byte. 79 of 80 passed, including I13, I19 and both cold runs. No skips or infrastructure errors.
+**1 January 2027 · dev.104 · CI verification pending.** Four available dev.102 profiles identify the same f6d2f0e Build 53103603636 and artifact 18385969883. Local validation reproduced their original summaries. Dark 1.0 passed 125/126 with the I13 Commit setup failure below. Light 1.5 passed 125/126 with U09 failing. Both 2.0 profiles passed 122/126. I20 passed in all four.
+
+At 2.0 I13 and U46 timed out toggling Reformat code. The old click was 12 pixels from the cell edge, while the checkbox began 16 pixels in. U46 repeated in the run without Problems, accounting for the B5.2 infrastructure error. U09 recorded a 325-pixel visible SDK area for a 604 or 632 pixel field. The Detect button extended three pixels past the viewport. U11 rejected an error control wider than its viewport even though the first message was readable. Check all six profiles on the new build before drawing release conclusions.
+
+**1 January 2027 · dev.103 · included in dev.104.** The dev.102 Dark 1.0 report for `f6d2f0e2aaa220af504caa11b7c2710037c23869` identifies Build 53103603636, artifact 18385969883 and SHA-256 `1967459e6afa01765d2724c1667ba1030ee7e3e68e9cf9989c4d3dd71187d65c`. Regeneration reproduced summary.json byte for byte. 125 of 126 passed, including I20, U09 and both cold runs. No skips or infrastructure errors.
+
+I13 reached the first Commit Checks preparation after the editor, save and project steps. The save-action-failure image shows a draft and a highlighted message.go row with a clear checkbox. The test timed out before dispatch. The report cannot distinguish a missed checkbox click from a subsequent tree refresh. Neither commit action was evaluated. The companion now verifies file inclusion separately from draft text and keeps both action and disk checks unchanged.
+
+**1 January 2027 · dev.102 · previous correction.** The Dark 1.0 Integration report for dev.101 `298046f2f974e79c63d2487e36dea68d263ed30e` identifies Build 53097656274, artifact 18384308591 and SHA-256 `eb28ef24efd3fbe0bb8f8a5eb21d8ada1c4ad4b7cce90d261c18f48c431d165a`. Local regeneration matched summary.json byte for byte. 79 of 80 passed, including I13, I19 and both cold runs. No skips or infrastructure errors.
 
 I20 showed the right implementation at r28_relations.go:9:6. The chooser closed and the caret stayed on line 6. The revision advanced from 104 to 105 with the same current client. The previous process exited 746 ms into I20. Its stop callback could invalidate the new chooser. The trace does not identify the writer of revision 105. Dev.102 guards this specific event order. Verify with the unchanged I20 interaction and check for other causes if it recurs.
 

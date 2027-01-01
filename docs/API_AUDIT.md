@@ -1,5 +1,15 @@
 # API audit and implementation evidence
 
+## B10 dev.104 wizard and save settings
+
+GoWizardCell uses the enclosing Swing viewport extent and its own position in view coordinates. It measures child height at the fitted width. Horizontal scrolling does not change this width. The native wizard owns the dialog, Name, Location, Git and scrollbars. An explicit validation failure reveals the actual error bounds.
+
+The test companion measures a freshly prepared JTable cell at its current size and converts the checkbox target to table coordinates. It verifies the visible row and column before sending one physical click. No model writes or extra clicks. Verify renderer and editor alignment on the target IDE.
+
+## B10 dev.103 companion
+
+I13 resolves the rendered filename on each observation. If the file needs inclusion, the companion selects a single row in the native Commit tree and checks focus, visibility, selection and editing state before one Space keypress. The shortcut is a runtime assumption on IC-263.7307.200.5. The visible checkbox must be checked before entering the message and again before Vcs.RunCommitChecks. No direct renderer mutation, inclusion model writes, Commit or Push actions are used.
+
 ## B10 dev.96 companion
 
 Resolve FileEditorManager and UndoManager from the editor project. Physical Undo lets the companion observe a modal confirmation through Swing before waiting for a nonmodal dispatch. Require the fixture window in the owner chain and match the operation before clicking. Reuse the existing button input observer for the B7 picker and review. No production API, import policy, history grouping or refactoring logic changed.

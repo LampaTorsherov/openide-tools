@@ -205,26 +205,46 @@ internal class GoToolchainField(private val scale: (Int) -> Int = { it }) : JPan
         }
 }
 
-/** The wizard grid asks for a preferred size before it assigns the value
- * column. Keep that request compact, then measure height at the assigned
- * width. The same GoValueAction still decides whether the buttons fit. */
-internal class GoWizardCell(private val field: javax.swing.JComponent, private val scale: (Int) -> Int = { it }) :
-    JPanel(BorderLayout()) {
+/** The native wizard can give its grid more width than the viewport.
+ * Fit only our content. Measure wrapping at the same width we lay out,
+ * independent of the current horizontal scroll position. */
+internal class GoWizardCell(private val field: javax.swing.JComponent, private val scale: (Int) -> Int = { it },
+                            private val widthFloor: () -> Int = { 0 }) : JPanel(BorderLayout()) {
+    private var laidOutWidth = -1
     init {
         isOpaque = false
         add(field, BorderLayout.CENTER)
-        addComponentListener(object : java.awt.event.ComponentAdapter() {
-            private var measuredWidth = -1
-            override fun componentResized(e: java.awt.event.ComponentEvent) {
-                if (width != measuredWidth) { measuredWidth = width; revalidate() }
+        addHierarchyBoundsListener(object : java.awt.event.HierarchyBoundsAdapter() {
+            override fun ancestorResized(e: java.awt.event.HierarchyEvent) {
+                if (e.changed is javax.swing.JViewport && fittedWidth() != laidOutWidth) revalidate()
             }
         })
     }
 
+    private fun fittedWidth(): Int {
+        val viewport = generateSequence(parent) { it.parent }.filterIsInstance<javax.swing.JViewport>().firstOrNull()
+            ?: return width
+        val view = viewport.view ?: return width
+        val extent = viewport.extentSize.width
+        if (extent <= 0 || width <= 0) return width
+        val left = javax.swing.SwingUtilities.convertPoint(this, 0, 0, view).x.coerceAtLeast(0)
+        val available = extent - left - scale(6)
+        return minOf(width, maxOf(widthFloor(), field.minimumSize.width, available))
+    }
+
+    override fun doLayout() {
+        val actual = fittedWidth()
+        field.setBounds(0, 0, actual, height)
+        if (laidOutWidth != actual) {
+            laidOutWidth = actual
+            revalidate()
+        }
+    }
+
     private fun measured(minimum: Boolean): java.awt.Dimension {
-        val lower = field.minimumSize.width
+        val lower = maxOf(field.minimumSize.width, widthFloor())
         val request = maxOf(lower, scale(220))
-        val available = width.takeIf { it > 0 } ?: request
+        val available = fittedWidth().takeIf { it > 0 } ?: request
         return java.awt.Dimension(if (minimum) lower else request, goPreferredAtWidth(field, available).height)
     }
     override fun getPreferredSize() = measured(false)

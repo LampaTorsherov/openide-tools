@@ -1872,7 +1872,7 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
 
         // Actions on Save uses table renderers. Read the actual checkbox and hit
-        // its cell, never mutate a detached renderer or assume fixed row numbers.
+        // its laid-out bounds, never toggle a detached renderer or assume a row number.
         private fun control(dialog: Dialog, label: String): Pair<Boolean, () -> java.awt.Point>? {
             for (table in find<JTable>(dialog) { true }) for (row in 0 until table.rowCount) {
                 var matched = false
@@ -1893,10 +1893,11 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 if (!matched) continue
                 val (col, selected) = box ?: continue
                 return selected to {
-                    val rect = table.getCellRect(row, col, true)
+                    val rect = table.getCellRect(row, col, false)
                     table.scrollRectToVisible(rect)
-                    val point = java.awt.Point(rect.x + minOf(12, rect.width / 2), rect.y + rect.height / 2)
-                    check(table.visibleRect.contains(point) && table.rowAtPoint(point) == row)
+                    val renderer = table.prepareRenderer(table.getCellRenderer(row, col), row, col)
+                    val point = GoAcceptanceGeometry.checkboxPoint(renderer, rect)
+                    check(table.visibleRect.contains(point) && table.rowAtPoint(point) == row && table.columnAtPoint(point) == col)
                     SwingUtilities.convertPointToScreen(point, table)
                     point
                 }
@@ -2140,9 +2141,10 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                 fun changes() = find<JTree>(component) { it.rowCount > 0 }.singleOrNull()
                 await("Git changes in Commit", 30) { ui { changes() != null } }
                 val tree = ui { requireNotNull(changes()) }
-                // The checks action uses the inclusion checkboxes, not the selected row.
-                // Locate the fixture by its rendered filename and click its real tree cell.
-                fun inclusion(): Pair<Boolean, java.awt.Point>? {
+                // Resolve the current row on every observation. The VCS model can be
+                // rebuilt while the Commit tool window is gaining focus.
+                fun inclusion(): Pair<Boolean, Int>? {
+                    var found: Pair<Boolean, Int>? = null
                     for (row in 0 until tree.rowCount) {
                         val path = tree.getPathForRow(row) ?: continue
                         val node = path.lastPathComponent
@@ -2159,25 +2161,43 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                         }
                         if (!matches) continue
                         val box = children.filterIsInstance<JCheckBox>().singleOrNull() ?: continue
-                        val bounds = tree.getRowBounds(row) ?: continue
-                        val point = java.awt.Point(bounds.x + box.preferredSize.width / 2, bounds.y + bounds.height / 2)
-                        if (!box.isEnabled || !tree.visibleRect.contains(point) || tree.getRowForLocation(point.x, point.y) != row) continue
-                        SwingUtilities.convertPointToScreen(point, tree)
-                        return box.isSelected to point
+                        if (found != null || !box.isEnabled) return null
+                        found = box.isSelected to row
                     }
-                    return null
+                    return found
                 }
                 fun message() = find<com.intellij.ui.EditorTextField>(component) { it.isEnabled }.singleOrNull()
                 await("commit file and message controls", 30) { edt { inclusion() != null && message() != null } }
+                val alreadyIncluded = edt {
+                    val (included, row) = requireNotNull(inclusion())
+                    if (!included) {
+                        tree.setSelectionRow(row)
+                        tree.scrollRowToVisible(row)
+                        tree.requestFocusInWindow()
+                    }
+                    included
+                }
+                if (!alreadyIncluded) {
+                    // A pixel in the row can select the file without checking it. Use
+                    // the native shortcut once, only on the sole focused fixture row.
+                    await("focused commit row for message.go", 15) { edt {
+                        val (included, row) = inclusion() ?: return@edt false
+                        included || (tree.isFocusOwner && GoAcceptanceGeometry.soleSelectedRow(tree, row))
+                    } }
+                    val toggle = edt {
+                        val (included, row) = requireNotNull(inclusion())
+                        check(included || (tree.isFocusOwner && GoAcceptanceGeometry.soleSelectedRow(tree, row)))
+                        !included
+                    }
+                    if (toggle) {
+                        try { robot.keyPress(KeyEvent.VK_SPACE) }
+                        finally { robot.keyRelease(KeyEvent.VK_SPACE) }
+                        robot.waitForIdle()
+                    }
+                }
+                await("message.go inclusion checkbox", 15) { edt { inclusion()?.first == true } }
                 val draft = "Check Go $key in save-probe"
                 edt { requireNotNull(message()).text = draft }
-                val (included, point) = edt { requireNotNull(inclusion()) }
-                if (!included) {
-                    robot.mouseMove(point.x, point.y)
-                    robot.mousePress(InputEvent.BUTTON1_DOWN_MASK)
-                    robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
-                    robot.waitForIdle()
-                }
                 fun prepared() = inclusion()?.first == true && message()?.text == draft
                 await("message.go included with commit message", 15) { edt { prepared() } }
                 native.dispatch("ChangesView.ShowCommitOptions", tree)

@@ -1,5 +1,14 @@
 # Changelog
 
+## Go Tools — dev.104 · B10 (2027-01-01)
+
+- Fit Go wizard controls, wrapping help and validation messages to the visible column. Keep the SDK selector and actions at native sizes and allow the actions to wrap.
+- Target the rendered Actions on Save checkbox in I13 and U46. This cumulative patch from dev.102 includes the Commit tree check prepared for dev.103.
+
+## Go Tools — dev.103 · B10 (2027-01-01)
+
+- In the I13 acceptance companion, select only message.go in the Commit tree and use Space once if the inclusion checkbox is clear. Verify the actual checkbox before setting the draft and again before running checks. Production sources are unchanged.
+
 ## Go Tools — dev.102 · B10 (2027-01-01)
 
 - Ignore a late gopls stop when a replacement already owns the project's editor decorations. Keep the usual refresh when the active server stops.

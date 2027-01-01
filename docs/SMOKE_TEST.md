@@ -1,6 +1,11 @@
 # Go Tools acceptance in GitHub Actions
 
-## dev.102 B10
+## dev.104 B10
+
+- Check I13 and U46 on both themes at 2.0, including U46 without Problems. Require each requested Actions on Save state and its persistence. Retain the independent save and commit evidence. Either native formatting outcome after Undo/Redo remains valid.
+- For U09 at 1.5 and 2.0 check initial and subsequent pages, the SDK selector, both full-size actions, the last help line and the advanced dialog. Resize narrow, wide and narrow again. Verify keyboard navigation and native scrolling. For U11 require visible wrapped feedback, correct focus and recovery. No change to the validator or official scenario counts.
+
+- In I13 distinguish selection from inclusion. When message.go is unchecked, require the focused Commit tree with that one visible row selected before one Space press. A checked file requires no keypress. Verify the actual checkbox, then the draft and both native checks. On failure inspect the message.go inclusion wait and save-action-failure image before attributing the result to an import or format handler.
 
 - After push use `bash tools/acceptance/r29-final-6-ci.sh integration` for Dark 1.0 Integration only. Resume with `integration-wait`. Require 80/80 including I19, I20 and both cold starts. Verify the candidate digest against Build. Partial evidence never counts towards the final matrix.
 - GoDecorationChecks covers a late stop after replacement, an ordinary stop before replacement, duplicate stops and separate projects. Verify that a real edit or current session stop invalidates a prior snapshot. For I20 inspect the first jump from R28Contract to R28Implementation and the return jump before checking both usage targets.
@@ -488,7 +493,7 @@ Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go mo
 
 Build must include `-PgoAcceptanceChecks=true :go-tools:compileAcceptanceChecksKotlin` in the clean Gradle run. A missing, skipped or failed compilation blocks the candidate before dispatch. This step does not launch an IDE. The GUI jobs still build the separate companion ZIP and run geometry checks. When the main IDE step is skipped, preserve the Gradle report and skip the dependent cold launches. A failed main IDE run still allows cold-start diagnosis with its runner record.
 
-For dev.102 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
+For dev.104 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
 
 | Workflow | Trigger | Evidence |
 |---|---|---|
@@ -730,7 +735,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-For the unchanged dev.102 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
+For the unchanged dev.104 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
 
 ## Visual review
 

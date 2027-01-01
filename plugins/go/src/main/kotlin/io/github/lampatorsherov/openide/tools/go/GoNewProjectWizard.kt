@@ -118,18 +118,23 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
                 }
                 target.requestFocusInWindow()
                 goRevealFocusedControl(target)
-                feedback.scrollRectToVisible(java.awt.Rectangle(feedback.size))
+                feedback.scrollRectToVisible(SwingUtilities.convertRectangle(validation.parent, validation.bounds, feedback))
             }
             return ValidationInfo(message, target)
         }
 
         private fun inputChanged() { clearValidation(); revalidatePlan?.invoke() }
-        private fun withHelp(field: javax.swing.JComponent, text: String) =
-            GoWizardCell(GoAdaptivePair(field, GoComment(text), gap = { JBUI.scale(4) }, alwaysStack = { true }), JBUI::scale)
+        private fun valueCell(component: JComponent) =
+            GoWizardCell(component, JBUI::scale) { fields.sdk.focusTarget.preferredSize.width }
+
+        private fun withHelp(field: JComponent, text: String) =
+            valueCell(GoAdaptivePair(field, GoComment(text), gap = { JBUI.scale(4) }, alwaysStack = { true }))
 
         override fun setupUI(builder: Panel) {
-            builder.row("Project type:") { cell(kind).align(AlignX.FILL).resizableColumn() }
-            val moduleRow = builder.row("Module path:") { cell(modulePath).align(AlignX.FILL).resizableColumn() }
+            kind.accessibleContext.accessibleName = "Project type"
+            modulePath.accessibleContext.accessibleName = "Module path"
+            builder.row("Project type:") { cell(valueCell(kind)).align(AlignX.FILL).resizableColumn() }
+            val moduleRow = builder.row("Module path:") { cell(valueCell(modulePath)).align(AlignX.FILL).resizableColumn() }
             val directiveRow = builder.row("Go directive:") { cell(directive) }
             val workspaceRow = builder.row("Workspace members:") {
                 cell(withHelp(goRowsScroll(members), "Existing module directories, one absolute path per line."))
@@ -144,7 +149,7 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
                     catch (e: GoCreationProblem) { showProblem(e) }
                 }
             }
-            builder.row("Go SDK:") { cell(GoWizardCell(fields.sdk, JBUI::scale)).align(AlignX.FILL).resizableColumn() }
+            builder.row("Go SDK:") { cell(valueCell(fields.sdk)).align(AlignX.FILL).resizableColumn() }
             builder.row("Toolchain policy:") {
                 cell(withHelp(fields.toolchain, GO_TOOLCHAIN_HELP)).align(AlignX.FILL).resizableColumn()
             }

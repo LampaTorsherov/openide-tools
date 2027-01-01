@@ -22,6 +22,25 @@ internal object GoAcceptanceGeometry {
         if (root is Container) for (child in root.components) yieldAll(descendants(child))
     }
 
+    /** JTable renderers are reused. Measure the current cell before another
+     * prepareRenderer call can replace its contents. Only the table receives input. */
+    fun checkboxPoint(renderer: Component, cell: Rectangle): java.awt.Point {
+        renderer.setBounds(0, 0, cell.width, cell.height)
+        descendants(renderer).filterIsInstance<Container>().forEach { it.doLayout() }
+        val box = descendants(renderer).filterIsInstance<JCheckBox>().single { it.isVisible }
+        check(box.isEnabled && box.width > 0 && box.height > 0)
+        val point = SwingUtilities.convertPoint(box, minOf(box.width, box.height) / 2, box.height / 2, renderer)
+        point.translate(cell.x, cell.y)
+        check(cell.contains(point))
+        return point
+    }
+
+    /** A tree shortcut applies to the selection, which can include other files. */
+    fun soleSelectedRow(tree: JTree, row: Int): Boolean =
+        tree.isEnabled && !tree.isEditing && row in 0 until tree.rowCount &&
+            tree.selectionCount == 1 && tree.leadSelectionRow == row && tree.isRowSelected(row) &&
+            tree.getRowBounds(row)?.intersects(tree.visibleRect) == true
+
     private fun control(c: Component) = c is AbstractButton || c is JComboBox<*> ||
         c is JTextComponent && (c.isEditable || c.isFocusable || c.text.isNotBlank()) || c is JList<*> || c is JTable
     private fun rect(r: Rectangle) = listOf(r.x, r.y, r.width, r.height)

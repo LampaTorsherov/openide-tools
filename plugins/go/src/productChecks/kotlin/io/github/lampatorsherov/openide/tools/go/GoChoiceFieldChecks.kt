@@ -45,6 +45,33 @@ object GoChoiceFieldChecks {
                 check(wizard.preferredSize.width == compact.width && row.preferredSize == inline)
             }
         }
+        // A wide grid in a narrow wizard. Scrolling must not change wrapping.
+        val grid = JPanel(null).apply { setSize(876, 400) }
+        val viewport = javax.swing.JViewport().apply { view = grid }
+        val content = object : JPanel(), GoWidthAware {
+            override fun preferredAtWidth(width: Int) = java.awt.Dimension(width, if (width < 336) 204 else 140)
+        }
+        val cell = GoWizardCell(content, { it * 2 }) { 298 }
+        grid.add(cell)
+        cell.setBounds(232, 0, 604, 140)
+        fun checkWidth(extent: Int, expected: Int, expectedHeight: Int) {
+            viewport.setSize(extent, 300)
+            cell.setSize(604, cell.preferredSize.height)
+            cell.doLayout()
+            check(content.width == expected && content.height == expectedHeight)
+        }
+        checkWidth(557, 313, 204)
+        viewport.viewPosition = java.awt.Point(40, 0)
+        checkWidth(557, 313, 204)
+        checkWidth(490, 298, 204)
+        checkWidth(876, 604, 140)
+        checkWidth(557, 313, 204)
+        val message = javax.swing.JTextArea()
+        val feedback = GoWizardCell(message, { it * 2 })
+        grid.add(feedback)
+        feedback.setBounds(40, 0, 796, 34)
+        feedback.doLayout()
+        check(message.width == 505)
         println("B4.1 wizard SDK controls narrow wide narrow PASS")
     }
 
