@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicLong
  * the existing editor debounce coalesces actual recomputation. */
 @Service(Service.Level.PROJECT)
 internal class GoVisionRevision(private val project: Project) : Disposable {
+    val sessions = GoVisionSessions { GoEditorDecorations.refresh(project) }
     private val epoch = AtomicLong()
     private val queued = AtomicBoolean()
     @Volatile private var closed = false

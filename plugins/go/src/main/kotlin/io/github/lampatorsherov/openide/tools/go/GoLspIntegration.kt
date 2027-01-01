@@ -307,11 +307,13 @@ internal class GoLspDescriptor(project: Project, private val executable: String,
     internal val configurationRequests = AtomicInteger()
 
     override val lspServerListener = object : com.intellij.platform.lsp.api.LspServerListener {
+        private val session = GoVisionSessions.Token()
+
         override fun serverInitialized(params: org.eclipse.lsp4j.InitializeResult) {
-            GoEditorDecorations.refresh(project)
+            if (!project.isDisposed) project.getService(GoVisionRevision::class.java).sessions.initialized(session)
         }
         override fun serverStopped(shutdownNormally: Boolean) {
-            GoEditorDecorations.refresh(project)
+            if (!project.isDisposed) project.getServiceIfCreated(GoVisionRevision::class.java)?.sessions?.stopped(session)
         }
     }
 

@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# From the candidate checkout: bash r29-final-6-ci.sh [run|dark|dark-wait|wait|download] [commit]
-# Only run and dark dispatch workflows. Build is already scheduled by the push.
+# From the candidate checkout: bash r29-final-6-ci.sh [run|dark|dark-wait|integration|integration-wait|wait|download] [commit]
+# Only run, dark and integration dispatch workflows. Build is already scheduled by the push.
 set -euo pipefail
 mode=${1:-download}
+suite=all
 case "$mode" in
     run|wait|download) workflows=(build native-tests go-platform integration-tests) ;;
     dark|dark-wait) workflows=(build integration-tests) ;;
-    *) echo "Use run, dark, dark-wait, wait or download" >&2; exit 2 ;;
+    integration|integration-wait) suite=integration; workflows=(build integration-tests) ;;
+    *) echo "Use run, dark, dark-wait, integration, integration-wait, wait or download" >&2; exit 2 ;;
 esac
-dispatch() { [[ $mode == run || $mode == dark ]]; }
-focused() { [[ $mode == dark || $mode == dark-wait ]]; }
+dispatch() { [[ $mode == run || $mode == dark || $mode == integration ]]; }
+focused() { [[ $mode == dark || $mode == dark-wait || $suite == integration ]]; }
 for cmd in git gh zip python3; do command -v "$cmd" >/dev/null || { echo "Missing $cmd" >&2; exit 1; }; done
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "Python 3.11+ required")'
 repo=LampaTorsherov/openide-tools
@@ -20,6 +22,7 @@ mkdir -p "$dest"
 dest=$(cd "$dest" && pwd)
 name="r29-final-6-${sha:0:7}"
 if focused; then name="b10-dark-1.0-${sha:0:7}"; fi
+if [[ $suite == integration ]]; then name="b10-integration-dark-1.0-${sha:0:7}"; fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 base="$tmp/$name"
@@ -75,7 +78,7 @@ for wf in "${workflows[@]}"; do
     while :; do
         id=$(select_run "$wf")
         if [[ -n $id || $mode == download ]]; then break; fi
-        if (( SECONDS >= deadline )); then echo 'Timeout. Resume with dark-wait for Dark 1.0 or wait for the matrix.' >&2; exit 1; fi
+        if (( SECONDS >= deadline )); then echo 'Timeout. Resume with integration-wait, dark-wait or wait for the corresponding run.' >&2; exit 1; fi
         echo "Waiting for $wf on ${sha:0:7}"
         sleep 45
     done
@@ -98,7 +101,7 @@ for wf in "${workflows[@]}"; do
         fi
         args=(-n "go-platform-$id-$attempt" -D "$dir/go-platform")
     elif [[ $wf == integration-tests ]] && focused; then
-        report=go-integration-report-all-scale-1.0-dark
+        report="go-integration-report-$suite-scale-1.0-dark"
         args=(-n "$report" -D "$dir/$report")
     elif [[ $wf == native-tests ]]; then
         args=(-n go-native-report -D "$dir/go-native-report")
@@ -141,8 +144,8 @@ for job in run.get("jobs", []):
             if focused; then
                 list_runs integration-tests >"$tmp/integration-tests.before"
                 gh workflow run integration-tests.yml -R "$repo" --ref dev "${inputs[@]}" \
-                    -f profile=partial -f theme=dark -f scale=1.0 -f suite=all
-                echo 'Dispatched only Dark 1.0. To resume collection use dark-wait.'
+                    -f profile=partial -f theme=dark -f scale=1.0 -f "suite=$suite"
+                echo "Dispatched Dark 1.0 ($suite). To resume collection use $mode-wait."
                 continue
             fi
             for next in native-tests go-platform integration-tests; do
@@ -160,14 +163,15 @@ validator=tools/acceptance/final_r28.py
 if focused; then
     # No final_r28 summary from a partial run, even if all scenarios passed.
     if (( result == 0 )); then
-        python3 -B - "$dir" "$sha" "$artifact" "$hash" "$base/build" <<'PYTHON' || result=1
+        python3 -B - "$dir" "$sha" "$artifact" "$hash" "$base/build" "$suite" <<'PYTHON' || result=1
 import json
 from pathlib import Path
 import sys
 
-folder, sha, artifact, digest, builds = sys.argv[1:]
+folder, sha, artifact, digest, builds, suite = sys.argv[1:]
 root = Path(folder)
-report = root / "go-integration-report-all-scale-1.0-dark"
+report = root / f"go-integration-report-{suite}-scale-1.0-dark"
+expected_pass = {"all": 126, "integration": 80}[suite]
 def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 build, = Path(builds).glob("run-*/run.json")
@@ -178,7 +182,7 @@ run = read(root / "run.json")
 summary = read(report / "summary.json")
 print("Dark 1.0 only", summary["pass"], "PASS", summary["fail"], "FAIL", summary["notRun"], "NOT_RUN")
 if (run["headSha"] != sha or run["conclusion"] != "success" or summary["revision"] != sha
-        or summary["suite"] != "all" or summary["pass"] != 126 or summary["fail"] or summary["notRun"]
+        or summary["suite"] != suite or summary["pass"] != expected_pass or summary["fail"] or summary["notRun"]
         or summary["infrastructureErrors"]):
     sys.exit("Dark 1.0 failed or incomplete")
 PYTHON

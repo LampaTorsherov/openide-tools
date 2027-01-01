@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.102 · B10 (2027-01-01)
+
+- Ignore a late gopls stop when a replacement already owns the project's editor decorations. Keep the usual refresh when the active server stops.
+- Cover both event orders and independent projects in GoDecorationChecks. Add a Dark 1.0 Integration run to the local CI collector.
+
 ## Go Tools — dev.101 · B10 (2027-01-01)
 
 - Check I20 navigation from both gutter markers before clicking Code Vision in a focused editor with a reconciled client. Save failure evidence before closing the editor.

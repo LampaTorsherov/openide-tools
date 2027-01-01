@@ -1,6 +1,9 @@
 # Go Tools acceptance in GitHub Actions
 
-## dev.101 B10
+## dev.102 B10
+
+- After push use `bash tools/acceptance/r29-final-6-ci.sh integration` for Dark 1.0 Integration only. Resume with `integration-wait`. Require 80/80 including I19, I20 and both cold starts. Verify the candidate digest against Build. Partial evidence never counts towards the final matrix.
+- GoDecorationChecks covers a late stop after replacement, an ordinary stop before replacement, duplicate stops and separate projects. Verify that a real edit or current session stop invalidates a prior snapshot. For I20 inspect the first jump from R28Contract to R28Implementation and the return jump before checking both usage targets.
 
 - For the full run after push use `bash tools/acceptance/r29-final-6-ci.sh run` once. Wait for all six profiles, Native and both platforms. Check I51 and I52 case records and the cold candidate identity in every profile.
 - I20 requires forward, reverse and usages in order. Verify native choosers with one, one and two rows respectively, Enter and the actual target offset each time. If a step fails, inspect the matching failure PNG and JSON for dispatch, editor focus, client, revisions and popup list sizes before cleanup.
@@ -141,6 +144,10 @@ The job uses Temurin 25 on Linux, the existing verified OpenIDE archive and a fr
 | `verification/summary.json`, logs and per-target reports | Require two compatible verdicts and `staticPassed=true`. Compare sha256 with inputs.build.pluginSha256 and verifierSha256 with inputs.verifier.sha256. Missing prerequisites can prevent verification entirely. If one IDE is unavailable, retain the other IDE's result. |
 
 An input error leaves platform support open. Review API findings separately. Continue OpenIDE development when OSS is unavailable.
+
+### Go Tools release logging
+
+Before v1.0.0 review production changes for messages, markers and file or console traces added solely for acceptance, including those behind flags or at other log levels. Check the plugin's own compiled classes and resources in the exact release ZIP for those markers and verify that the acceptance companion remains separate. Preserve ordinary product diagnostics at every log level, even when acceptance tests read them. Record the ZIP SHA-256 and confirm that no acceptance-only logging remains in the shipped plugin.
 
 ### Offline check and runtime acceptance
 
@@ -481,7 +488,7 @@ Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go mo
 
 Build must include `-PgoAcceptanceChecks=true :go-tools:compileAcceptanceChecksKotlin` in the clean Gradle run. A missing, skipped or failed compilation blocks the candidate before dispatch. This step does not launch an IDE. The GUI jobs still build the separate companion ZIP and run geometry checks. When the main IDE step is skipped, preserve the Gradle report and skip the dependent cold launches. A failed main IDE run still allows cold-start diagnosis with its runner record.
 
-For dev.101 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
+For dev.102 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
 
 | Workflow | Trigger | Evidence |
 |---|---|---|
@@ -723,7 +730,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-For the unchanged dev.101 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
+For the unchanged dev.102 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
 
 ## Visual review
 

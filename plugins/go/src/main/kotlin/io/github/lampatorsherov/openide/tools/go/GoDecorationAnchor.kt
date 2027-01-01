@@ -3,6 +3,25 @@ package io.github.lampatorsherov.openide.tools.go
 internal fun goVisionSnapshotCurrent(stamp: Long, revision: Long, currentStamp: Long, currentRevision: Long): Boolean =
     stamp == currentStamp && revision == currentRevision
 
+/** One owner per project. LSP shutdown can finish after a replacement initialized.
+ * Serialize the ownership change and revision bump together. Refresh only queues UI work. */
+internal class GoVisionSessions(private val refresh: () -> Unit) {
+    // The project must not retain a descriptor, client or server process.
+    class Token
+    private var owner: Token? = null
+
+    @Synchronized fun initialized(session: Token) {
+        owner = session
+        refresh()
+    }
+
+    @Synchronized fun stopped(session: Token) {
+        if (owner !== session) return
+        owner = null
+        refresh()
+    }
+}
+
 /** Text identity of a server-provided declaration anchor. Not a symbol resolver. */
 internal object GoDecorationAnchor {
     private fun part(cp: Int) = cp == '_'.code || Character.isLetterOrDigit(cp)

@@ -8,6 +8,8 @@ Go Tools follows the platform across all integrations. Both an observed native b
 
 ## Go Tools compatibility before release
 
+Before Go Tools v1.0.0, remove any logging or trace output added solely to diagnose or verify acceptance scenarios from the shipped plugin, regardless of log level. Preserve normal product diagnostics, including DEBUG and TRACE. Keep acceptance-specific diagnostics in the test companion or CI runner. Verify the [actual release ZIP](SMOKE_TEST.md#go-tools-release-logging) before approval.
+
 Keep the pinned OpenIDE build and acceptance contract. IntelliJ IDEA OSS on platform 263 is the only additional target. Verify the same Go Tools ZIP on both products without a paid Go plugin. Record exact builds, artifact SHA-256 and [static and runtime results](SMOKE_TEST.md#jetbrains-platform-check) before declaring support. Preserve the native Coverage integration, existing Java action and wizard registrations and the current build range. This scope leaves Remote Tools unchanged.
 
 ## Go Tools: required product behavior
