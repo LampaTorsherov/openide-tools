@@ -124,8 +124,7 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
         }
 
         private fun inputChanged() { clearValidation(); revalidatePlan?.invoke() }
-        private fun valueCell(component: JComponent) =
-            GoWizardCell(component, JBUI::scale) { fields.sdk.focusTarget.preferredSize.width }
+        private fun valueCell(component: JComponent) = GoWizardCell(component, JBUI::scale)
 
         private fun withHelp(field: JComponent, text: String) =
             valueCell(GoAdaptivePair(field, GoComment(text), gap = { JBUI.scale(4) }, alwaysStack = { true }))
@@ -149,7 +148,10 @@ class GoNewProjectWizard : LanguageGeneratorNewProjectWizard {
                     catch (e: GoCreationProblem) { showProblem(e) }
                 }
             }
-            builder.row("Go SDK:") { cell(valueCell(fields.sdk)).align(AlignX.FILL).resizableColumn() }
+            builder.row("Go SDK:") {
+                cell(GoWizardCell(fields.sdk, JBUI::scale) { fields.sdk.focusTarget.preferredSize.width })
+                    .align(AlignX.FILL).resizableColumn()
+            }
             builder.row("Toolchain policy:") {
                 cell(withHelp(fields.toolchain, GO_TOOLCHAIN_HELP)).align(AlignX.FILL).resizableColumn()
             }

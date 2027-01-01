@@ -72,6 +72,26 @@ object GoChoiceFieldChecks {
         feedback.setBounds(40, 0, 796, 34)
         feedback.doLayout()
         check(message.width == 505)
+        // A selected SDK can leave room for both buttons but not the gap.
+        // Match the native panel's measured lines against real FlowLayout.
+        val group = object : JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 4)), GoWidthAware {
+            override fun preferredAtWidth(width: Int) =
+                if (width < 336) java.awt.Dimension(172, 132) else java.awt.Dimension(336, 68)
+        }
+        val sdkActions = listOf("Add SDK…", "Detect…").map { label ->
+            javax.swing.JButton(label).apply { preferredSize = java.awt.Dimension(156, 60) }.also { group.add(it) }
+        }
+        val sdk = GoValueAction(selector, group, { it * 2 }) { group.preferredAtWidth(336) }
+        for (width in listOf(313, 334, 335, 336, 334)) {
+            sdk.size = sdk.preferredAtWidth(width)
+            sdk.doLayout()
+            group.doLayout()
+            val (addSdk, detect) = sdkActions
+            check((detect.y > addSdk.y) == (width < 336))
+            check(group.height == group.preferredAtWidth(width).height)
+            check(sdkActions.all { it.size == it.preferredSize && java.awt.Rectangle(group.size).contains(it.bounds) })
+            check(group.x + group.width <= width && group.y + group.height <= sdk.height)
+        }
         println("B4.1 wizard SDK controls narrow wide narrow PASS")
     }
 

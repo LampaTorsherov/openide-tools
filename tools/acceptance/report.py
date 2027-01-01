@@ -576,8 +576,9 @@ def check_lint_pair(directory, runner, records):
         raise ValueError('Expected a distinct Problems-disabled profile on the same host')
     go_candidate.compare(json_file(other / 'go-candidate.json'), json_file(directory / 'go-candidate.json'))
     extra, errors = read_ide(other, 'ui', without_problems=True)
-    if errors or any(item['status'] != 'PASS' for item in extra):
-        raise ValueError('Problems-disabled run failed or incomplete: ' + ', '.join(errors))
+    failed = [f"{item['id']} {item['status']}" for item in extra if item['status'] != 'PASS']
+    if errors or failed:
+        raise ValueError('Problems-disabled run failed or incomplete: ' + ', '.join(failed + errors))
     counts = set()
     catalogs = set()
     for items in (records, {r['id']: r for r in extra}):
@@ -1128,6 +1129,13 @@ th,td{border-bottom:1px solid #ccc;padding:8px;text-align:left;vertical-align:to
     return summary
 
 
+def infrastructure_summary(errors):
+    if not errors:
+        return ''
+    details = '\n'.join(str(error) for error in errors)
+    return '### Infrastructure\n\n<pre>' + html.escape(details[:8192]) + '</pre>\n\n'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--suite', choices=('native', 'integration', 'ui', 'all'), required=True)
@@ -1162,6 +1170,7 @@ def main():
                         stream.write(f"{record['id']} · {record.get('version', '—')} · {record.get('live', 'NOT_RUN')}\n\n")
             if any(r['error'] == isolation.UNAVAILABLE for r in records):
                 stream.write(isolation.UNAVAILABLE + '\n\n')
+            stream.write(infrastructure_summary(errors))
             stream.write(f'### {message}\n\n| Case | Result |\n|---|---|\n' + ''.join(f'| {r["id"]} | {r["status"]} |\n' for r in records))
     return 0 if summary['success'] else 1
 

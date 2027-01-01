@@ -2306,6 +2306,26 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(0, summary['fail'])
         self.assertEqual(2, len(summary['infrastructureErrors']))
 
+        rendered = report.infrastructure_summary(summary['infrastructureErrors'])
+        self.assertIn('idea.log:1: IDE attributed an error to Go Tools', rendered)
+        self.assertIn('idea.log.1:1:', rendered)
+        self.assertEqual('', report.infrastructure_summary([]))
+        self.assertIn('&lt;input&gt;', report.infrastructure_summary(['<input>']))
+
+    def test_secondary_failure_identifies_the_case(self):
+        self.fill_ide('ui')
+        self.lint_live(self.root)
+        candidate = dict(commit='a' * 40, runId='23', artifactId=42, pluginSha256='b' * 64)
+        self.write('go-candidate.json', candidate)
+        runner = dict(report.json_file(self.root / 'runner.json'), lintRelease='2.18.1', withoutProblems=False)
+        self.write('runner.json', runner)
+        other = self.lint_extra(candidate, runner, 'second')
+        path = other / 'cases' / (report.LINT_SAVE + '.json')
+        self.write(path, dict(report.json_file(path), status='FAIL', error='missing click'))
+        result = self.evaluate('ui')
+        self.assertFalse(result['success'])
+        self.assertTrue(any(report.LINT_SAVE + ' FAIL' in message for message in result['infrastructureErrors']))
+
     def test_stale_case_and_missing_ui_evidence_do_not_pass(self):
         self.fill_ide('all')
         self.write('cases/I05-build.json', {'runId': 'stale', 'id': 'I05-build', 'status': 'PASS', 'seconds': 1})

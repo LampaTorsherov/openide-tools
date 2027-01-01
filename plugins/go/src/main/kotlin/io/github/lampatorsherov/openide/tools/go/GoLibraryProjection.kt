@@ -19,6 +19,10 @@ import javax.swing.Icon
 /** An in-memory project projection, not persisted module entries containing machine-specific cache paths. */
 internal data class GoSyntheticLibrary(val presentation: GoLibraryPresentation, val root: VirtualFile) :
     SyntheticLibrary(root.url, null), ItemPresentation {
+    // The indexer can format a retained descriptor after VFS shutdown.
+    // Use the immutable projection path and never stringify the VirtualFile.
+    override fun toString(): String = "GoSyntheticLibrary(" + presentation.root.directory + ")"
+
     // VFS may invalidate a root before the asynchronous resolver publishes its
     // next graph. Platform consumers can also retain an earlier library object.
     override fun getSourceRoots(): Collection<VirtualFile> =

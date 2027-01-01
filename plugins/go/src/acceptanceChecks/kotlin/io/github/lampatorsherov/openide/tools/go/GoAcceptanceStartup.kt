@@ -9916,7 +9916,22 @@ func b64Hints() {
                 model.contentEntries.filter { it.url !in oldRoots }.forEach(model::removeContentEntry)
                 model.contentEntries.forEach { entry -> entry.excludeFolders.filter { it.url !in oldExcludes }.forEach(entry::removeExcludeFolder) }
             }
-            check(external.toFile().deleteRecursively() && nested.toFile().deleteRecursively())
+            // Keep the working directory alive until the workspace has dropped
+            // this module. A late gopls view load can still run go in that cwd.
+            try {
+                val manifest = nested.resolve("go.mod")
+                if (Files.deleteIfExists(manifest)) {
+                    refreshFixtureDirectory(nested)
+                    awaitFixtureGraph("removed native roots reconciled", "roots-retired", sync, listOf(manifest)) { edt {
+                        !sync.packageRefreshPending() && sync.packagesCurrent() &&
+                            sync.snapshot.contexts.keys == setOf(base) &&
+                            sync.snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT
+                    } }
+                    awaitEditorSession()
+                }
+            } finally {
+                check(external.toFile().deleteRecursively() && nested.toFile().deleteRecursively())
+            }
             edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
             prepareEditorFixtureSession("native-roots-cleanup"); openGoSource(); awaitEditorSession()
             editorFixtureRestorationFailed = false
@@ -10299,7 +10314,22 @@ func BenchmarkR29Gutter(b *testing.B) {
 }
 func r29NotRunnable() {}
 """)
-            edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
+            // A directory refresh alone can return while the old package or
+            // client is still current. Require both real test sources before
+            // the first launch, without retrying execution or opening the file.
+            refreshFixtureDirectory(base)
+            val addedTest = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(testFile))
+            val sourceSync = project.getService(GoLibrarySynchronizer::class.java)
+            val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
+            awaitFixtureGraph("test files in current package and session", "test-sources", sourceSync,
+                listOf(base.resolve("main_test.go"), testFile)) { edt {
+                val client = goRunningClient(project) ?: return@edt false
+                !sourceSync.packageRefreshPending() && sourceSync.packagesCurrent() &&
+                    sourceSync.snapshot.nativeProjection == GoNativeProjectionStatus.CURRENT &&
+                    listOf(mainTest, addedTest).all {
+                        goContextTarget(project, it, true, requireSource = true)?.importPath == rootPackage
+                    } && client.initializeResult != null && lifecycle.isReconciled(client)
+            } }
             observe("pass", "^TestAcceptance$", 0, "TestAcceptance", "nested")
             observe("fail", "^TestR28TreeFailure$", 1, "TestR28TreeFailure", "failure")
             val fixtureTest = edt { requireNotNull(LocalFileSystem.getInstance().findFileByNioFile(testFile)).also {
@@ -10556,8 +10586,11 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                 lib.presentation.bindings.any { it.module?.path == module }
             } }
             check(retained.size == 1)
+            val libraryDescription = retained.single().toString()
             // Move the real replacement away, leaving both the relative and alias routes broken.
-            Files.move(dep, held); refresh(retained); observe("missing", first, null)
+            Files.move(dep, held); refresh(retained)
+            check(retained.single().toString() == libraryDescription)
+            observe("missing", first, null)
             val missing = sync.snapshot
             Files.writeString(held.resolve("dep.go"), source("R28_LOCAL_CHANGED"))
             Files.move(held, dep); edt { sync.checkExternalInputs() }; observe("restored", missing, "R28_LOCAL_CHANGED")
@@ -11633,7 +11666,12 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         robot.waitForIdle()
         awaitUnobstructed(dialog, phase)
         val label = "$activeCase-$phase"
-        val rightClip = ui { (kind.width - kind.visibleRect.maxX.toInt()).coerceAtLeast(0) }
+        // An explicit SDK can add an icon and widen its selector independently
+        // of Project type. Measure both before using the existing scrollbar.
+        val rightClip = ui {
+            val selector = find<GoSdkSelection>(dialog) { true }.single().focusTarget
+            listOf(kind, selector).maxOf { (it.width - it.visibleRect.maxX.toInt()).coerceAtLeast(0) }
+        }
         val scrollX = if (phase != "initial" && rightClip > 0) {
             screenshot("$label-before-scroll", ui { Rectangle(dialog.locationOnScreen, dialog.size) })
             val (viewport, before, size) = ui {

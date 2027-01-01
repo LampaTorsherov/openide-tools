@@ -1,5 +1,12 @@
 # Changelog
 
+## Go Tools — dev.105 · B10 (2027-01-01)
+
+- Describe synthetic libraries from their projection paths without consulting the live VFS during indexing shutdown.
+- Wrap full-size SDK actions when the available width cannot accommodate their gap. Keep the explicit SDK width local to the selector row.
+- In the acceptance companion, retire the nested module before deleting its working directory and check that newly added test files are ready before launching I44. Measure the actual SDK selector when using the wizard scrollbar.
+- Include infrastructure errors in GitHub summaries and name failed cases from the additional launch without Problems.
+
 ## Go Tools — dev.104 · B10 (2027-01-01)
 
 - Fit Go wizard controls, wrapping help and validation messages to the visible column. Keep the SDK selector and actions at native sizes and allow the actions to wrap.

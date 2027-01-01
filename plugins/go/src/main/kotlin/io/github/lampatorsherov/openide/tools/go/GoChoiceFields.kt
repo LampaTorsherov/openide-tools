@@ -278,10 +278,14 @@ internal class GoValueAction(private val value: javax.swing.JComponent, private 
             override fun layoutContainer(parent: java.awt.Container) {
                 val width = parent.width.coerceAtLeast(0)
                 val stack = stacked(width)
-                val aw = if (action.isVisible) minOf(width, actionWidth()) else 0
+                // FlowLayout tests the next component before adding its gap.
+                // Give a wrapped action group the width of its measured lines.
+                val limit = if (action.isVisible) minOf(width, actionWidth()) else 0
+                val actionSize = if (action.isVisible) goPreferredAtWidth(action, limit) else java.awt.Dimension()
+                val aw = if (stack) minOf(limit, actionSize.width) else limit
                 val vw = if (stack || !action.isVisible) width else (width - aw - gap()).coerceAtLeast(0)
                 val vh = if (value.isVisible) goPreferredAtWidth(value, vw).height else 0
-                val ah = if (action.isVisible) goPreferredAtWidth(action, aw).height else 0
+                val ah = actionSize.height
                 if (value.isVisible) value.setBounds(0, if (!stack) maxOf(0, (ah - vh) / 2) else 0, vw, vh)
                 if (action.isVisible) action.setBounds(if (stack || !value.isVisible) 0 else width - aw, if (stack) vh + gap() else maxOf(0, (vh - ah) / 2), aw, ah)
             }

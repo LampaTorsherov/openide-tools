@@ -1,5 +1,11 @@
 # API audit and implementation evidence
 
+## B10 dev.105
+
+The native indexer builds SyntheticLibraryDescriptor from a library string even during shutdown. GoSyntheticLibrary formats its stored dependency path. Its constructor, identity, equality, live root checks and publication are unchanged. No VFS access is required for the string. I46 compares a retained description across a real directory move.
+
+The SDK action group uses the width of the lines already measured by GoActionPanel. This avoids an extra horizontal gap when Swing FlowLayout places the second button. No changes to native controls, notifications, action dispatch, test execution or gopls lifecycle APIs. The I42 and I44 preparation checks run in the test companion only.
+
 ## B10 dev.104 wizard and save settings
 
 GoWizardCell uses the enclosing Swing viewport extent and its own position in view coordinates. It measures child height at the fitted width. Horizontal scrolling does not change this width. The native wizard owns the dialog, Name, Location, Git and scrollbars. An explicit validation failure reveals the actual error bounds.

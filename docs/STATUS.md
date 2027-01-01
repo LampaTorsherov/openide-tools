@@ -1,6 +1,12 @@
 # Go Tools status
 
-**1 January 2027 · dev.104 · CI verification pending.** Four available dev.102 profiles identify the same f6d2f0e Build 53103603636 and artifact 18385969883. Local validation reproduced their original summaries. Dark 1.0 passed 125/126 with the I13 Commit setup failure below. Light 1.5 passed 125/126 with U09 failing. Both 2.0 profiles passed 122/126. I20 passed in all four.
+**1 January 2027 · dev.105 · CI verification pending.** Four dev.104 reports for b006e9de8b7d8ea0aa974844997ebe2c22830286 identify Build 53129448229 and artifact 18396959291. Dark 1.0 passed 126/126. During shutdown the indexer called GoSyntheticLibrary.toString and the generated VirtualFile string read a closed VFS (idea.log:16266). The IDE attributed the error to Go Tools. The log check stays mandatory.
+
+Both 2.0 profiles passed the initial wizard page. U09 failed after SDK selection when the selector grew to 334 pixels with 325 visible. Detect extended three pixels past the viewport. Dark 2.0 passed 125/126. Light 2.0 passed 123/126 with I76 and I78 timing out at chart capture. Both screenshots show a gopls notification for r28-excluded-root, the temporary I42 module. The exact timing of the failed view load remains unverified.
+
+Light 1.5 passed 125/126. I44 ran TestAcceptance successfully but had zero declaration anchors after 0 ms. The report does not distinguish an unavailable client from another early exit. Check the actual package and client before launch. Keep the discovery budget and source assertions. I13, I20, U11 and U46 passed in all four reports.
+
+**1 January 2027 · dev.104 · previous correction.** Four available dev.102 profiles identify the same f6d2f0e Build 53103603636 and artifact 18385969883. Local validation reproduced their original summaries. Dark 1.0 passed 125/126 with the I13 Commit setup failure below. Light 1.5 passed 125/126 with U09 failing. Both 2.0 profiles passed 122/126. I20 passed in all four.
 
 At 2.0 I13 and U46 timed out toggling Reformat code. The old click was 12 pixels from the cell edge, while the checkbox began 16 pixels in. U46 repeated in the run without Problems, accounting for the B5.2 infrastructure error. U09 recorded a 325-pixel visible SDK area for a 604 or 632 pixel field. The Detect button extended three pixels past the viewport. U11 rejected an error control wider than its viewport even though the first message was readable. Check all six profiles on the new build before drawing release conclusions.
 
