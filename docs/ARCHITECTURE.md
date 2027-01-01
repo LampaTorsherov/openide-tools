@@ -136,7 +136,7 @@ GoProfileAnalysis projects one metric at a time into function totals and a root-
 
 ### Native save and commit checks
 
-Go Tools exposes formatting and import optimization through the existing gopls integration. The platform owns save scheduling, Undo, directory formatting and VCS checks. The separate opt-in lint listener remains independent.
+Go Tools exposes formatting and import optimization through the existing gopls integration. The platform owns save scheduling, Undo, directory formatting and VCS checks. The separate opt-in lint listener remains independent. When native pre-commit formatting leaves the document intact, I13 checks the workflow evidence and records this outcome. The import stage carries the observed body through unchanged. The product never reapplies formatting to enforce a test result.
 
 The I13 companion opens a second fresh module in its own frame through the same GoProjectOpenProcessor import task as an ordinary fresh root. Only the runner creates and trusts this temporary path. The companion disables automatic unused import removal while observing platform actions, restores application settings and closes its project in cleanup. File observations run off the EDT. The companion awaits the platform save queue and compares the next clean save with the previous snapshot. The runner then checks the working files and Git index outside the IDE.
 

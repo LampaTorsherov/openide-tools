@@ -1,19 +1,20 @@
 # Go Tools acceptance in GitHub Actions
 
-## dev.99 Dark 1.0
+## dev.100 Dark 1.0
 
-- I13 must start commitFormat with correct imports and three spaces after return. Enable only Reformat code and require the exact formatted file. Then change only imports, save and run commitImports with only Optimize imports. Require the exact corrected document and file again. Each native check must cause a new edit and disk write. Both Actions on Save must stay disabled.
+- I13 starts commitFormat with correct imports and three spaces after return. Enable only Reformat code. Accept formatted with the exact corrected document and file and increased edit and write counters. Accept unchanged only when the entire snapshot including stamp and counters is identical and the run-scoped workflow log shows ReformatBeforeCheckinHandler followed by another native check.
+- Change only the import block, save and run commitImports with only Optimize imports. Require a new edit and disk write, removal of os, addition of fmt, exact import groups and the return line observed in commitFormat. Both Actions on Save stay disabled.
 - On failure look for GO ACCEPTANCE I13 followed by commitFormat or commitImports in the job log. Inspect the case error, save-progress.json, save-action-failure screenshot and idea.log in the report. Missing debug output cannot establish whether a provider ran.
 - I20 must record only use.go in openSources for all six transitions. Require the client replacement, source set, toolchain, diagnostics, declaration and restoration checks. Inspect idea.log for failures during native document synchronization.
 
-- In I13 verify that the disposable save-probe has its own user.name and user.email before opening the IDE. Leave global Git settings untouched. Require Commit Checks to finish with both the imports and return statement corrected on disk. Keep the original index, no refs and no remotes.
+- In I13 verify that the disposable save-probe has its own user.name and user.email before opening the IDE. Leave global Git settings untouched. Require final disk bytes to match the observed formatting outcome and corrected imports. Keep the original index, no refs and no remotes.
 - In I20 verify package rename evidence on three documents. A single directory rename or two file renames with an optional final directory deletion are supported. The Host probe validates the exact paths, operations and resulting code. Require no infrastructure errors.
 
 In I13 and I20 check history in the secondary project. Send exactly one native Undo shortcut. If the IDE requests confirmation, require a new modal owned by that frame with the expected Undo message and OK and Cancel buttons. Verify the actual document changes with or without the dialog. Either formatting outcome remains valid.
 
 In I20 inspect the b7-cancel, b7-stale and b7-apply click traces. Require a real press, release and action on each button, rejection after a caller edit, both files changed on fresh Apply, one Undo restoring both originals and a passing Go test on the changed copy. On failure check the B7 screenshot and JSON captured before cleanup.
 
-- In I13 require message.go included and a nonempty message before Vcs.RunCommitChecks. Require imports, formatted body and disk contents to match. Verify the private Git index, empty refs and lack of remotes after closing the fixture.
+- In I13 require message.go included and a nonempty message before Vcs.RunCommitChecks. Require the corrected imports and the observed body to match the file on disk. Verify the private Git index, empty refs and lack of remotes after closing the fixture.
 - In I20 verify the selected hierarchy direction and B62Root to B62Target after the edit, with no B62Branch edge.
 - Repeat I23 manifest removal, I39 vendor restoration and I43 automatic HTTP 503. Keep the automatic path independent of manual refresh. On timeout inspect the phase-specific graph-failure JSON before comparing the IDE logs.
 
@@ -474,7 +475,7 @@ Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go mo
 
 Build must include `-PgoAcceptanceChecks=true :go-tools:compileAcceptanceChecksKotlin` in the clean Gradle run. A missing, skipped or failed compilation blocks the candidate before dispatch. This step does not launch an IDE. The GUI jobs still build the separate companion ZIP and run geometry checks. When the main IDE step is skipped, preserve the Gradle report and skip the dependent cold launches. A failed main IDE run still allows cold-start diagnosis with its runner record.
 
-For dev.99 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
+For dev.100 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
 
 | Workflow | Trigger | Evidence |
 |---|---|---|
@@ -716,7 +717,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-For the unchanged dev.99 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
+For the unchanged dev.100 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
 
 ## Visual review
 

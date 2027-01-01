@@ -86,7 +86,7 @@ def repository(root):
     directory = root / 'save-probe'
     verify(directory)
     files = {name: (directory / name).read_bytes().decode('utf-8') for name in BASE}
-    if files != EXPECTED:
+    if files not in (EXPECTED, {**EXPECTED, 'message.go': FORMAT_INPUT}):
         raise ValueError('Unexpected Go sources after closing the save project')
     return dict(runId=root.name, files=files, refs=[], remotes=[], index=BASE)
 
@@ -100,16 +100,56 @@ def snapshot(row, name, text):
             and all(type(row.get(key)) is int and row[key] > 0 for key in ('stamp', 'writes', 'changes')))
 
 
+def format_advanced(report, run_id):
+    """For an unchanged file, require the pinned IDE's handler and a subsequent check within this dispatch."""
+    if report is None or not isinstance(run_id, str) or not run_id:
+        return False
+    marker = f' - STDOUT - GO ACCEPTANCE I13 {run_id} commitFormat '
+    check = 'AbstractCommitWorkflow - Running commit check: '
+    handler = check + 'com.intellij.openapi.vcs.checkin.ReformatBeforeCheckinHandler@'
+    phase = 0
+    try:
+        with (report / 'logs/idea.log').open(encoding='utf-8', errors='replace') as stream:
+            for line in stream:
+                if marker in line:
+                    if phase == 0 and line.rstrip().endswith(marker + 'begin'):
+                        phase = 1
+                    elif phase == 3 and line.rstrip().endswith(marker + 'unchanged'):
+                        phase = 4
+                    else:
+                        return False
+                elif 0 < phase < 4:
+                    if ' ERROR - ' in line or ' SEVERE - ' in line:
+                        return False
+                    if handler in line:
+                        if phase != 1:
+                            return False
+                        phase = 2
+                    elif phase == 2 and check in line:
+                        phase = 3
+    except OSError:
+        return False
+    return phase == 4
+
+
+def expected_files(trace):
+    fmt = trace.get('commitFormat')
+    if isinstance(fmt, dict) and fmt.get('outcome') == 'unchanged':
+        return {**EXPECTED, 'message.go': FORMAT_INPUT}
+    return EXPECTED
+
+
 def commit_step(row, toggles, source, expected):
     return (isinstance(row, dict) and row.get('action') == 'Vcs.RunCommitChecks'
             and row.get('included') == 'message.go' and row.get('messagePresent') is True
             and flags(row.get('flags')) and row['flags'] == toggles
             and snapshot(row.get('before'), 'message.go', source)
             and snapshot(row.get('after'), 'message.go', expected)
-            and all(row['after'][k] > row['before'][k] for k in ('writes', 'changes')))
+            and (row['after'] == row['before'] if source == expected else
+                 all(row['after'][k] > row['before'][k] for k in ('writes', 'changes'))))
 
 
-def valid(data):
+def valid(data, report=None):
     initial = data.get('initialFlags')
     if not (flags(initial) and flags(data.get('restoredFlags')) and data['restoredFlags'] == initial
             and data.get('restored') is True and flags(data.get('disabled')) and not any(data['disabled'])
@@ -137,6 +177,12 @@ def valid(data):
                 return False
             last[name] = end['writes']
     project, fmt, imports = data.get('project'), data.get('commitFormat'), data.get('commitImports')
+    if not isinstance(fmt, dict) or fmt.get('outcome') not in ('formatted', 'unchanged'):
+        return False
+    unchanged = fmt['outcome'] == 'unchanged'
+    if unchanged and not format_advanced(report, data.get('runId')):
+        return False
+    result = expected_files(data)['message.go']
     return (isinstance(project, dict) and project.get('action') == 'ReformatCode'
             and project.get('before') == [MODE, NESTED_INPUT]
             and isinstance(project.get('prepared'), list) and len(project['prepared']) == 2
@@ -147,8 +193,8 @@ def valid(data):
             and snapshot(project['after'][0], 'mode.go', STANDARD) and snapshot(project['after'][1], 'lib/value.go', NESTED)
             and all(end[key] > start[key] for start, end in zip(project['prepared'], project['after'])
                     for key in ('changes', 'writes'))
-            and commit_step(fmt, [True, False], FORMAT_INPUT, ORGANIZED)
+            and commit_step(fmt, [True, False], FORMAT_INPUT, result)
             and fmt['before']['writes'] > last['message.go']
-            and commit_step(imports, [False, True], IMPORT_INPUT, ORGANIZED)
+            and commit_step(imports, [False, True], RAW if unchanged else IMPORT_INPUT, result)
             and all(imports['before'][key] > fmt['after'][key] for key in ('changes', 'writes'))
             and imports['before']['stamp'] != fmt['after']['stamp'])

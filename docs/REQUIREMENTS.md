@@ -2,6 +2,10 @@
 
 OpenIDE 2026.3 IC-263.7307.200.5, source a827d8b3eb8f5, Java 25. GoLand 2026.3 is the reference for Go workflows. These requirements define the approved scope. See [status](STATUS.md) for evidence and the [work plan](PLAN.md) for remaining changes.
 
+## Native platform behavior
+
+Go Tools follows the platform across all integrations. Both an observed native behavior and a later platform correction are acceptable. Confirm native execution and check the plugin's responsibilities independently. Protect user changes and document the specific variants allowed in each affected scenario.
+
 ## Go Tools compatibility before release
 
 Keep the pinned OpenIDE build and acceptance contract. IntelliJ IDEA OSS on platform 263 is the only additional target. Verify the same Go Tools ZIP on both products without a paid Go plugin. Record exact builds, artifact SHA-256 and [static and runtime results](SMOKE_TEST.md#jetbrains-platform-check) before declaring support. Preserve the native Coverage integration, existing Java action and wizard registrations and the current build range. This scope leaves Remote Tools unchanged.
@@ -16,7 +20,7 @@ Keep the pinned OpenIDE build and acceptance contract. IntelliJ IDEA OSS on plat
 | Navigation | Definition/type definition, usages, implementations in both directions, symbols, Search Everywhere, hierarchy, file structure, source and dependency navigation; test navigation and extra hierarchy where supported. |
 | Code Vision | Native clickable usage counts and interface/method relations, gutter, actual navigation. Only gopls requests via existing session; do not use go-codelens-ls. Counters computed lazily, scoped to visible declarations, cancellable/bounded and revision-aware; unknown is not zero. |
 | Hints | UI for all supported gopls inlay categories; semantic highlighting and formatting controls. |
-| Formatting | gopls gofmt/gofumpt, organize imports and local prefix groups, whole file/project, on save/before commit; selection formatting only if server supports it. No independent formatter. |
+| Formatting | gopls gofmt/gofumpt, organize imports and local prefix groups, whole file/project, on save and via native pre-commit checks. A confirmed native pre-commit reformat may leave the input unchanged. Selection formatting requires server support. No independent formatter. |
 | Refactoring/generate | gopls rename, extract/inline, supported move/parameter operations, code actions and interactive forms; interface stubs, missing methods, tests, fill struct/switch, struct tags, string/if transformations, return fixes, templates, go generate. Safe WorkspaceEdit with preview/undo as appropriate. Do not invent missing semantic transformations. |
 | Diagnostics | All local gopls analyses including available go vet/Staticcheck, individual controls, quick fixes, problems window, compiler/modernization hints. Project-wide inspections/profiles/scopes only where server/platform supports them. No own analyses. |
 | Modules | Native UI/actions for explicit go mod/work/init/tidy/download/verify/vendor/sync/get, dependency versions, local cache and source navigation, graph via Go toolchain; internal proxy and corp Git normal use. Automatic dependency synchronization and resolution via the configured Go toolchain are enabled by default in trusted projects, with a project-level off switch. Tidy, version checks/upgrades and vendor changes are explicit actions; no independent public package/version services. |

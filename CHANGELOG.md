@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.100 · B10 (2027-01-01)
+
+- Document the project-wide policy for native JetBrains behavior and future platform fixes.
+- Accept either exact formatting or a verified unchanged document in I13 pre-commit reformatting. Require the separate import check to edit and save the imports while preserving the observed return line. Cross-check the final file against the trace.
+
 ## Go Tools — dev.99 · B10 (2027-01-01)
 
 - Run the I13 native formatting check first with correct imports, then check import optimization on a fresh edit. Require two independently observed document and disk changes.

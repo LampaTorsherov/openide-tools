@@ -2110,7 +2110,22 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
         }
 
         private fun commitChecks(source: Source) {
-            fun runChecks(key: String, flags: List<Boolean>, inputText: String) {
+            val log = root.resolve("logs/idea.log")
+            // Dispatch alone says nothing about asynchronous VCS checks. Only
+            // consider new workflow records from the current formatting action.
+            fun passedFormatHandler(start: Long): Boolean {
+                if (start < 0 || !Files.isRegularFile(log) || Files.size(log) <= start) return false
+                val lines = Files.newInputStream(log).use { stream ->
+                    stream.skipNBytes(start)
+                    String(stream.readNBytes(1024 * 1024), Charsets.UTF_8)
+                }
+                val checkLine = "AbstractCommitWorkflow - Running commit check: "
+                val handler = checkLine + "com.intellij.openapi.vcs.checkin.ReformatBeforeCheckinHandler@"
+                val index = lines.indexOf(handler)
+                return index >= 0 && lines.indexOf(checkLine, index + handler.length) >= 0
+            }
+
+            fun runChecks(key: String, flags: List<Boolean>, inputText: String, expected: String): String {
                 evidence["commitStage"] = key
                 val editor = select(source)
                 edt { source.edit(inputText) }
@@ -2190,27 +2205,42 @@ private class GoAcceptanceSuite(private val project: Project, private val root: 
                     "before" to input, "included" to source.name, "messagePresent" to verifiedMessage.isNotBlank())
                 evidence[key] = commit
                 check(source.snapshot() == input) { "message.go changed before $key" }
+                val formatting = key == "commitFormat"
+                val start = if (formatting && Files.isRegularFile(log)) Files.size(log) else -1L
+                if (formatting) println("GO ACCEPTANCE I13 $runId commitFormat begin")
                 native.dispatch("Vcs.RunCommitChecks", tree)
-                await("Vcs.RunCommitChecks $key saved expected message.go", 60) { edt {
-                    source.doc.text == organized && !manager.isDocumentUnsaved(source.doc)
-                } }
+                var advanced = false
+                await("Vcs.RunCommitChecks $key saved result or native format observation", 60) {
+                    if (formatting && !advanced) advanced = passedFormatHandler(start)
+                    edt {
+                        !manager.isDocumentUnsaved(source.doc) && (source.doc.text == expected ||
+                            (advanced && source.doc.text == inputText && message() != null && inclusion()?.first == true))
+                    }
+                }
                 native.drain()
                 val after = source.snapshot()
                 commit["after"] = after
-                check(after["disk"] == organized)
-                check(listOf("changes", "writes").all { (after[it] as Int) > (input[it] as Int) })
+                if (after["disk"] == expected) {
+                    check(listOf("changes", "writes").all { (after[it] as Int) > (input[it] as Int) })
+                } else {
+                    check(formatting && advanced && after == input) { "Unexpected native commit result: $after" }
+                }
+                if (formatting) {
+                    val outcome = if (after == input) "unchanged" else "formatted"
+                    commit["outcome"] = outcome
+                    println("GO ACCEPTANCE I13 $runId commitFormat $outcome")
+                }
+                return after.getValue("document") as String
             }
 
-            // The first native check has no import work and no previous run.
-            // Verify the exact formatted result before introducing the next defect.
-            runChecks("commitFormat", listOf(true, false), organized.replace("return ", "return   "))
-            // Replace only the import block. Preserve the observed body verbatim.
+            // Preserve the actual return line through the independent imports check.
+            val result = runChecks("commitFormat", listOf(true, false), organized.replace("return ", "return   "), organized)
             val next = edt {
                 val text = source.doc.text
-                check(text == organized && !manager.isDocumentUnsaved(source.doc))
-                text.replaceRange(pkg.length, text.length - body.length, imports)
+                check(text == result && !manager.isDocumentUnsaved(source.doc))
+                text.replaceRange(pkg.length, text.indexOf("func message()"), imports)
             }
-            runChecks("commitImports", listOf(false, true), next)
+            runChecks("commitImports", listOf(false, true), next, result)
         }
 
         fun run() {

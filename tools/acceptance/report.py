@@ -806,9 +806,10 @@ def read_ide(report, suite, *, without_problems=False):
                 elif path == nav.TRACE:
                     valid = valid and nav.valid(data, report, run_id)
                 elif path == saves.TRACE:
-                    valid = valid and saves.valid(data)
+                    valid = valid and saves.valid(data, report)
                 elif path == saves.REPO:
-                    valid = same(data, dict(runId=run_id, files=saves.EXPECTED, refs=[], remotes=[], index=saves.BASE))
+                    files = saves.expected_files(json_file(report / saves.TRACE))
+                    valid = same(data, dict(runId=run_id, files=files, refs=[], remotes=[], index=saves.BASE))
                 elif id in EDITOR_SCREENSHOTS:
                     valid = valid and valid_editor_evidence(id, data)
                 elif id in PROJECT_SCREENSHOTS:

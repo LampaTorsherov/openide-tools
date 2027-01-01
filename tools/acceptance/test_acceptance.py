@@ -2413,7 +2413,7 @@ class ReportTests(unittest.TestCase):
                     project=dict(action='ReformatCode', before=[saves.MODE, saves.NESTED_INPUT],
                                  prepared=[snapshot('mode.go', saves.MODE, 5), snapshot('lib/value.go', saves.NESTED_INPUT, 1)],
                                  after=[snapshot('mode.go', saves.STANDARD, 6), snapshot('lib/value.go', saves.NESTED, 2)]),
-                    commitFormat=dict(action='Vcs.RunCommitChecks', flags=[True, False], included='message.go',
+                    commitFormat=dict(action='Vcs.RunCommitChecks', flags=[True, False], included='message.go', outcome='formatted',
                                       messagePresent=True, before=snapshot('message.go', saves.FORMAT_INPUT, 4),
                                       after=snapshot('message.go', saves.ORGANIZED, 5)),
                     commitImports=dict(action='Vcs.RunCommitChecks', flags=[False, True], included='message.go',
@@ -2483,6 +2483,65 @@ class ReportTests(unittest.TestCase):
         proof = self.save_proof()
         proof['commitFormat']['after'].update(document=saves.FORMAT_INPUT, disk=saves.FORMAT_INPUT)
         self.assertFalse(saves.valid(proof))
+
+    def test_i13_native_commit_may_leave_formatting_unchanged(self):
+        self.fill_ide('integration')
+        proof = self.save_proof()
+        fmt, imports = proof['commitFormat'], proof['commitImports']
+        fmt.update(outcome='unchanged', after=fmt['before'].copy())
+        imports['before'].update(document=saves.RAW, disk=saves.RAW)
+        imports['after'].update(document=saves.FORMAT_INPUT, disk=saves.FORMAT_INPUT)
+        self.write(saves.TRACE, proof)
+        repo = report.json_file(self.root / saves.REPO)
+        repo['files']['message.go'] = saves.FORMAT_INPUT
+        self.write(saves.REPO, repo)
+        path = self.root / 'logs/idea.log'
+        path.parent.mkdir(exist_ok=True)
+        marker = 'INFO - STDOUT - GO ACCEPTANCE I13 fixture-run commitFormat '
+        check = 'FINE - #c.i.v.c.AbstractCommitWorkflow - Running commit check: '
+        begin = marker + 'begin\n'
+        handler = check + 'com.intellij.openapi.vcs.checkin.ReformatBeforeCheckinHandler@151f6a3\n'
+        later = check + 'git4idea.checkin.GitUserNameCheckinHandler@3c961dbb\n'
+        end = marker + 'unchanged\n'
+        good = begin + handler + later + end
+        self.assertFalse(saves.valid(proof))
+        for bad in ('', begin + later + end, begin + handler + end, handler + begin + later + end,
+                    begin + later + handler + end, begin + handler + end + later, good + good,
+                    good.replace('fixture-run', 'stale'), begin + handler + ' ERROR - failed\n' + later + end):
+            path.write_text(bad)
+            self.assertFalse(saves.valid(proof, self.root))
+        self.assertFalse(self.evaluate('integration')['success'])
+        path.write_text(good)
+        self.assertTrue(saves.valid(proof, self.root))
+        self.assertTrue(self.evaluate('integration')['success'])
+        for key in ('changes', 'writes', 'stamp', 'document', 'disk'):
+            bad = dict(fmt['after'])
+            bad[key] = bad[key] + 1 if type(bad[key]) is int else saves.ORGANIZED
+            self.assertFalse(saves.valid(dict(proof, commitFormat=dict(fmt, after=bad)), self.root))
+        for key, value in [('flags', [True, True]), ('outcome', 'formatted'), ('included', 'mode.go'),
+                           ('action', 'SaveDocument'), ('messagePresent', False)]:
+            self.assertFalse(saves.valid(dict(proof, commitFormat=dict(fmt, **{key: value})), self.root))
+        for key in ('changes', 'writes'):
+            bad = dict(imports['after'], **{key: imports['before'][key]})
+            self.assertFalse(saves.valid(dict(proof, commitImports=dict(imports, after=bad)), self.root))
+        for content in (saves.RAW, saves.ORGANIZED, saves.FORMAT_INPUT.replace('lib.N', 'peer.N')):
+            bad = dict(imports['after'], document=content, disk=content)
+            self.assertFalse(saves.valid(dict(proof, commitImports=dict(imports, after=bad)), self.root))
+        repo['files']['message.go'] = saves.ORGANIZED
+        self.write(saves.REPO, repo)
+        self.assertFalse(self.evaluate('integration')['success'])
+
+    def test_i13_git_preserves_native_return_spacing_only(self):
+        repo = saves.prepare(self.root)
+        for name, text in saves.EXPECTED.items():
+            (repo / name).write_bytes(text.encode())
+        message = repo / 'message.go'
+        message.write_bytes(saves.FORMAT_INPUT.encode())
+        self.assertEqual(saves.repository(self.root)['files']['message.go'], saves.FORMAT_INPUT)
+        for bad in (saves.RAW, saves.FORMAT_INPUT.replace('return   ', 'return  ')):
+            message.write_bytes(bad.encode())
+            with self.assertRaises(ValueError):
+                saves.repository(self.root)
 
     def test_i13_failure_logs_only_known_stage_from_current_run(self):
         path = self.root / 'report/execution-traces/I13-editor-imports-save-progress.json'
