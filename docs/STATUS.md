@@ -1,6 +1,10 @@
 # Go Tools status
 
-**2 January 2027 · dev.109 · CI verification pending.** The dev.108 Dark 2.0 brief identifies commit 957183b2b0e08ecbafac4def508fae320acaa001, Build 53232150964, artifact 18439400320 and SHA-256 `27bf82babbe1b92863820738af11c36078a87e0b38c804193fecad94c48a93f3`. 124/126 passed with no skips or infrastructure errors. I13, I20 and I57 passed.
+**2 January 2027 · dev.110 · CI verification pending.** The dev.109 summary for `9d737618a17b3a36155a6a78d49043682feda19d` identifies Build 53273070890, artifact 18456455156 and plugin SHA-256 `81cc17ac9efc6394c9c7b245d3b5bce9af3d0ca86d5a8628d8e31d0e4d551a4f`. Build and both Host jobs passed. Native 53273566646 passed 10/10. GUI 53273573189 passed 756/756 across the six profiles without skips or infrastructure errors, including I13, I20, I29 and I54. The fixture refresh does not establish natural watcher delivery without explicit VFS refresh.
+
+Platform Check 53273570052 verified OpenIDE as compatible with API findings. A connection reset interrupted the IDEA OSS 2026.3.2 release asset transfer. IDEA verification did not start. The combined gate remained failed. Dev.110 adds an archive cache and requires a fresh Build, both Host jobs, Native, Platform Check and the six GUI profiles. No earlier result counts toward this revision.
+
+**2 January 2027 · dev.109 · previous run.** The dev.108 Dark 2.0 brief identifies commit 957183b2b0e08ecbafac4def508fae320acaa001, Build 53232150964, artifact 18439400320 and SHA-256 `27bf82babbe1b92863820738af11c36078a87e0b38c804193fecad94c48a93f3`. 124/126 passed with no skips or infrastructure errors. I13, I20 and I57 passed.
 
 I29 completed the local replacement phase with the expected A and B console markers and a reconciled replacement client. After the vendor directory moved into A, the 180 s wait expired. The same gopls process (16837) was alive, no client events were recorded and the graph reported RESOLVED without diagnostic causes. I54 verified outside and included states, ran both targets, then timed out after removing the outside module from go.work. Cleanup restored the primary context.
 

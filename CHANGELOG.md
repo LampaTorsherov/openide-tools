@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.110 · B10 (2027-01-02)
+
+- Cache the verified Linux x64 IntelliJ IDEA OSS distribution archive across Platform Check runs. Recheck SHA-256, extract a fresh installation and run both verifications for each Build.
+- On a failed GitHub asset transfer discard partial bytes before one new attempt. Preserve the OpenIDE verdict when IDEA acquisition fails.
+
 ## Go Tools — dev.109 · B10 (2027-01-02)
 
 - After disk changes in the I29 offline sibling and I54 active workspace fixtures, mark the affected fixture directory dirty and refresh it synchronously off the EDT.

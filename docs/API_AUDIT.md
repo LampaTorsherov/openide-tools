@@ -1,5 +1,11 @@
 # API audit and implementation evidence
 
+## B10 dev.110 IDEA OSS archive cache
+
+The manual Platform Check resolves the stable JetBrains/intellij-community release and the unique Linux x64 distribution before restoring the archive. Runner OS, architecture, numbered release, asset ID and GitHub SHA-256 identify the key. The release metadata is passed separately from the cached file. A hit is hashed again. On a miss or mismatched bytes the job fetches the selected asset into a temporary file and publishes it locally only after a digest match. A nonzero gh transfer exit allows one new download. A digest error fails acquisition.
+
+Each job uses a new extraction and validates the product, branch, build file and descriptors before cache publication. Only dev or the default branch may save. The cache excludes installations, reports, plugins, profile state and command output. The unchanged offline checks consume the candidate from this Build. The plugin API and runtime are unchanged.
+
 ## B10 dev.109 I29 and I54 fixture refresh
 
 The existing acceptance helper calls VfsUtil.markDirtyAndRefresh synchronously outside the EDT after real disk mutations. For the offline sibling test use the disposable project directory for module creation and removal, then the directory of A for vendor changes. For go.work use its parent in the disposable project. This removes reliance on the timing of the file watcher's dirty notification. Only the normal VFS listener can initiate automatic resolution for these file changes. The companion never requests a sync or restarts gopls.

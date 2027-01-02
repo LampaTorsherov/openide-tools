@@ -1,6 +1,9 @@
 # Go Tools acceptance in GitHub Actions
 
-## dev.109 B10
+## dev.110 B10
+
+- Push once, then use the new successful Build for Native, Platform Check and the full matrix. Require six fresh 126-case runs plus 10 Native tests. Keep all failures for comparison with dev.109.
+- Check [IDEA OSS acquisition](#b21-manual-workflow). For the first cache miss verify the save step. On a later hit verify the same digest, a new extraction and both fresh Plugin Verifier reports. A hit cannot replace either verdict.
 
 - I29 must switch A from LOCAL to VENDOR, reject inconsistent metadata, recover and switch back. Require all ten execution traces, the same B editor, each reconciled client transition and the previous process exit.
 - I54 must reject the module outside use, resolve it when included and report it outside again after removal. Keep both policy transitions, all three executions and cleanup.
@@ -157,10 +160,11 @@ This check is separate from the default Build workflow. Use one inner Go Tools Z
 
 Once [go-platform.yml](../.github/workflows/go-platform.yml) is on the [default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch), select **Actions → Go Tools platform check → Run workflow**. Choose a ref at the same commit as a successful push or manual Build in this repository. Enter the [three Build inputs](#b23-one-build-zip). Keep `idea_version=2026.3.2` for the first check. An alternative numbered 2026.3 release must have an official `idea/` tag. The job looks up the single unexpired `go-tools` artifact and records its ID. It never rebuilds the ZIP.
 
-The job uses Temurin 25 on Linux, the existing verified OpenIDE archive and a fresh Linux x64 archive from JetBrains/intellij-community. Both checks use the same inner ZIP and the same Verifier CLI 1.411 in offline mode. Keep the first `go-platform-<run ID>-<attempt>` artifact even on failure.
+The job uses Temurin 25 on Linux, the existing verified OpenIDE archive and a freshly extracted Linux x64 distribution from JetBrains/intellij-community. Both checks use the same inner ZIP and the same Verifier CLI 1.411 in offline mode. Keep the first `go-platform-<run ID>-<attempt>` artifact even on failure.
 
 | Evidence | What to check |
 |---|---|
+| `idea-fetch.log`, `probe.json` | Check inputs.idea.cache (miss, hit, rejected or disabled), asset ID, expectedSha256, sha256 and downloadAttempts when a transfer was needed. A rejected cache requires a verified download. A failed transfer can be retried once. |
 | `probe.json`, `probe.log`, `openide-fetch.log`, `java-version.txt` | Match the revision, Build run and artifact IDs, both archive digests, inner ZIP digest, Java version and CLI source, version and digest. Check each input error before interpreting a missing verdict. |
 | `openide/`, `idea/` | Compare original product-info.json and build.txt with each recorded name, product code and build. Both homes need a readable local modules/module-descriptors.jar. Never supply a replacement from another installation. |
 | `verification/summary.json`, logs and per-target reports | Require two compatible verdicts and `staticPassed=true`. Compare sha256 with inputs.build.pluginSha256 and verifierSha256 with inputs.verifier.sha256. Missing prerequisites can prevent verification entirely. If one IDE is unavailable, retain the other IDE's result. |
@@ -510,7 +514,7 @@ Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go mo
 
 Build must include `-PgoAcceptanceChecks=true :go-tools:compileAcceptanceChecksKotlin` in the clean Gradle run. A missing, skipped or failed compilation blocks the candidate before dispatch. This step does not launch an IDE. The GUI jobs still build the separate companion ZIP and run geometry checks. When the main IDE step is skipped, preserve the Gradle report and skip the dependent cold launches. A failed main IDE run still allows cold-start diagnosis with its runner record.
 
-For dev.109 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
+For dev.110 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
 
 | Workflow | Trigger | Evidence |
 |---|---|---|
@@ -752,7 +756,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-For the unchanged dev.109 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
+For the unchanged dev.110 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
 
 ## Visual review
 

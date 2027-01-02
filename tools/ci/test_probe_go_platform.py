@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 from pathlib import Path
 import tarfile
 import tempfile
@@ -123,6 +124,117 @@ class ProbeTest(unittest.TestCase):
             self.assertEqual(inputs[role]['descriptorsSha256'], digest(home / 'modules/module-descriptors.jar'))
         with self.assertRaises(FileExistsError):
             probe.probe(self.work, self.output)
+
+    def prepare_cache(self):
+        self.output.mkdir()
+        outputs = self.root / 'outputs'
+        os.environ['GITHUB_OUTPUT'] = str(outputs)
+        probe.prepare_idea()
+        values = dict(line.split('=', 1) for line in outputs.read_text().splitlines())
+        self.assertEqual(values['key'], '2026.3.2-42-' + hashlib.sha256(self.tar).hexdigest())
+        os.environ.update(IDEA_CACHE_KEY=values['key'], IDEA_RELEASE=values['release'], IDEA_STAGED='success')
+        return self.root / 'idea-oss-downloads/idea.tar.gz'
+
+    def test_cache_miss_then_hit_checks_identical_bytes_in_fresh_homes(self):
+        cache = self.prepare_cache()
+        with patch.object(probe, 'download_asset', wraps=probe.download_asset) as fetch:
+            probe.stage_idea(self.output)
+            self.assertEqual(fetch.call_count, 1)
+            self.assertEqual(cache.read_bytes(), self.tar)
+            first = {}
+            home = probe.idea_input(self.work, self.output, first)
+            self.assertEqual(first['cache'], 'miss')
+            (home / 'build.txt').write_text('contaminated')
+            other = self.root / 'other-run'
+            new_cache = other / 'idea-oss-downloads/idea.tar.gz'
+            new_cache.parent.mkdir(parents=True)
+            new_cache.write_bytes(cache.read_bytes())
+            with patch.dict(os.environ, RUNNER_TEMP=str(other)):
+                self.output = other / 'report'
+                self.output.mkdir()
+                probe.stage_idea(self.output)
+                self.assertEqual(fetch.call_count, 1)
+                # The OpenIDE fixture also needs its independent archive.
+                pinned = other / 'openide-downloads'
+                pinned.mkdir()
+                (pinned / probe.OPENIDE_ARCHIVE).write_bytes(b'pinned')
+                inputs = self.check(True)
+                self.assertEqual(inputs['idea']['cache'], 'hit')
+                self.assertEqual(inputs['idea']['sha256'], first['sha256'])
+                self.assertEqual(self.calls, ['openide', 'idea'])
+
+    def test_bad_cache_digest_downloads_clean_copy(self):
+        cache = self.prepare_cache()
+        cache.parent.mkdir()
+        cache.write_bytes(b'wrong version')
+        probe.stage_idea(self.output)
+        self.assertEqual(cache.read_bytes(), self.tar)
+        self.assertEqual(self.check(True)['idea']['cache'], 'rejected')
+
+    def test_wrong_release_key_blocks_cache_and_keeps_openide(self):
+        cache = self.prepare_cache()
+        os.environ['IDEA_CACHE_KEY'] += '0'
+        with self.assertRaisesRegex(ValueError, 'cache key'):
+            probe.stage_idea(self.output)
+        self.assertFalse(cache.exists())
+        os.environ['IDEA_STAGED'] = 'failure'
+        self.assertFalse(self.check()['idea']['available'])
+        self.assertEqual(self.calls, ['openide'])
+
+    def test_retry_reset_discards_partial_file(self):
+        cache = self.prepare_cache()
+        attempts = []
+
+        def transfer(command, **kwargs):
+            attempts.append(command)
+            if len(attempts) == 1:
+                kwargs['stdout'].write(b'interrupted')
+                raise subprocess.CalledProcessError(1, command)
+            self.execute(command, **kwargs)
+
+        with patch('subprocess.run', side_effect=transfer):
+            probe.stage_idea(self.output)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(cache.read_bytes(), self.tar)
+        self.assertEqual(self.check(True)['idea']['downloadAttempts'], 2)
+
+    def test_repeat_reset_and_wrong_digest_do_not_publish(self):
+        cache = self.prepare_cache()
+        with patch('subprocess.run', side_effect=subprocess.CalledProcessError(1, 'gh')) as failed:
+            with self.assertRaises(subprocess.CalledProcessError):
+                probe.idea_archive(self.work, {})
+            self.assertEqual(failed.call_count, 2)
+        self.tar = b'changed during transfer'
+        with patch('subprocess.run', side_effect=self.execute) as wrong:
+            with self.assertRaisesRegex(ValueError, 'differs from GitHub'):
+                probe.stage_idea(self.output)
+            self.assertEqual(wrong.call_count, 1)
+        self.assertFalse(cache.exists())
+        self.assertFalse(list(self.root.rglob('*.part')))
+
+    def test_invalid_cached_distribution_still_fails_inventory(self):
+        (self.idea / 'modules/module-descriptors.jar').unlink()
+        cache = self.prepare_cache()
+        cache.parent.mkdir()
+        cache.write_bytes(self.tar)
+        with self.assertRaisesRegex(ValueError, 'Incomplete Verifier input'):
+            probe.stage_idea(self.output)
+        os.environ['IDEA_STAGED'] = 'failure'
+        self.assertFalse(self.check()['idea']['available'])
+        self.assertEqual(self.calls, ['openide'])
+
+    def test_idea_cache_workflow_only_saves_archive_before_verification(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/go-platform.yml').read_text()
+        restore, save = workflow.split('uses: actions/cache/save@v5')
+        self.assertIn('uses: actions/cache/restore@v5', restore)
+        self.assertIn('runner.os', restore)
+        self.assertIn('runner.arch', restore)
+        self.assertIn("steps.idea_fetch.outcome == 'success'", restore)
+        self.assertIn("steps.idea_archive.outputs.cache-hit != 'true'", restore)
+        self.assertIn('cache-primary-key', save)
+        self.assertIn('Inspect both distributions', save)
+        self.assertEqual(workflow.count('path: ${{ runner.temp }}/idea-oss-downloads/idea.tar.gz'), 2)
+        self.assertNotIn('restore-keys:', workflow)
 
     def test_build_manifest_and_gui_download(self):
         folder = self.root / 'distributions'

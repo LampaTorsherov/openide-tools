@@ -47,6 +47,44 @@ jobs:
         uses: ./.github/actions/openide-sdk
         with:
           log: build/go-platform/openide-fetch.log
+      - name: Resolve Linux x64 IDEA OSS release and digest
+        id: idea_release
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IDEA_VERSION: ${{ inputs.idea_version }}
+        run: python3 -B tools/ci/probe_go_platform.py --prepare-idea
+      - name: Restore IDEA OSS archive
+        id: idea_archive
+        if: ${{ !cancelled() && steps.idea_release.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/idea-oss-downloads/idea.tar.gz
+          key: idea-oss-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.idea_release.outputs.key }}
+      - name: Verify IDEA OSS archive and extract a fresh installation
+        id: idea_fetch
+        if: ${{ !cancelled() && steps.idea_release.outcome == 'success' }}
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IDEA_VERSION: ${{ inputs.idea_version }}
+          IDEA_CACHE_KEY: ${{ steps.idea_release.outputs.key }}
+          IDEA_RELEASE: ${{ steps.idea_release.outputs.release }}
+        run: |
+          set -euo pipefail
+          python3 -B tools/ci/probe_go_platform.py --fetch-idea 2>&1 | tee build/go-platform/idea-fetch.log
+      - name: Cache verified IDEA OSS archive
+        if: >-
+          ${{ !cancelled() && steps.idea_fetch.outcome == 'success' &&
+          steps.idea_archive.outputs.cache-hit != 'true' && steps.idea_archive.outputs.cache-primary-key != '' &&
+          (github.ref_name == 'dev' || github.ref_name == github.event.repository.default_branch) }}
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/idea-oss-downloads/idea.tar.gz
+          key: ${{ steps.idea_archive.outputs.cache-primary-key }}
       - name: Inspect both distributions and verify the Build ZIP offline
         if: ${{ !cancelled() }}
         timeout-minutes: 45
@@ -54,6 +92,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           IDEA_VERSION: ${{ inputs.idea_version }}
           OPENIDE_ACQUIRED: ${{ steps.sdk.outcome }}
+          IDEA_CACHE_KEY: ${{ steps.idea_release.outputs.key }}
+          IDEA_STAGED: ${{ steps.idea_fetch.outcome }}
         run: |
           set -euo pipefail
           python3 -B tools/ci/probe_go_platform.py 2>&1 | tee build/go-platform/probe.log
