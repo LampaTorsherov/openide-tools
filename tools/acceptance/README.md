@@ -1,6 +1,6 @@
 # Go Tools automated acceptance
 
-For [dev.107](../../docs/SMOKE_TEST.md#dev107-b10) use `integration` for 80 Integration scenarios or `dark` for all 126 scenarios on Dark 1.0. Use the corresponding `integration-wait` or `dark-wait` to collect the result without a new dispatch. Both require the matching Build and a single partial job. Keep the final six-profile evidence separate.
+For [dev.108](../../docs/SMOKE_TEST.md#dev108-b10) use `integration` for 80 Integration scenarios or `dark` for all 126 scenarios on Dark 1.0. Use the corresponding `integration-wait` or `dark-wait` to collect the result without a new dispatch. Both require the matching Build and a single partial job. Keep the final six-profile evidence separate.
 
 The [B9 matrix](../../docs/B9_MATRIX.md) uses short scenario references. Run `python3 -B -m unittest discover -s tools/acceptance` from the repository root to check original R28 links, Native aliases and current registry coverage. A reference alone cannot establish a product result.
 
@@ -29,7 +29,7 @@ Use the [B8 checks](../../docs/SMOKE_TEST.md#b8-execution-and-debugging). Keep I
 
 ## B7 refactoring and generation
 
-Use [the B7 procedure](../../docs/SMOKE_TEST.md#b7-refactoring-and-generation). [Shared inputs](refactoring_fixtures.py) extend the disposable navigation module. Host uses CLI byte offsets and I20 uses UTF-16. Check the run ID, selection and negative control, the actual route, the two edited buffers and the preview hash. Keep missing menu observations, command-only replies and failed lookups separate from successful edits. Compare Host reports independently of the GUI verdict. The product never starts the Host CLI probes.
+For I20 failures retain the hierarchy-controls or b7-failure JSON and screenshot. The B7 snapshot distinguishes the editor texts, caller save state and disk match at capture time. Use [the B7 procedure](../../docs/SMOKE_TEST.md#b7-refactoring-and-generation). [Shared inputs](refactoring_fixtures.py) extend the disposable navigation module. Host uses CLI byte offsets and I20 uses UTF-16. Check the run ID, selection and negative control, the actual route, the two edited buffers and the preview hash. Keep missing menu observations, command-only replies and failed lookups separate from successful edits. Compare Host reports independently of the GUI verdict. The product never starts the Host CLI probes.
 
 ## B6.4 project context
 

@@ -824,6 +824,8 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(valid(renames={**proof['renames'], 'package': proof['renames']['symbol']}))
         self.assertFalse(valid(files={b7.CODE: b7.expected()[b7.CODE]}))
         self.assertFalse(valid(files={**b7.expected(), b7.USE: b7.FILES[b7.USE]}))
+        self.assertFalse(valid(files={**b7.expected(), b7.USE: b7.expected()[b7.USE] + '// later\n'}))
+        self.assertFalse(valid(staleRejected=False))
         rows = proof['actions']
         self.assertFalse(valid(actions=rows[::-1]))
         index = list(b7.CASES).index('right')
@@ -893,7 +895,8 @@ class ReportTests(unittest.TestCase):
         graph = proof['protocol']
         for key in graph:
             self.assertFalse(valid(protocol=dict(graph, **{key: None})))
-        for key, value in [('callers', graph['callees']), ('expanded', graph['expanded'][1:]),
+        for key, value in [('callers', graph['callees']), ('callees', graph['callers']),
+                           ('expanded', graph['expanded'][1:]),
                            ('leaf', graph['callees']), ('subtypes', graph['supertypes']),
                            ('callees', [dict(graph['callees'][0], site=0)]),
                            ('root', dict(graph['root'], file=nav.API)), ('revised', graph['callees'])]:

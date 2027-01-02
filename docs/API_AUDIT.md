@@ -1,5 +1,11 @@
 # API audit and implementation evidence
 
+## B10 dev.108 I20 navigation and refactoring
+
+The hierarchy toolbar may change across EDT turns. In the existing bounded root wait, inspect the selected tree and title and obtain the single visible, enabled direction button. Invoke ActionButton.click on that instance once if needed. Observe the title and the displayed parent and child separately.
+
+After stale preview rejection the companion restores the temporary caller once and invokes FileDocumentManager.saveDocument once. Check both document texts on the EDT and observe isDocumentUnsaved. Read the actual caller on the test worker. Continue only on a clean document and exact disk match. No refresh, rewrite or second action. No change to production code or Undo.
+
 ## B10 dev.107 Save All history
 
 The acceptance companion dispatches the selected editor's native Undo shortcut once. In the disposable Save All project a matching modal, observed OK action and dialog closure establish confirmation even when the documents stay unchanged. Without a dialog use document events from either file or a transition to available Redo on the selected TextEditor via the existing UndoManager API. Never invoke Redo to probe history. The primary Optimize Imports Undo and I20 refactoring still require their exact reversals. Production code and command grouping are unchanged.

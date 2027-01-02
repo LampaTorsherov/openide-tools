@@ -1,6 +1,12 @@
 # Go Tools status
 
-**1 January 2027 · dev.107 · CI verification pending.** The dev.106 Light 2.0 brief identifies commit 02eafdbab5768059cd2d9349ac046ee9f9630727, Build 53152824821, artifact 18406248763 and SHA-256 `66d66dc71e63eb3ba2887019dfdcb240f39afb27be2d3a14e842cbcdfe10ce95`. 125 of 126 passed including I20 and I57. No skips or infrastructure errors. The owner reports five other green profiles.
+**2 January 2027 · dev.108 · CI verification pending.** The dev.107 Dark 1.0 and Light 2.0 briefs identify commit 3f88a8a4c0567e759aeb4acc18bceb4fc03a20c4, Build 53185694956, artifact 18419179674 and SHA-256 `711c576f8674ef13eeaa54b840ea4f5313647927b89c6b1d1b73cf10e20cb51b`. Both passed 125/126 with no skips or infrastructure errors. I13 and I57 passed in both. Only I20 failed.
+
+Light 2.0 reached the Callee direction but the second lookup returned null at line 3322. The failure snapshot showed Callers with B62Root and B62Caller and an enabled Callee Methods Hierarchy button. Dev.108 removes the gap between lookup and dispatch. The selected title and exact rendered edge remain mandatory.
+
+Dark 1.0 passed hierarchy and the stale rejection check. After restoring the caller and requesting Save, the combined document and disk assertion failed at line 3738. The trace lacks the texts and save state. Delayed disk visibility is possible and unproven. Dev.108 checks both editors immediately, observes a clean caller and matching disk contents before fresh preview, and records the separate comparisons on failure. Both failures precede refactoring Undo.
+
+**1 January 2027 · dev.107 · previous correction.** The dev.106 Light 2.0 brief identifies commit 02eafdbab5768059cd2d9349ac046ee9f9630727, Build 53152824821, artifact 18406248763 and SHA-256 `66d66dc71e63eb3ba2887019dfdcb240f39afb27be2d3a14e842cbcdfe10ce95`. 125 of 126 passed including I20 and I57. No skips or infrastructure errors. The owner reports five other green profiles.
 
 I13 removed os and restored it exactly on Undo in the primary editor. In the separate Save All project both files matched the expected output on disk and in memory. Repeat save preserved both snapshots. The run recorded one OK action on the native Undo confirmation. At failure message.go still had seven edits and three writes, mode.go two edits and two writes. The companion timed out requiring message.go to change and the validator also excluded the unchanged output. The trace cannot identify which history entry the IDE consumed. Dev.107 accepts both formatting outcomes with evidence of a native action. The remaining project and Commit Checks steps still need a live run.
 

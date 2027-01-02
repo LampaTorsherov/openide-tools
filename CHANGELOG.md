@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.108 · B10 (2027-01-02)
+
+- I20 now resolves and clicks the hierarchy direction button within one EDT turn.
+- After rejecting a stale refactoring preview, check both restored documents separately and wait for the caller to be clean and match disk before requesting a fresh preview.
+
 ## Go Tools — dev.107 · B10 (2027-01-01)
 
 - Fix I13 acceptance after Save All. Verify a single native Undo independently of whether formatting survives. Preserve the exact Optimize Imports reversal check and both saved file checks.

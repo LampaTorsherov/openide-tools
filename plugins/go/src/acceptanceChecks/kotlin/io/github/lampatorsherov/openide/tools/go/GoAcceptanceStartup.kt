@@ -3309,18 +3309,18 @@ func b64Hints() {
                 }
                 var initialTitle = ""
                 try {
-                    // The toolbar is installed before the initial direction and root.
-                    // Give the native view ownership of its first selection.
+                    // The toolbar can be rebuilt between EDT turns. Resolve and
+                    // invoke one live button in the same turn as the root check.
                     await("Hierarchy root $parent for $label", 20) { edt {
-                        tree()?.let { path(it, parent) } != null &&
-                            (ready() || (initialized() && (selected() || button() != null)))
-                    } }
-                    edt {
+                        val view = tree() ?: return@edt false
+                        if (path(view, parent) == null) return@edt false
                         initialTitle = title()
-                        // Invoke the live toolbar button in the selected tab's EDT turn.
-                        // A physical hit can land on a rebuilt toolbar after reopening.
-                        if (!ready() && !selected()) requireNotNull(button()).click()
-                    }
+                        if (ready() || selected()) return@edt true
+                        if (!initialized()) return@edt false
+                        val target = button() ?: return@edt false
+                        target.click()
+                        true
+                    } }
                     await("Hierarchy direction $label for $parent", 15) { edt { selected() } }
                     await("Hierarchy edge $parent to $child", 30) { edt { selected() && ready() } }
                 } catch (error: Throwable) {
@@ -3735,7 +3735,16 @@ func b64Hints() {
                 check(contents() == old + ("caller/use.go" to extra))
                 changeCaller(caller.text)
                 edt { documents.saveDocument(usage.document) }
-                check(contents() == old && Files.readString(root.resolve(caller.name)) == caller.text)
+                // Check the restored editors independently of disk publication.
+                // Never repeat Save or reapply the rejected preview.
+                await("B7 restored caller clean and on disk", 15) {
+                    val clean = edt {
+                        check(editor.document.text == source.text) { "B7 source changed after stale rejection" }
+                        check(usage.document.text == caller.text) { "B7 caller edit was not restored" }
+                        !documents.isDocumentUnsaved(usage.document)
+                    }
+                    clean && Files.readString(root.resolve(caller.name)) == caller.text
+                }
                 val review = preview("b7-apply")
                 val shot = traceShot("b7-preview")
                 close(review, "Apply", "b7-apply")
@@ -3769,9 +3778,14 @@ func b64Hints() {
                     val state = ui {
                         mapOf("runId" to runId, "dialogs" to GoAcceptanceModalGuard.newDialogs(prior).map { it.title },
                             "selection" to editor.selectionModel.selectedText, "focused" to editor.contentComponent.isFocusOwner,
-                            "sourceStamp" to editor.document.modificationStamp, "callerStamp" to usage.document.modificationStamp)
+                            "sourceStamp" to editor.document.modificationStamp, "callerStamp" to usage.document.modificationStamp,
+                            "sourceOriginal" to (editor.document.text == source.text),
+                            "callerOriginal" to (usage.document.text == caller.text))
                     }
-                    writeJson(traces.resolve("$activeCase-b7-failure.json"), state)
+                    val unsaved = edt { documents.isDocumentUnsaved(usage.document) }
+                    val onDisk = runCatching { Files.readString(root.resolve(caller.name)) == caller.text }.getOrNull()
+                    writeJson(traces.resolve("$activeCase-b7-failure.json"), state +
+                        mapOf("callerUnsaved" to unsaved, "callerDiskOriginal" to onDisk))
                 }.onFailure { failure.addSuppressed(it) }
                 throw failure
             } finally {
