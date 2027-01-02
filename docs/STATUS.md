@@ -1,6 +1,12 @@
 # Go Tools status
 
-**2 January 2027 · dev.108 · CI verification pending.** The dev.107 Dark 1.0 and Light 2.0 briefs identify commit 3f88a8a4c0567e759aeb4acc18bceb4fc03a20c4, Build 53185694956, artifact 18419179674 and SHA-256 `711c576f8674ef13eeaa54b840ea4f5313647927b89c6b1d1b73cf10e20cb51b`. Both passed 125/126 with no skips or infrastructure errors. I13 and I57 passed in both. Only I20 failed.
+**2 January 2027 · dev.109 · CI verification pending.** The dev.108 Dark 2.0 brief identifies commit 957183b2b0e08ecbafac4def508fae320acaa001, Build 53232150964, artifact 18439400320 and SHA-256 `27bf82babbe1b92863820738af11c36078a87e0b38c804193fecad94c48a93f3`. 124/126 passed with no skips or infrastructure errors. I13, I20 and I57 passed.
+
+I29 completed the local replacement phase with the expected A and B console markers and a reconciled replacement client. After the vendor directory moved into A, the 180 s wait expired. The same gopls process (16837) was alive, no client events were recorded and the graph reported RESOLVED without diagnostic causes. I54 verified outside and included states, ran both targets, then timed out after removing the outside module from go.work. Cleanup restored the primary context.
+
+Neither report records whether the VFS observed the failing change or how far resolution progressed. Dev.109 uses the same explicit fixture refresh as I23 and I39 and records the graph and input state on failure. The underlying cause and pinned IDE result remain unconfirmed.
+
+**2 January 2027 · dev.108 · previous correction.** The dev.107 Dark 1.0 and Light 2.0 briefs identify commit 3f88a8a4c0567e759aeb4acc18bceb4fc03a20c4, Build 53185694956, artifact 18419179674 and SHA-256 `711c576f8674ef13eeaa54b840ea4f5313647927b89c6b1d1b73cf10e20cb51b`. Both passed 125/126 with no skips or infrastructure errors. I13 and I57 passed in both. Only I20 failed.
 
 Light 2.0 reached the Callee direction but the second lookup returned null at line 3322. The failure snapshot showed Callers with B62Root and B62Caller and an enabled Callee Methods Hierarchy button. Dev.108 removes the gap between lookup and dispatch. The selected title and exact rendered edge remain mandatory.
 

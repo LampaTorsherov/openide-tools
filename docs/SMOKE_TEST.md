@@ -1,6 +1,10 @@
 # Go Tools acceptance in GitHub Actions
 
-## dev.108 B10
+## dev.109 B10
+
+- I29 must switch A from LOCAL to VENDOR, reject inconsistent metadata, recover and switch back. Require all ten execution traces, the same B editor, each reconciled client transition and the previous process exit.
+- I54 must reject the module outside use, resolve it when included and report it outside again after removal. Keep both policy transitions, all three executions and cleanup.
+- On a timeout compare the *-graph-failure.json file observations, startRevision, revision, pending, current, contexts and projection before attributing the failure. For I29 also inspect the B3.4 process and event trace. No manual sync or second write.
 
 - I20 Light 2.0 must show the requested hierarchy title and exact rendered edge after at most one direction click. Check the original, reopened and edited call trees. The protocol result and presence of a toolbar alone are insufficient.
 - I20 Dark 1.0 must reject the stale B7 preview, preserve the later caller edit, then restore both original documents and the clean caller on disk before fresh preview. If restoration fails, inspect sourceOriginal, callerOriginal, callerUnsaved and callerDiskOriginal in the B7 failure trace. Continue through Apply, one Undo, Go test and context transitions on success.
@@ -506,7 +510,7 @@ Check the I50 ambiguous trace for exit 1, no program marker and `no unique Go mo
 
 Build must include `-PgoAcceptanceChecks=true :go-tools:compileAcceptanceChecksKotlin` in the clean Gradle run. A missing, skipped or failed compilation blocks the candidate before dispatch. This step does not launch an IDE. The GUI jobs still build the separate companion ZIP and run geometry checks. When the main IDE step is skipped, preserve the Gradle report and skip the dependent cold launches. A failed main IDE run still allows cold-start diagnosis with its runner record.
 
-For dev.108 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
+For dev.109 the Linux runner is ubuntu-24.04 and the Windows runner is windows-2025. Check both go-host-checks job names and require host-reports-ubuntu-24.04-go1.27.5 and host-reports-windows-2025-go1.27.5 from the same Build. A successful Gradle exit alone does not satisfy the log checks. Verify the shared path test and the subsequent B7 step on both hosts.
 
 | Workflow | Trigger | Evidence |
 |---|---|---|
@@ -748,7 +752,7 @@ REPORTS="r29-final-6-$(git rev-parse --short=7 HEAD)"
 python3 -B tools/acceptance/final_r28.py --reports "$REPORTS" --revision "$(git rev-parse HEAD)" --output "$REPORTS/r29-final-summary.json"
 ```
 
-For the unchanged dev.108 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
+For the unchanged dev.109 registry require `success=true` and `validatedPass=766`. The 136 unique scenarios include 78 regular Integration cases, two cold starts, 46 UI and 10 Native. Six GUI profiles produce 756 executions. Native runs once. When changing the registry update the validator, evidence bindings and totals together. Reject skipped gates or mixed revisions. Review U45/U46 live outcomes separately.
 
 ## Visual review
 

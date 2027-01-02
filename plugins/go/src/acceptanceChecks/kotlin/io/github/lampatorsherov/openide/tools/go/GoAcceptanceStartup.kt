@@ -6244,8 +6244,7 @@ func b64Hints() {
     }
 
     private fun awaitFixtureGraph(label: String, phase: String, sync: GoLibrarySynchronizer,
-                                  inputs: List<Path>, condition: () -> Boolean) {
-        val revision = sync.packageRevision
+                                  inputs: List<Path>, revision: Long = sync.packageRevision, condition: () -> Boolean) {
         try {
             await(label, 180, condition)
         } catch (failure: Throwable) {
@@ -6411,7 +6410,6 @@ func b64Hints() {
         val sync = project.getService(GoLibrarySynchronizer::class.java)
         val files = FileEditorManager.getInstance(project)
         val rows = mutableListOf<Map<String, Any>>()
-        fun refresh() = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true)
         check(listOf(a, b, scratch).none { Files.exists(it) })
         check(GoSettings.autoLibraries(project) && GoSettings.projectConfiguration(project).dependencyMode == GoDependencyMode.AUTO)
         check(listOf("GOWORK", "GOPROXY", "GOSUMDB").all { System.getenv(it) == "off" })
@@ -6429,7 +6427,7 @@ func b64Hints() {
             Files.createDirectory(b)
             Files.writeString(b.resolve("go.mod"), "module $nameB\n\ngo 1.23.0\n")
             Files.writeString(b.resolve("main.go"), code)
-            refresh()
+            refreshFixtureDirectory(base)
             val file = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(b.resolve("main.go")))
             edt { OpenFileDescriptor(project, file).navigate(true) }
             await("B editor and package available", 180) { edt {
@@ -6438,7 +6436,7 @@ func b64Hints() {
             awaitEditorSession()
             val editor = edt { requireNotNull(files.selectedTextEditor) }
             val stable = sync.snapshot.lspContextState().getValue(b)
-            fun step(phase: String, vendored: Boolean, broken: Boolean = false, mutate: () -> Unit) {
+            fun step(phase: String, vendored: Boolean, broken: Boolean = false, directory: Path = a, mutate: () -> Unit) {
                 val expected = if (vendored) vendor.resolve(dep) else local
                 val kind = if (vendored) GoSourceKind.VENDOR else GoSourceKind.LOCAL
                 val marker = if (broken) "inconsistent vendoring" else if (vendored) "B34_VENDOR_A" else "B34_LOCAL_A"
@@ -6447,7 +6445,10 @@ func b64Hints() {
                         group.key.parameters.subtype == GoCauseSubtype.VENDOR_INCONSISTENT &&
                         group.occurrences.any { it.exitCode != null && it.exitCode != 0 }
                 }
-                rows.add(observedTransition(phase, change = { mutate(); refresh() }, ready = { graph ->
+                rows.add(observedTransition(phase, inputs = listOf(a.resolve("go.mod"), vendor, metadata), change = {
+                    mutate()
+                    refreshFixtureDirectory(directory)
+                }, ready = { graph ->
                     val ca = graph.contexts[a] ?: return@observedTransition false
                     val cb = graph.contexts[b] ?: return@observedTransition false
                     val dependency = ca.dependencies.singleOrNull { it.module.path == dep }
@@ -6496,7 +6497,7 @@ func b64Hints() {
                         "version" to requireNotNull(cb.toolchain).version, "sameEditor" to edt { files.selectedTextEditor === editor })
                 }))
             }
-            step("off", false) { Files.move(pending, a) }
+            step("off", false, directory = base) { Files.move(pending, a) }
             step("on", true) { Files.move(staged, vendor) }
             step("broken", true, true) { Files.writeString(metadata, "") }
             step("repaired", true) { Files.writeString(metadata, valid) }
@@ -6504,7 +6505,7 @@ func b64Hints() {
         } finally {
             edt { files.openFiles.filter { it.isInLocalFileSystem && it.toNioPath().startsWith(b) }.forEach { files.closeFile(it) } }
             for (path in listOf(a, b, scratch)) if (Files.exists(path)) check(path.toFile().deleteRecursively())
-            refresh()
+            refreshFixtureDirectory(base)
             openGoSource()
             await("independent fixture removed", 180) { edt { sync.snapshot.contexts.keys == setOf(base) } }
             awaitEditorSession()
@@ -8408,7 +8409,8 @@ func b64Hints() {
     }
 
     /** Capture the transition around a real input change. Never start or restart a client here. */
-    private fun observedTransition(phase: String, change: () -> Unit, ready: (GoProjectSnapshot) -> Boolean,
+    private fun observedTransition(phase: String, inputs: List<Path> = emptyList(),
+                                   change: () -> Unit, ready: (GoProjectSnapshot) -> Boolean,
                                    verify: () -> Map<String, Any>): Map<String, Any> {
         val manager = LspClientManager.getInstance(project)
         val lifecycle = project.getService(GoLifecycleCoordinator::class.java)
@@ -8424,8 +8426,9 @@ func b64Hints() {
         val previous = serveProcesses(binary).single()
         val events = edt { NativeClientEvents(manager) }
         try {
+            val revision = sync.packageRevision
             change()
-            await("$phase automatic resolution and reconciliation", 180) { edt {
+            awaitFixtureGraph("$phase automatic resolution and reconciliation", "b34-$phase", sync, inputs, revision) { edt {
                 val graph = sync.snapshot
                 graph !== before && !sync.packageRefreshPending() && sync.packagesCurrent() &&
                     graph.nativeProjection == GoNativeProjectionStatus.CURRENT && ready(graph) && client() != null
@@ -15502,24 +15505,26 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
         check(initial == setOf(base) && listOf(work, member, outside, base.resolve("go.work.sum")).none { Files.exists(it) })
         val rows = mutableListOf<Map<String, Any>>()
         val executions = mutableListOf<Map<String, Any>>()
-        fun refresh() = edt { requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(base)).refresh(false, true) }
         fun policy(value: String) = edt {
             val old = GoSettings.coreDraft(project)
             val next = old.copy(local = old.local.copy(dependencyMode = GoDependencyMode.READONLY,
                 environment = old.local.environment + ("GOWORK" to value)))
             if (next != old) GoSettings.applyProjectCore(project, next, old)
         }
-        fun writeWork(include: Boolean) {
+        fun writeWork(include: Boolean): Long {
+            val revision = sync.packageRevision
             Files.writeString(work, "go 1.23.0\n\nuse (\n .\n ./r28-active-member\n" +
                 (if (include) " ./r28-outside-use\n" else "") + ")\n")
-            refresh()
+            refreshFixtureDirectory(base)
+            return revision
         }
         fun name(p: Path): String = base.relativize(p).toString().ifEmpty { "." }
-        fun observe(phase: String, active: Boolean, included: Boolean, cleanup: Boolean = false) {
+        fun observe(phase: String, active: Boolean, included: Boolean, cleanup: Boolean = false,
+                    revision: Long = sync.packageRevision) {
             val expectedMembers = if (included) setOf(base, member, outside) else setOf(base, member)
             val keys = if (cleanup) initial else if (active) setOf(work) + (if (included) emptySet() else setOf(outside)) else setOf(base, member, outside)
             val failed = active && !included
-            await("active workspace outside use $phase", 180) { edt {
+            awaitFixtureGraph("active workspace outside use $phase", phase, sync, listOf(work, member, outside), revision) { edt {
                 val graph = sync.snapshot
                 val main = graph.contexts[if (active) work else base]
                 val rejected = graph.contexts[outside]
@@ -15558,11 +15563,16 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
                 Files.writeString(directory.resolve("go.mod"), "module example.invalid/r28-$id\n\ngo 1.23.0\n")
                 Files.writeString(directory.resolve("main.go"), "package main\nimport \"fmt\"\nfunc main(){fmt.Println(\"R28_WORKSPACE_$id\")}\n")
             }
-            writeWork(false); policy(work.toString()); observe("outside", true, false)
+            val beforeWork = writeWork(false)
+            policy(work.toString())
+            observe("outside", true, false, revision = beforeWork)
             run("outside", member, "R28_WORKSPACE_active-member")
-            writeWork(true); observe("included", true, true); awaitEditorSession()
+            val beforeInclude = writeWork(true)
+            observe("included", true, true, revision = beforeInclude)
+            awaitEditorSession()
             run("included", outside, "R28_WORKSPACE_outside-use")
-            writeWork(false); observe("removed", true, false)
+            val beforeRemoval = writeWork(false)
+            observe("removed", true, false, revision = beforeRemoval)
             policy("off"); observe("off", false, false); awaitEditorSession()
             run("off", outside, "R28_WORKSPACE_outside-use")
             policy(work.toString()); observe("active-again", true, false)
@@ -15570,7 +15580,9 @@ func TestR29Right(t *testing.T) { t.Run("branch", func(t *testing.T) { t.Fatal("
             Files.deleteIfExists(work); Files.deleteIfExists(base.resolve("go.work.sum"))
             check(member.toFile().deleteRecursively() && outside.toFile().deleteRecursively())
             edt { val current = GoSettings.coreDraft(project); if (current != baseline) GoSettings.applyProjectCore(project, baseline, current) }
-            refresh(); observe("cleanup", false, false, cleanup = true); openGoSource(); awaitEditorSession()
+            refreshFixtureDirectory(base)
+            observe("cleanup", false, false, cleanup = true)
+            openGoSource(); awaitEditorSession()
             editorFixtureRestorationFailed = false
         }
         writeJson(traces.resolve("$activeCase-h14.json"), mapOf("runId" to runId, "phases" to rows, "executions" to executions,

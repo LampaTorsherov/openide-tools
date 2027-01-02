@@ -249,6 +249,8 @@ class ReportTests(unittest.TestCase):
                 (isolation.SDK, 1, dict(previousPid=789)), (isolation.SDK, 1, dict(home='/opt/go1.26.12')),
                 (isolation.SDK, 2, dict(exitCodes=[False])), (isolation.SDK, 2, dict(required='1.99rc2')),
                 (isolation.SDK, 3, dict(equivalent=False)), (hf.MODULES, 1, dict(source='LOCAL')),
+                (hf.MODULES, 1, dict(events=[], changes=[], previousAlive=True)),
+                (hf.MODULES, 1, dict(events=[])),
                 (hf.MODULES, 2, dict(b='FAILED')), (hf.MODULES, 2, dict(caret=0)),
                 (hf.MODULES, 2, dict(sameEditor=False)), (hf.MODULES, 2, dict(exitB=1)),
                 (hf.MODULES, 2, dict(previousAlive=True)), (hf.MODULES, 3, dict(pid=903)),
@@ -1375,6 +1377,8 @@ class ReportTests(unittest.TestCase):
         for case in (h14.WORKSPACE,h14.SLOW):
             self.assertTrue(h14.valid_evidence(case,h14.fixture(case)))
         for case,mutate in ((h14.WORKSPACE,lambda p:p['phases'][0].update(outsideInWorkspace=True)),
+                           (h14.WORKSPACE,lambda p:p['phases'][2].update(p['phases'][1],phase='removed')),
+                           (h14.WORKSPACE,lambda p:p['phases'][2].update(outsideDiagnostic=False)),
                            (h14.WORKSPACE,lambda p:p['phases'][3].update(outsideDiagnostic=True)),
                            (h14.SLOW,lambda p:p.update(socketClosedWithoutReply=False)),
                            (h14.SLOW,lambda p:p.update(earlyCaret=400)),

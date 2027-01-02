@@ -1,6 +1,6 @@
 # Go Tools automated acceptance
 
-For [dev.108](../../docs/SMOKE_TEST.md#dev108-b10) use `integration` for 80 Integration scenarios or `dark` for all 126 scenarios on Dark 1.0. Use the corresponding `integration-wait` or `dark-wait` to collect the result without a new dispatch. Both require the matching Build and a single partial job. Keep the final six-profile evidence separate.
+For [dev.109](../../docs/SMOKE_TEST.md#dev109-b10) use `integration` for 80 Integration scenarios or `dark` for all 126 scenarios on Dark 1.0. Use the corresponding `integration-wait` or `dark-wait` to collect the result without a new dispatch. Both require the matching Build and a single partial job. Keep the final six-profile evidence separate.
 
 The [B9 matrix](../../docs/B9_MATRIX.md) uses short scenario references. Run `python3 -B -m unittest discover -s tools/acceptance` from the repository root to check original R28 links, Native aliases and current registry coverage. A reference alone cannot establish a product result.
 
@@ -100,6 +100,8 @@ Keep the five [U09 main page captures](../../docs/SMOKE_TEST.md#b41-wizard-sdk-c
 Keep U33 h13.json, creation click traces, the path chooser and both cancellation images. Its temporary descriptors exercise the local storage key without reopening or moving the active project. I39 requires module-actions.json, stop-download.json and physical navigation traces for the workspace and selected version. Only the stopped process receives the isolated loopback proxy. Preserve the other Go environment settings. Follow the [evidence table](../../docs/SMOKE_TEST.md#b35-paths-and-manifests) for the two Host logs and partial suites.
 
 ## B3.4 isolation evidence
+
+For I29 and I54 keep any *-graph-failure.json alongside the phase traces. Compare the disk and VFS sizes and package revisions after the vendor move or go.work rewrite. A graph failure trace cannot replace a completed observation.
 
 Integration jobs attempt Go 1.26.12 first. The exact stage of native_ci.py verifies the executable at its own GOROOT with local toolchain policy before exporting GO_ACCEPTANCE_EXACT_HOME. The regular secondary and primary installations follow. The IDE fixture stays offline. No SDK acquisition occurs in the plugin.
 

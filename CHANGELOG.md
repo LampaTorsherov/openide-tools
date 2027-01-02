@@ -1,5 +1,10 @@
 # Changelog
 
+## Go Tools — dev.109 · B10 (2027-01-02)
+
+- After disk changes in the I29 offline sibling and I54 active workspace fixtures, mark the affected fixture directory dirty and refresh it synchronously off the EDT.
+- Capture disk and VFS observations, package revisions and graph state on transition failures. Keep automatic resolution and existing acceptance checks.
+
 ## Go Tools — dev.108 · B10 (2027-01-02)
 
 - I20 now resolves and clicks the hierarchy direction button within one EDT turn.

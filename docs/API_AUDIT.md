@@ -1,5 +1,11 @@
 # API audit and implementation evidence
 
+## B10 dev.109 I29 and I54 fixture refresh
+
+The existing acceptance helper calls VfsUtil.markDirtyAndRefresh synchronously outside the EDT after real disk mutations. For the offline sibling test use the disposable project directory for module creation and removal, then the directory of A for vendor changes. For go.work use its parent in the disposable project. This removes reliance on the timing of the file watcher's dirty notification. Only the normal VFS listener can initiate automatic resolution for these file changes. The companion never requests a sync or restarts gopls.
+
+The existing 180 s graph wait records packageRevision before the mutation for the B3.4 transitions and go.work rewrites. A failure snapshot includes file presence, lengths and context status. The shared B3.4 wait also captures graph failures for I24. The production watch scope, client lifecycle and pass criteria are unchanged.
+
 ## B10 dev.108 I20 navigation and refactoring
 
 The hierarchy toolbar may change across EDT turns. In the existing bounded root wait, inspect the selected tree and title and obtain the single visible, enabled direction button. Invoke ActionButton.click on that instance once if needed. Observe the title and the displayed parent and child separately.
